@@ -4,14 +4,31 @@ services:
     container_name: homelab-portal
     restart: always
     network_mode: host
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    working_dir: /app
     command: python3 /app/server.py
     environment:
       - PORT=5005
       - HTML_DIR=/app/html
       - DATA_FILE=/app/data/devices.json
+      - CONFIG_FILE=/app/data/config.json
       - TS_SOCK=/var/run/tailscale/tailscaled.sock
     volumes:
       - ./server.py:/app/server.py:ro
+      - ./portal:/app/portal:ro
       - ./html:/app/html:ro
+      - ./devices.example.json:/app/devices.example.json:ro
       - ./data:/app/data
-      - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock:ro
+      - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5005/api/health', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

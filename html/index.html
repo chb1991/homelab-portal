@@ -7,1101 +7,38 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="设备控制台" />
-  <title>金叶 · 嘉森 设备控制台</title>
+  <title>Homelab Portal · 设备控制台</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <style>
-    :root {
-      --bg: #F5F7FB;
-      --surface: #FFFFFF;
-      --surface-soft: #F8FAFE;
-      --blue: #4A7BF7;
-      --blue-deep: #3563E9;
-      --blue-soft: #EBF1FF;
-      --text: #1B254B;
-      --text-muted: #8F9BBA;
-      --border: #E9EEF8;
-      --card-border: rgba(27, 37, 75, 0.075);
-      --shadow-card: 0 6px 20px rgba(27, 37, 75, 0.045);
-      --shadow-hover: 0 12px 26px rgba(74, 123, 247, 0.12);
-      --radius-xl: 24px;
-      --radius-lg: 20px;
-      --radius-md: 14px;
-    }
-
-    [data-theme="dark"] {
-      --bg: #0D1321;
-      --surface: #161F33;
-      --surface-soft: #1D2842;
-      --blue: #5B8CFF;
-      --blue-deep: #3E6DF4;
-      --blue-soft: rgba(91, 140, 255, 0.16);
-      --text: #F1F5F9;
-      --text-muted: #8A99B8;
-      --border: #253352;
-      --card-border: rgba(255, 255, 255, 0.08);
-      --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
-      --shadow-hover: 0 14px 30px rgba(91, 140, 255, 0.18);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      padding: calc(max(18px, env(safe-area-inset-top)) + 10px) 16px calc(max(18px, env(safe-area-inset-bottom)) + 100px);
-      transition: background 0.25s ease, color 0.25s ease;
-      position: relative;
-      overflow-x: hidden;
-    }
-
-    /* #2 微弱环境光晕背景（Mesh Ambient Glow） */
-    .ambient-glow {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(620px circle at 12% 4%, rgba(74, 123, 247, 0.075), transparent 62%),
-        radial-gradient(520px circle at 88% 8%, rgba(124, 77, 255, 0.055), transparent 60%);
-    }
-
-    [data-theme="dark"] .ambient-glow {
-      background:
-        radial-gradient(640px circle at 12% 4%, rgba(91, 140, 255, 0.14), transparent 62%),
-        radial-gradient(540px circle at 88% 8%, rgba(124, 77, 255, 0.10), transparent 60%);
-    }
-
-    .app {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      max-width: 480px;
-    }
-
-    /* 顶部栏 */
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 20px;
-      padding: 0 2px;
-      gap: 12px;
-    }
-
-    .greeting {
-      font-size: 13px;
-      color: var(--text-muted);
-      font-weight: 500;
-      margin-bottom: 3px;
-    }
-
-    .page-title {
-      font-size: 23px;
-      font-weight: 800;
-      color: var(--text);
-      letter-spacing: -0.3px;
-    }
-
-    .top-actions {
-      display: flex;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .top-btn {
-      width: 39px;
-      height: 39px;
-      border-radius: 13px;
-      border: 1px solid var(--card-border);
-      background: var(--surface);
-      color: var(--text-muted);
-      box-shadow: var(--shadow-card);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.18s, color 0.18s, border-color 0.2s;
-    }
-
-    .top-btn:hover,
-    .top-btn.active {
-      color: var(--blue);
-      border-color: rgba(74, 123, 247, 0.35);
-      transform: translateY(-1px);
-    }
-
-    /* 标志性层叠亮蓝主卡（#1 右侧含双栏微仪表盘） */
-    .hero-wrap {
-      position: relative;
-      margin-bottom: 32px;
-    }
-
-    .hero-wrap::before,
-    .hero-wrap::after {
-      content: "";
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      border-radius: 20px;
-      pointer-events: none;
-      transition: background 0.3s ease;
-    }
-
-    .hero-wrap::before {
-      width: 88%;
-      height: 22px;
-      bottom: -9px;
-      background: rgba(74, 123, 247, 0.24);
-      z-index: 1;
-    }
-
-    .hero-wrap::after {
-      width: 74%;
-      height: 22px;
-      bottom: -17px;
-      background: rgba(74, 123, 247, 0.11);
-      z-index: 0;
-    }
-
-    .hero-wrap.offline::before { background: rgba(245, 158, 11, 0.26); }
-    .hero-wrap.offline::after  { background: rgba(245, 158, 11, 0.12); }
-
-    .hero-card {
-      position: relative;
-      z-index: 2;
-      background: linear-gradient(135deg, #5F8EFF 0%, #3E6DF4 100%);
-      border-radius: var(--radius-xl);
-      padding: 20px;
-      color: #FFFFFF;
-      display: flex;
-      align-items: center;
-      gap: 15px;
-      box-shadow: 0 16px 32px rgba(62, 109, 244, 0.28);
-      overflow: hidden;
-      transition: background 0.3s ease, box-shadow 0.3s ease;
-    }
-
-    .hero-wrap.offline .hero-card {
-      background: linear-gradient(135deg, #F59E0B 0%, #EA580C 100%);
-      box-shadow: 0 16px 32px rgba(234, 88, 12, 0.26);
-    }
-
-    .hero-card::after {
-      content: "";
-      position: absolute;
-      right: -28px;
-      top: -28px;
-      width: 130px;
-      height: 130px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.1);
-      pointer-events: none;
-    }
-
-    .hero-left {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      flex: 1;
-      min-width: 0;
-      cursor: pointer;
-    }
-
-    .hero-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 15px;
-      background: rgba(255, 255, 255, 0.22);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .hero-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .hero-title {
-      font-size: 16px;
-      font-weight: 700;
-      margin-bottom: 4px;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #4ADE80;
-      box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.3);
-      display: inline-block;
-      flex-shrink: 0;
-    }
-
-    .status-dot.checking {
-      background: #FDE047;
-      box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.3);
-      animation: pulse 1.1s infinite;
-    }
-
-    .status-dot.offline {
-      background: #FFFFFF;
-      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.3);
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
-    }
-
-    .hero-sub {
-      font-size: 12.5px;
-      color: rgba(255, 255, 255, 0.88);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    /* PC 宽屏右侧微仪表盘指标 */
-    .hero-metrics {
-      display: none;
-      align-items: center;
-      gap: 10px;
-      z-index: 1;
-    }
-
-    .metric-pill {
-      background: rgba(255, 255, 255, 0.16);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 13px;
-      padding: 7px 12px;
-      text-align: center;
-      min-width: 72px;
-    }
-
-    .metric-val {
-      font-size: 14px;
-      font-weight: 800;
-      line-height: 1.2;
-    }
-
-    .metric-lbl {
-      font-size: 10.5px;
-      color: rgba(255, 255, 255, 0.8);
-      margin-top: 2px;
-    }
-
-    .hero-btns {
-      display: flex;
-      gap: 7px;
-      z-index: 1;
-      flex-shrink: 0;
-    }
-
-    .hero-act {
-      width: 34px;
-      height: 34px;
-      border-radius: 11px;
-      border: none;
-      background: rgba(255, 255, 255, 0.18);
-      color: #FFFFFF;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.18s;
-    }
-
-    .hero-act:hover {
-      background: rgba(255, 255, 255, 0.28);
-    }
-
-    .hero-act.spinning svg {
-      animation: spin 0.8s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* #5 极速搜索条 */
-    .search-wrap {
-      display: none;
-      margin-bottom: 16px;
-    }
-
-    .search-wrap.open {
-      display: block;
-    }
-
-    .search-box {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: var(--surface);
-      border: 1.5px solid rgba(74, 123, 247, 0.35);
-      border-radius: 16px;
-      padding: 10px 14px;
-      box-shadow: 0 8px 22px rgba(74, 123, 247, 0.08);
-    }
-
-    .search-box input {
-      flex: 1;
-      border: none;
-      background: transparent;
-      color: var(--text);
-      font-size: 14px;
-      outline: none;
-    }
-
-    .kbd-hint {
-      font-size: 11px;
-      color: var(--text-muted);
-      background: var(--bg);
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-
-    /* 地点筛选工具栏 */
-    .toolbar-row {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-
-    .cat-row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .cat-chip {
-      border: 1px solid var(--card-border);
-      background: var(--surface);
-      color: var(--text);
-      padding: 8px 15px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      box-shadow: var(--shadow-card);
-      transition: all 0.18s ease;
-    }
-
-    .cat-chip:hover {
-      transform: translateY(-1px);
-      border-color: rgba(74, 123, 247, 0.35);
-    }
-
-    .cat-chip.active {
-      border-color: transparent;
-      background: var(--blue);
-      color: #FFFFFF;
-      box-shadow: 0 8px 18px rgba(74, 123, 247, 0.28);
-    }
-
-    .chip-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-      opacity: 0.7;
-    }
-
-    .toolbar-hint {
-      font-size: 12px;
-      color: var(--text-muted);
-      font-weight: 500;
-      padding: 0 2px;
-    }
-
-    /* 站点分组区 */
-    .site-section {
-      margin-bottom: 24px;
-    }
-
-    .site-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-      padding: 0 2px;
-    }
-
-    .site-head-name {
-      font-size: 14px;
-      font-weight: 800;
-      color: var(--text);
-    }
-
-    .site-head-meta {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--text-muted);
-      background: var(--surface);
-      border: 1px solid var(--card-border);
-      padding: 2px 9px;
-      border-radius: 999px;
-    }
-
-    /* 卡片网格（minmax(0, 1fr) 严格等宽，彻底防止长 IP 撑破右边界） */
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    /* #3 错峰入场动效 */
-    @keyframes cardIn {
-      from {
-        opacity: 0;
-        transform: translateY(10px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .folder-card {
-      background: var(--surface);
-      border: 1px solid var(--card-border);
-      border-radius: var(--radius-lg);
-      padding: 15px 13px 14px;
-      box-shadow: var(--shadow-card);
-      text-decoration: none;
-      color: inherit;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 13px;
-      min-width: 0;
-      overflow: hidden;
-      position: relative;
-      animation: cardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-      animation-delay: calc(var(--i, 0) * 32ms);
-      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.2s ease;
-    }
-
-    .folder-card:hover {
-      transform: translateY(-2px);
-      border-color: rgba(74, 123, 247, 0.42);
-      box-shadow: var(--shadow-hover);
-    }
-
-    .folder-card:active {
-      transform: scale(0.985);
-    }
-
-    .folder-card.dragging {
-      opacity: 0.45;
-      transform: scale(0.96);
-    }
-
-    .card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-    }
-
-    .card-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 13px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .c-blue   { background: #EAF1FF; color: #3B71F7; }
-    .c-violet { background: #F1ECFF; color: #7C4DFF; }
-    .c-teal   { background: #E6F8F5; color: #0EA5A4; }
-    .c-amber  { background: #FFF4E5; color: #F59E0B; }
-    .c-rose   { background: #FFEBF0; color: #F43F5E; }
-
-    [data-theme="dark"] .c-blue   { background: rgba(59, 113, 247, 0.18); color: #7AA2FF; }
-    [data-theme="dark"] .c-violet { background: rgba(124, 77, 255, 0.18); color: #B39DFF; }
-    [data-theme="dark"] .c-teal   { background: rgba(14, 165, 164, 0.18); color: #4FD1C5; }
-    [data-theme="dark"] .c-amber  { background: rgba(245, 158, 11, 0.18); color: #FBBF24; }
-    [data-theme="dark"] .c-rose   { background: rgba(244, 63, 94, 0.18);  color: #FB7185; }
-
-    /* 实时连接方式胶囊 + #9 延迟分级 */
-    .conn-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      max-width: 100%;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      background: var(--bg);
-      color: var(--text-muted);
-      transition: background 0.2s, color 0.2s;
-    }
-
-    .conn-pill .c-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-      flex-shrink: 0;
-    }
-
-    .conn-pill.lan    { background: #E7F9EF; color: #15803D; }
-    .conn-pill.direct { background: #EAF1FF; color: #2563EB; }
-    .conn-pill.relay  { background: #FFF4E5; color: #D97706; }
-    .conn-pill.offline { background: var(--bg); color: var(--text-muted); }
-    .conn-pill.checking .c-dot { animation: pulse 1.1s infinite; }
-
-    [data-theme="dark"] .conn-pill.lan    { background: rgba(34, 197, 94, 0.16); color: #4ADE80; }
-    [data-theme="dark"] .conn-pill.direct { background: rgba(91, 140, 255, 0.18); color: #7AA2FF; }
-    [data-theme="dark"] .conn-pill.relay  { background: rgba(245, 158, 11, 0.18); color: #FBBF24; }
-
-    .rtt-slow { color: #EA580C; }
-    [data-theme="dark"] .rtt-slow { color: #FB923C; }
-
-    .card-body {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 0;
-    }
-
-    .card-name {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .card-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      min-width: 0;
-    }
-
-    .foot-left {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-      flex: 1;
-    }
-
-    .ip-copy-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-      max-width: 100%;
-      border: none;
-      background: transparent;
-      color: var(--text-muted);
-      font-size: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      cursor: pointer;
-      padding: 2px 5px;
-      margin-left: -5px;
-      border-radius: 7px;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .ip-copy-btn span {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .ip-copy-btn:hover {
-      background: var(--blue-soft);
-      color: var(--blue);
-    }
-
-    .ip-copy-btn svg {
-      flex-shrink: 0;
-      opacity: 0.55;
-    }
-
-    .ip-copy-btn:hover svg { opacity: 1; }
-
-    /* #7 SSH 快捷复制小标签 */
-    .ssh-chip {
-      border: none;
-      background: var(--bg);
-      color: var(--text-muted);
-      font-size: 10px;
-      font-weight: 700;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      padding: 2px 6px;
-      border-radius: 6px;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .ssh-chip:hover {
-      background: var(--blue-soft);
-      color: var(--blue);
-    }
-
-    .jump-arrow {
-      font-size: 13px;
-      color: var(--blue);
-      opacity: 0;
-      transform: translate(-3px, 3px);
-      transition: opacity 0.18s ease, transform 0.18s ease;
-      flex-shrink: 0;
-    }
-
-    .folder-card:hover .jump-arrow {
-      opacity: 0.85;
-      transform: translate(0, 0);
-    }
-
-    /* 管理模式操作条 */
-    .edit-bar {
-      display: none;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-      padding-top: 8px;
-      border-top: 1px dashed var(--border);
-    }
-
-    .edit-group {
-      display: flex;
-      gap: 5px;
-    }
-
-    .mini-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      border: none;
-      background: var(--bg);
-      color: var(--text-muted);
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .mini-btn:hover,
-    .mini-btn.edit {
-      background: var(--blue-soft);
-      color: var(--blue);
-    }
-
-    .mini-btn.del {
-      background: rgba(239, 68, 68, 0.14);
-      color: #EF4444;
-      font-size: 15px;
-    }
-
-    body.edit-mode .edit-bar { display: flex; }
-    body.edit-mode .folder-card {
-      border: 1.5px dashed rgba(74, 123, 247, 0.45);
-      cursor: grab;
-    }
-
-    /* 空状态提示 */
-    .empty-state {
-      background: var(--surface);
-      border: 1px dashed var(--border);
-      border-radius: var(--radius-lg);
-      padding: 42px 20px;
-      text-align: center;
-      color: var(--text-muted);
-    }
-
-    .empty-state p {
-      font-size: 14px;
-      margin-top: 10px;
-    }
-
-    /* 底部胶囊 Toast */
-    .toast {
-      position: fixed;
-      bottom: calc(max(18px, env(safe-area-inset-bottom)) + 74px);
-      left: 50%;
-      transform: translateX(-50%) translateY(16px);
-      background: #1E293B;
-      color: #FFFFFF;
-      padding: 10px 16px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 500;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      z-index: 60;
-      max-width: calc(100% - 36px);
-      white-space: nowrap;
-    }
-
-    [data-theme="dark"] .toast { background: #334155; }
-    .toast.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-      pointer-events: auto;
-    }
-
-    .toast-undo {
-      border: none;
-      background: rgba(91, 140, 255, 0.25);
-      color: #93C5FD;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    /* 底部柔光遮罩 + 悬浮玻璃胶囊 Dock */
-    .dock-fade {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      height: calc(max(18px, env(safe-area-inset-bottom)) + 84px);
-      background: linear-gradient(to top, var(--bg) 28%, transparent 100%);
-      pointer-events: none;
-      z-index: 15;
-    }
-
-    .bottom-bar {
-      position: fixed;
-      bottom: max(18px, env(safe-area-inset-bottom));
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(255, 255, 255, 0.8);
-      border: 1px solid rgba(255, 255, 255, 0.78);
-      backdrop-filter: blur(22px) saturate(180%);
-      -webkit-backdrop-filter: blur(22px) saturate(180%);
-      border-radius: 999px;
-      padding: 6px;
-      gap: 6px;
-      box-shadow: 0 12px 32px rgba(27, 37, 75, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-      display: inline-flex;
-      align-items: center;
-      z-index: 20;
-    }
-
-    [data-theme="dark"] .bottom-bar {
-      background: rgba(22, 31, 51, 0.82);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-
-    .nav-btn {
-      height: 42px;
-      padding: 0 18px;
-      border: none;
-      border-radius: 999px;
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-      transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
-    }
-
-    .nav-btn:hover { color: var(--text); background: var(--bg); }
-    .nav-btn.active { background: var(--blue-soft); color: var(--blue); }
-    .nav-btn:active, .fab:active { transform: scale(0.96); }
-
-    .fab {
-      height: 42px;
-      padding: 0 20px;
-      border-radius: 999px;
-      border: none;
-      background: linear-gradient(135deg, #5F8EFF 0%, #3E6DF4 100%);
-      color: #FFFFFF;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 13.5px;
-      font-weight: 700;
-      white-space: nowrap;
-      box-shadow: 0 6px 16px rgba(62, 109, 244, 0.32);
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
-    }
-
-    .fab:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 9px 20px rgba(62, 109, 244, 0.4);
-    }
-
-    /* 弹窗 */
-    .modal-mask {
-      position: fixed;
-      inset: 0;
-      background: rgba(13, 19, 33, 0.45);
-      backdrop-filter: blur(4px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      z-index: 50;
-    }
-
-    .modal-mask.open { display: flex; }
-
-    .modal {
-      width: 100%;
-      max-width: 410px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-xl);
-      padding: 24px;
-      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.24);
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-
-    .modal h3 {
-      font-size: 18px;
-      color: var(--text);
-      margin-bottom: 16px;
-    }
-
-    .field { margin-bottom: 12px; }
-    .field label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-bottom: 5px;
-    }
-
-    .field input,
-    .field select,
-    .field textarea {
-      width: 100%;
-      padding: 10px 13px;
-      border-radius: 13px;
-      border: 1.5px solid var(--border);
-      background: var(--surface-soft);
-      color: var(--text);
-      font-size: 14px;
-      font-family: inherit;
-      outline: none;
-    }
-
-    .field textarea {
-      min-height: 92px;
-      resize: vertical;
-      font-size: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    }
-
-    .field input:focus,
-    .field select:focus,
-    .field textarea:focus {
-      border-color: var(--blue);
-      background: var(--surface);
-    }
-
-    .modal-actions {
-      display: flex;
-      gap: 10px;
-      margin-top: 16px;
-    }
-
-    .btn {
-      flex: 1;
-      padding: 11px 12px;
-      border-radius: 13px;
-      border: none;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .btn-ghost { background: var(--bg); color: var(--text-muted); }
-    .btn-primary {
-      background: linear-gradient(135deg, #5F8EFF 0%, #3E6DF4 100%);
-      color: #FFFFFF;
-      box-shadow: 0 8px 18px rgba(62, 109, 244, 0.28);
-    }
-
-    .btn-danger {
-      width: 100%;
-      margin-top: 16px;
-      padding: 10px;
-      border-radius: 12px;
-      border: 1px dashed rgba(239, 68, 68, 0.35);
-      background: rgba(239, 68, 68, 0.08);
-      color: #EF4444;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .sync-tip {
-      font-size: 12px;
-      color: var(--text-muted);
-      line-height: 1.55;
-      margin-bottom: 14px;
-    }
-
-    /* #8 链路诊断列表 */
-    .diag-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .diag-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 13px;
-      border-radius: 13px;
-      background: var(--surface-soft);
-      border: 1px solid var(--border);
-      font-size: 13px;
-    }
-
-    .diag-k { color: var(--text-muted); font-weight: 600; }
-    .diag-v {
-      color: var(--text);
-      font-weight: 700;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      text-align: right;
-    }
-
-    @media (max-width: 479px) {
-      .hero-card { padding: 16px 15px; gap: 11px; }
-      .hero-icon { width: 42px; height: 42px; border-radius: 13px; }
-      .hero-title { font-size: 15.5px; }
-      .hero-sub { font-size: 12px; }
-      .hero-act { width: 32px; height: 32px; border-radius: 10px; }
-      .conn-pill { padding: 3px 8px; font-size: 10.5px; }
-      .ip-copy-btn { font-size: 11.5px; }
-      .ssh-chip { padding: 2px 5px; font-size: 9.5px; }
-      .jump-arrow { display: none; }
-    }
-
-    @media (max-width: 359px) {
-      body { padding: calc(max(14px, env(safe-area-inset-top)) + 6px) 12px 108px; }
-      .grid { gap: 10px; }
-      .folder-card { padding: 13px 11px; }
-      .nav-btn { padding: 0 12px; font-size: 12px; }
-      .fab { padding: 0 14px; font-size: 12.5px; }
-    }
-
-    @media (min-width: 768px) {
-      body { padding: 36px 28px 120px; }
-      .app { max-width: 740px; }
-      .page-title { font-size: 26px; }
-      .hero-metrics { display: flex; }
-      .toolbar-row {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 20px;
-      }
-      .grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 16px;
-      }
-      .folder-card { padding: 18px 16px 16px; }
-      .card-icon { width: 44px; height: 44px; }
-    }
-
-    @media (min-width: 1024px) {
-      body { padding: 44px 36px 128px; }
-      .app { max-width: 940px; }
-      .topbar { margin-bottom: 24px; }
-      .page-title { font-size: 28px; }
-      .hero-wrap { margin-bottom: 34px; }
-      .hero-card { padding: 24px 28px; gap: 18px; }
-      .hero-icon { width: 54px; height: 54px; }
-      .hero-title { font-size: 19px; }
-      .hero-sub { font-size: 13.5px; }
-      .grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 18px;
-      }
-      .folder-card { padding: 20px 20px 18px; gap: 18px; }
-      .card-icon { width: 46px; height: 46px; }
-      .card-name { font-size: 16.5px; }
-      .bottom-bar { padding: 7px; gap: 8px; }
-      .nav-btn, .fab { height: 44px; padding: 0 22px; font-size: 14px; }
-    }
-  </style>
+  <link rel="stylesheet" href="app.css" />
 </head>
 <body>
-  <div class="ambient-glow"></div>
+  <div class="ambient-glow" aria-hidden="true"></div>
 
   <main class="app">
     <header class="topbar">
       <div>
-        <div class="greeting" id="todayText">Welcome back</div>
-        <h1 class="page-title">金叶 · 嘉森 控制台</h1>
+        <div class="greeting" id="todayText">欢迎回来</div>
+        <h1 class="page-title" id="portalTitle">Homelab Portal</h1>
       </div>
       <div class="top-actions">
-        <button class="top-btn" id="searchToggleBtn" title="搜索设备（快捷键 /）">
+        <button class="sync-pill" id="syncStatusBtn" title="配置同步状态" aria-label="配置同步状态">
+          <span class="sync-dot" id="syncDot"></span>
+          <span id="syncText">同步中</span>
+        </button>
+        <button class="top-btn" id="searchToggleBtn" title="搜索设备（快捷键 /）" aria-label="搜索设备">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
         </button>
-        <button class="top-btn" id="themeBtn" title="切换深色 / 浅色模式">
+        <button class="top-btn" id="themeBtn" title="切换深色 / 浅色模式" aria-label="切换主题">
           <svg id="themeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
           </svg>
         </button>
-        <button class="top-btn" id="settingsBtn" title="多端同步与设置">
+        <button class="top-btn" id="settingsBtn" title="同步、备份与安全设置" aria-label="设置">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -1110,10 +47,15 @@
       </div>
     </header>
 
-    <!-- 标志性层叠主卡（#1 宽屏双栏仪表盘 + #8 点击看链路诊断） -->
+    <!-- 浏览器离线提示条 -->
+    <div class="offline-banner" id="offlineBanner" role="status" hidden>
+      当前设备处于离线状态，状态数据已暂停刷新。
+    </div>
+
+    <!-- 标志性层叠主卡 -->
     <section class="hero-wrap" id="heroWrap">
       <div class="hero-card">
-        <div class="hero-left" id="heroDiagTrigger" title="点击查看详细链路诊断">
+        <div class="hero-left" id="heroDiagTrigger" role="button" tabindex="0" title="点击查看详细链路诊断与拓扑">
           <div class="hero-icon">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 2L2 7l10 5 10-5-10-5z"/>
@@ -1123,22 +65,22 @@
           </div>
           <div class="hero-info">
             <div class="hero-title">
-              <span id="heroTitleText">Tailscale 三网直连</span>
+              <span id="heroTitleText">Tailscale 网络控制台</span>
               <span class="status-dot checking" id="heroDot"></span>
             </div>
-            <div class="hero-sub" id="heroSubText">正在检测内网与 Tailscale 链路...</div>
+            <div class="hero-sub" id="heroSubText">正在获取服务端与 Tailscale 实时状态...</div>
           </div>
         </div>
 
         <div class="hero-metrics" id="heroMetrics"></div>
 
         <div class="hero-btns">
-          <button class="hero-act" id="heroDiagBtn" title="链路诊断详情">
+          <button class="hero-act" id="heroDiagBtn" title="链路诊断与拓扑" aria-label="链路诊断与拓扑">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
             </svg>
           </button>
-          <button class="hero-act" id="heroRefresh" title="重新检测（快捷键 R）">
+          <button class="hero-act" id="heroRefresh" title="重新检测（快捷键 R）" aria-label="重新检测">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
             </svg>
@@ -1147,35 +89,44 @@
       </div>
     </section>
 
-    <!-- #5 极速搜索栏 -->
+    <!-- 极速搜索栏 -->
     <div class="search-wrap" id="searchWrap">
       <div class="search-box">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
-        <input type="text" id="searchInput" placeholder="搜索设备名、IP 或地点，回车打开首项..." />
+        <input type="text" id="searchInput" placeholder="搜索设备名、IP、备注或地点，回车打开首项..." aria-label="搜索设备" />
         <span class="kbd-hint">ESC</span>
       </div>
     </div>
 
-    <!-- 动态地点筛选 + 提示 -->
+    <!-- 地点筛选 + 智能地址模式 -->
     <div class="toolbar-row">
       <div class="cat-row" id="filterPills"></div>
-      <div class="toolbar-hint" id="gridHint">点卡片进入 · 点 IP / SSH 复制</div>
+      <div class="toolbar-right">
+        <select class="addr-select" id="addrPrefSelect" title="优先使用的访问地址类型" aria-label="优先访问地址">
+          <option value="auto">地址：智能</option>
+          <option value="lan">地址：局域网</option>
+          <option value="tailscale">地址：Tailscale</option>
+          <option value="magicdns">地址：MagicDNS</option>
+          <option value="custom">地址：自定义</option>
+        </select>
+        <span class="toolbar-hint" id="gridHint">点卡片进入 · 点 IP 复制</span>
+      </div>
     </div>
 
     <div id="deviceGrid"></div>
   </main>
 
   <!-- 底部胶囊 Toast -->
-  <div class="toast" id="toast">
+  <div class="toast" id="toast" role="status" aria-live="polite">
     <span id="toastText"></span>
-    <button class="toast-undo" id="toastUndo" style="display:none;">撤销</button>
+    <button class="toast-undo" id="toastUndo" hidden>撤销</button>
   </div>
 
   <!-- 底部柔光遮罩 + 悬浮玻璃胶囊 Dock -->
-  <div class="dock-fade"></div>
-  <nav class="bottom-bar">
+  <div class="dock-fade" aria-hidden="true"></div>
+  <nav class="bottom-bar" aria-label="主导航">
     <button class="nav-btn active" id="navAll">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="7" height="7" rx="1.8"/>
@@ -1203,63 +154,101 @@
     </button>
   </nav>
 
-  <!-- 添加 / 修改设备弹窗（#6 支持自定义站点 + #7 支持 SSH 命令） -->
-  <div class="modal-mask" id="addModal">
+  <!-- 添加 / 修改设备弹窗 -->
+  <div class="modal-mask" id="addModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
       <h3 id="modalTitle">添加新设备后台</h3>
       <div class="field">
-        <label>设备名称</label>
-        <input type="text" id="inName" placeholder="例如：群晖 Photos" />
+        <label for="inName">设备名称 *</label>
+        <input type="text" id="inName" placeholder="例如：主存储 NAS" maxlength="80" />
       </div>
       <div class="field">
-        <label>访问地址</label>
-        <input type="url" id="inUrl" placeholder="http://192.168.2.99:5000" />
+        <label for="inUrl">主访问地址（仅支持 http / https）*</label>
+        <input type="url" id="inUrl" placeholder="http://192.168.10.10:5000" maxlength="512" />
       </div>
-      <div class="field">
-        <label>显示 IP / 端口（点击一键复制）</label>
-        <input type="text" id="inDesc" placeholder="192.168.2.99:5000" />
+      <div class="field-row">
+        <div class="field">
+          <label for="inDesc">显示 IP / 端口</label>
+          <input type="text" id="inDesc" placeholder="192.168.10.10:5000" maxlength="120" />
+        </div>
+        <div class="field">
+          <label for="inSite">所属地点</label>
+          <input type="text" id="inSite" list="siteOptions" placeholder="站点 A / 站点 B" maxlength="40" />
+          <datalist id="siteOptions"></datalist>
+        </div>
       </div>
-      <div class="field">
-        <label>SSH 快捷命令（可选，留空不显示）</label>
-        <input type="text" id="inSsh" placeholder="例如：ssh root@192.168.10.1" />
+
+      <details class="extra-fields">
+        <summary>多地址与扩展选项（Tailscale / MagicDNS / SSH / 备注）</summary>
+        <div class="field">
+          <label for="inUrlTs">Tailscale 地址（可选）</label>
+          <input type="url" id="inUrlTs" placeholder="http://100.x.x.x:5000" maxlength="512" />
+        </div>
+        <div class="field">
+          <label for="inUrlDns">MagicDNS 地址（可选）</label>
+          <input type="url" id="inUrlDns" placeholder="https://nas.tailnet.ts.net" maxlength="512" />
+        </div>
+        <div class="field">
+          <label for="inUrlCustom">自定义域名 / 备用地址（可选）</label>
+          <input type="url" id="inUrlCustom" placeholder="https://nas.example.com" maxlength="512" />
+        </div>
+        <div class="field">
+          <label for="inSsh">SSH 快捷命令（可选）</label>
+          <input type="text" id="inSsh" placeholder="ssh root@192.168.10.1" maxlength="160" />
+        </div>
+        <div class="field">
+          <label for="inNote">设备备注（可选）</label>
+          <input type="text" id="inNote" placeholder="例如：承担 A 地子网路由" maxlength="200" />
+        </div>
+      </details>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="inColor">图标颜色</label>
+          <select id="inColor">
+            <option value="c-blue">亮蓝色</option>
+            <option value="c-violet">紫罗兰</option>
+            <option value="c-teal">青绿色</option>
+            <option value="c-amber">暖琥珀</option>
+            <option value="c-rose">珊瑚红</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="inIcon">图标类型</label>
+          <select id="inIcon">
+            <option value="nas">NAS 存储</option>
+            <option value="router">路由器</option>
+            <option value="server">服务器 / 盒子</option>
+            <option value="wifi">无线 / OpenWrt</option>
+            <option value="app">通用应用</option>
+          </select>
+        </div>
       </div>
-      <div class="field">
-        <label>所属地点（可选已有或直接输入新地点）</label>
-        <input type="text" id="inSite" list="siteOptions" placeholder="金叶 / 嘉森 / 公司..." />
-        <datalist id="siteOptions"></datalist>
-      </div>
-      <div class="field">
-        <label>图标颜色</label>
-        <select id="inColor">
-          <option value="c-blue">亮蓝色</option>
-          <option value="c-violet">紫罗兰</option>
-          <option value="c-teal">青绿色</option>
-          <option value="c-amber">暖琥珀</option>
-          <option value="c-rose">珊瑚红</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>图标类型</label>
-        <select id="inIcon">
-          <option value="nas">NAS 存储</option>
-          <option value="router">路由器</option>
-          <option value="server">服务器 / 盒子</option>
-          <option value="wifi">无线 / OpenWrt</option>
-          <option value="app">通用应用</option>
-        </select>
-      </div>
+
+      <label class="check-row">
+        <input type="checkbox" id="inPinned" />
+        <span>置顶为常用设备</span>
+      </label>
+
       <div class="modal-actions">
         <button class="btn btn-ghost" id="cancelAdd">取消</button>
-        <button class="btn btn-primary" id="saveAdd">保存添加</button>
+        <button class="btn btn-primary" id="saveAdd">保存</button>
       </div>
     </div>
   </div>
 
-  <!-- #8 链路诊断详情弹窗 -->
-  <div class="modal-mask" id="diagModal">
-    <div class="modal">
-      <h3>网络链路实时诊断</h3>
-      <div class="diag-list" id="diagContent"></div>
+  <!-- 链路诊断 + 网络拓扑 + 事件记录弹窗 -->
+  <div class="modal-mask" id="diagModal" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+    <div class="modal modal-wide">
+      <h3 id="diagTitle">网络诊断与拓扑</h3>
+      <div class="seg-tabs" id="diagTabs">
+        <button class="seg-tab active" data-tab="info">链路诊断</button>
+        <button class="seg-tab" data-tab="topo">网络拓扑</button>
+        <button class="seg-tab" data-tab="events">状态记录</button>
+      </div>
+      <div id="diagPanelInfo" class="diag-list"></div>
+      <div id="diagPanelTopo" class="topo-wrap" hidden></div>
+      <div id="diagPanelEvents" class="diag-list" hidden></div>
       <div class="modal-actions">
         <button class="btn btn-ghost" id="closeDiagBtn">关闭</button>
         <button class="btn btn-primary" id="recheckDiagBtn">立即重测</button>
@@ -1267,738 +256,37 @@
     </div>
   </div>
 
-  <!-- 多端同步与设置弹窗 -->
-  <div class="modal-mask" id="syncModal">
+  <!-- 同步、备份与安全设置弹窗 -->
+  <div class="modal-mask" id="syncModal" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
     <div class="modal">
-      <h3>多端配置同步</h3>
-      <p class="sync-tip">已开启飞牛服务端自动同步：在电脑或手机修改设备后会自动保存，其他设备刷新即可同步。此处也可手动备份或导入 JSON。</p>
+      <h3 id="syncTitle">配置同步与备份</h3>
+      <p class="sync-tip">服务端为权威数据源，修改自动递增版本号并保留最近 10 份历史快照。</p>
+
+      <div class="field" id="tokenFieldWrap" hidden>
+        <label for="adminTokenInput">管理员口令（修改配置时使用，仅存当前浏览器）</label>
+        <input type="password" id="adminTokenInput" placeholder="输入服务端配置的 admin_token" />
+      </div>
+
       <div class="field">
-        <label>配置数据（JSON）</label>
-        <textarea id="syncText" placeholder="在此粘贴从其他设备复制的配置 JSON..."></textarea>
+        <label for="syncText">配置数据（JSON 导出 / 导入）</label>
+        <textarea id="syncText" placeholder="在此粘贴设备配置 JSON..."></textarea>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-ghost" id="copyConfigBtn">复制当前配置</button>
+        <button class="btn btn-ghost" id="copyConfigBtn">复制配置</button>
         <button class="btn btn-primary" id="importConfigBtn">导入覆盖</button>
       </div>
-      <button class="btn-danger" id="resetDefaultBtn">恢复默认 5 台设备列表</button>
-      <div class="modal-actions" style="margin-top:10px;">
+
+      <div class="backup-section">
+        <div class="backup-head">最近自动备份（服务端）</div>
+        <div class="backup-list" id="backupList"></div>
+      </div>
+
+      <div class="modal-actions" style="margin-top:14px;">
         <button class="btn btn-ghost" id="closeSyncBtn">关闭</button>
       </div>
     </div>
   </div>
 
-  <script>
-    const STORAGE_KEY = "homelab_portal_v2";
-    const THEME_KEY = "homelab_portal_theme";
-
-    const DEFAULT_DEVICES = [
-      { id: "synology", name: "群晖 DS220+", desc: "192.168.2.99:5000",   url: "http://192.168.2.99:5000",   ssh: "ssh 192.168.2.99",   site: "金叶", icon: "nas",    color: "c-blue" },
-      { id: "zte",      name: "中兴 AX3000", desc: "192.168.2.1",         url: "http://192.168.2.1",         ssh: "",                   site: "金叶", icon: "router", color: "c-violet" },
-      { id: "oect",     name: "飞牛 OECT",   desc: "192.168.31.188:5666", url: "http://192.168.31.188:5666", ssh: "ssh 192.168.31.188", site: "嘉森", icon: "server", color: "c-teal" },
-      { id: "xiaomi",   name: "小米 BE6500", desc: "192.168.31.1",        url: "http://192.168.31.1",        ssh: "",                   site: "嘉森", icon: "router", color: "c-amber" },
-      { id: "openwrt",  name: "OpenWrt",     desc: "192.168.10.1",        url: "http://192.168.10.1",        ssh: "ssh root@192.168.10.1", site: "嘉森", icon: "wifi", color: "c-rose" }
-    ];
-
-    const ICONS = {
-      nas: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="8" y1="8" x2="8" y2="16"/><line x1="12" y1="8" x2="12" y2="16"/><circle cx="16.5" cy="10" r="1" fill="currentColor"/><circle cx="16.5" cy="14" r="1" fill="currentColor"/></svg>`,
-      router: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2.5"/><path d="M7 13V8"/><path d="M17 13V6"/><circle cx="7" cy="16.5" r="0.8" fill="currentColor"/><circle cx="11" cy="16.5" r="0.8" fill="currentColor"/><line x1="15" y1="16.5" x2="17.5" y2="16.5"/></svg>`,
-      server: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="2"/><rect x="3" y="13.5" width="18" height="6.5" rx="2"/><circle cx="7" cy="7.25" r="0.8" fill="currentColor"/><circle cx="7" cy="16.75" r="0.8" fill="currentColor"/><line x1="11" y1="7.25" x2="17" y2="7.25"/><line x1="11" y1="16.75" x2="17" y2="16.75"/></svg>`,
-      wifi: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><path d="M2 8.82a15.5 15.5 0 0 1 20 0"/></svg>`,
-      app: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>`
-    };
-
-    const COPY_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
-
-    let currentSite = "all";
-    let searchQuery = "";
-    let editingId = null;
-    let dragId = null;
-    let lastDeleted = null;
-    let toastTimer = null;
-    let lastCheckTime = 0;
-    let lastCheckClock = "--:--";
-    const statusMap = {};
-    let apiStatus = null;
-    let detectedLocation = "unknown";
-    let devices = loadDevices();
-
-    function loadDevices() {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) return JSON.parse(saved);
-      } catch (e) {}
-      return [...DEFAULT_DEVICES];
-    }
-
-    function saveDevices(syncToServer = true) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(devices));
-      if (syncToServer) {
-        fetch("/api/devices", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ devices })
-        }).catch(() => {});
-      }
-    }
-
-    async function syncDevicesFromServer() {
-      try {
-        const res = await fetch("/api/devices", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.devices) && data.devices.length > 0) {
-          devices = data.devices;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(devices));
-          render();
-          checkAllStatus(false);
-        } else if (data.devices === null && localStorage.getItem(STORAGE_KEY)) {
-          // 首次上线：把当前浏览器的自定义配置自动同步到飞牛服务器
-          saveDevices(true);
-        }
-      } catch (e) {}
-    }
-
-    /* 深色模式 */
-    function applyTheme(theme) {
-      document.documentElement.setAttribute("data-theme", theme);
-      document.getElementById("themeColorMeta").setAttribute("content", theme === "dark" ? "#0D1321" : "#F5F7FB");
-      document.getElementById("themeIcon").innerHTML = theme === "dark"
-        ? `<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>`
-        : `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`;
-    }
-
-    function initTheme() {
-      const saved = localStorage.getItem(THEME_KEY);
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      applyTheme(saved || (prefersDark ? "dark" : "light"));
-    }
-
-    document.getElementById("themeBtn").addEventListener("click", () => {
-      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      localStorage.setItem(THEME_KEY, next);
-      applyTheme(next);
-      showToast(next === "dark" ? "已切换深色模式" : "已切换浅色模式");
-    });
-
-    /* Toast */
-    function showToast(msg, undoCallback = null) {
-      const toast = document.getElementById("toast");
-      const undoBtn = document.getElementById("toastUndo");
-      document.getElementById("toastText").textContent = msg;
-      if (undoCallback) {
-        undoBtn.style.display = "inline-block";
-        undoBtn.onclick = () => { undoCallback(); toast.classList.remove("show"); };
-      } else {
-        undoBtn.style.display = "none";
-      }
-      toast.classList.add("show");
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove("show"), undoCallback ? 4200 : 2200);
-    }
-
-    function copyText(text) {
-      if (navigator.clipboard && window.isSecureContext) {
-        return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-      }
-      return fallbackCopy(text);
-    }
-
-    function fallbackCopy(text) {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand("copy"); } catch (e) {}
-      document.body.removeChild(ta);
-    }
-
-    /* 连通性与 Tailscale 链路检测 */
-    async function fetchApiStatus() {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1800);
-      try {
-        const res = await fetch("/api/status", { cache: "no-store", signal: ctrl.signal });
-        if (!res.ok) return null;
-        return await res.json();
-      } catch (e) {
-        return null;
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    async function probeDevice(dev) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 2200);
-      const t0 = performance.now();
-      try {
-        await fetch(dev.url, { mode: "no-cors", cache: "no-store", signal: ctrl.signal });
-        const rtt = Math.max(1, Math.round(performance.now() - t0));
-        statusMap[dev.id] = { state: "online", rtt };
-      } catch (e) {
-        statusMap[dev.id] = { state: "offline", rtt: null };
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    function resolveUserLocation() {
-      const apiLoc = apiStatus && apiStatus.location ? apiStatus.location : "unknown";
-      if (apiLoc === "嘉森" || apiLoc === "金叶") return apiLoc;
-      const minRtt = (site) => {
-        const rtts = devices
-          .filter(d => d.site === site && statusMap[d.id] && statusMap[d.id].state === "online")
-          .map(d => statusMap[d.id].rtt);
-        return rtts.length ? Math.min(...rtts) : Infinity;
-      };
-      const rttA = minRtt("金叶");
-      const rttB = minRtt("嘉森");
-      if (rttA < 16 && rttB >= 20) return "金叶";
-      if (rttB < 16 && rttA >= 20) return "嘉森";
-      return apiLoc === "remote" ? "remote" : "unknown";
-    }
-
-    function formatRttHtml(rtt) {
-      if (rtt == null) return "";
-      const slowCls = rtt > 120 ? "rtt-slow" : "";
-      return ` · <span class="${slowCls}">${rtt}ms</span>`;
-    }
-
-    function getDeviceBadge(dev) {
-      const info = statusMap[dev.id];
-      if (!info || info.state === "checking") {
-        return { cls: "checking", html: "检测中..." };
-      }
-      if (info.state !== "online") {
-        return { cls: "offline", html: "离线" };
-      }
-      const rttHtml = formatRttHtml(info.rtt);
-
-      if (detectedLocation === dev.site) {
-        return { cls: "lan", html: `局域网${rttHtml}` };
-      }
-
-      const links = apiStatus && apiStatus.links ? apiStatus.links : null;
-      let link = null;
-      if (detectedLocation === "remote") {
-        link = dev.site === "嘉森" ? (links && links.clientToB) : (links && links["金叶"]);
-      } else if (detectedLocation === "嘉森" || detectedLocation === "金叶") {
-        link = links && links["金叶"];
-      }
-
-      if (link && link.mode === "relay") {
-        const region = link.relay ? `(${link.relay})` : "";
-        return { cls: "relay", html: `TS 中继${region}${rttHtml}` };
-      }
-      if (link && link.mode === "direct") {
-        return { cls: "direct", html: `TS 直连${rttHtml}` };
-      }
-
-      if (info.rtt < 15) return { cls: "lan", html: `局域网${rttHtml}` };
-      if (info.rtt > 120) return { cls: "relay", html: `TS 中继${rttHtml}` };
-      return { cls: "direct", html: `TS 直连${rttHtml}` };
-    }
-
-    function renderHeroMetrics() {
-      const metricsEl = document.getElementById("heroMetrics");
-      const sites = [...new Set(devices.map(d => d.site))].slice(0, 2);
-      metricsEl.innerHTML = sites.map(site => {
-        const list = devices.filter(d => d.site === site);
-        const on = list.filter(d => statusMap[d.id] && statusMap[d.id].state === "online").length;
-        return `<div class="metric-pill"><div class="metric-val">${on}/${list.length}</div><div class="metric-lbl">${site}</div></div>`;
-      }).join("") + `<div class="metric-pill"><div class="metric-val">${lastCheckClock}</div><div class="metric-lbl">检测时间</div></div>`;
-    }
-
-    async function checkAllStatus(manual = false) {
-      const heroWrap = document.getElementById("heroWrap");
-      const heroDot = document.getElementById("heroDot");
-      const heroTitle = document.getElementById("heroTitleText");
-      const heroSub = document.getElementById("heroSubText");
-      const refreshEl = document.getElementById("heroRefresh");
-
-      lastCheckTime = Date.now();
-      refreshEl.classList.add("spinning");
-      heroWrap.classList.remove("offline");
-      heroDot.className = "status-dot checking";
-      heroSub.textContent = "正在检测内网与 Tailscale 链路状态...";
-      devices.forEach(d => { statusMap[d.id] = { state: "checking", rtt: null }; });
-      updateStatusBadges();
-
-      const [apiRes] = await Promise.all([
-        fetchApiStatus(),
-        ...devices.map(probeDevice)
-      ]);
-      apiStatus = apiRes;
-      detectedLocation = resolveUserLocation();
-
-      const now = new Date();
-      lastCheckClock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-
-      refreshEl.classList.remove("spinning");
-      updateStatusBadges();
-      renderHeroMetrics();
-
-      const onlineCount = devices.filter(d => statusMap[d.id] && statusMap[d.id].state === "online").length;
-      if (onlineCount > 0) {
-        heroWrap.classList.remove("offline");
-        heroDot.className = "status-dot";
-
-        const tsLink = apiStatus && apiStatus.links && apiStatus.links["金叶"];
-        const tunnelText = tsLink && tsLink.mode === "relay"
-          ? `TS 中继(${tsLink.relay || "DERP"})`
-          : "TS 直连";
-
-        if (detectedLocation === "嘉森") {
-          heroTitle.textContent = "嘉森局域网";
-          heroSub.textContent = `金叶通道 ${tunnelText} · ${onlineCount}/${devices.length} 台在线`;
-        } else if (detectedLocation === "金叶") {
-          heroTitle.textContent = "金叶局域网";
-          heroSub.textContent = `嘉森通道 ${tunnelText} · ${onlineCount}/${devices.length} 台在线`;
-        } else if (detectedLocation === "remote") {
-          const cLink = apiStatus && apiStatus.links && apiStatus.links.clientToB;
-          const myTunnel = cLink && cLink.mode === "relay" ? `TS 中继(${cLink.relay || "DERP"})` : "TS 直连";
-          heroTitle.textContent = "外部网络 · Tailscale";
-          heroSub.textContent = `${myTunnel} 接入 · ${onlineCount}/${devices.length} 台在线`;
-        } else {
-          heroTitle.textContent = "Tailscale 三网直连";
-          heroSub.textContent = `${onlineCount} / ${devices.length} 台设备在线 · 点击查看诊断`;
-        }
-        if (manual) showToast(`检测完成：${onlineCount} 台设备在线`);
-      } else {
-        heroWrap.classList.add("offline");
-        heroDot.className = "status-dot offline";
-        heroTitle.textContent = "未检测到内网连通";
-        heroSub.textContent = "请确认已开启 Tailscale · 点右侧重试";
-        if (manual) showToast("未检测到内网连通，请检查 Tailscale");
-      }
-    }
-
-    function updateStatusBadges() {
-      devices.forEach(d => {
-        const badge = getDeviceBadge(d);
-        const pill = document.querySelector(`.conn-pill[data-id="${d.id}"]`);
-        if (pill) {
-          pill.className = "conn-pill " + badge.cls;
-          pill.innerHTML = `<span class="c-dot"></span><span>${badge.html}</span>`;
-        }
-      });
-    }
-
-    /* #8 链路诊断浮层 */
-    function openDiagModal() {
-      const list = document.getElementById("diagContent");
-      const locMap = { "嘉森": "嘉森局域网（B 地）", "金叶": "金叶局域网（A 地）", "remote": "外部网络（Tailscale）", "unknown": "未知 / 本地预览" };
-      const fmtLink = (l) => {
-        if (!l || l.mode === "unknown") return "未检测到";
-        if (!l.online) return "离线";
-        return l.mode === "relay" ? `中继 DERP (${l.relay || "-"})` : "P2P 直连 (direct)";
-      };
-      const rows = [
-        ["访问来源 IP", apiStatus ? apiStatus.clientIp : "本地静态预览"],
-        ["识别当前位置", locMap[detectedLocation] || detectedLocation],
-        ["Tailscale 接口", apiStatus && apiStatus.tsAvailable ? "已连接 (sock)" : "未接入后端"],
-        ["飞牛 ↔ 金叶群晖", fmtLink(apiStatus && apiStatus.links && apiStatus.links["金叶"])],
-        ["飞牛 ↔ OpenWrt", fmtLink(apiStatus && apiStatus.links && apiStatus.links.openwrt)],
-        ["最近检测时间", lastCheckClock]
-      ];
-      if (apiStatus && apiStatus.links && apiStatus.links.clientToB) {
-        rows.splice(3, 0, ["本机 ↔ 飞牛网关", fmtLink(apiStatus.links.clientToB)]);
-      }
-      list.innerHTML = rows.map(([k, v]) => `<div class="diag-row"><span class="diag-k">${k}</span><span class="diag-v">${v}</span></div>`).join("");
-      document.getElementById("diagModal").classList.add("open");
-    }
-
-    function updateDate() {
-      const now = new Date();
-      const week = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()];
-      document.getElementById("todayText").textContent =
-        `${now.getMonth() + 1}月${now.getDate()}日 ${week} · 欢迎回来`;
-    }
-
-    /* #6 动态地点胶囊 & datalist */
-    function renderFilterPills() {
-      const sites = [...new Set(devices.map(d => d.site))];
-      if (currentSite !== "all" && !sites.includes(currentSite)) currentSite = "all";
-      const pillsEl = document.getElementById("filterPills");
-      pillsEl.innerHTML = [
-        `<button class="cat-chip ${currentSite === "all" ? "active" : ""}" data-site="all"><span class="chip-dot"></span>全部</button>`,
-        ...sites.map(s => `<button class="cat-chip ${currentSite === s ? "active" : ""}" data-site="${s}"><span class="chip-dot"></span>${s}</button>`)
-      ].join("");
-
-      document.getElementById("siteOptions").innerHTML = sites.map(s => `<option value="${s}">`).join("");
-    }
-
-    function moveDevice(id, dir) {
-      const idx = devices.findIndex(d => d.id === id);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= devices.length) return;
-      [devices[idx], devices[target]] = [devices[target], devices[idx]];
-      saveDevices();
-      render();
-    }
-
-    function getFilteredDevices() {
-      const q = searchQuery.trim().toLowerCase();
-      return devices.filter(d => {
-        if (currentSite !== "all" && d.site !== currentSite) return false;
-        if (!q) return true;
-        return (
-          d.name.toLowerCase().includes(q) ||
-          (d.desc || "").toLowerCase().includes(q) ||
-          d.url.toLowerCase().includes(q) ||
-          d.site.toLowerCase().includes(q)
-        );
-      });
-    }
-
-    function buildCardHtml(d, idx) {
-      const displayIp = d.desc || d.url.replace(/^https?:\/\//, "");
-      const badge = getDeviceBadge(d);
-      const sshBtn = d.ssh
-        ? `<button class="ssh-chip" data-ssh="${d.ssh}" title="复制 ${d.ssh}">SSH</button>`
-        : "";
-      return `
-      <a class="folder-card" style="--i:${idx}" data-id="${d.id}" href="${d.url}" target="_blank" rel="noopener" draggable="true">
-        <div class="card-top">
-          <div class="card-icon ${d.color || 'c-blue'}">${ICONS[d.icon] || ICONS.app}</div>
-          <div class="conn-pill ${badge.cls}" data-id="${d.id}">
-            <span class="c-dot"></span><span>${badge.html}</span>
-          </div>
-        </div>
-        <div class="card-body">
-          <div class="card-name">${d.name}</div>
-          <div class="card-foot">
-            <div class="foot-left">
-              <button class="ip-copy-btn" data-copy="${displayIp}" title="点击复制地址">
-                <span>${displayIp}</span>
-                ${COPY_SVG}
-              </button>
-              ${sshBtn}
-            </div>
-            <span class="jump-arrow">↗</span>
-          </div>
-        </div>
-        <div class="edit-bar">
-          <div class="edit-group">
-            <button class="mini-btn move-prev" data-id="${d.id}" title="前移">←</button>
-            <button class="mini-btn move-next" data-id="${d.id}" title="后移">→</button>
-          </div>
-          <div class="edit-group">
-            <button class="mini-btn edit" data-id="${d.id}" title="修改">✎</button>
-            <button class="mini-btn del" data-id="${d.id}" title="删除">×</button>
-          </div>
-        </div>
-      </a>`;
-    }
-
-    function render() {
-      renderFilterPills();
-      const gridEl = document.getElementById("deviceGrid");
-      const filtered = getFilteredDevices();
-
-      if (filtered.length === 0) {
-        gridEl.innerHTML = `<div class="empty-state"><div style="font-size:28px;">🔍</div><p>没有找到匹配的设备，按 ESC 清空搜索或点下方「+ 添加」</p></div>`;
-        return;
-      }
-
-      if (currentSite === "all" && !searchQuery.trim()) {
-        const siteOrder = [...new Set(filtered.map(d => d.site))];
-        const subnetHints = { "金叶": "192.168.2.x", "嘉森": "192.168.31.x / .10.x" };
-        let idx = 0;
-        gridEl.innerHTML = siteOrder.map(site => {
-          const list = filtered.filter(d => d.site === site);
-          const hint = subnetHints[site] ? ` · ${subnetHints[site]}` : "";
-          return `
-          <section class="site-section">
-            <div class="site-head">
-              <span class="site-head-name">${site}</span>
-              <span class="site-head-meta">${list.length} 台${hint}</span>
-            </div>
-            <div class="grid">${list.map(d => buildCardHtml(d, idx++)).join("")}</div>
-          </section>`;
-        }).join("");
-      } else {
-        gridEl.innerHTML = `<section class="site-section"><div class="grid">${filtered.map((d, i) => buildCardHtml(d, i)).join("")}</div></section>`;
-      }
-
-      bindCardEvents(gridEl);
-    }
-
-    function bindCardEvents(gridEl) {
-      gridEl.querySelectorAll(".folder-card").forEach(card => {
-        card.addEventListener("click", (e) => {
-          if (!document.body.classList.contains("edit-mode")) return;
-          e.preventDefault();
-          const dev = devices.find(d => d.id === card.dataset.id);
-          if (dev) openModal(dev);
-        });
-
-        card.addEventListener("dragstart", (e) => {
-          if (!document.body.classList.contains("edit-mode")) { e.preventDefault(); return; }
-          dragId = card.dataset.id;
-          card.classList.add("dragging");
-        });
-        card.addEventListener("dragend", () => card.classList.remove("dragging"));
-        card.addEventListener("dragover", (e) => {
-          if (document.body.classList.contains("edit-mode")) e.preventDefault();
-        });
-        card.addEventListener("drop", (e) => {
-          if (!document.body.classList.contains("edit-mode") || !dragId) return;
-          e.preventDefault();
-          const targetId = card.dataset.id;
-          if (dragId === targetId) return;
-          const fromIdx = devices.findIndex(d => d.id === dragId);
-          const toIdx = devices.findIndex(d => d.id === targetId);
-          if (fromIdx > -1 && toIdx > -1) {
-            const [moved] = devices.splice(fromIdx, 1);
-            devices.splice(toIdx, 0, moved);
-            saveDevices();
-            render();
-          }
-          dragId = null;
-        });
-      });
-
-      gridEl.querySelectorAll(".ip-copy-btn").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-          e.preventDefault(); e.stopPropagation();
-          if (document.body.classList.contains("edit-mode")) return;
-          copyText(btn.dataset.copy);
-          showToast(`已复制 ${btn.dataset.copy}`);
-        });
-      });
-
-      gridEl.querySelectorAll(".ssh-chip").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-          e.preventDefault(); e.stopPropagation();
-          if (document.body.classList.contains("edit-mode")) return;
-          copyText(btn.dataset.ssh);
-          showToast(`已复制 ${btn.dataset.ssh}`);
-        });
-      });
-
-      gridEl.querySelectorAll(".move-prev").forEach(btn => {
-        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(btn.dataset.id, -1); });
-      });
-      gridEl.querySelectorAll(".move-next").forEach(btn => {
-        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(btn.dataset.id, 1); });
-      });
-      gridEl.querySelectorAll(".mini-btn.edit").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-          e.preventDefault(); e.stopPropagation();
-          const dev = devices.find(d => d.id === btn.dataset.id);
-          if (dev) openModal(dev);
-        });
-      });
-      gridEl.querySelectorAll(".mini-btn.del").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-          e.preventDefault(); e.stopPropagation();
-          const idx = devices.findIndex(d => d.id === btn.dataset.id);
-          if (idx < 0) return;
-          const [removed] = devices.splice(idx, 1);
-          lastDeleted = { item: removed, index: idx };
-          saveDevices();
-          render();
-          renderHeroMetrics();
-          showToast(`已删除「${removed.name}」`, () => {
-            if (!lastDeleted) return;
-            devices.splice(lastDeleted.index, 0, lastDeleted.item);
-            saveDevices();
-            render();
-            renderHeroMetrics();
-            lastDeleted = null;
-          });
-        });
-      });
-    }
-
-    function openModal(dev = null) {
-      editingId = dev ? dev.id : null;
-      document.getElementById("modalTitle").textContent = dev ? "修改设备后台" : "添加新设备后台";
-      document.getElementById("saveAdd").textContent = dev ? "保存修改" : "保存添加";
-      document.getElementById("inName").value = dev ? dev.name : "";
-      document.getElementById("inUrl").value = dev ? dev.url : "";
-      document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
-      document.getElementById("inSsh").value = dev ? (dev.ssh || "") : "";
-      document.getElementById("inSite").value = dev ? dev.site : "金叶";
-      document.getElementById("inColor").value = dev ? (dev.color || "c-blue") : "c-blue";
-      document.getElementById("inIcon").value = dev ? (dev.icon || "nas") : "nas";
-      addModal.classList.add("open");
-    }
-
-    /* 搜索交互 & 快捷键 */
-    const searchWrap = document.getElementById("searchWrap");
-    const searchInput = document.getElementById("searchInput");
-    const searchToggleBtn = document.getElementById("searchToggleBtn");
-
-    function toggleSearch(forceState = null) {
-      const open = forceState !== null ? forceState : !searchWrap.classList.contains("open");
-      searchWrap.classList.toggle("open", open);
-      searchToggleBtn.classList.toggle("active", open);
-      if (open) {
-        searchInput.focus();
-      } else {
-        searchInput.value = "";
-        searchQuery = "";
-        render();
-      }
-    }
-
-    searchToggleBtn.addEventListener("click", () => toggleSearch());
-    searchInput.addEventListener("input", () => {
-      searchQuery = searchInput.value;
-      render();
-    });
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        const list = getFilteredDevices();
-        if (list.length > 0) window.open(list[0].url, "_blank", "noopener");
-      } else if (e.key === "Escape") {
-        toggleSearch(false);
-      }
-    });
-
-    document.addEventListener("keydown", (e) => {
-      const tag = (e.target.tagName || "").toLowerCase();
-      const inInput = tag === "input" || tag === "textarea" || tag === "select";
-      if (e.key === "Escape") {
-        document.querySelectorAll(".modal-mask.open").forEach(m => m.classList.remove("open"));
-        if (searchWrap.classList.contains("open")) toggleSearch(false);
-        return;
-      }
-      if (inInput) return;
-      if (e.key === "/") {
-        e.preventDefault();
-        toggleSearch(true);
-      } else if (e.key === "r" || e.key === "R") {
-        checkAllStatus(true);
-      }
-    });
-
-    /* #4 切回页面自动静默刷新状态 */
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && Date.now() - lastCheckTime > 8000) {
-        checkAllStatus(false);
-      }
-    });
-
-    /* 按钮事件 */
-    document.getElementById("heroRefresh").addEventListener("click", (e) => { e.stopPropagation(); checkAllStatus(true); });
-    document.getElementById("heroDiagBtn").addEventListener("click", (e) => { e.stopPropagation(); openDiagModal(); });
-    document.getElementById("heroDiagTrigger").addEventListener("click", openDiagModal);
-    document.getElementById("closeDiagBtn").addEventListener("click", () => document.getElementById("diagModal").classList.remove("open"));
-    document.getElementById("recheckDiagBtn").addEventListener("click", async () => {
-      await checkAllStatus(true);
-      openDiagModal();
-    });
-    document.getElementById("diagModal").addEventListener("click", (e) => { if (e.target.id === "diagModal") e.target.classList.remove("open"); });
-
-    document.getElementById("filterPills").addEventListener("click", (e) => {
-      const chip = e.target.closest(".cat-chip");
-      if (!chip) return;
-      currentSite = chip.dataset.site;
-      render();
-    });
-
-    document.getElementById("navAll").addEventListener("click", () => {
-      document.body.classList.remove("edit-mode");
-      document.getElementById("navAll").classList.add("active");
-      document.getElementById("toggleEditBtn").classList.remove("active");
-      document.getElementById("editLabel").textContent = "管理";
-      document.getElementById("gridHint").textContent = "点卡片进入 · 点 IP / SSH 复制";
-      currentSite = "all";
-      render();
-    });
-
-    document.getElementById("toggleEditBtn").addEventListener("click", () => {
-      const editing = document.body.classList.toggle("edit-mode");
-      document.getElementById("toggleEditBtn").classList.toggle("active", editing);
-      document.getElementById("navAll").classList.toggle("active", !editing);
-      document.getElementById("editLabel").textContent = editing ? "完成" : "管理";
-      document.getElementById("gridHint").textContent = editing ? "可拖动排序 · 点卡片修改" : "点卡片进入 · 点 IP / SSH 复制";
-    });
-
-    const addModal = document.getElementById("addModal");
-    document.getElementById("openAddBtn").addEventListener("click", () => openModal(null));
-    document.getElementById("cancelAdd").addEventListener("click", () => addModal.classList.remove("open"));
-    addModal.addEventListener("click", (e) => { if (e.target === addModal) addModal.classList.remove("open"); });
-
-    document.getElementById("saveAdd").addEventListener("click", () => {
-      const name = document.getElementById("inName").value.trim();
-      const url = document.getElementById("inUrl").value.trim();
-      const desc = document.getElementById("inDesc").value.trim();
-      const ssh = document.getElementById("inSsh").value.trim();
-      const site = document.getElementById("inSite").value.trim() || "其他";
-      const color = document.getElementById("inColor").value;
-      const icon = document.getElementById("inIcon").value;
-      if (!name || !url) {
-        showToast("请填写设备名称和访问地址");
-        return;
-      }
-      if (editingId) {
-        devices = devices.map(d => d.id === editingId ? { ...d, name, desc, ssh, url, site, icon, color } : d);
-        showToast(`已更新「${name}」`);
-      } else {
-        devices.push({ id: "dev_" + Date.now(), name, desc, ssh, url, site, icon, color });
-        showToast(`已添加「${name}」`);
-      }
-      saveDevices();
-      render();
-      checkAllStatus(false);
-      addModal.classList.remove("open");
-    });
-
-    /* 多端配置同步 */
-    const syncModal = document.getElementById("syncModal");
-    const syncText = document.getElementById("syncText");
-
-    document.getElementById("settingsBtn").addEventListener("click", () => {
-      syncText.value = JSON.stringify(devices, null, 2);
-      syncModal.classList.add("open");
-    });
-    document.getElementById("closeSyncBtn").addEventListener("click", () => syncModal.classList.remove("open"));
-    syncModal.addEventListener("click", (e) => { if (e.target === syncModal) syncModal.classList.remove("open"); });
-
-    document.getElementById("copyConfigBtn").addEventListener("click", () => {
-      const str = JSON.stringify(devices);
-      syncText.value = str;
-      copyText(str);
-      showToast("配置已复制，去其他设备粘贴导入即可");
-    });
-
-    document.getElementById("importConfigBtn").addEventListener("click", () => {
-      try {
-        const parsed = JSON.parse(syncText.value.trim());
-        if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("格式错误");
-        devices = parsed;
-        saveDevices();
-        render();
-        checkAllStatus(false);
-        syncModal.classList.remove("open");
-        showToast(`成功导入 ${devices.length} 台设备配置`);
-      } catch (e) {
-        showToast("JSON 格式不正确，请检查后再导入");
-      }
-    });
-
-    document.getElementById("resetDefaultBtn").addEventListener("click", () => {
-      if (confirm("确认恢复为默认的 5 台设备列表？")) {
-        devices = [...DEFAULT_DEVICES];
-        saveDevices();
-        render();
-        checkAllStatus(false);
-        syncModal.classList.remove("open");
-        showToast("已恢复默认设备列表");
-      }
-    });
-
-    initTheme();
-    updateDate();
-    render();
-    checkAllStatus(false);
-    syncDevicesFromServer();
-  </script>
+  <script src="app.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,39 @@
+{
+  "title": "Homelab Portal",
+  "subtitle": "家庭网络与 Tailscale 设备控制台",
+  "local_site": "home-b",
+  "sites": [
+    {
+      "id": "home-a",
+      "name": "站点 A",
+      "cidrs": ["192.168.10.0/24"],
+      "router_hostname_hint": "nas-a"
+    },
+    {
+      "id": "home-b",
+      "name": "站点 B",
+      "cidrs": ["192.168.20.0/24", "192.168.30.0/24"],
+      "router_hostname_hint": ""
+    }
+  ],
+  "probe": {
+    "timeout_sec": 2.0,
+    "cache_ttl_sec": 10,
+    "max_workers": 8,
+    "fail_threshold": 2,
+    "frontend_poll_sec": 30
+  },
+  "security": {
+    "private_only": true,
+    "trusted_proxies": ["127.0.0.1", "::1"],
+    "admin_token": "",
+    "read_only": false,
+    "allow_probe_cidrs": [
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "100.64.0.0/10",
+      "fc00::/7"
+    ]
+  }
+}

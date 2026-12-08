@@ -1,0 +1,107 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from portal.probe import ProbeEngine, probe_single_target
+from portal.security import parse_networks
+from portal.server import PortalApp
+from portal.storage import RevisionConflictError
+
+
+class TestProbeAndServer(unittest.TestCase):
+    def test_probe_ssrf_block_and_invalid_urls(self):
+        allow_nets = parse_networks(["127.0.0.0/8", "192.168.0.0/16", "100.64.0.0/10"])
+        # Public IP blocked by SSRF policy
+        blocked = probe_single_target("http://8.8.8.8:80/", allow_nets, timeout=1.0)
+        self.assertFalse(blocked["reachable"])
+        self.assertEqual(blocked["error"], "blocked_by_ssrf_policy")
+
+        # Cloud metadata IP blocked even if someone passes a broad net
+        meta = probe_single_target("http://169.254.169.254/latest/meta-data/", allow_nets, timeout=1.0)
+        self.assertFalse(meta["reachable"])
+        self.assertEqual(meta["error"], "blocked_by_ssrf_policy")
+
+        # Invalid scheme rejected
+        bad = probe_single_target("javascript:alert(1)", allow_nets, timeout=1.0)
+        self.assertFalse(bad["reachable"])
+        self.assertEqual(bad["error"], "invalid_scheme")
+
+    def test_probe_success_metrics_separated(self):
+        allow_nets = parse_networks(["192.168.0.0/16"])
+        fake_sock = MagicMock()
+        fake_resp = MagicMock()
+        fake_resp.status = 200
+        fake_resp.read.return_value = b""
+
+        with patch("portal.probe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.168.2.99", 5000))]), \
+             patch("portal.probe.socket.socket", return_value=fake_sock), \
+             patch("portal.probe.http.client.HTTPConnection.request"), \
+             patch("portal.probe.http.client.HTTPConnection.getresponse", return_value=fake_resp):
+            res = probe_single_target("http://192.168.2.99:5000/", allow_nets, timeout=2.0)
+            self.assertTrue(res["reachable"])
+            self.assertTrue(res["tcpOk"])
+            self.assertTrue(res["httpOk"])
+            self.assertEqual(res["httpStatus"], 200)
+            self.assertIsNotNone(res["tcpMs"])
+            self.assertIsNotNone(res["httpMs"])
+
+    def test_consecutive_failure_threshold_and_recovery(self):
+        cfg = {
+            "probe": {"timeout_sec": 0.3, "cache_ttl_sec": 0, "max_workers": 2, "fail_threshold": 2},
+            "security": {"allow_probe_cidrs": ["192.168.0.0/16"]},
+        }
+        engine = ProbeEngine(cfg)
+        devs = [{"id": "d1", "name": "NAS", "url": "http://192.168.2.99:5000/"}]
+
+        fail_res = {"reachable": False, "tcpOk": False, "httpOk": False, "tcpMs": None, "httpMs": None, "httpStatus": None, "error": "tcp_timeout", "resolvedIp": "192.168.2.99"}
+        ok_res = {"reachable": True, "tcpOk": True, "httpOk": True, "tcpMs": 5, "httpMs": 12, "httpStatus": 200, "error": "", "resolvedIp": "192.168.2.99"}
+
+        # Seed as reachable first
+        with patch("portal.probe.probe_single_target", return_value=ok_res):
+            r0, _ = engine.get_probes(devs, force=True)
+            self.assertEqual(r0["d1"]["state"], "reachable")
+
+        # 1st failure -> degraded (no unreachable event yet)
+        with patch("portal.probe.probe_single_target", return_value=fail_res):
+            r1, ev1 = engine.get_probes(devs, force=True)
+            self.assertEqual(r1["d1"]["state"], "degraded")
+            self.assertEqual(len(ev1), 0)
+
+            # 2nd consecutive failure -> service_unreachable + unreachable event
+            r2, ev2 = engine.get_probes(devs, force=True)
+            self.assertEqual(r2["d1"]["state"], "service_unreachable")
+            self.assertEqual(len(ev2), 1)
+            self.assertEqual(ev2[0]["event"], "unreachable")
+
+        # Recovery -> reachable + recovered event
+        with patch("portal.probe.probe_single_target", return_value=ok_res):
+            r3, ev3 = engine.get_probes(devs, force=True)
+            self.assertEqual(r3["d1"]["state"], "reachable")
+            self.assertEqual(ev3[0]["event"], "recovered")
+
+    def test_portal_app_config_and_revision_flow(self):
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            app = PortalApp(
+                html_dir=html_dir,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            pub = app.public_config()
+            self.assertEqual(pub["version"], "2.0.0")
+            self.assertNotIn("admin_token", pub)
+
+            snap = app.store.save_devices(
+                [{"id": "n1", "name": "NAS", "url": "http://192.168.2.99:5000", "site": "A"}],
+                expected_revision=0,
+            )
+            self.assertEqual(snap["revision"], 1)
+            with self.assertRaises(RevisionConflictError):
+                app.store.save_devices([], expected_revision=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "revision": 1,
+  "devices": [
+    {
+      "id": "nas-a",
+      "name": "主存储 NAS",
+      "desc": "192.168.10.10:5000",
+      "url": "http://192.168.10.10:5000",
+      "urls": {
+        "lan": "http://192.168.10.10:5000",
+        "tailscale": "",
+        "magicdns": "",
+        "custom": ""
+      },
+      "ssh": "ssh admin@192.168.10.10",
+      "site": "站点 A",
+      "icon": "nas",
+      "color": "c-blue",
+      "pinned": true,
+      "note": "示例主 NAS 设备"
+    },
+    {
+      "id": "router-a",
+      "name": "站点 A 主路由",
+      "desc": "192.168.10.1",
+      "url": "http://192.168.10.1",
+      "urls": {
+        "lan": "http://192.168.10.1",
+        "tailscale": "",
+        "magicdns": "",
+        "custom": ""
+      },
+      "ssh": "",
+      "site": "站点 A",
+      "icon": "router",
+      "color": "c-violet",
+      "pinned": false,
+      "note": ""
+    },
+    {
+      "id": "box-b",
+      "name": "站点 B 边缘盒子",
+      "desc": "192.168.20.10:5666",
+      "url": "http://192.168.20.10:5666",
+      "urls": {
+        "lan": "http://192.168.20.10:5666",
+        "tailscale": "",
+        "magicdns": "",
+        "custom": ""
+      },
+      "ssh": "ssh root@192.168.20.10",
+      "site": "站点 B",
+      "icon": "server",
+      "color": "c-teal",
+      "pinned": true,
+      "note": ""
+    },
+    {
+      "id": "openwrt-b",
+      "name": "OpenWrt 网关",
+      "desc": "192.168.30.1",
+      "url": "http://192.168.30.1",
+      "urls": {
+        "lan": "http://192.168.30.1",
+        "tailscale": "",
+        "magicdns": "",
+        "custom": ""
+      },
+      "ssh": "ssh root@192.168.30.1",
+      "site": "站点 B",
+      "icon": "wifi",
+      "color": "c-rose",
+      "pinned": false,
+      "note": ""
+    }
+  ]
+}
