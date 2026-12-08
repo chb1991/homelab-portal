@@ -1,4 +1,4 @@
-"""Security helpers: CIDR matching, trusted proxy resolution, SSRF guard, CSRF & auth."""
+"""Security helpers: strict CIDR matching, URL/SSRF validation, CSRF, Host & token auth."""
 
 import hmac
 import ipaddress
@@ -19,15 +19,31 @@ DEFAULT_PRIVATE_NETS = [
     ipaddress.ip_network("fe80::/10"),
 ]
 
+# Special IPv4/IPv6 ranges that must never be probed (metadata, multicast, unspecified, reserved, 6to4/Teredo)
+BLOCKED_PROBE_NETS = [
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("224.0.0.0/4"),
+    ipaddress.ip_network("240.0.0.0/4"),
+    ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("ff00::/8"),
+    ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("2001::/32"),      # Teredo
+    ipaddress.ip_network("2002::/16"),      # 6to4
+    ipaddress.ip_network("::ffff:169.254.0.0/112"),
+]
+
 ALLOWED_ICONS = {"nas", "router", "server", "wifi", "app"}
 ALLOWED_COLORS = {"c-blue", "c-violet", "c-teal", "c-amber", "c-rose"}
 ALLOWED_URL_KEYS = ("lan", "tailscale", "magicdns", "custom", "fallback")
 MAX_DEVICES = 200
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+HOST_HEADER_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,255}$")
 
 
 def normalize_ip(raw_ip):
-    """Strip IPv4-mapped IPv6 prefix and whitespace; return canonical IP string or ''."""
+    """Strip IPv4-mapped IPv6 prefix and zone ID; return canonical IP string or ''."""
     if not raw_ip:
         return ""
     text = str(raw_ip).strip()
@@ -73,30 +89,51 @@ def is_private_or_tailscale_ip(ip_str):
     return ip_in_networks(ip_str, DEFAULT_PRIVATE_NETS)
 
 
+def is_valid_host_header(host_header):
+    if not host_header or not isinstance(host_header, str):
+        return False
+    h = host_header.strip()
+    if CTRL_CHAR_RE.search(h):
+        return False
+    return bool(HOST_HEADER_RE.match(h))
+
+
 def resolve_client_ip(peer_ip, headers, trusted_proxies):
     """
     Never blindly trust X-Real-IP / X-Forwarded-For.
-    Only honor forwarding headers when direct TCP peer is in trusted_proxies.
+    Walk X-Forwarded-For from right to left skipping trusted proxies so spoofed
+    left-hand client headers cannot bypass proxy chain validation.
     """
     direct = normalize_ip(peer_ip)
     if not direct:
         return ""
     trusted_nets = parse_networks(trusted_proxies)
-    if trusted_nets and ip_in_networks(direct, trusted_nets):
-        for header_name in ("X-Real-IP", "X-Forwarded-For"):
-            val = headers.get(header_name)
-            if val:
-                candidate = normalize_ip(val.split(",")[0])
-                if candidate:
-                    return candidate
+    if not (trusted_nets and ip_in_networks(direct, trusted_nets)):
+        return direct
+
+    xff = headers.get("X-Forwarded-For")
+    if xff:
+        parts = [normalize_ip(p) for p in xff.split(",") if normalize_ip(p)]
+        for candidate in reversed(parts):
+            if not ip_in_networks(candidate, trusted_nets):
+                return candidate
+        if parts:
+            return parts[0]
+
+    xri = headers.get("X-Real-IP")
+    if xri:
+        candidate = normalize_ip(xri)
+        if candidate:
+            return candidate
     return direct
 
 
 def is_valid_http_url(url_str):
+    """Strict URL check: http/https only, no control chars, no embedded userinfo, valid port & hostname."""
     if not isinstance(url_str, str):
         return False
     s = url_str.strip()
-    if not s or len(s) > 512:
+    if not s or len(s) > 512 or CTRL_CHAR_RE.search(s):
         return False
     try:
         parsed = urlparse(s)
@@ -104,13 +141,21 @@ def is_valid_http_url(url_str):
         return False
     if parsed.scheme not in ("http", "https"):
         return False
-    if not parsed.hostname:
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if not parsed.hostname or CTRL_CHAR_RE.search(parsed.hostname):
+        return False
+    try:
+        port = parsed.port
+        if port is not None and not (1 <= port <= 65535):
+            return False
+    except ValueError:
         return False
     return True
 
 
 def is_allowed_probe_ip(ip_str, allow_probe_nets):
-    """SSRF protection: deny link-local cloud metadata and public IPs unless explicitly whitelisted."""
+    """SSRF guard: block metadata/multicast/reserved/IPv6-special and enforce explicit allowlist."""
     norm = normalize_ip(ip_str)
     if not norm:
         return False
@@ -118,42 +163,40 @@ def is_allowed_probe_ip(ip_str, allow_probe_nets):
         addr = ipaddress.ip_address(norm)
     except ValueError:
         return False
-    # Always block cloud metadata / link-local 169.254.0.0/16 unless explicitly configured
     if addr.is_multicast or addr.is_unspecified:
         return False
-    if isinstance(addr, ipaddress.IPv4Address) and addr in ipaddress.ip_network("169.254.0.0/16"):
-        return False
+    for blocked in BLOCKED_PROBE_NETS:
+        if addr.version == blocked.version and addr in blocked:
+            return False
     return any(addr.version == net.version and addr in net for net in allow_probe_nets)
 
 
 def check_same_origin(headers):
-    """Basic CSRF defense for state-changing POST/PUT/DELETE requests."""
+    """CSRF defense for state-changing POST requests."""
     host = (headers.get("Host") or "").strip().lower()
-    if not host:
+    if not is_valid_host_header(host):
         return False
     origin = (headers.get("Origin") or "").strip()
     if origin:
         try:
             parsed = urlparse(origin)
-            origin_host = parsed.netloc.lower()
-            return origin_host == host
+            return parsed.scheme in ("http", "https") and parsed.netloc.lower() == host
         except ValueError:
             return False
     referer = (headers.get("Referer") or "").strip()
     if referer:
         try:
             parsed = urlparse(referer)
-            return parsed.netloc.lower() == host
+            return parsed.scheme in ("http", "https") and parsed.netloc.lower() == host
         except ValueError:
             return False
-    # Allow explicit non-browser API calls carrying X-Portal-Token / Authorization
     if headers.get("X-Portal-Token") or headers.get("Authorization"):
         return True
     return False
 
 
 def check_admin_token(headers, configured_token):
-    """Optional constant-time bearer/header token check."""
+    """Constant-time token check."""
     token = (configured_token or "").strip()
     if not token:
         return True
@@ -167,36 +210,46 @@ def check_admin_token(headers, configured_token):
     return hmac.compare_digest(supplied, token)
 
 
+def sanitize_text(val, max_len):
+    text = str(val or "").strip()
+    text = CTRL_CHAR_RE.sub("", text)
+    return text[:max_len]
+
+
 def sanitize_device(raw, index=0):
-    """Validate and sanitize a single device dict; raises ValueError on invalid data."""
+    """Validate and sanitize a single device dict; raises ValueError on invalid input."""
     if not isinstance(raw, dict):
         raise ValueError(f"device[{index}] must be an object")
 
-    name = str(raw.get("name") or "").strip()[:80]
+    name = sanitize_text(raw.get("name"), 80)
     if not name:
         raise ValueError(f"device[{index}].name is required")
 
     url = str(raw.get("url") or "").strip()
     if not is_valid_http_url(url):
-        raise ValueError(f"device[{index}].url must be a valid http/https URL")
+        raise ValueError(f"device[{index}].url must be a valid http/https URL without credentials")
 
-    dev_id = str(raw.get("id") or f"dev_{index + 1}").strip()
+    dev_id = sanitize_text(raw.get("id") or f"dev_{index + 1}", 64)
     if not ID_RE.match(dev_id):
         dev_id = f"dev_{index + 1}"
 
-    desc = str(raw.get("desc") or "").strip()[:120]
-    ssh = str(raw.get("ssh") or "").strip()[:160]
-    site = str(raw.get("site") or "默认").strip()[:40] or "默认"
-    note = str(raw.get("note") or "").strip()[:200]
+    desc = sanitize_text(raw.get("desc"), 120)
+    ssh = sanitize_text(raw.get("ssh"), 160)
+    site = sanitize_text(raw.get("site") or "默认", 40) or "默认"
+    note = sanitize_text(raw.get("note"), 200)
     pinned = bool(raw.get("pinned", False))
 
-    icon = str(raw.get("icon") or "app").strip()
+    icon = sanitize_text(raw.get("icon") or "app", 24)
     if icon not in ALLOWED_ICONS:
         icon = "app"
 
-    color = str(raw.get("color") or "c-blue").strip()
+    color = sanitize_text(raw.get("color") or "c-blue", 24)
     if color not in ALLOWED_COLORS:
         color = "c-blue"
+
+    preferred_url = sanitize_text(raw.get("preferredUrl") or "auto", 24)
+    if preferred_url not in ("auto",) + ALLOWED_URL_KEYS:
+        preferred_url = "auto"
 
     raw_urls = raw.get("urls") if isinstance(raw.get("urls"), dict) else {}
     urls = {}
@@ -217,6 +270,7 @@ def sanitize_device(raw, index=0):
         "desc": desc,
         "url": url,
         "urls": urls,
+        "preferredUrl": preferred_url,
         "ssh": ssh,
         "site": site,
         "icon": icon,
@@ -242,4 +296,42 @@ def validate_devices_list(items):
             suffix += 1
         seen_ids.add(dev["id"])
         cleaned.append(dev)
+    return cleaned
+
+
+def validate_sites_list(sites):
+    """Validate user-editable site/CIDR/router bindings."""
+    if not isinstance(sites, list) or len(sites) > 32:
+        raise ValueError("sites must be a list (max 32)")
+    cleaned = []
+    seen = set()
+    for idx, s in enumerate(sites):
+        if not isinstance(s, dict):
+            raise ValueError(f"sites[{idx}] must be an object")
+        name = sanitize_text(s.get("name"), 40)
+        if not name:
+            raise ValueError(f"sites[{idx}].name is required")
+        sid = sanitize_text(s.get("id") or f"site_{idx + 1}", 40)
+        if not ID_RE.match(sid) or sid in seen:
+            sid = f"site_{idx + 1}"
+        seen.add(sid)
+        raw_cidrs = s.get("cidrs") or []
+        if not isinstance(raw_cidrs, list):
+            raise ValueError(f"sites[{idx}].cidrs must be a list")
+        cidrs = []
+        for c in raw_cidrs:
+            cs = str(c).strip()
+            if not cs:
+                continue
+            try:
+                cidrs.append(str(ipaddress.ip_network(cs, strict=False)))
+            except ValueError:
+                raise ValueError(f"invalid CIDR in sites[{idx}]: {cs}")
+        hint = sanitize_text(s.get("router_hostname_hint"), 64)
+        cleaned.append({
+            "id": sid,
+            "name": name,
+            "cidrs": cidrs,
+            "router_hostname_hint": hint,
+        })
     return cleaned

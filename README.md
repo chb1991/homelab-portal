@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/chb1991/homelab-portal/main/install
 
 ### 常用参数
 - **自定义端口**：`PORT=8080`
-- **固定版本**：`--version=v2.0.0`
+- **固定版本**（默认 `v2.0.1`，可指定 `main` 或任意已发布 Tag）：`--version=v2.0.1`
 - **国内加速**：`GH_PROXY="https://gh-proxy.com/"`
 - **一键卸载**（默认保留 `data/` 用户数据）：`--uninstall`
 

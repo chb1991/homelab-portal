@@ -14,17 +14,19 @@ class TestProbeAndServer(unittest.TestCase):
         allow_nets = parse_networks(["127.0.0.0/8", "192.168.0.0/16", "100.64.0.0/10"])
         # Public IP blocked by SSRF policy
         blocked = probe_single_target("http://8.8.8.8:80/", allow_nets, timeout=1.0)
-        self.assertFalse(blocked["reachable"])
+        self.assertFalse(blocked["healthy"])
+        self.assertEqual(blocked["serviceState"], "policy_blocked")
         self.assertEqual(blocked["error"], "blocked_by_ssrf_policy")
 
         # Cloud metadata IP blocked even if someone passes a broad net
         meta = probe_single_target("http://169.254.169.254/latest/meta-data/", allow_nets, timeout=1.0)
-        self.assertFalse(meta["reachable"])
+        self.assertFalse(meta["healthy"])
+        self.assertEqual(meta["serviceState"], "policy_blocked")
         self.assertEqual(meta["error"], "blocked_by_ssrf_policy")
 
         # Invalid scheme rejected
         bad = probe_single_target("javascript:alert(1)", allow_nets, timeout=1.0)
-        self.assertFalse(bad["reachable"])
+        self.assertFalse(bad["healthy"])
         self.assertEqual(bad["error"], "invalid_scheme")
 
     def test_probe_success_metrics_separated(self):
@@ -39,7 +41,8 @@ class TestProbeAndServer(unittest.TestCase):
              patch("portal.probe.http.client.HTTPConnection.request"), \
              patch("portal.probe.http.client.HTTPConnection.getresponse", return_value=fake_resp):
             res = probe_single_target("http://192.168.2.99:5000/", allow_nets, timeout=2.0)
-            self.assertTrue(res["reachable"])
+            self.assertTrue(res["healthy"])
+            self.assertEqual(res["serviceState"], "http_ok")
             self.assertTrue(res["tcpOk"])
             self.assertTrue(res["httpOk"])
             self.assertEqual(res["httpStatus"], 200)
@@ -52,31 +55,27 @@ class TestProbeAndServer(unittest.TestCase):
             "security": {"allow_probe_cidrs": ["192.168.0.0/16"]},
         }
         engine = ProbeEngine(cfg)
-        devs = [{"id": "d1", "name": "NAS", "url": "http://192.168.2.99:5000/"}]
+        devs = [{"id": "d1", "name": "NAS", "url": "http://192.168.2.99:5000/", "urls": {"lan": "http://192.168.2.99:5000/"}}]
 
-        fail_res = {"reachable": False, "tcpOk": False, "httpOk": False, "tcpMs": None, "httpMs": None, "httpStatus": None, "error": "tcp_timeout", "resolvedIp": "192.168.2.99"}
-        ok_res = {"reachable": True, "tcpOk": True, "httpOk": True, "tcpMs": 5, "httpMs": 12, "httpStatus": 200, "error": "", "resolvedIp": "192.168.2.99"}
+        fail_res = {"healthy": False, "tcpOk": False, "httpOk": False, "serviceState": "timeout", "tcpMs": None, "httpMs": None, "httpStatus": None, "error": "tcp_timeout", "resolvedIp": "192.168.2.99"}
+        ok_res = {"healthy": True, "tcpOk": True, "httpOk": True, "serviceState": "http_ok", "tcpMs": 5, "httpMs": 12, "httpStatus": 200, "error": "", "resolvedIp": "192.168.2.99"}
 
-        # Seed as reachable first
         with patch("portal.probe.probe_single_target", return_value=ok_res):
-            r0, _ = engine.get_probes(devs, force=True)
+            r0, _, _ = engine.get_probes(devs, revision=1, force=True)
             self.assertEqual(r0["d1"]["state"], "reachable")
 
-        # 1st failure -> degraded (no unreachable event yet)
         with patch("portal.probe.probe_single_target", return_value=fail_res):
-            r1, ev1 = engine.get_probes(devs, force=True)
-            self.assertEqual(r1["d1"]["state"], "degraded")
+            r1, ev1, _ = engine.get_probes(devs, revision=1, force=True)
+            self.assertEqual(r1["d1"]["state"], "checking_retry")
             self.assertEqual(len(ev1), 0)
 
-            # 2nd consecutive failure -> service_unreachable + unreachable event
-            r2, ev2 = engine.get_probes(devs, force=True)
+            r2, ev2, _ = engine.get_probes(devs, revision=1, force=True)
             self.assertEqual(r2["d1"]["state"], "service_unreachable")
             self.assertEqual(len(ev2), 1)
             self.assertEqual(ev2[0]["event"], "unreachable")
 
-        # Recovery -> reachable + recovered event
         with patch("portal.probe.probe_single_target", return_value=ok_res):
-            r3, ev3 = engine.get_probes(devs, force=True)
+            r3, ev3, _ = engine.get_probes(devs, revision=1, force=True)
             self.assertEqual(r3["d1"]["state"], "reachable")
             self.assertEqual(ev3[0]["event"], "recovered")
 
@@ -91,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "2.0.0")
+            self.assertEqual(pub["version"], "2.0.1")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(

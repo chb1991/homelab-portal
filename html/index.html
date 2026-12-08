@@ -33,7 +33,7 @@
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
         </button>
-        <button class="top-btn" id="themeBtn" title="切换深色 / 浅色模式" aria-label="切换主题">
+        <button class="top-btn" id="themeBtn" title="主题：自动 / 浅色 / 深色" aria-label="切换主题">
           <svg id="themeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
           </svg>
@@ -104,12 +104,13 @@
     <div class="toolbar-row">
       <div class="cat-row" id="filterPills"></div>
       <div class="toolbar-right">
-        <select class="addr-select" id="addrPrefSelect" title="优先使用的访问地址类型" aria-label="优先访问地址">
+        <select class="addr-select" id="addrPrefSelect" title="全局优先访问地址类型" aria-label="优先访问地址">
           <option value="auto">地址：智能</option>
           <option value="lan">地址：局域网</option>
           <option value="tailscale">地址：Tailscale</option>
           <option value="magicdns">地址：MagicDNS</option>
           <option value="custom">地址：自定义</option>
+          <option value="fallback">地址：备用</option>
         </select>
         <span class="toolbar-hint" id="gridHint">点卡片进入 · 点 IP 复制</span>
       </div>
@@ -179,7 +180,18 @@
       </div>
 
       <details class="extra-fields">
-        <summary>多地址与扩展选项（Tailscale / MagicDNS / SSH / 备注）</summary>
+        <summary>多地址与扩展选项（Tailscale / MagicDNS / 备用 / SSH / 备注）</summary>
+        <div class="field">
+          <label for="inPreferredUrl">该设备优先地址模式</label>
+          <select id="inPreferredUrl">
+            <option value="auto">跟随全局（默认局域网直达）</option>
+            <option value="lan">始终局域网地址</option>
+            <option value="tailscale">始终 Tailscale 地址</option>
+            <option value="magicdns">始终 MagicDNS 地址</option>
+            <option value="custom">始终自定义域名</option>
+            <option value="fallback">始终备用地址</option>
+          </select>
+        </div>
         <div class="field">
           <label for="inUrlTs">Tailscale 地址（可选）</label>
           <input type="url" id="inUrlTs" placeholder="http://100.x.x.x:5000" maxlength="512" />
@@ -189,8 +201,12 @@
           <input type="url" id="inUrlDns" placeholder="https://nas.tailnet.ts.net" maxlength="512" />
         </div>
         <div class="field">
-          <label for="inUrlCustom">自定义域名 / 备用地址（可选）</label>
+          <label for="inUrlCustom">自定义域名（可选）</label>
           <input type="url" id="inUrlCustom" placeholder="https://nas.example.com" maxlength="512" />
+        </div>
+        <div class="field">
+          <label for="inUrlFallback">备用访问地址（可选）</label>
+          <input type="url" id="inUrlFallback" placeholder="http://192.168.10.10:5001" maxlength="512" />
         </div>
         <div class="field">
           <label for="inSsh">SSH 快捷命令（可选）</label>
@@ -256,23 +272,45 @@
     </div>
   </div>
 
-  <!-- 同步、备份与安全设置弹窗 -->
+  <!-- 同步、站点配置与备份弹窗 -->
   <div class="modal-mask" id="syncModal" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
-    <div class="modal">
-      <h3 id="syncTitle">配置同步与备份</h3>
-      <p class="sync-tip">服务端为权威数据源，修改自动递增版本号并保留最近 10 份历史快照。</p>
+    <div class="modal modal-wide">
+      <h3 id="syncTitle">设置、站点配置与备份</h3>
+      <p class="sync-tip" id="versionInfoText">Homelab Portal · 服务端自动递增版本号并保留最近 10 份历史快照。</p>
 
       <div class="field" id="tokenFieldWrap" hidden>
-        <label for="adminTokenInput">管理员口令（修改配置时使用，仅存当前浏览器）</label>
+        <label for="adminTokenInput">管理员口令（默认仅存于当前会话）</label>
         <input type="password" id="adminTokenInput" placeholder="输入服务端配置的 admin_token" />
+        <label class="check-row" style="margin-top:6px;">
+          <input type="checkbox" id="rememberTokenCheck" />
+          <span>记住口令到本机（不建议在公共电脑勾选）</span>
+        </label>
       </div>
 
+      <details class="extra-fields" id="siteConfigDetails">
+        <summary>站点与 CIDR 网段配置（保存至服务端 config.json）</summary>
+        <div class="field">
+          <label for="cfgTitleInput">控制台标题</label>
+          <input type="text" id="cfgTitleInput" placeholder="例如：家庭网络控制台" maxlength="60" />
+        </div>
+        <div class="field">
+          <label for="cfgLocalSiteInput">本机所在站点 ID / 名称</label>
+          <input type="text" id="cfgLocalSiteInput" placeholder="例如：jiasen" maxlength="40" />
+        </div>
+        <div class="field">
+          <label for="cfgSitesText">站点与网段定义（JSON 数组）</label>
+          <textarea id="cfgSitesText" placeholder='[{"id":"a","name":"站点A","cidrs":["192.168.2.0/24"],"router_hostname_hint":"nas"}]'></textarea>
+        </div>
+        <button class="btn btn-primary" id="saveSiteConfigBtn" style="width:100%;">保存站点配置</button>
+      </details>
+
       <div class="field">
-        <label for="syncText">配置数据（JSON 导出 / 导入）</label>
+        <label for="syncText">设备配置数据（JSON 导出 / 导入）</label>
         <textarea id="syncText" placeholder="在此粘贴设备配置 JSON..."></textarea>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-ghost" id="copyConfigBtn">复制配置</button>
+        <button class="btn btn-ghost" id="copyConfigBtn">复制 JSON</button>
+        <button class="btn btn-ghost" id="downloadConfigBtn">下载配置</button>
         <button class="btn btn-primary" id="importConfigBtn">导入覆盖</button>
       </div>
 
@@ -283,6 +321,18 @@
 
       <div class="modal-actions" style="margin-top:14px;">
         <button class="btn btn-ghost" id="closeSyncBtn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 409 版本冲突解决弹窗 -->
+  <div class="modal-mask" id="conflictModal" role="dialog" aria-modal="true" aria-labelledby="conflictTitle">
+    <div class="modal">
+      <h3 id="conflictTitle">检测到多端配置冲突</h3>
+      <p class="sync-tip" id="conflictDesc">其他设备刚刚更新了服务端配置，你的本地修改尚未丢失。请选择如何处理：</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="conflictUseServerBtn">采用服务器最新版</button>
+        <button class="btn btn-primary" id="conflictForceLocalBtn">用我的修改覆盖</button>
       </div>
     </div>
   </div>

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2 一键安装 / 原子更新 / 回滚 / 卸载脚本
+# Homelab Portal v2.0.1 原子部署 / 无损迁移 / 自动回滚 / 卸载脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
-# 特性: 非 root 运行、临时目录原子下载、自动备份、健康检查与失败回滚
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-main}"
+REF="${REF:-v2.0.1}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -29,23 +28,91 @@ for arg in "$@"; do
 done
 
 RAW_BASE="${GH_PROXY}https://raw.githubusercontent.com/${REPO}/${REF}"
+LOCK_FILE="/var/lock/homelab-portal-install.lock"
 STAGING_DIR=""
-BACKUP_DIR=""
+ROLLBACK_META=""
+SWITCH_STARTED=0
+ROLLBACK_DONE=0
+PREV_MODE="none"
+PREV_TARGET=""
+PREV_UNIT_BACKUP=""
+PREV_COMPOSE_BACKUP=""
+PREV_DATA_BACKUP=""
 
 info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
 warn()  { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
 ok()    { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
 err()   { printf '\033[1;31m[ERR]\033[0m %s\n' "$*" >&2; exit 1; }
 
+rollback() {
+  if [ "$SWITCH_STARTED" -ne 1 ] || [ "$ROLLBACK_DONE" -eq 1 ]; then
+    return 0
+  fi
+  ROLLBACK_DONE=1
+  warn "部署过程中出现异常，正在自动回滚至先前版本 (${PREV_MODE})..."
+
+  # 1. 回滚符号链接 current
+  if [ -n "$PREV_TARGET" ] && [ -d "$PREV_TARGET" ]; then
+    ln -sfn "$PREV_TARGET" "${INSTALL_DIR}/current.rollback"
+    mv -Tf "${INSTALL_DIR}/current.rollback" "${INSTALL_DIR}/current" || true
+  fi
+
+  # 2. 回滚数据备份（仅当迁移前有备份）
+  if [ -n "$PREV_DATA_BACKUP" ] && [ -d "$PREV_DATA_BACKUP" ]; then
+    rm -rf "${INSTALL_DIR}/data"
+    cp -a "$PREV_DATA_BACKUP" "${INSTALL_DIR}/data" || true
+  fi
+
+  # 3. 回滚服务模式（systemd / docker）及端口配置
+  if [ "$PREV_MODE" = "systemd" ]; then
+    if [ -f "${INSTALL_DIR}/current/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
+      (cd "${INSTALL_DIR}/current" && docker compose down) >/dev/null 2>&1 || true
+    fi
+    if [ -n "$PREV_UNIT_BACKUP" ] && [ -f "$PREV_UNIT_BACKUP" ]; then
+      cp -a "$PREV_UNIT_BACKUP" /etc/systemd/system/homelab-portal.service || true
+      systemctl daemon-reload || true
+      systemctl restart homelab-portal.service || true
+    fi
+  elif [ "$PREV_MODE" = "docker" ]; then
+    if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^homelab-portal.service"; then
+      systemctl disable --now homelab-portal.service >/dev/null 2>&1 || true
+    fi
+    if [ -n "$PREV_COMPOSE_BACKUP" ] && [ -f "$PREV_COMPOSE_BACKUP" ] && command -v docker >/dev/null 2>&1; then
+      cp -a "$PREV_COMPOSE_BACKUP" "${INSTALL_DIR}/docker-compose.yml" || true
+      (cd "$INSTALL_DIR" && docker compose up -d --force-recreate) >/dev/null 2>&1 || true
+    fi
+  fi
+  warn "回滚完成。请查看日志定位原因：journalctl -u homelab-portal -n 50"
+}
+
+on_error() {
+  local line="$1"
+  warn "脚本第 ${line} 行执行失败"
+  rollback
+  exit 1
+}
+
 cleanup() {
   if [ -n "${STAGING_DIR:-}" ] && [ -d "$STAGING_DIR" ]; then
     rm -rf "$STAGING_DIR"
   fi
+  if [ -n "${ROLLBACK_META:-}" ] && [ -d "$ROLLBACK_META" ]; then
+    rm -rf "$ROLLBACK_META"
+  fi
 }
+
+trap 'on_error $LINENO' ERR
 trap cleanup EXIT
 
 [ "$(id -u)" -eq 0 ] || err "请使用 root 权限运行（例如在命令前加 sudo）"
 command -v curl >/dev/null 2>&1 || err "未找到 curl，请先安装 curl"
+
+# 安装更新互斥锁
+mkdir -p /var/lock
+exec 9>"$LOCK_FILE"
+if command -v flock >/dev/null 2>&1; then
+  flock -n 9 || err "已有另一个安装/更新进程正在运行，请稍后重试"
+fi
 
 if [ "$MODE" = "uninstall" ]; then
   info "正在卸载 Homelab Portal..."
@@ -54,67 +121,39 @@ if [ "$MODE" = "uninstall" ]; then
     rm -f /etc/systemd/system/homelab-portal.service
     systemctl daemon-reload
   fi
-  if [ -f "${INSTALL_DIR}/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
-    (cd "$INSTALL_DIR" && docker compose down) || true
-  fi
-  ok "服务已停止并移除。你的设备数据已保留在 ${INSTALL_DIR}/data（如需彻底清理请手动 rm -rf ${INSTALL_DIR}）"
+  for cdir in "${INSTALL_DIR}/current" "${INSTALL_DIR}"; do
+    if [ -f "${cdir}/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
+      (cd "$cdir" && docker compose down) || true
+    fi
+  done
+  ok "服务已停止并移除。用户数据已保留在 ${INSTALL_DIR}/data"
   exit 0
 fi
 
-# 检查端口是否被其他非本服务进程占用
-check_port() {
-  if command -v ss >/dev/null 2>&1; then
-    if ss -ltn "( sport = :${PORT} )" | grep -q ":${PORT}"; then
-      if ! curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-        warn "端口 ${PORT} 已被其他进程占用，如启动失败请使用 PORT=其他端口 重试"
-      fi
+# 1. 探测当前运行模式，为失败回滚做快照
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet homelab-portal.service; then
+  PREV_MODE="systemd"
+elif command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^homelab-portal$'; then
+  PREV_MODE="docker"
+fi
+
+if [ -L "${INSTALL_DIR}/current" ]; then
+  PREV_TARGET="$(readlink -f "${INSTALL_DIR}/current" || true)"
+fi
+
+# 端口冲突预检
+if command -v ss >/dev/null 2>&1; then
+  if ss -ltn "( sport = :${PORT} )" | grep -q ":${PORT}"; then
+    if ! curl -fsS "http://127.0.0.1:${PORT}/api/health" 2>/dev/null | grep -q '"homelab-portal"'; then
+      warn "端口 ${PORT} 已被其他非 Homelab Portal 进程占用，请确认或使用 PORT=其他端口"
     fi
   fi
-}
+fi
 
-download_to_staging() {
-  local rel="$1"
-  local dst="${STAGING_DIR}/${rel}"
-  mkdir -p "$(dirname "$dst")"
-  curl -fsSL --retry 2 --connect-timeout 10 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
-  [ -s "$dst" ] || err "下载文件为空: ${rel}"
-}
-
-rollback() {
-  if [ -n "${BACKUP_DIR:-}" ] && [ -d "$BACKUP_DIR" ]; then
-    warn "健康检查失败，正在自动回滚到更新前版本..."
-    for item in server.py portal html VERSION; do
-      if [ -e "${BACKUP_DIR}/${item}" ]; then
-        rm -rf "${INSTALL_DIR:?}/${item}"
-        cp -a "${BACKUP_DIR}/${item}" "${INSTALL_DIR}/${item}"
-      fi
-    done
-    if [ "$MODE" = "systemd" ]; then
-      systemctl restart homelab-portal.service || true
-    elif [ "$MODE" = "docker" ]; then
-      (cd "$INSTALL_DIR" && docker compose up -d --force-recreate) || true
-    fi
-    err "更新失败已回滚，请检查日志: journalctl -u homelab-portal -n 50"
-  else
-    err "服务启动后健康检查未通过，请检查端口与日志"
-  fi
-}
-
-wait_healthy() {
-  local i
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
-check_port
-
+# 2. 下载到独立临时目录并校验完整性
 STAGING_DIR="$(mktemp -d /tmp/homelab-portal-stage.XXXXXX)"
-info "正在下载到临时目录 (${REPO}@${REF})..."
+ROLLBACK_META="$(mktemp -d /tmp/homelab-portal-rb.XXXXXX)"
+info "正在从 GitHub (${REPO}@${REF}) 下载到临时目录..."
 
 FILES=(
   "VERSION"
@@ -137,75 +176,86 @@ FILES=(
   "docker-compose.yml"
 )
 
-for f in "${FILES[@]}"; do
-  download_to_staging "$f"
+for rel in "${FILES[@]}"; do
+  dst="${STAGING_DIR}/${rel}"
+  mkdir -p "$(dirname "$dst")"
+  curl -fsSL --retry 2 --connect-timeout 10 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
+  [ -s "$dst" ] || err "下载文件为空: ${rel}"
 done
 
-# Python 语法预校验
+EXPECTED_VER="$(tr -d ' \r\n' < "${STAGING_DIR}/VERSION")"
+[ -n "$EXPECTED_VER" ] || err "VERSION 文件无效"
+
+if ! command -v python3 >/dev/null 2>&1 && [ "$MODE" = "systemd" ]; then
+  info "未检测到 python3，正在安装..."
+  apt-get update -qq && apt-get install -y -qq python3
+fi
+
 if command -v python3 >/dev/null 2>&1; then
-  info "校验 Python 代码完整性..."
-  python3 -m py_compile "${STAGING_DIR}/server.py" "${STAGING_DIR}"/portal/*.py || err "Python 语法校验失败，中止更新"
+  info "校验 Python 源码完整性..."
+  python3 -m py_compile "${STAGING_DIR}/server.py" "${STAGING_DIR}"/portal/*.py
 fi
 
-# 备份现有运行版本（不动 data/）
-mkdir -p "${INSTALL_DIR}/data"
-if [ -f "${INSTALL_DIR}/server.py" ]; then
-  BACKUP_DIR="${INSTALL_DIR}/.rollback_$(date +%Y%m%d%H%M%S)"
-  mkdir -p "$BACKUP_DIR"
-  for item in server.py portal html VERSION; do
-    if [ -e "${INSTALL_DIR}/${item}" ]; then
-      cp -a "${INSTALL_DIR}/${item}" "${BACKUP_DIR}/${item}"
-    fi
-  done
-  # 仅保留最近 2 份代码回滚快照
-  ls -1dt "${INSTALL_DIR}"/.rollback_* 2>/dev/null | tail -n +3 | xargs -r rm -rf || true
+# 3. 备份现有服务配置与数据目录（用于失败回滚）
+mkdir -p "${INSTALL_DIR}/releases" "${INSTALL_DIR}/data"
+if [ -f /etc/systemd/system/homelab-portal.service ]; then
+  PREV_UNIT_BACKUP="${ROLLBACK_META}/homelab-portal.service"
+  cp -a /etc/systemd/system/homelab-portal.service "$PREV_UNIT_BACKUP"
+fi
+if [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
+  PREV_COMPOSE_BACKUP="${ROLLBACK_META}/docker-compose.yml"
+  cp -a "${INSTALL_DIR}/docker-compose.yml" "$PREV_COMPOSE_BACKUP"
+fi
+if [ -d "${INSTALL_DIR}/data" ] && [ "$(ls -A "${INSTALL_DIR}/data" 2>/dev/null | wc -l)" -gt 0 ]; then
+  PREV_DATA_BACKUP="${ROLLBACK_META}/data"
+  cp -a "${INSTALL_DIR}/data" "$PREV_DATA_BACKUP"
 fi
 
-# 原子替换程序文件（绝不覆盖 data/）
-info "正在部署文件到 ${INSTALL_DIR}..."
-rm -rf "${INSTALL_DIR}/portal" "${INSTALL_DIR}/html"
-cp -a "${STAGING_DIR}/portal" "${INSTALL_DIR}/portal"
-cp -a "${STAGING_DIR}/html" "${INSTALL_DIR}/html"
-cp -a "${STAGING_DIR}/server.py" "${INSTALL_DIR}/server.py"
-cp -a "${STAGING_DIR}/VERSION" "${INSTALL_DIR}/VERSION"
-cp -a "${STAGING_DIR}/config.example.json" "${INSTALL_DIR}/config.example.json"
-cp -a "${STAGING_DIR}/devices.example.json" "${INSTALL_DIR}/devices.example.json"
-chmod +x "${INSTALL_DIR}/server.py"
+# 4. 原子发布到 releases/<ver>_<ts> 并通过符号链接切换 current
+RELEASE_ID="${EXPECTED_VER}_$(date +%Y%m%d%H%M%S)"
+RELEASE_DIR="${INSTALL_DIR}/releases/${RELEASE_ID}"
+cp -a "$STAGING_DIR" "$RELEASE_DIR"
+chmod +x "${RELEASE_DIR}/server.py"
+chmod -R a+rX "${RELEASE_DIR}/html" "${RELEASE_DIR}/portal" "${RELEASE_DIR}/server.py"
 
+SWITCH_STARTED=1
+ln -sfn "$RELEASE_DIR" "${INSTALL_DIR}/current.next"
+mv -Tf "${INSTALL_DIR}/current.next" "${INSTALL_DIR}/current"
+
+# 5. 无损 v1 -> v2 数据与配置迁移（绝不覆盖已存在的有效 config.json）
+if command -v python3 >/dev/null 2>&1; then
+  info "检查并执行 v1 -> v2 无损数据迁移..."
+  PYTHONPATH="${INSTALL_DIR}/current" python3 -c "from portal.storage import migrate_v1_to_v2; print(migrate_v1_to_v2('${INSTALL_DIR}/data'))"
+fi
 if [ ! -f "${INSTALL_DIR}/data/config.json" ]; then
-  cp "${INSTALL_DIR}/config.example.json" "${INSTALL_DIR}/data/config.json"
+  cp "${INSTALL_DIR}/current/config.example.json" "${INSTALL_DIR}/data/config.json"
 fi
 
+# 6. 启动目标模式
 if [ "$MODE" = "docker" ]; then
-  command -v docker >/dev/null 2>&1 || err "未检测到 Docker，请先安装 Docker 或使用默认 systemd 模式"
+  command -v docker >/dev/null 2>&1 || err "未检测到 Docker"
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet homelab-portal.service; then
     systemctl disable --now homelab-portal.service || true
   fi
-  cp -a "${STAGING_DIR}/docker-compose.yml" "${INSTALL_DIR}/docker-compose.yml"
+  cp -a "${INSTALL_DIR}/current/docker-compose.yml" "${INSTALL_DIR}/docker-compose.yml"
+  sed -i "s|./server.py:|./current/server.py:|g" "${INSTALL_DIR}/docker-compose.yml"
+  sed -i "s|./portal:|./current/portal:|g" "${INSTALL_DIR}/docker-compose.yml"
+  sed -i "s|./html:|./current/html:|g" "${INSTALL_DIR}/docker-compose.yml"
+  sed -i "s|./devices.example.json:|./current/devices.example.json:|g" "${INSTALL_DIR}/docker-compose.yml"
   sed -i "s/PORT=5005/PORT=${PORT}/g" "${INSTALL_DIR}/docker-compose.yml"
   sed -i "s|127.0.0.1:5005|127.0.0.1:${PORT}|g" "${INSTALL_DIR}/docker-compose.yml"
   chown -R 10001:10001 "${INSTALL_DIR}/data"
-  chmod -R a+rX "${INSTALL_DIR}/html" "${INSTALL_DIR}/portal" "${INSTALL_DIR}/server.py"
-  info "正在启动非 root Docker 容器..."
+  info "启动非 root Docker 容器..."
   (cd "$INSTALL_DIR" && docker compose up -d --force-recreate)
 else
   if [ -f "${INSTALL_DIR}/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
     (cd "$INSTALL_DIR" && docker compose down) >/dev/null 2>&1 || true
   fi
-  if ! command -v python3 >/dev/null 2>&1; then
-    info "未检测到 python3，正在自动安装..."
-    apt-get update -qq && apt-get install -y -qq python3
-  fi
-
-  # 创建专用非 root 运行用户（确保 tailscaled LocalAPI 仅拥有只读权限）
   if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
-    info "创建非 root 服务用户: ${SERVICE_USER}"
     useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
   fi
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/data"
-  chmod -R a+rX "${INSTALL_DIR}/html" "${INSTALL_DIR}/portal" "${INSTALL_DIR}/server.py"
 
-  info "正在写入加固版 systemd 服务..."
   cat > /etc/systemd/system/homelab-portal.service <<EOF
 [Unit]
 Description=Homelab Portal (Tailscale Network Dashboard)
@@ -216,13 +266,13 @@ Wants=network-online.target
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
-WorkingDirectory=${INSTALL_DIR}
+WorkingDirectory=${INSTALL_DIR}/current
 Environment="PORT=${PORT}"
-Environment="HTML_DIR=${INSTALL_DIR}/html"
+Environment="HTML_DIR=${INSTALL_DIR}/current/html"
 Environment="DATA_FILE=${INSTALL_DIR}/data/devices.json"
 Environment="CONFIG_FILE=${INSTALL_DIR}/data/config.json"
 Environment="TS_SOCK=/var/run/tailscale/tailscaled.sock"
-ExecStart=/usr/bin/python3 ${INSTALL_DIR}/server.py
+ExecStart=/usr/bin/python3 ${INSTALL_DIR}/current/server.py
 Restart=always
 RestartSec=3
 NoNewPrivileges=yes
@@ -240,15 +290,28 @@ EOF
   systemctl restart homelab-portal.service
 fi
 
-info "正在执行服务健康检查..."
-if ! wait_healthy; then
+# 7. 严格健康检查：必须同时匹配 app=homelab-portal 且 version=EXPECTED_VER
+info "执行健康检查（验证项目标识与版本号 v${EXPECTED_VER}）..."
+HEALTHY=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  BODY="$(curl -fsS "http://127.0.0.1:${PORT}/api/health" 2>/dev/null || true)"
+  if printf '%s' "$BODY" | grep -q '"homelab-portal"' && printf '%s' "$BODY" | grep -q "\"${EXPECTED_VER}\""; then
+    HEALTHY=1
+    break
+  fi
+  sleep 1
+done
+
+if [ "$HEALTHY" -ne 1 ]; then
   rollback
+  err "健康检查未通过（期望 v${EXPECTED_VER}）"
 fi
 
-VER="$(cat "${INSTALL_DIR}/VERSION" 2>/dev/null || echo 'unknown')"
+# 仅保留最近 3 个发布目录
+ls -1dt "${INSTALL_DIR}/releases/"* 2>/dev/null | tail -n +4 | xargs -r rm -rf || true
+
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-ok "Homelab Portal v${VER} (${MODE} 模式) 安装/更新成功！"
+ok "Homelab Portal v${EXPECTED_VER} (${MODE} 模式) 部署成功！"
 printf '\n  访问地址: http://%s:%s\n' "${LAN_IP:-127.0.0.1}" "${PORT}"
 printf '  配置文件: %s/data/config.json\n' "${INSTALL_DIR}"
-printf '  设备数据: %s/data/devices.json（已自动备份最近 10 份）\n' "${INSTALL_DIR}"
-printf '  卸载命令: curl -fsSL %s/install.sh | sudo bash -s -- --uninstall\n\n' "${RAW_BASE}"
+printf '  设备数据: %s/data/devices.json\n\n' "${INSTALL_DIR}"

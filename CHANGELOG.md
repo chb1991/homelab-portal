@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.0.1 (2026-12-08)
+
+### 稳定性修复（P0）
+- **Tailscale 链路归因修正**：彻底分离 `Portal ↔ 远端站点`、`客户端 ↔ Portal`、`客户端 ↔ 设备` 三个视角；子网路由离线不再直接将整站设备判为离线；`find_peer_for_cidrs` 升级为严格最长前缀 CIDR 匹配（`PrimaryRoutes` 优先于 `AllowedIPs`，同网段优先在线节点）；LocalAPI 增加单飞去重与 3 秒错误短缓存。
+- **TCP 与 HTTP 状态彻底分离**：不再将 TCP 建连成功直接视为服务正常；独立区分 `http_ok`、`auth_required (401/403)`、`http_error (5xx)`、`tls_error`、`tcp_only`、`policy_blocked`、`timeout`、`unreachable`；新增 `HEAD -> GET` 回退与可配置 `verify_tls`。
+- **多端同步与冲突保护**：前端增加本地草稿（`DRAFT_KEY`）+ 串行保存队列 + 409 冲突解决弹窗（绝不覆盖未保存修改）；断网恢复与修改口令后自动重试；前台切回检查 `revision` 自动同步；服务端强制 `POST /api/devices` 与 `POST /api/backups/restore` 提供 `expectedRevision`。
+- **智能地址与缓存治理**：补全 `fallback` 地址与设备级 `preferredUrl`；多地址独立探测并提供备用地址建议（绝不静默跳转未验证地址）；探测缓存绑定 `(revision, urls)`，编辑/删除设备即时失效并清理历史；首次失败标为 `checking_retry` 而非立即判不可达。
+- **安全加固**：`config.json` 损坏时强制 Fail-Closed 只读保护；管理员口令默认仅存 `sessionStorage`；严格拦截 URL 凭证与控制字符、IPv6 特殊保留地址、Host 校验、CSP 响应头、请求超时与并发信号量；安全异常脱敏记录至 stderr。
+- **原子安装与完整回滚**：`install.sh` 升级为 `releases/<ver>` + `current` 符号链接原子切换、`flock` 互斥锁、`ERR` 陷阱全链路回滚（覆盖代码、systemd/Docker 模式、端口与数据备份）、`/api/health` 精确校验 `app` 与 `version`；新增 `migrate_v1_to_v2` 无损迁移（不覆盖已存在有效 `config.json`）。
+- **PWA 完善**：`sw.js` 缓存版本同步至 `homelab-portal-v2.0.1` 且仅清理自身前缀缓存；离线立即标过期；新增自动/浅色/深色三档主题。
+
+### 轻量功能增强
+- 网页端新增站点/CIDR 配置编辑器（`POST /api/config`）与配置文件一键下载（`GET /api/config/export`）。
+
 ## v2.0.0 (2026-12-08)
 
 ### 架构与安全性（P0 修复）

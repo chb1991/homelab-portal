@@ -56,7 +56,7 @@ class TestTailscale(unittest.TestCase):
             ],
         }
         collector = TailscaleCollector(sock_path="/nonexistent")
-        with patch.object(collector, "fetch_raw_status", return_value=(fake_raw, "")):
+        with patch.object(collector, "fetch_raw_status", return_value=(fake_raw, "", "2026-12-08T00:00:00Z")):
             # Client in SiteB LAN
             res_b = collector.analyze("192.168.31.50", cfg)
             self.assertEqual(res_b["location"], "SiteB")

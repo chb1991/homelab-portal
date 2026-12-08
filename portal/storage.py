@@ -1,13 +1,22 @@
-"""Thread-safe JSON storage with revision optimistic locking, atomic writes, backups, and v1 migration."""
+"""
+Thread-safe JSON storage for devices and runtime config:
+- Fail-closed security loading (corrupted config.json enters safe read-only fallback instead of downgrading)
+- Revision optimistic locking (mandatory expectedRevision on writes & backup restores)
+- Independent temp file + fsync + os.replace atomic writes
+- Automatic rolling backups (last 10 snapshots) + corruption auto-recovery
+- v1 -> v2 lossless migration (devices + derived sites config without overwriting existing valid config)
+"""
 
+import ipaddress
 import json
 import os
 import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
-from .security import validate_devices_list
+from .security import sanitize_text, validate_devices_list, validate_sites_list
 
 SCHEMA_VERSION = 2
 MAX_BACKUPS = 10
@@ -23,6 +32,7 @@ DEFAULT_CONFIG = {
         "max_workers": 8,
         "fail_threshold": 2,
         "frontend_poll_sec": 30,
+        "verify_tls": False,
     },
     "security": {
         "private_only": True,
@@ -34,7 +44,7 @@ DEFAULT_CONFIG = {
             "172.16.0.0/12",
             "192.168.0.0/16",
             "100.64.0.0/10",
-            "fc00::/7",
+            "fd7a:115c:a1e0::/48",
         ],
     },
 }
@@ -45,6 +55,10 @@ class RevisionConflictError(Exception):
         super().__init__(f"revision conflict: expected {expected_revision}, current {current_revision}")
         self.current_revision = current_revision
         self.expected_revision = expected_revision
+
+
+class ConfigIntegrityError(Exception):
+    pass
 
 
 def _deep_merge(base, override):
@@ -77,19 +91,40 @@ def _atomic_write_json(path, payload):
 
 
 def load_config(config_path):
-    """Load runtime config.json with safe defaults and env overrides."""
+    """
+    Load runtime config.json with FAIL-CLOSED security behavior:
+    If config.json exists but is corrupted or invalid, do NOT silently downgrade security;
+    force private_only=True, read_only=True, and mark configCorrupted=True for diagnostics.
+    """
     raw = {}
+    corrupted = False
+    corrupt_error = ""
+
     if config_path and os.path.exists(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    raw = loaded
-        except Exception:
+            if not isinstance(loaded, dict):
+                raise ConfigIntegrityError("config root must be a JSON object")
+            if "security" in loaded and not isinstance(loaded["security"], dict):
+                raise ConfigIntegrityError("security section must be a JSON object")
+            if "sites" in loaded and not isinstance(loaded["sites"], list):
+                raise ConfigIntegrityError("sites section must be a JSON list")
+            raw = loaded
+        except Exception as exc:
+            corrupted = True
+            corrupt_error = str(exc)
             raw = {}
-    cfg = _deep_merge(DEFAULT_CONFIG, raw)
 
-    # Optional environment variable overrides
+    cfg = _deep_merge(DEFAULT_CONFIG, raw)
+    cfg["_meta"] = {"corrupted": corrupted, "error": corrupt_error}
+
+    if corrupted:
+        # Fail-closed: never silently weaken access control when config is damaged
+        cfg["security"]["private_only"] = True
+        cfg["security"]["read_only"] = True
+        return cfg
+
     if os.environ.get("PORTAL_ADMIN_TOKEN"):
         cfg["security"]["admin_token"] = os.environ["PORTAL_ADMIN_TOKEN"].strip()
     if os.environ.get("PORTAL_READ_ONLY", "").lower() in ("1", "true", "yes"):
@@ -99,8 +134,98 @@ def load_config(config_path):
     return cfg
 
 
+def save_config_updates(config_path, current_config, updates):
+    """Persist user-editable non-secret config fields (title, subtitle, local_site, sites, probe)."""
+    if current_config.get("_meta", {}).get("corrupted"):
+        raise ConfigIntegrityError("cannot save over corrupted config; fix config.json manually first")
+
+    new_cfg = {k: v for k, v in current_config.items() if k != "_meta"}
+    if "title" in updates:
+        t = sanitize_text(updates["title"], 60)
+        if t:
+            new_cfg["title"] = t
+    if "subtitle" in updates:
+        new_cfg["subtitle"] = sanitize_text(updates["subtitle"], 100)
+    if "local_site" in updates:
+        new_cfg["local_site"] = sanitize_text(updates["local_site"], 40)
+    if "sites" in updates:
+        new_cfg["sites"] = validate_sites_list(updates["sites"])
+    if isinstance(updates.get("probe"), dict):
+        p = dict(new_cfg.get("probe") or {})
+        up = updates["probe"]
+        if "timeout_sec" in up:
+            p["timeout_sec"] = max(0.5, min(10.0, float(up["timeout_sec"])))
+        if "frontend_poll_sec" in up:
+            p["frontend_poll_sec"] = max(10, min(300, int(up["frontend_poll_sec"])))
+        if "verify_tls" in up:
+            p["verify_tls"] = bool(up["verify_tls"])
+        new_cfg["probe"] = p
+
+    _atomic_write_json(config_path, new_cfg)
+    new_cfg["_meta"] = {"corrupted": False, "error": ""}
+    return new_cfg
+
+
+def derive_sites_from_v1_devices(devices):
+    """
+    For v1 -> v2 migration when config.json does not exist yet:
+    Derive site names and observed /24 private CIDRs strictly from existing v1 devices
+    (never guessing unknown external networks).
+    """
+    site_map = {}
+    order = []
+    for d in devices or []:
+        sname = sanitize_text(d.get("site") or "", 40)
+        if not sname:
+            continue
+        if sname not in site_map:
+            site_map[sname] = {"id": f"site_{len(order) + 1}", "name": sname, "cidrs": [], "router_hostname_hint": ""}
+            order.append(sname)
+        url = str(d.get("url") or "").strip()
+        try:
+            host = urlparse(url).hostname
+            if host:
+                addr = ipaddress.ip_address(host)
+                if isinstance(addr, ipaddress.IPv4Address) and addr.is_private and not addr.is_loopback:
+                    cidr = str(ipaddress.ip_network(f"{addr}/24", strict=False))
+                    if cidr not in site_map[sname]["cidrs"]:
+                        site_map[sname]["cidrs"].append(cidr)
+        except ValueError:
+            pass
+    return [site_map[k] for k in order]
+
+
+def migrate_v1_to_v2(data_dir):
+    """
+    Idempotent v1 -> v2 migration helper invoked by install.sh on upgrade.
+    - Never overwrites an existing valid config.json.
+    - Upgrades legacy v1 plain-list devices.json in-place (with backup).
+    - If config.json is missing AND devices.json already has user devices, generates
+      a local config.json preserving site names and observed private /24 CIDRs.
+    """
+    devices_path = os.path.join(data_dir, "devices.json")
+    config_path = os.path.join(data_dir, "config.json")
+    result = {"devices_migrated": False, "config_created": False}
+
+    if os.path.exists(devices_path):
+        store = DeviceStore(devices_path)
+        snap = store.get_snapshot()
+        result["devices_migrated"] = True
+        if not os.path.exists(config_path) and snap["devices"]:
+            sites = derive_sites_from_v1_devices(snap["devices"])
+            if sites:
+                cfg = _deep_merge(DEFAULT_CONFIG, {
+                    "title": " · ".join(s["name"] for s in sites[:2]) + " 控制台",
+                    "local_site": sites[-1]["id"] if len(sites) > 1 else sites[0]["id"],
+                    "sites": sites,
+                })
+                _atomic_write_json(config_path, cfg)
+                result["config_created"] = True
+    return result
+
+
 class DeviceStore:
-    """Thread-safe JSON device store with revision locking, backups, and automatic recovery."""
+    """Thread-safe JSON device store with RLock, revision locking, atomic writes, and 10 rolling backups."""
 
     def __init__(self, data_file, example_file=None):
         self.data_file = os.path.abspath(data_file)
@@ -111,7 +236,6 @@ class DeviceStore:
         self._load_or_recover()
 
     def _parse_payload(self, raw):
-        """Accept both v1 plain list [...] and v2 envelope {schema_version, revision, devices}."""
         if isinstance(raw, list):
             devices = validate_devices_list(raw)
             return {
@@ -155,7 +279,6 @@ class DeviceStore:
 
     def _load_or_recover(self):
         with self._lock:
-            # 1. Try main data file
             try:
                 loaded = self._try_load_file(self.data_file)
                 if loaded is not None:
@@ -166,7 +289,6 @@ class DeviceStore:
                         _atomic_write_json(self.data_file, loaded)
                     return
             except Exception:
-                # Main file corrupted -> try newest valid backup
                 for bpath in self._list_backups_newest_first():
                     try:
                         recovered = self._try_load_file(bpath)
@@ -178,7 +300,6 @@ class DeviceStore:
                     except Exception:
                         continue
 
-            # 2. Brand new install -> seed from example file if present, else empty list
             seeded = None
             if self.example_file and os.path.exists(self.example_file):
                 try:
@@ -203,7 +324,6 @@ class DeviceStore:
         rev = state_snapshot.get("revision", 0)
         bname = f"devices_{stamp}_r{rev}_{int(time.time() * 1000) % 1000:03d}.json"
         _atomic_write_json(os.path.join(self.backup_dir, bname), state_snapshot)
-        # Prune old backups beyond MAX_BACKUPS
         backups = self._list_backups_newest_first()
         for old in backups[MAX_BACKUPS:]:
             try:
@@ -220,14 +340,15 @@ class DeviceStore:
                 "devices": [dict(d) for d in self._state["devices"]],
             }
 
-    def save_devices(self, items, expected_revision=None):
+    def save_devices(self, items, expected_revision):
+        if not isinstance(expected_revision, int):
+            raise ValueError("expectedRevision is required and must be an integer")
         cleaned = validate_devices_list(items)
         with self._lock:
             current_rev = self._state["revision"]
-            if expected_revision is not None and expected_revision != current_rev:
+            if expected_revision != current_rev:
                 raise RevisionConflictError(current_rev, expected_revision)
 
-            # Backup current persisted state before overwriting
             if current_rev > 0 and os.path.exists(self.data_file):
                 try:
                     self._write_backup_locked(self._state)
@@ -256,7 +377,9 @@ class DeviceStore:
                 })
             return out
 
-    def restore_backup(self, backup_name):
+    def restore_backup(self, backup_name, expected_revision):
+        if not isinstance(expected_revision, int):
+            raise ValueError("expectedRevision is required and must be an integer")
         if "/" in backup_name or "\\" in backup_name or not backup_name.startswith("devices_"):
             raise ValueError("invalid backup name")
         target = os.path.join(self.backup_dir, backup_name)
@@ -265,4 +388,4 @@ class DeviceStore:
         loaded = self._try_load_file(target)
         if loaded is None:
             raise ValueError("backup unreadable")
-        return self.save_devices(loaded["devices"], expected_revision=None)
+        return self.save_devices(loaded["devices"], expected_revision=expected_revision)

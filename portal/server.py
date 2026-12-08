@@ -1,20 +1,16 @@
 """
-Homelab Portal HTTP Server (Python 3 stdlib only, zero external dependencies).
-Provides:
-  - Static frontend hosting from HTML_DIR with security headers
-  - GET  /api/health
-  - GET  /api/config
-  - GET  /api/status (?force=1 rate-limited)
-  - GET  /api/devices
-  - POST /api/devices (revision optimistic lock + CSRF + optional admin token)
-  - GET  /api/backups
-  - POST /api/backups/restore
+Homelab Portal HTTP Server v2.0.1 (Python 3 stdlib only):
+- Request socket timeout + bounded concurrency semaphore
+- Strict Host header, CSP, CSRF same-origin, optional admin_token, fail-closed config
+- Mandatory expectedRevision on all write & backup restore endpoints
+- Site/CIDR config edit API + safe security warning logging (never logs secrets)
 """
 
 import http.server
 import json
 import os
 import socketserver
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -26,10 +22,36 @@ from .security import (
     check_admin_token,
     check_same_origin,
     is_private_or_tailscale_ip,
+    is_valid_host_header,
     resolve_client_ip,
 )
-from .storage import DeviceStore, RevisionConflictError, load_config
+from .storage import (
+    ConfigIntegrityError,
+    DeviceStore,
+    RevisionConflictError,
+    load_config,
+    save_config_updates,
+)
 from .tailscale import TailscaleCollector
+
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "connect-src 'self' http: https:; "
+    "frame-ancestors 'self'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+def _sec_log(event, detail=""):
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    msg = f"[{ts}] [SECURITY] {event}"
+    if detail:
+        msg = f"{msg}: {detail}"
+    print(msg, file=sys.stderr, flush=True)
 
 
 class PortalApp:
@@ -37,26 +59,56 @@ class PortalApp:
         self.html_dir = os.path.abspath(html_dir)
         self.config_file = config_file
         self.config = load_config(config_file)
+        if self.config.get("_meta", {}).get("corrupted"):
+            _sec_log("config_corrupted_fail_closed", self.config["_meta"].get("error", "parse_error"))
         self.store = DeviceStore(data_file, example_file=example_devices_file)
-        self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0)
+        self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         self.probe = ProbeEngine(self.config)
+        self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
         self._last_force_at = 0.0
+        self._req_sem = threading.BoundedSemaphore(32)
 
     def public_config(self):
-        return {
-            "version": __version__,
-            "title": self.config.get("title", "Homelab Portal"),
-            "subtitle": self.config.get("subtitle", ""),
-            "localSite": self.config.get("local_site", ""),
-            "sites": [
-                {"id": s.get("id", ""), "name": s.get("name", ""), "cidrs": s.get("cidrs", [])}
-                for s in (self.config.get("sites") or [])
-            ],
-            "frontendPollSec": int((self.config.get("probe") or {}).get("frontend_poll_sec", 30)),
-            "readOnly": bool((self.config.get("security") or {}).get("read_only", False)),
-            "authRequired": bool((self.config.get("security") or {}).get("admin_token", "").strip()),
-        }
+        with self._config_lock:
+            cfg = self.config
+            sec = cfg.get("security") or {}
+            probe = cfg.get("probe") or {}
+            meta = cfg.get("_meta") or {}
+            return {
+                "app": "homelab-portal",
+                "version": __version__,
+                "title": cfg.get("title", "Homelab Portal"),
+                "subtitle": cfg.get("subtitle", ""),
+                "localSite": cfg.get("local_site", ""),
+                "sites": [
+                    {
+                        "id": s.get("id", ""),
+                        "name": s.get("name", ""),
+                        "cidrs": list(s.get("cidrs") or []),
+                        "router_hostname_hint": s.get("router_hostname_hint", ""),
+                    }
+                    for s in (cfg.get("sites") or [])
+                ],
+                "probe": {
+                    "timeoutSec": float(probe.get("timeout_sec", 2.0)),
+                    "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
+                    "failThreshold": int(probe.get("fail_threshold", 2)),
+                    "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
+                    "verifyTls": bool(probe.get("verify_tls", False)),
+                },
+                "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
+                "readOnly": bool(sec.get("read_only", False)),
+                "authRequired": bool((sec.get("admin_token") or "").strip()),
+                "configCorrupted": bool(meta.get("corrupted", False)),
+            }
+
+    def update_runtime_config(self, updates):
+        with self._config_lock:
+            new_cfg = save_config_updates(self.config_file, self.config, updates)
+            self.config = new_cfg
+            self.probe.update_config(new_cfg)
+        return self.public_config()
 
     def allow_force_refresh(self):
         now = time.monotonic()
@@ -69,12 +121,38 @@ class PortalApp:
 
 def make_handler(app: PortalApp):
     class PortalHandler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=app.html_dir, **kwargs)
+
+        def setup(self):
+            super().setup()
+            try:
+                self.request.settimeout(10.0)
+            except OSError:
+                pass
+
+        def handle(self):
+            if not app._req_sem.acquire(blocking=False):
+                _sec_log("concurrency_limit_reached")
+                return
+            try:
+                super().handle()
+            finally:
+                app._req_sem.release()
 
         def _client_ip(self):
             trusted = (app.config.get("security") or {}).get("trusted_proxies") or []
             return resolve_client_ip(self.client_address[0], self.headers, trusted)
+
+        def _validate_host(self):
+            host = self.headers.get("Host") or ""
+            if not is_valid_host_header(host):
+                _sec_log("invalid_host_header")
+                self.send_json(400, {"ok": False, "error": "invalid_host"})
+                return False
+            return True
 
         def _check_network_access(self):
             sec = app.config.get("security") or {}
@@ -83,13 +161,16 @@ def make_handler(app: PortalApp):
             cip = self._client_ip()
             if is_private_or_tailscale_ip(cip):
                 return True
-            # If private_only is enabled, non-private IP requires valid admin token
-            return bool(sec.get("admin_token")) and check_admin_token(self.headers, sec.get("admin_token"))
+            if sec.get("admin_token") and check_admin_token(self.headers, sec.get("admin_token")):
+                return True
+            _sec_log("non_private_access_denied")
+            return False
 
         def end_headers(self):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
             self.send_header("Referrer-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", CSP_POLICY)
             super().end_headers()
 
         def send_json(self, status_code, payload):
@@ -98,6 +179,7 @@ def make_handler(app: PortalApp):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -120,22 +202,32 @@ def make_handler(app: PortalApp):
         def _guard_write(self):
             sec = app.config.get("security") or {}
             if sec.get("read_only", False):
+                _sec_log("write_blocked_read_only")
                 self.send_json(403, {"ok": False, "error": "read_only_mode"})
                 return False
             if not check_same_origin(self.headers):
+                _sec_log("csrf_origin_rejected")
                 self.send_json(403, {"ok": False, "error": "csrf_origin_mismatch"})
                 return False
             if not check_admin_token(self.headers, sec.get("admin_token", "")):
+                _sec_log("admin_token_rejected")
                 self.send_json(401, {"ok": False, "error": "unauthorized"})
                 return False
             return True
 
         def do_GET(self):
+            if not self._validate_host():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
 
             if path == "/api/health":
-                self.send_json(200, {"ok": True, "version": __version__})
+                self.send_json(200, {
+                    "ok": True,
+                    "app": "homelab-portal",
+                    "version": __version__,
+                    "configCorrupted": bool((app.config.get("_meta") or {}).get("corrupted", False)),
+                })
                 return
 
             if not self._check_network_access():
@@ -144,6 +236,15 @@ def make_handler(app: PortalApp):
 
             if path == "/api/config":
                 self.send_json(200, {"ok": True, "config": app.public_config()})
+                return
+
+            if path == "/api/config/export":
+                self.send_json(200, {
+                    "ok": True,
+                    "exportedAt": datetime.now(timezone.utc).isoformat(),
+                    "config": app.public_config(),
+                    "devices": app.store.get_snapshot(),
+                })
                 return
 
             if path == "/api/devices":
@@ -162,11 +263,14 @@ def make_handler(app: PortalApp):
                 cip = self._client_ip()
                 snap = app.store.get_snapshot()
                 ts_info = app.ts.analyze(cip, app.config, force=force)
-                probes, events = app.probe.get_probes(snap["devices"], force=force)
+                probes, events, probed_at = app.probe.get_probes(snap["devices"], revision=snap["revision"], force=force)
                 self.send_json(200, {
                     "ok": True,
+                    "app": "homelab-portal",
                     "version": __version__,
-                    "checkedAt": datetime.now(timezone.utc).isoformat(),
+                    "revision": snap["revision"],
+                    "probedAt": probed_at,
+                    "respondedAt": datetime.now(timezone.utc).isoformat(),
                     "tailscale": ts_info,
                     "probes": probes,
                     "events": events,
@@ -178,9 +282,12 @@ def make_handler(app: PortalApp):
                 self.send_json(404, {"ok": False, "error": "not_found"})
                 return
 
+            self.close_connection = True
             super().do_GET()
 
         def do_POST(self):
+            if not self._validate_host():
+                return
             path = urlparse(self.path).path
 
             if not self._check_network_access():
@@ -191,30 +298,46 @@ def make_handler(app: PortalApp):
                 if not self._guard_write():
                     return
                 body, err = self._read_json_body()
-                if err:
-                    self.send_json(400, {"ok": False, "error": err})
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
-                items = body.get("devices") if isinstance(body, dict) else body
-                expected_rev = body.get("expectedRevision") if isinstance(body, dict) else None
-                if expected_rev is not None and not isinstance(expected_rev, int):
-                    self.send_json(400, {"ok": False, "error": "expectedRevision must be an integer"})
+                items = body.get("devices")
+                expected_rev = body.get("expectedRevision")
+                if not isinstance(expected_rev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
                     return
                 try:
                     snap = app.store.save_devices(items, expected_revision=expected_rev)
+                    app.probe.invalidate()
                     self.send_json(200, {"ok": True, **snap})
                 except RevisionConflictError as exc:
-                    latest = app.store.get_snapshot()
                     self.send_json(409, {
                         "ok": False,
                         "error": "revision_conflict",
                         "currentRevision": exc.current_revision,
                         "expectedRevision": exc.expected_revision,
-                        "latest": latest,
+                        "latest": app.store.get_snapshot(),
                     })
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except Exception:
                     self.send_json(500, {"ok": False, "error": "internal_save_error"})
+                return
+
+            if path == "/api/config":
+                if not self._guard_write():
+                    return
+                body, err = self._read_json_body()
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    pub = app.update_runtime_config(body)
+                    self.send_json(200, {"ok": True, "config": pub})
+                except (ValueError, ConfigIntegrityError) as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "config_save_error"})
                 return
 
             if path == "/api/backups/restore":
@@ -224,9 +347,22 @@ def make_handler(app: PortalApp):
                 if err or not isinstance(body, dict) or not body.get("name"):
                     self.send_json(400, {"ok": False, "error": err or "backup name required"})
                     return
+                expected_rev = body.get("expectedRevision")
+                if not isinstance(expected_rev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
+                    return
                 try:
-                    snap = app.store.restore_backup(str(body["name"]))
+                    snap = app.store.restore_backup(str(body["name"]), expected_revision=expected_rev)
+                    app.probe.invalidate()
                     self.send_json(200, {"ok": True, **snap})
+                except RevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "revision_conflict",
+                        "currentRevision": exc.current_revision,
+                        "expectedRevision": exc.expected_revision,
+                        "latest": app.store.get_snapshot(),
+                    })
                 except FileNotFoundError:
                     self.send_json(404, {"ok": False, "error": "backup_not_found"})
                 except ValueError as exc:
@@ -238,7 +374,6 @@ def make_handler(app: PortalApp):
             self.send_json(404, {"ok": False, "error": "not_found"})
 
         def log_message(self, fmt, *args):
-            # Avoid logging sensitive query strings, tokens, or IPs in default logs
             pass
 
     return PortalHandler

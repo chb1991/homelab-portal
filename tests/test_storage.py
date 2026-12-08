@@ -37,7 +37,11 @@ class TestStorage(unittest.TestCase):
             data_file = os.path.join(td, "devices.json")
             store = DeviceStore(data_file)
             for i in range(15):
-                store.save_devices([{"id": f"d{i}", "name": f"Dev {i}", "url": f"http://192.168.1.{i + 2}", "site": "A"}])
+                rev = store.get_snapshot()["revision"]
+                store.save_devices(
+                    [{"id": f"d{i}", "name": f"Dev {i}", "url": f"http://192.168.1.{i + 2}", "site": "A"}],
+                    expected_revision=rev,
+                )
             backups = store.list_backups()
             self.assertLessEqual(len(backups), MAX_BACKUPS)
             self.assertGreater(len(backups), 0)
@@ -55,10 +59,19 @@ class TestStorage(unittest.TestCase):
             errors = []
 
             def worker(idx):
-                try:
-                    store.save_devices([{"id": f"t{idx}", "name": f"T{idx}", "url": f"http://192.168.1.{idx + 10}", "site": "A"}])
-                except Exception as exc:
-                    errors.append(exc)
+                for _ in range(20):
+                    rev = store.get_snapshot()["revision"]
+                    try:
+                        store.save_devices(
+                            [{"id": f"t{idx}", "name": f"T{idx}", "url": f"http://192.168.1.{idx + 10}", "site": "A"}],
+                            expected_revision=rev,
+                        )
+                        return
+                    except RevisionConflictError:
+                        continue
+                    except Exception as exc:
+                        errors.append(exc)
+                        return
 
             threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
             for t in threads:
