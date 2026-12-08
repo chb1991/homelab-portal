@@ -1,0 +1,17 @@
+{
+  "name": "金叶 · 嘉森 设备控制台",
+  "short_name": "设备控制台",
+  "description": "金叶与嘉森两地 Tailscale 内网设备与 NAS 一键控制台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F7FB",
+  "theme_color": "#4A7BF7",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

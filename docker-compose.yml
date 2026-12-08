@@ -1,0 +1,17 @@
+services:
+  portal:
+    image: python:3.12-alpine
+    container_name: homelab-portal
+    restart: always
+    network_mode: host
+    command: python3 /app/server.py
+    environment:
+      - PORT=5005
+      - HTML_DIR=/app/html
+      - DATA_FILE=/app/data/devices.json
+      - TS_SOCK=/var/run/tailscale/tailscaled.sock
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./html:/app/html:ro
+      - ./data:/app/data
+      - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock:ro

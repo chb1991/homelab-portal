@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F6FA" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="设备控制台" />
+  <title>金叶 · 嘉森 设备控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%234F80FF'/%3E%3Ccircle cx='22' cy='24' r='5' fill='%23fff'/%3E%3Ccircle cx='42' cy='24' r='5' fill='%23fff'/%3E%3Ccircle cx='32' cy='42' r='5' fill='%23fff'/%3E%3Cpath d='M25 27l5 12M39 27l-5 12' stroke='%23fff' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #F3F6FB;
+      --surface: #FFFFFF;
+      --blue: #4F80FF;
+      --blue-dark: #3766F5;
+      --text: #1A233A;
+      --text-muted: #939DB5;
+      --divider: #F0F3F9;
+      --shadow-soft: 0 12px 30px rgba(26, 35, 58, 0.055);
+      --shadow-hover: 0 16px 34px rgba(79, 128, 255, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 24px 18px 108px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 440px;
+    }
+
+    /* 顶部栏 */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding: 0 2px;
+    }
+
+    .hello {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-bottom: 3px;
+    }
+
+    .title {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+      color: var(--text);
+    }
+
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #6B97FF, #3B6DF5);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 8px 18px rgba(79, 128, 255, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* 亮蓝层叠主卡片（复刻 Available space） */
+    .hero-stack {
+      position: relative;
+      margin-bottom: 36px;
+    }
+
+    .hero-stack::before,
+    .hero-stack::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      border-radius: 18px;
+      pointer-events: none;
+    }
+
+    .hero-stack::before {
+      width: 86%;
+      height: 20px;
+      bottom: -8px;
+      background: rgba(79, 128, 255, 0.26);
+      z-index: 1;
+    }
+
+    .hero-stack::after {
+      width: 72%;
+      height: 20px;
+      bottom: -15px;
+      background: rgba(79, 128, 255, 0.12);
+      z-index: 0;
+    }
+
+    .hero-card {
+      position: relative;
+      z-index: 2;
+      background: linear-gradient(135deg, #6191FF 0%, #3E6DF5 100%);
+      border-radius: 22px;
+      padding: 22px 22px;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 18px 34px rgba(62, 109, 245, 0.28);
+      overflow: hidden;
+    }
+
+    .hero-card::before {
+      content: "";
+      position: absolute;
+      right: -20px;
+      bottom: -30px;
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .hero-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .hero-text h2 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot-green {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4ADE80;
+      box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.28);
+    }
+
+    .hero-text p {
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.86);
+    }
+
+    /* 小节标题 */
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 0 2px;
+    }
+
+    .sec-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .sec-link {
+      font-size: 12px;
+      color: var(--text-muted);
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .sec-link:hover {
+      color: var(--blue);
+    }
+
+    /* 真正的「文件夹异形圆角卡片」（复刻参考图 YOUR FOLDERS） */
+    .folders {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .folder {
+      position: relative;
+      background: var(--surface);
+      border-radius: 18px 22px 22px 22px;
+      padding: 20px 18px 18px;
+      margin-top: 10px;
+      box-shadow: var(--shadow-soft);
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    /* 文件夹顶部左侧凸起标签 */
+    .folder::before {
+      content: "";
+      position: absolute;
+      top: -10px;
+      left: 0;
+      width: 48%;
+      height: 14px;
+      background: var(--surface);
+      border-radius: 12px 14px 0 0;
+    }
+
+    .folder:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+    }
+
+    .folder.active {
+      border-color: var(--blue);
+      box-shadow: 0 12px 26px rgba(79, 128, 255, 0.16);
+    }
+
+    .folder-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+
+    .ico-gold {
+      background: linear-gradient(135deg, #FFE082, #FFB300);
+      color: #FFFFFF;
+      box-shadow: 0 8px 16px rgba(255, 179, 0, 0.28);
+    }
+
+    .ico-slate {
+      background: linear-gradient(135deg, #4B5563, #1F2937);
+      color: #FFFFFF;
+      box-shadow: 0 8px 16px rgba(31, 41, 55, 0.22);
+    }
+
+    .folder-name {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .folder-meta {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* 横向分类条（复刻参考图 CATEGORIES） */
+    .cats {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 22px;
+      scrollbar-width: none;
+    }
+
+    .cats::-webkit-scrollbar {
+      display: none;
+    }
+
+    .cat-btn {
+      flex-shrink: 0;
+      border: none;
+      background: var(--surface);
+      color: var(--text);
+      padding: 10px 15px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: var(--shadow-soft);
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+
+    .cat-btn.active {
+      background: var(--blue);
+      color: #FFFFFF;
+      box-shadow: 0 8px 18px rgba(79, 128, 255, 0.26);
+    }
+
+    /* 底部整体白色列表卡片（复刻参考图 RECENT FILES） */
+    .list-card {
+      background: var(--surface);
+      border-radius: 22px;
+      padding: 6px 8px;
+      box-shadow: var(--shadow-soft);
+    }
+
+    .list-item {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      padding: 13px 12px;
+      border-radius: 15px;
+      text-decoration: none;
+      color: inherit;
+      transition: background 0.16s;
+      position: relative;
+    }
+
+    .list-item:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      left: 62px;
+      right: 14px;
+      bottom: 0;
+      height: 1px;
+      background: var(--divider);
+    }
+
+    .list-item:hover {
+      background: #F6F9FF;
+    }
+
+    .item-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .t-blue   { background: #EAF1FF; color: #3B71F7; }
+    .t-violet { background: #F1ECFF; color: #7C4DFF; }
+    .t-teal   { background: #E6F8F5; color: #0D9488; }
+    .t-amber  { background: #FFF4E5; color: #D97706; }
+    .t-rose   { background: #FFEBF0; color: #E11D48; }
+
+    .item-main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .item-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .item-ip {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      flex-shrink: 0;
+    }
+
+    .del-x {
+      display: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: none;
+      background: #FEE2E2;
+      color: #DC2626;
+      font-weight: 700;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    body.edit-mode .del-x {
+      display: inline-flex;
+    }
+
+    body.edit-mode .item-ip {
+      display: none;
+    }
+
+    /* 底部悬浮导航栏 + 凸起蓝色 + 按钮 */
+    .bottom-nav {
+      position: fixed;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 36px);
+      max-width: 404px;
+      height: 60px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 22px;
+      box-shadow: 0 12px 34px rgba(26, 35, 58, 0.1);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 0 12px;
+      z-index: 20;
+    }
+
+    .b-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.18s;
+    }
+
+    .b-btn.active,
+    .b-btn:hover {
+      color: var(--blue);
+    }
+
+    .b-fab {
+      width: 50px;
+      height: 50px;
+      border-radius: 16px;
+      border: 4px solid var(--bg);
+      background: linear-gradient(135deg, #6191FF 0%, #3E6DF5 100%);
+      color: #FFFFFF;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: translateY(-18px);
+      box-shadow: 0 12px 24px rgba(62, 109, 245, 0.36);
+      transition: transform 0.18s;
+    }
+
+    .b-fab:hover {
+      transform: translateY(-21px);
+    }
+
+    /* 添加设备弹窗 */
+    .mask {
+      position: fixed;
+      inset: 0;
+      background: rgba(26, 35, 58, 0.34);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+
+    .mask.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border-radius: 24px;
+      padding: 24px;
+      box-shadow: 0 24px 50px rgba(26, 35, 58, 0.18);
+    }
+
+    .modal h3 {
+      font-size: 17px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      padding: 10px 13px;
+      border-radius: 12px;
+      border: 1.5px solid #E8EDF7;
+      background: #F8FAFE;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    .field input:focus,
+    .field select:focus {
+      border-color: var(--blue);
+      background: #FFFFFF;
+    }
+
+    .m-btns {
+      display: flex;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 11px;
+      border-radius: 13px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-cancel { background: var(--bg); color: var(--text-muted); }
+    .btn-ok { background: linear-gradient(135deg, #6191FF, #3E6DF5); color: #FFFFFF; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <!-- 顶部 -->
+    <header class="header">
+      <div>
+        <div class="hello" id="helloText">Welcome back</div>
+        <h1 class="title">你的设备网络</h1>
+      </div>
+      <button class="avatar" id="resetBtn" title="恢复默认设备">H</button>
+    </header>
+
+    <!-- 层叠亮蓝卡片 -->
+    <section class="hero-stack">
+      <div class="hero-card">
+        <div class="hero-badge">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="4"/>
+            <line x1="9" y1="12" x2="15" y2="12"/>
+          </svg>
+        </div>
+        <div class="hero-text">
+          <h2>Tailscale 三网直连 <span class="dot-green"></span></h2>
+          <p>金叶 + 嘉森 · 共 <span id="totalCount">5</span> 台在线设备</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 两个文件夹卡片（按地点分） -->
+    <div class="sec-head">
+      <span class="sec-title">YOUR SITES · 站点</span>
+      <button class="sec-link" id="showAllSites">查看全部</button>
+    </div>
+    <section class="folders">
+      <div class="folder" data-site="金叶" id="folderA">
+        <div class="folder-ico ico-gold">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 19 9 12 22 5 9 12 2"/>
+          </svg>
+        </div>
+        <div class="folder-name">金叶站点</div>
+        <div class="folder-meta" id="metaA">2 台设备 · .2.x</div>
+      </div>
+
+      <div class="folder" data-site="嘉森" id="folderB">
+        <div class="folder-ico ico-slate">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+            <circle cx="12" cy="19.5" r="1" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="folder-name">嘉森站点</div>
+        <div class="folder-meta" id="metaB">3 台设备 · .31 / .10</div>
+      </div>
+    </section>
+
+    <!-- 横向类型筛选 -->
+    <div class="sec-head">
+      <span class="sec-title">CATEGORIES · 分类</span>
+    </div>
+    <div class="cats" id="catBar">
+      <button class="cat-btn active" data-type="all">全部设备</button>
+      <button class="cat-btn" data-type="nas">NAS 存储</button>
+      <button class="cat-btn" data-type="router">路由器</button>
+    </div>
+
+    <!-- 白色整卡设备列表 -->
+    <div class="sec-head">
+      <span class="sec-title">QUICK ACCESS · 后台直达</span>
+      <span class="sec-link" id="filterLabel">全部</span>
+    </div>
+    <section class="list-card" id="deviceList"></section>
+  </main>
+
+  <!-- 底部导航栏 -->
+  <nav class="bottom-nav">
+    <button class="b-btn active" id="navHome" title="全部设备">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/>
+        <rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/>
+      </svg>
+    </button>
+    <button class="b-btn" id="navSiteA" title="只看金叶">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+      </svg>
+    </button>
+    <button class="b-fab" id="openAdd" title="添加设备">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+    </button>
+    <button class="b-btn" id="navSiteB" title="只看嘉森">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/>
+      </svg>
+    </button>
+    <button class="b-btn" id="navEdit" title="管理 / 删除">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+      </svg>
+    </button>
+  </nav>
+
+  <!-- 添加弹窗 -->
+  <div class="mask" id="modal">
+    <div class="modal">
+      <h3>添加新设备后台</h3>
+      <div class="field">
+        <label>设备名称</label>
+        <input id="fName" placeholder="例如：群晖 Photos" />
+      </div>
+      <div class="field">
+        <label>访问网址</label>
+        <input id="fUrl" placeholder="http://192.168.2.99:5000" />
+      </div>
+      <div class="field">
+        <label>右侧显示 IP</label>
+        <input id="fIp" placeholder="192.168.2.99:5000" />
+      </div>
+      <div class="field">
+        <label>所属地点</label>
+        <select id="fSite">
+          <option value="金叶">金叶站点</option>
+          <option value="嘉森">嘉森站点</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>设备类型</label>
+        <select id="fType">
+          <option value="nas">NAS / 服务器</option>
+          <option value="router">路由器 / 网关</option>
+        </select>
+      </div>
+      <div class="m-btns">
+        <button class="btn btn-cancel" id="closeModal">取消</button>
+        <button class="btn btn-ok" id="confirmAdd">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const KEY = "homelab_portal_v3";
+    const DEFAULTS = [
+      { id: "1", name: "群晖 DS220+", sub: "金叶 · DSM 7 NAS", ip: "2.99:5000", url: "http://192.168.2.99:5000", site: "金叶", type: "nas", theme: "t-blue" },
+      { id: "2", name: "中兴 AX3000", sub: "金叶 · 主路由器", ip: "192.168.2.1", url: "http://192.168.2.1", site: "金叶", type: "router", theme: "t-violet" },
+      { id: "3", name: "飞牛 OECT", sub: "嘉森 · fnOS 盒子", ip: "31.188:5666", url: "http://192.168.31.188:5666", site: "嘉森", type: "nas", theme: "t-teal" },
+      { id: "4", name: "小米 BE6500 Pro", sub: "嘉森 · 主路由器", ip: "192.168.31.1", url: "http://192.168.31.1", site: "嘉森", type: "router", theme: "t-amber" },
+      { id: "5", name: "OpenWrt", sub: "嘉森 · 副路由网关", ip: "192.168.10.1", url: "http://192.168.10.1", site: "嘉森", type: "router", theme: "t-rose" }
+    ];
+
+    const ICON_SVG = {
+      nas: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="8" y1="8" x2="8" y2="16"/><line x1="12" y1="8" x2="12" y2="16"/><circle cx="16.5" cy="10" r="1" fill="currentColor"/><circle cx="16.5" cy="14" r="1" fill="currentColor"/></svg>`,
+      router: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2.5"/><path d="M7 13V8"/><path d="M17 13V6"/><circle cx="7" cy="16.5" r="0.8" fill="currentColor"/><circle cx="11" cy="16.5" r="0.8" fill="currentColor"/></svg>`
+    };
+
+    let siteFilter = "all";
+    let typeFilter = "all";
+    let devices = (() => {
+      try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s); } catch (e) {}
+      return [...DEFAULTS];
+    })();
+
+    const save = () => localStorage.setItem(KEY, JSON.stringify(devices));
+
+    function render() {
+      const aCount = devices.filter(d => d.site === "金叶").length;
+      const bCount = devices.filter(d => d.site === "嘉森").length;
+      document.getElementById("totalCount").textContent = devices.length;
+      document.getElementById("metaA").textContent = `${aCount} 台设备 · 192.168.2.x`;
+      document.getElementById("metaB").textContent = `${bCount} 台设备 · .31 / .10`;
+
+      document.getElementById("folderA").classList.toggle("active", siteFilter === "金叶");
+      document.getElementById("folderB").classList.toggle("active", siteFilter === "嘉森");
+
+      const list = devices.filter(d =>
+        (siteFilter === "all" || d.site === siteFilter) &&
+        (typeFilter === "all" || d.type === typeFilter)
+      );
+
+      document.getElementById("filterLabel").textContent =
+        siteFilter === "all" ? `共 ${list.length} 项` : `${siteFilter} · ${list.length} 项`;
+
+      const el = document.getElementById("deviceList");
+      el.innerHTML = list.map(d => `
+        <a class="list-item" href="${d.url}" target="_blank" rel="noopener">
+          <div class="item-ico ${d.theme || 't-blue'}">${ICON_SVG[d.type] || ICON_SVG.nas}</div>
+          <div class="item-main">
+            <div class="item-name">${d.name}</div>
+            <div class="item-sub">${d.sub}</div>
+          </div>
+          <span class="item-ip">${d.ip}</span>
+          <button class="del-x" data-id="${d.id}">×</button>
+        </a>
+      `).join("");
+
+      el.querySelectorAll(".del-x").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          devices = devices.filter(x => x.id !== btn.dataset.id);
+          save();
+          render();
+        });
+      });
+    }
+
+    document.getElementById("folderA").onclick = () => { siteFilter = siteFilter === "金叶" ? "all" : "金叶"; render(); };
+    document.getElementById("folderB").onclick = () => { siteFilter = siteFilter === "嘉森" ? "all" : "嘉森"; render(); };
+    document.getElementById("showAllSites").onclick = () => { siteFilter = "all"; typeFilter = "all"; document.querySelectorAll(".cat-btn").forEach(b => b.classList.toggle("active", b.dataset.type === "all")); render(); };
+
+    document.getElementById("catBar").onclick = (e) => {
+      const b = e.target.closest(".cat-btn");
+      if (!b) return;
+      document.querySelectorAll(".cat-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      typeFilter = b.dataset.type;
+      render();
+    };
+
+    document.getElementById("navHome").onclick = () => { document.body.classList.remove("edit-mode"); siteFilter = "all"; typeFilter = "all"; render(); };
+    document.getElementById("navSiteA").onclick = () => { siteFilter = "金叶"; render(); };
+    document.getElementById("navSiteB").onclick = () => { siteFilter = "嘉森"; render(); };
+    document.getElementById("navEdit").onclick = () => { document.body.classList.toggle("edit-mode"); document.getElementById("navEdit").classList.toggle("active"); };
+
+    const modal = document.getElementById("modal");
+    document.getElementById("openAdd").onclick = () => modal.classList.add("open");
+    document.getElementById("closeModal").onclick = () => modal.classList.remove("open");
+    modal.onclick = (e) => { if (e.target === modal) modal.classList.remove("open"); };
+
+    document.getElementById("confirmAdd").onclick = () => {
+      const name = document.getElementById("fName").value.trim();
+      const url = document.getElementById("fUrl").value.trim();
+      const ip = document.getElementById("fIp").value.trim() || url.replace(/^https?:\/\//, "");
+      const site = document.getElementById("fSite").value;
+      const type = document.getElementById("fType").value;
+      if (!name || !url) return alert("请填写设备名称和访问网址");
+      devices.push({ id: "d_" + Date.now(), name, sub: `${site} · 自定义设备`, ip, url, site, type, theme: type === "nas" ? "t-blue" : "t-amber" });
+      save(); render();
+      document.getElementById("fName").value = "";
+      document.getElementById("fUrl").value = "";
+      document.getElementById("fIp").value = "";
+      modal.classList.remove("open");
+    };
+
+    document.getElementById("resetBtn").onclick = () => {
+      if (confirm("恢复默认的 5 个设备？")) { devices = [...DEFAULTS]; save(); render(); }
+    };
+
+    const now = new Date();
+    document.getElementById("helloText").textContent = `${now.getMonth() + 1}月${now.getDate()}日 · 欢迎回来`;
+    render();
+  </script>
+</body>
+</html>
