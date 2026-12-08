@@ -16,8 +16,8 @@ MODE="systemd"
 
 for arg in "$@"; do
   case "$arg" in
-    --docker) MODE="docker" ;;
-    --systemd) MODE="systemd" ;;
+    --docker|--mode=docker) MODE="docker" ;;
+    --systemd|--mode=systemd|--mode=native) MODE="systemd" ;;
     --uninstall) MODE="uninstall" ;;
     --port=*) PORT="${arg#*=}" ;;
     --repo=*) REPO="${arg#*=}" ;;
@@ -61,6 +61,9 @@ rollback() {
   if [ -n "$PREV_DATA_BACKUP" ] && [ -d "$PREV_DATA_BACKUP" ]; then
     rm -rf "${INSTALL_DIR}/data"
     cp -a "$PREV_DATA_BACKUP" "${INSTALL_DIR}/data" || true
+    if [ "$PREV_MODE" = "systemd" ] && id -u "$SERVICE_USER" >/dev/null 2>&1; then
+      chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/data" || true
+    fi
   fi
 
   # 3. 回滚服务模式（systemd / docker）及端口配置
@@ -144,7 +147,8 @@ fi
 # 端口冲突预检
 if command -v ss >/dev/null 2>&1; then
   if ss -ltn "( sport = :${PORT} )" | grep -q ":${PORT}"; then
-    if ! curl -fsS "http://127.0.0.1:${PORT}/api/health" 2>/dev/null | grep -q '"homelab-portal"'; then
+    HEALTH_PRE="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/health" 2>/dev/null || true)"
+    if ! printf '%s' "$HEALTH_PRE" | grep -Eq '"homelab-portal"|"ok"[[:space:]]*:[[:space:]]*true'; then
       warn "端口 ${PORT} 已被其他非 Homelab Portal 进程占用，请确认或使用 PORT=其他端口"
     fi
   fi
@@ -179,7 +183,7 @@ FILES=(
 for rel in "${FILES[@]}"; do
   dst="${STAGING_DIR}/${rel}"
   mkdir -p "$(dirname "$dst")"
-  curl -fsSL --retry 2 --connect-timeout 10 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
+  curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
   [ -s "$dst" ] || err "下载文件为空: ${rel}"
 done
 
@@ -215,8 +219,9 @@ fi
 RELEASE_ID="${EXPECTED_VER}_$(date +%Y%m%d%H%M%S)"
 RELEASE_DIR="${INSTALL_DIR}/releases/${RELEASE_ID}"
 cp -a "$STAGING_DIR" "$RELEASE_DIR"
+chmod 755 "${INSTALL_DIR}" "${INSTALL_DIR}/releases" "$RELEASE_DIR"
+chmod -R a+rX "$RELEASE_DIR"
 chmod +x "${RELEASE_DIR}/server.py"
-chmod -R a+rX "${RELEASE_DIR}/html" "${RELEASE_DIR}/portal" "${RELEASE_DIR}/server.py"
 
 SWITCH_STARTED=1
 ln -sfn "$RELEASE_DIR" "${INSTALL_DIR}/current.next"
