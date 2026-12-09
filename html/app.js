@@ -115,16 +115,16 @@
     if (text.includes("ds220") || text.includes("synology") || text.includes("群晖") || dev.icon === "nas") {
       return "devices/nas-ds220.png";
     }
-    if (text.includes("oect") || text.includes("飞牛") || text.includes("fnos") || dev.icon === "server") {
+    if (text.includes("oect") || text.includes("网心") || text.includes("飞牛") || text.includes("fnos") || dev.icon === "server") {
       return "devices/server-oect.png";
     }
     if (text.includes("be6500") || text.includes("xiaomi") || text.includes("小米")) {
       return "devices/router-be6500.png";
     }
-    if (text.includes("ax3000") || text.includes("zte") || text.includes("中兴")) {
+    if (text.includes("ax3000") || text.includes("巡天") || text.includes("zte") || text.includes("中兴")) {
       return "devices/router-ax3000.png";
     }
-    if (text.includes("openwrt") || text.includes("op") || dev.icon === "wifi") {
+    if (text.includes("openwrt") || text.includes("亚瑟") || text.includes("ax1800") || text.includes("京东云") || dev.icon === "wifi") {
       return "devices/gateway-openwrt.png";
     }
     if (dev.icon === "router") {
