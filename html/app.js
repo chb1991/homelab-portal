@@ -1,5 +1,5 @@
-/* Homelab Portal v2.1.0 — Apple Home / UniFi / Vercel Native Frontend
- * Zero external dependencies · Safe DOM only · Dual-layer real telemetry
+/* Homelab Portal v2.2.0 — Commercial Network Console (90% UniFi · 10% Apple)
+ * Zero external dependencies · Safe DOM only · Real dual-layer telemetry
  */
 (() => {
   "use strict";
@@ -7,7 +7,9 @@
   const STORAGE_KEY = "homelab_portal_cache_v2";
   const DRAFT_KEY = "homelab_portal_draft_v2";
   const THEME_KEY = "homelab_portal_theme_mode";
-  const LAYOUT_KEY = "homelab_portal_layout_mode";
+  const LAYOUT_KEY = "homelab_portal_layout_v22";
+  const COLS_KEY = "homelab_portal_cols_v22";
+  const RAIL_KEY = "homelab_portal_rail_exp";
   const ADDR_PREF_KEY = "homelab_portal_addr_pref";
   const PRIORITIZE_LOCAL_KEY = "homelab_portal_prioritize_local";
   const DEFAULT_ICON_KEY = "homelab_portal_default_icon";
@@ -15,28 +17,39 @@
   const TOKEN_LOCAL_KEY = "homelab_portal_admin_token_persist";
 
   const ICON_PATHS = {
-    nas: `<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="8" x2="9" y2="16"/><line x1="15" y1="8" x2="15" y2="16"/><circle cx="6" cy="12" r="0.8" fill="currentColor"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>`,
-    router: `<rect x="2" y="13" width="20" height="7" rx="2.5"/><path d="M6 13V8M18 13V8M12 13V5"/><circle cx="6" cy="16.5" r="1" fill="currentColor"/><circle cx="10" cy="16.5" r="1" fill="currentColor"/>`,
-    server: `<rect x="3" y="4" width="18" height="6.5" rx="2"/><rect x="3" y="13.5" width="18" height="6.5" rx="2"/><circle cx="7" cy="7.25" r="0.9" fill="currentColor"/><circle cx="7" cy="16.75" r="0.9" fill="currentColor"/>`,
+    nas: `<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="8" x2="9" y2="16"/><line x1="15" y1="8" x2="15" y2="16"/><circle cx="6" cy="12" r="0.8" fill="currentColor"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>`,
+    router: `<rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 13V8M18 13V8M12 13V5"/><circle cx="6" cy="16.5" r="0.9" fill="currentColor"/><circle cx="10" cy="16.5" r="0.9" fill="currentColor"/>`,
+    server: `<rect x="3" y="4" width="18" height="6.5" rx="1.5"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.5"/><circle cx="7" cy="7.25" r="0.9" fill="currentColor"/><circle cx="7" cy="16.75" r="0.9" fill="currentColor"/>`,
     wifi: `<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.8" r="1" fill="currentColor"/>`,
-    switch: `<rect x="2" y="8" width="20" height="8" rx="2"/><circle cx="6.5" cy="12" r="1" fill="currentColor"/><circle cx="10.2" cy="12" r="1" fill="currentColor"/><circle cx="13.8" cy="12" r="1" fill="currentColor"/><circle cx="17.5" cy="12" r="1" fill="currentColor"/>`,
+    switch: `<rect x="2" y="8" width="20" height="8" rx="1.5"/><circle cx="6.5" cy="12" r="0.9" fill="currentColor"/><circle cx="10.2" cy="12" r="0.9" fill="currentColor"/><circle cx="13.8" cy="12" r="0.9" fill="currentColor"/><circle cx="17.5" cy="12" r="0.9" fill="currentColor"/>`,
     camera: `<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>`,
     home: `<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>`,
-    mac: `<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>`,
-    docker: `<path d="M4 13h16v2a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-2z"/><rect x="6" y="8" width="3" height="3"/><rect x="10.5" y="8" width="3" height="3"/><rect x="15" y="8" width="3" height="3"/><rect x="10.5" y="4" width="3" height="3"/>`,
+    mac: `<rect x="2" y="3" width="20" height="14" rx="1.5"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>`,
+    docker: `<path d="M4 13h16v2a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-2z"/><rect x="6" y="8" width="3" height="3"/><rect x="10.5" y="8" width="3" height="3"/><rect x="15" y="8" width="3" height="3"/>`,
     shield: `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>`,
     printer: `<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>`,
-    app: `<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/>`
+    app: `<rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/>`
   };
 
   const ICON_LABELS = {
-    nas: "NAS 存储", router: "路由器", server: "服务器", wifi: "无线 / OpenWrt",
-    switch: "交换机", camera: "摄像头", home: "智能家居", mac: "电脑",
-    docker: "容器服务", shield: "网关安全", printer: "打印机", app: "网络设备"
+    nas: "NAS 存储", router: "路由器", server: "服务器", wifi: "OpenWrt / 网关",
+    switch: "交换机", camera: "摄像头", home: "智能家居", mac: "主机",
+    docker: "容器", shield: "安全网关", printer: "打印机", app: "网络设备"
   };
 
-  const ALLOWED_COLORS = new Set(["c-blue", "c-violet", "c-teal", "c-amber", "c-rose", "c-indigo", "c-green", "c-slate"]);
   const URL_KEY_LABELS = { lan: "局域网", tailscale: "Tailscale", magicdns: "MagicDNS", custom: "自定义域名", fallback: "备用地址" };
+
+  const ALL_COLUMNS = [
+    { key: "type", label: "类型" },
+    { key: "site", label: "站点" },
+    { key: "address", label: "管理地址" },
+    { key: "service", label: "服务状态" },
+    { key: "serverLink", label: "服务端链路" },
+    { key: "clientReach", label: "客户端可达" },
+    { key: "latency", label: "检测耗时" }
+  ];
+
+  const DEFAULT_COLS = { type: true, site: true, address: true, service: true, serverLink: true, clientReach: true, latency: true };
 
   /* ==================== State ==================== */
   let devices = [];
@@ -49,12 +62,14 @@
   let activeTab = "devices";
   let currentSite = "all";
   let searchQuery = "";
-  let layoutMode = localStorage.getItem(LAYOUT_KEY) || "card";
+  let layoutMode = localStorage.getItem(LAYOUT_KEY) || "table";
+  let visibleCols = loadColsPref();
   let addrPref = localStorage.getItem(ADDR_PREF_KEY) || "auto";
   let prioritizeLocal = localStorage.getItem(PRIORITIZE_LOCAL_KEY) !== "0";
-  let defaultIcon = localStorage.getItem(DEFAULT_ICON_KEY) || "app";
+  let defaultIcon = localStorage.getItem(DEFAULT_ICON_KEY) || "nas";
 
   let sortMode = false;
+  let selectedDeviceId = null;
   let editingId = null;
   let pendingImageData = "";
   let dragId = null;
@@ -76,7 +91,69 @@
   let pendingSave = false;
   let conflictServerLatest = null;
 
-  /* ==================== Helpers ==================== */
+  // Topology zoom & pan state
+  let topoScale = 1;
+  let topoPanX = 0;
+  let topoPanY = 0;
+  let topoDragging = false;
+  let topoDragStart = { x: 0, y: 0 };
+
+  function loadColsPref() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COLS_KEY) || "null");
+      if (saved && typeof saved === "object") return { ...DEFAULT_COLS, ...saved };
+    } catch {}
+    return { ...DEFAULT_COLS };
+  }
+
+  /* ==================== Hardware Thumbnail Matching ==================== */
+  function getDeviceThumbSrc(dev) {
+    if (dev.image && /^data:image\/(png|jpeg|webp);base64,/.test(dev.image)) {
+      return dev.image;
+    }
+    const text = `${dev.id || ""} ${dev.name || ""} ${dev.note || ""}`.toLowerCase();
+    if (text.includes("ds220") || text.includes("synology") || text.includes("群晖") || dev.icon === "nas") {
+      return "devices/nas-ds220.png";
+    }
+    if (text.includes("oect") || text.includes("飞牛") || text.includes("fnos") || dev.icon === "server") {
+      return "devices/server-oect.png";
+    }
+    if (text.includes("be6500") || text.includes("xiaomi") || text.includes("小米")) {
+      return "devices/router-be6500.png";
+    }
+    if (text.includes("ax3000") || text.includes("zte") || text.includes("中兴")) {
+      return "devices/router-ax3000.png";
+    }
+    if (text.includes("openwrt") || text.includes("op") || dev.icon === "wifi") {
+      return "devices/gateway-openwrt.png";
+    }
+    if (dev.icon === "router") {
+      return "devices/router-be6500.png";
+    }
+    return "";
+  }
+
+  function buildThumbNode(dev, cls = "dev-thumb", size = 20) {
+    const wrap = document.createElement("div");
+    wrap.className = cls;
+    const src = getDeviceThumbSrc(dev);
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = dev.name;
+      img.loading = "lazy";
+      img.onerror = () => {
+        wrap.textContent = "";
+        wrap.appendChild(makeSvg(ICON_PATHS[dev.icon] || ICON_PATHS.app, size));
+      };
+      wrap.appendChild(img);
+    } else {
+      wrap.appendChild(makeSvg(ICON_PATHS[dev.icon] || ICON_PATHS.app, size));
+    }
+    return wrap;
+  }
+
+  /* ==================== Core Utilities ==================== */
   function isSafeHttpUrl(urlStr) {
     try {
       const u = new URL(String(urlStr || "").trim());
@@ -98,18 +175,43 @@
     }
   }
 
-  function makeSvg(innerPaths, size = 20) {
+  function makeSvg(innerPaths, size = 18) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.95");
+    svg.setAttribute("stroke-width", "1.8");
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
     svg.innerHTML = innerPaths;
     return svg;
+  }
+
+  function makeStatusInline(tone, text) {
+    const span = document.createElement("span");
+    span.className = `st-inline ${tone}`;
+    const dot = document.createElement("span");
+    dot.className = `dot dot-${tone}`;
+    const lbl = document.createElement("span");
+    lbl.textContent = text;
+    span.append(dot, lbl);
+    return span;
+  }
+
+  function makeKvRow(k, vNodeOrText) {
+    const row = document.createElement("div");
+    row.className = "kv-row";
+    const kEl = document.createElement("span");
+    kEl.className = "kv-k";
+    kEl.textContent = k;
+    const vEl = document.createElement("span");
+    vEl.className = "kv-v";
+    if (vNodeOrText instanceof Node) vEl.appendChild(vNodeOrText);
+    else vEl.textContent = String(vNodeOrText);
+    row.append(kEl, vEl);
+    return row;
   }
 
   function copyText(text) {
@@ -173,18 +275,16 @@
     return h;
   }
 
-  function setSyncBadge(state, text) {
-    for (const [dotId, txtId] of [["syncDot", "syncText"], ["sidebarSyncDot", "sidebarSyncText"]]) {
-      const dot = document.getElementById(dotId);
-      const txt = document.getElementById(txtId);
-      if (dot) dot.className = "sync-dot " + state;
-      if (txt) txt.textContent = text;
-    }
+  function setSyncState(tone, text) {
+    const dot = document.getElementById("syncDot");
+    const txt = document.getElementById("syncText");
+    if (dot) dot.className = `dot dot-${tone}`;
+    if (txt) txt.textContent = text;
     const desc = document.getElementById("settingsSyncDesc");
-    if (desc) desc.textContent = `当前状态：${text}（配置版本 r${revision}）`;
+    if (desc) desc.textContent = `${text}（配置版本 r${revision}）`;
   }
 
-  /* ==================== Theme (Auto / Light / Dark) ==================== */
+  /* ==================== Theme & Layout ==================== */
   const mediaDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
 
   function getThemeMode() {
@@ -197,10 +297,16 @@
     const resolved = mode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : mode;
     document.documentElement.setAttribute("data-theme", resolved);
     const meta = document.getElementById("themeColorMeta");
-    if (meta) meta.setAttribute("content", resolved === "dark" ? "#101115" : "#F2F3F7");
+    if (meta) meta.setAttribute("content", resolved === "dark" ? "#15171A" : "#FFFFFF");
     document.querySelectorAll("#themeSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.themeVal === mode);
     });
+    const icon = document.getElementById("quickThemeIcon");
+    if (icon) {
+      icon.innerHTML = resolved === "dark"
+        ? `<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>`
+        : `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`;
+    }
   }
 
   if (mediaDark && mediaDark.addEventListener) {
@@ -210,40 +316,34 @@
   }
 
   function applyLayoutMode(mode) {
-    layoutMode = mode === "list" ? "list" : "card";
+    layoutMode = mode === "card" ? "card" : "table";
     localStorage.setItem(LAYOUT_KEY, layoutMode);
-    document.getElementById("layoutCardBtn").classList.toggle("active", layoutMode === "card");
-    document.getElementById("layoutListBtn").classList.toggle("active", layoutMode === "list");
+    document.getElementById("modeTableBtn").classList.toggle("active", layoutMode === "table");
+    document.getElementById("modeCardBtn").classList.toggle("active", layoutMode === "card");
     document.querySelectorAll("#layoutSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.layoutVal === layoutMode);
     });
     renderDevices();
   }
 
-  /* ==================== Tab Navigation ==================== */
   function switchTab(tab) {
-    if (!["devices", "topology", "diagnostics", "settings"].includes(tab)) return;
+    if (!["overview", "topology", "devices", "diagnostics", "settings"].includes(tab)) return;
     activeTab = tab;
-    document.querySelectorAll(".view-pane").forEach((p) => {
-      p.classList.toggle("active", p.id === `view-${tab}`);
-    });
-    document.querySelectorAll("[data-tab]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.tab === tab);
-    });
+    document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${tab}`));
+    document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    if (tab === "overview") renderOverview();
     if (tab === "topology") renderTopology();
     if (tab === "diagnostics") renderDiagnostics();
     if (tab === "settings") loadSettingsView();
   }
 
-  /* ==================== Smart URL Resolution (Verified Only) ==================== */
+  /* ==================== Strict Dual-Layer Telemetry Helpers ==================== */
   function resolveDeviceUrl(dev) {
     const urls = dev.urls || {};
     const pref = (dev.preferredUrl && dev.preferredUrl !== "auto") ? dev.preferredUrl : addrPref;
-
     if (pref !== "auto" && urls[pref] && isSafeHttpUrl(urls[pref])) {
       return { url: urls[pref], key: pref, autoFallback: false };
     }
-
     const primaryUrl = (urls.lan && isSafeHttpUrl(urls.lan)) ? urls.lan : (isSafeHttpUrl(dev.url) ? dev.url : "#");
     const autoFb = clientAutoFallback[dev.id];
     if (autoFb && urls[autoFb.key] === autoFb.url && isSafeHttpUrl(autoFb.url)) {
@@ -252,74 +352,70 @@
     return { url: primaryUrl, key: "lan", autoFallback: false };
   }
 
-  /* ==================== Strict Network & Service Status ==================== */
-  function mapLinkToStyle(link) {
-    if (!link) return { cls: "st-unknown", label: "链路未知" };
+  function formatLink(link) {
+    if (!link) return { tone: "unk", label: "链路未知" };
     switch (link.state) {
-      case "lan":            return { cls: "st-lan", label: "局域网" };
-      case "ts_direct":      return { cls: "st-ts-direct", label: "TS 直连" };
-      case "ts_peer_relay":  return { cls: "st-relay", label: "Peer 中继" };
-      case "ts_derp_relay":  return { cls: "st-relay", label: link.relay ? `DERP(${link.relay})` : "DERP 中继" };
-      case "link_idle":      return { cls: "st-unknown", label: "链路待机" };
-      case "device_offline": return { cls: "st-down", label: "节点离线" };
-      default:               return { cls: "st-unknown", label: "链路未知" };
+      case "lan":            return { tone: "ok", label: "局域网" };
+      case "ts_direct":      return { tone: "ts", label: "TS 直连" };
+      case "ts_peer_relay":  return { tone: "relay", label: "Peer 中继" };
+      case "ts_derp_relay":  return { tone: "relay", label: link.relay ? `DERP(${link.relay})` : "DERP 中继" };
+      case "link_idle":      return { tone: "unk", label: "链路待机" };
+      case "device_offline": return { tone: "err", label: "节点离线" };
+      default:               return { tone: "unk", label: "链路未知" };
     }
   }
 
-  function computeDeviceStatus(dev) {
+  function getServiceStatus(dev) {
     if (!navigator.onLine || isStale) {
-      return { cls: "st-unknown", label: !navigator.onLine ? "客户端离线" : "状态已过期" };
+      return { tone: "unk", label: !navigator.onLine ? "离线缓存" : "状态过期" };
     }
-    if (!statusPayload) {
-      return { cls: "st-unknown", label: "检测中" };
+    if (!statusPayload) return { tone: "unk", label: "检测中" };
+    const p = (statusPayload.probes || {})[dev.id];
+    if (!p) return { tone: "unk", label: "未探测" };
+    if (p.serviceState === "policy_blocked") return { tone: "err", label: "策略禁止" };
+    if (p.state === "checking_retry") return { tone: "relay", label: "重试检测" };
+    if (p.healthy) {
+      return { tone: "ok", label: p.serviceState === "auth_required" ? "正常·需认证" : "正常" };
     }
+    if (p.serviceState === "tls_error") return { tone: "err", label: "TLS 异常" };
+    if (p.serviceState === "http_error") return { tone: "err", label: `HTTP ${p.httpStatus || "异常"}` };
+    if (p.serviceState === "tcp_only") return { tone: "err", label: "仅 TCP 通" };
+    if (p.serviceState === "timeout") return { tone: "err", label: "连接超时" };
+    return { tone: "err", label: "不可达" };
+  }
 
+  function getServerLinkStatus(dev) {
+    if (!navigator.onLine || isStale || !statusPayload) return { tone: "unk", label: "未知" };
     const ts = statusPayload.tailscale || {};
-    const probe = (statusPayload.probes || {})[dev.id];
-    const cProbe = clientProbes[dev.id];
+    if (ts.localSite && dev.site === ts.localSite) return { tone: "ok", label: "Portal 局域网" };
+    const sl = (ts.siteLinks || {})[dev.site];
+    return formatLink(sl);
+  }
 
-    if (probe && probe.serviceState === "policy_blocked") {
-      return { cls: "st-down", label: "策略禁止" };
+  function getClientReachStatus(dev) {
+    if (!navigator.onLine || isStale) return { tone: "unk", label: "离线" };
+    const cp = clientProbes[dev.id];
+    if (cp === "reachable") {
+      if (clientAutoFallback[dev.id]) return { tone: "socks", label: `备用可达` };
+      return { tone: "ok", label: "本机可达" };
     }
-    if (probe && probe.state === "checking_retry") {
-      return { cls: "st-relay", label: "重试检测" };
-    }
-    if (probe && !probe.healthy) {
-      if (cProbe === "reachable") return { cls: "st-lan", label: "本机可达" };
-      if (probe.serviceState === "tls_error") return { cls: "st-down", label: "TLS 异常" };
-      if (probe.serviceState === "http_error") return { cls: "st-down", label: `HTTP ${probe.httpStatus || "异常"}` };
-      if (probe.serviceState === "tcp_only") return { cls: "st-down", label: "仅 TCP 通" };
-      if (probe.serviceState === "timeout") return { cls: "st-down", label: "连接超时" };
-      return { cls: "st-down", label: "服务不可达" };
-    }
+    if (cp === "mixed_content_restricted") return { tone: "unk", label: "HTTPS 受限" };
+    if (cp === "restricted_or_unknown") return { tone: "unk", label: "未知 / 受限" };
+    return { tone: "unk", label: "检测中" };
+  }
 
-    const authTag = (probe && probe.serviceState === "auth_required") ? "·需认证" : "";
-
-    // Client verified on same site LAN via CIDR
-    if (ts.location && ts.location !== "unknown" && ts.location !== "remote" && ts.location === dev.site) {
-      return { cls: "st-lan", label: `局域网${authTag}` };
-    }
-    // Client verified in Portal local site accessing remote site: never masquerade Portal link as client link
-    if (ts.location && ts.localSite && ts.location === ts.localSite && dev.site !== ts.localSite) {
-      if (clientAutoFallback[dev.id]) return { cls: "st-socks5", label: `备用可达${authTag}` };
-      if (cProbe === "reachable") return { cls: "st-lan", label: `本机可达${authTag}` };
-      return { cls: "st-unknown", label: `服务正常·链路未知` };
-    }
-    // Remote Tailscale client accessing Portal local site -> clientToServer link is real
-    if (ts.location === "remote" && ts.localSite && dev.site === ts.localSite && ts.clientToServer) {
-      const s = mapLinkToStyle(ts.clientToServer);
-      return { cls: s.cls, label: `${s.label}${authTag}` };
-    }
-    // Unobservable path -> honest unknown
-    return { cls: "st-unknown", label: cProbe === "reachable" ? `本机可达${authTag}` : `链路未知` };
+  function getLatencyText(dev) {
+    const p = statusPayload && statusPayload.probes ? statusPayload.probes[dev.id] : null;
+    if (!p || (p.tcpMs == null && p.httpMs == null)) return "—";
+    const tcp = p.tcpMs != null ? `${p.tcpMs}` : "—";
+    const http = p.httpMs != null ? `${p.httpMs}` : "—";
+    return `${tcp} / ${http} ms`;
   }
 
   /* ==================== Client Reachability Probe ==================== */
   async function probeUrlFromClient(url) {
     if (!isSafeHttpUrl(url)) return "invalid";
-    if (window.location.protocol === "https:" && url.startsWith("http://")) {
-      return "mixed_content_restricted";
-    }
+    if (window.location.protocol === "https:" && url.startsWith("http://")) return "mixed_content_restricted";
     try {
       await fetchWithTimeout(url, { mode: "no-cors", cache: "no-store" }, 1800);
       return "reachable";
@@ -371,16 +467,12 @@
     }));
 
     if (seq === clientProbeSeq) {
-      updateDeviceBadgesInPlace();
-      if (activeTab === "diagnostics") renderDiagnostics();
-      if (activeTab === "topology") renderTopology();
+      refreshActiveViews();
     }
   }
 
-  /* ==================== Sync Queue & Drafts ==================== */
-  function saveLocalDraft() {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ baseRevision: revision, devices, savedAt: Date.now() }));
-  }
+  /* ==================== Sync Queue & API ==================== */
+  function saveLocalDraft() { localStorage.setItem(DRAFT_KEY, JSON.stringify({ baseRevision: revision, devices, savedAt: Date.now() })); }
   function clearLocalDraft() { localStorage.removeItem(DRAFT_KEY); }
   function hasLocalDraft() { return Boolean(localStorage.getItem(DRAFT_KEY)); }
 
@@ -398,8 +490,8 @@
             if (Array.isArray(draft.devices)) {
               devices = draft.devices;
               revision = typeof draft.baseRevision === "number" ? draft.baseRevision : data.revision;
-              setSyncBadge("pending", "待同步");
-              renderDevicesView();
+              setSyncState("relay", "待同步");
+              refreshActiveViews();
               enqueueSave();
               return true;
             }
@@ -408,8 +500,8 @@
         devices = data.devices;
         revision = typeof data.revision === "number" ? data.revision : 0;
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ revision, devices }));
-        setSyncBadge("synced", `已同步 r${revision}`);
-        renderDevicesView();
+        setSyncState("ok", `已同步 r${revision}`);
+        refreshActiveViews();
         return true;
       }
     } catch {
@@ -421,8 +513,8 @@
           revision = cached.revision || 0;
         }
       } catch {}
-      setSyncBadge("error", "离线缓存");
-      renderDevicesView();
+      setSyncState("err", "离线缓存");
+      refreshActiveViews();
     }
     return false;
   }
@@ -430,7 +522,7 @@
   function enqueueSave() {
     saveLocalDraft();
     pendingSave = true;
-    setSyncBadge("pending", "同步中");
+    setSyncState("relay", "同步中");
     if (!saveQueueRunning) processSaveQueue();
   }
 
@@ -461,32 +553,32 @@
         revision = data.revision;
         clearLocalDraft();
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ revision, devices }));
-        setSyncBadge("synced", `已同步 r${revision}`);
+        setSyncState("ok", `已同步 r${revision}`);
         return true;
       }
       if (res.status === 409 && data.latest) {
         conflictServerLatest = data.latest;
-        setSyncBadge("error", "版本冲突");
+        setSyncState("err", "版本冲突");
         document.getElementById("conflictDesc").textContent =
           `服务端已更新至 r${data.currentRevision}（你基于 r${data.expectedRevision} 修改）。本地修改已保留，请选择处理方式：`;
         document.getElementById("conflictModal").classList.add("open");
         return false;
       }
       if (res.status === 401) {
-        setSyncBadge("error", "需要口令");
+        setSyncState("err", "需口令");
         showToast("保存需要管理员口令，请在设置中填写");
         return false;
       }
       if (res.status === 403) {
-        setSyncBadge("error", "只读受限");
-        showToast("当前服务端为只读模式，改动暂存于本地");
+        setSyncState("err", "只读");
+        showToast("当前服务端为只读模式");
         return false;
       }
-      setSyncBadge("error", "同步失败");
+      setSyncState("err", "同步失败");
       showToast(`保存失败：${data.error || res.status}`, "重试", () => enqueueSave());
       return false;
     } catch {
-      setSyncBadge("error", "待重连");
+      setSyncState("err", "待重连");
       showToast("网络断开，修改已保存在本地草稿");
       return false;
     }
@@ -496,9 +588,9 @@
   async function refreshStatus(force = false, manual = false) {
     if (!navigator.onLine) {
       isStale = true;
-      document.getElementById("offlineBannerText").textContent = "当前设备处于离线状态，状态数据已暂停刷新。";
+      document.getElementById("offlineBannerText").textContent = "当前设备处于离线状态，已展示缓存数据，实时状态已暂停。";
       document.getElementById("offlineBanner").hidden = false;
-      updateDeviceBadgesInPlace();
+      refreshActiveViews();
       return;
     }
     document.getElementById("offlineBanner").hidden = true;
@@ -506,7 +598,7 @@
 
     const mySeq = ++checkSeq;
     isChecking = true;
-    document.getElementById("ovRefreshBtn").classList.add("spinning");
+    document.getElementById("globalRefreshBtn").classList.add("spinning");
 
     try {
       const url = force ? "/api/status?force=1" : "/api/status";
@@ -517,26 +609,23 @@
 
       statusPayload = payload;
       isStale = false;
-
       const probedDate = payload.probedAt ? new Date(payload.probedAt) : new Date();
       lastProbedMs = probedDate.getTime() || Date.now();
       lastProbedClock = `${String(probedDate.getHours()).padStart(2, "0")}:${String(probedDate.getMinutes()).padStart(2, "0")}`;
 
       if (payload.config) {
         publicConfig = payload.config;
-        const title = publicConfig.title || "家庭网络";
-        document.getElementById("portalTitle").textContent = title;
-        document.getElementById("sidebarTitle").textContent = title;
-        document.getElementById("sidebarVersion").textContent = `v${publicConfig.version || "2.1.0"}`;
-        document.title = `${title} · Homelab Portal`;
+        const title = publicConfig.title || "Homelab";
+        document.getElementById("brandTitle").textContent = title;
+        document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `Homelab Portal v${publicConfig.version || "2.1.0"}`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.2.0"} · Python stdlib`;
         if (publicConfig.readOnly) {
-          document.getElementById("openAddBtn").hidden = true;
+          document.getElementById("topAddBtn").hidden = true;
           document.getElementById("sortModeBtn").hidden = true;
         }
         if (publicConfig.configCorrupted) {
-          document.getElementById("offlineBannerText").textContent = "警告：服务端 config.json 格式损坏，已降级为只读安全模式。";
+          document.getElementById("offlineBannerText").textContent = "警告：服务端 config.json 损坏，已安全降级为只读模式。";
           document.getElementById("offlineBanner").hidden = false;
         }
       }
@@ -546,15 +635,10 @@
       }
 
       const newLoc = (payload.tailscale && payload.tailscale.location) || "";
-      if (newLoc && newLoc !== lastKnownLocation) {
-        lastKnownLocation = newLoc;
-        renderDevicesView();
-      } else {
-        updateOverviewCard();
-        updateDeviceBadgesInPlace();
-      }
-      if (activeTab === "topology") renderTopology();
-      if (activeTab === "diagnostics") renderDiagnostics();
+      if (newLoc) lastKnownLocation = newLoc;
+
+      updateTopbarContext();
+      refreshActiveViews();
 
       const cSeq = ++clientProbeSeq;
       runClientProbes(cSeq);
@@ -562,62 +646,65 @@
     } catch {
       if (mySeq !== checkSeq) return;
       isStale = true;
-      document.getElementById("ovLocationTitle").textContent = "无法连接服务端";
-      document.getElementById("ovSubText").textContent = "请检查网络连接或服务端状态";
-      const badge = document.getElementById("ovTsBadge");
-      badge.className = "status-badge st-down";
-      badge.lastElementChild.textContent = "离线";
-      updateDeviceBadgesInPlace();
+      updateTopbarContext();
+      refreshActiveViews();
       if (manual) showToast("无法连接到服务端");
     } finally {
       if (mySeq === checkSeq) {
         isChecking = false;
-        document.getElementById("ovRefreshBtn").classList.remove("spinning");
+        document.getElementById("globalRefreshBtn").classList.remove("spinning");
       }
     }
   }
 
-  /* ==================== Render: Overview Card ==================== */
-  function updateOverviewCard() {
+  function updateTopbarContext() {
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
-    const total = devices.length;
-    const healthyCount = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
-    const siteSet = new Set(devices.map((d) => d.site));
-    if (publicConfig && Array.isArray(publicConfig.sites)) {
-      publicConfig.sites.forEach((s) => { if (s.name) siteSet.add(s.name); });
-    }
+    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
 
-    const locTitle = document.getElementById("ovLocationTitle");
-    if (ts.location && ts.location !== "unknown" && ts.location !== "remote") {
-      locTitle.textContent = `${ts.location} · 局域网`;
+    const dot = document.getElementById("topbarSiteDot");
+    const txt = document.getElementById("topbarSiteText");
+    const mobLoc = document.getElementById("mobLocText");
+    const mobSum = document.getElementById("mobSummaryText");
+
+    let tone = "unk";
+    let locLabel = "位置未知";
+    if (!navigator.onLine || isStale) {
+      tone = "unk";
+      locLabel = !navigator.onLine ? "离线缓存" : "服务端未连接";
+    } else if (ts.location && ts.location !== "unknown" && ts.location !== "remote") {
+      tone = "ok";
+      locLabel = `${ts.location}`;
     } else if (ts.location === "remote") {
-      locTitle.textContent = "远程访问 · Tailscale";
-    } else {
-      locTitle.textContent = "当前位置未知";
+      tone = "ts";
+      locLabel = "远程 · Tailscale";
     }
 
-    const tsBadge = document.getElementById("ovTsBadge");
-    if (ts.available && ts.backendState === "Running") {
-      tsBadge.className = "status-badge st-ts-direct";
-      tsBadge.lastElementChild.textContent = "TS 运行中";
-    } else if (ts.available) {
-      tsBadge.className = "status-badge st-relay";
-      tsBadge.lastElementChild.textContent = ts.backendState || "TS 异常";
-    } else {
-      tsBadge.className = "status-badge st-unknown";
-      tsBadge.lastElementChild.textContent = "TS 未接入";
-    }
+    dot.className = `dot dot-${tone}`;
+    txt.textContent = locLabel;
 
-    const clientIp = ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知";
-    document.getElementById("ovSubText").textContent = `${clientIp} · Portal 位于 ${ts.localSite || "本地"}`;
-    document.getElementById("statHealthy").textContent = `${healthyCount} / ${total}`;
-    document.getElementById("statSites").textContent = `${siteSet.size} 个站点`;
-    document.getElementById("statTailscale").textContent = ts.available ? (ts.backendState || "Running") : "未接入";
-    document.getElementById("statProbed").textContent = lastProbedClock;
+    mobLoc.className = `st-inline ${tone}`;
+    mobLoc.firstElementChild.className = `dot dot-${tone}`;
+    mobLoc.lastElementChild.textContent = locLabel;
+    mobSum.textContent = `${healthy}/${devices.length} 可达 · ${lastProbedClock}`;
+
+    document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
   }
 
-  /* ==================== Render: Devices View ==================== */
+  function refreshActiveViews() {
+    updateTopbarContext();
+    renderSiteTabs();
+    renderDevices();
+    if (activeTab === "overview") renderOverview();
+    if (activeTab === "topology") renderTopology();
+    if (activeTab === "diagnostics") renderDiagnostics();
+    if (selectedDeviceId) {
+      const dev = devices.find((d) => d.id === selectedDeviceId);
+      if (dev) openDeviceDrawer(dev, false);
+    }
+  }
+
+  /* ==================== Devices View (UniFi Table + Mobile List + Card Mode) ==================== */
   function getOrderedSites() {
     const sites = [...new Set(devices.map((d) => d.site))];
     const loc = statusPayload && statusPayload.tailscale ? statusPayload.tailscale.location : "";
@@ -627,29 +714,27 @@
     return sites;
   }
 
-  function renderFilterPills() {
+  function renderSiteTabs() {
     const sites = getOrderedSites();
     if (currentSite !== "all" && !sites.includes(currentSite)) currentSite = "all";
-    const container = document.getElementById("filterPills");
-    container.textContent = "";
+    const host = document.getElementById("siteTabs");
+    host.textContent = "";
 
-    const addPill = (val, label) => {
+    const addTab = (val, label) => {
       const btn = document.createElement("button");
-      btn.className = "pill-btn" + (currentSite === val ? " active" : "");
-      btn.dataset.site = val;
+      btn.className = "site-tab" + (currentSite === val ? " active" : "");
       btn.textContent = label;
       btn.addEventListener("click", () => {
         currentSite = val;
-        renderFilterPills();
+        renderSiteTabs();
         renderDevices();
       });
-      container.appendChild(btn);
+      host.appendChild(btn);
     };
 
-    addPill("all", `全部 (${devices.length})`);
+    addTab("all", `全部 (${devices.length})`);
     for (const s of sites) {
-      const cnt = devices.filter((d) => d.site === s).length;
-      addPill(s, `${s} (${cnt})`);
+      addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`);
     }
 
     const dl = document.getElementById("siteOptions");
@@ -678,208 +763,296 @@
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
 
-  function buildAvatarEl(dev) {
-    const wrap = document.createElement("div");
-    wrap.className = `dev-avatar ${ALLOWED_COLORS.has(dev.color) ? dev.color : "c-blue"}`;
-    if (dev.image && /^data:image\/(png|jpeg|webp);base64,/.test(dev.image)) {
-      const img = document.createElement("img");
-      img.src = dev.image;
-      img.alt = dev.name;
-      wrap.appendChild(img);
+  function renderDevices() {
+    const host = document.getElementById("devicesHost");
+    host.textContent = "";
+
+    if (!devicesLoaded) {
+      const box = document.createElement("div");
+      box.className = "panel empty-box";
+      box.textContent = "正在加载设备列表...";
+      host.appendChild(box);
+      return;
+    }
+
+    const list = getFilteredDevices();
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "panel empty-box";
+      const h3 = document.createElement("h3");
+      h3.textContent = searchQuery ? "未找到匹配设备" : "暂无设备";
+      const p = document.createElement("p");
+      p.textContent = searchQuery ? "尝试更改搜索词或切换站点。" : "点击右上角「添加设备」开始管理家庭网络。";
+      empty.append(h3, p);
+      host.appendChild(empty);
+      return;
+    }
+
+    const isMobile = window.innerWidth < 960;
+    document.getElementById("colPickerBtn").hidden = isMobile || layoutMode === "card";
+
+    if (layoutMode === "card") {
+      renderDeviceCards(host, list);
+    } else if (isMobile) {
+      renderMobileDeviceList(host, list);
     } else {
-      wrap.appendChild(makeSvg(ICON_PATHS[dev.icon] || ICON_PATHS.app, 21));
+      renderDesktopTable(host, list);
     }
-    return wrap;
   }
 
-  function buildStatusBadgeEl(dev) {
-    const st = computeDeviceStatus(dev);
-    const badge = document.createElement("span");
-    badge.className = `status-badge ${st.cls}`;
-    badge.dataset.statusId = dev.id;
-    const dot = document.createElement("span");
-    dot.className = "s-dot";
-    const lbl = document.createElement("span");
-    lbl.textContent = st.label;
-    badge.append(dot, lbl);
-    return badge;
+  function renderDesktopTable(host, list) {
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    const scroll = document.createElement("div");
+    scroll.className = "table-scroll";
+    const table = document.createElement("table");
+    table.className = "unifi-table";
+
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    const addTh = (label) => {
+      const th = document.createElement("th");
+      th.textContent = label;
+      hr.appendChild(th);
+    };
+    addTh("设备");
+    for (const c of ALL_COLUMNS) {
+      if (visibleCols[c.key]) addTh(c.label);
+    }
+    addTh("");
+    thead.appendChild(hr);
+
+    const tbody = document.createElement("tbody");
+    for (const dev of list) {
+      const tr = document.createElement("tr");
+      if (dev.id === selectedDeviceId) tr.classList.add("selected");
+      tr.draggable = sortMode;
+
+      const resolved = resolveDeviceUrl(dev);
+      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
+      const svc = getServiceStatus(dev);
+      const srvLink = getServerLinkStatus(dev);
+      const cliReach = getClientReachStatus(dev);
+
+      // Col 0: Dot + Thumb + Name (click opens backend)
+      const tdName = document.createElement("td");
+      const cell = document.createElement("div");
+      cell.className = "dev-cell";
+      const dot = document.createElement("span");
+      dot.className = `dot dot-${svc.tone}`;
+      const thumb = buildThumbNode(dev, "dev-thumb", 19);
+      const nameWrap = document.createElement("div");
+      const link = document.createElement("a");
+      link.className = "dev-name-link";
+      link.href = resolved.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+      link.addEventListener("click", (e) => e.stopPropagation());
+      nameWrap.appendChild(link);
+      if (dev.note) {
+        const sub = document.createElement("div");
+        sub.className = "dev-sub-line";
+        sub.textContent = dev.note;
+        nameWrap.appendChild(sub);
+      }
+      cell.append(dot, thumb, nameWrap);
+      tdName.appendChild(cell);
+      tr.appendChild(tdName);
+
+      if (visibleCols.type) {
+        const td = document.createElement("td");
+        td.style.color = "var(--text-secondary)";
+        td.textContent = ICON_LABELS[dev.icon] || "网络设备";
+        tr.appendChild(td);
+      }
+      if (visibleCols.site) {
+        const td = document.createElement("td");
+        td.textContent = dev.site;
+        tr.appendChild(td);
+      }
+      if (visibleCols.address) {
+        const td = document.createElement("td");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "addr-btn";
+        btn.title = "点击复制管理地址";
+        btn.textContent = displayAddr;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          copyText(displayAddr);
+          showToast(`已复制 ${displayAddr}`);
+        });
+        td.appendChild(btn);
+        tr.appendChild(td);
+      }
+      if (visibleCols.service) {
+        const td = document.createElement("td");
+        td.appendChild(makeStatusInline(svc.tone, svc.label));
+        tr.appendChild(td);
+      }
+      if (visibleCols.serverLink) {
+        const td = document.createElement("td");
+        td.appendChild(makeStatusInline(srvLink.tone, srvLink.label));
+        tr.appendChild(td);
+      }
+      if (visibleCols.clientReach) {
+        const td = document.createElement("td");
+        td.appendChild(makeStatusInline(cliReach.tone, cliReach.label));
+        tr.appendChild(td);
+      }
+      if (visibleCols.latency) {
+        const td = document.createElement("td");
+        td.className = "mono";
+        td.style.color = "var(--text-secondary)";
+        td.textContent = getLatencyText(dev);
+        tr.appendChild(td);
+      }
+
+      // Actions column
+      const tdAct = document.createElement("td");
+      tdAct.style.textAlign = "right";
+      const acts = document.createElement("div");
+      acts.className = "row-actions";
+
+      if (sortMode) {
+        const up = document.createElement("button");
+        up.className = "icon-btn"; up.textContent = "↑"; up.title = "上移";
+        up.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, -1); });
+        const dn = document.createElement("button");
+        dn.className = "icon-btn"; dn.textContent = "↓"; dn.title = "下移";
+        dn.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, 1); });
+        acts.append(up, dn);
+      } else {
+        const openA = document.createElement("a");
+        openA.className = "icon-btn";
+        openA.href = resolved.url;
+        openA.target = "_blank";
+        openA.rel = "noopener noreferrer";
+        openA.title = "打开管理后台";
+        openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 15));
+        openA.addEventListener("click", (e) => e.stopPropagation());
+
+        const infoBtn = document.createElement("button");
+        infoBtn.className = "icon-btn";
+        infoBtn.title = "设备详情";
+        infoBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 16));
+        infoBtn.addEventListener("click", (e) => { e.stopPropagation(); openDeviceDrawer(dev); });
+        acts.append(openA, infoBtn);
+      }
+
+      tdAct.appendChild(acts);
+      tr.appendChild(tdAct);
+
+      tr.addEventListener("click", () => openDeviceDrawer(dev));
+      bindDragEvents(tr, dev.id);
+      tbody.appendChild(tr);
+    }
+
+    table.append(thead, tbody);
+    scroll.appendChild(table);
+    panel.appendChild(scroll);
+    host.appendChild(panel);
   }
 
-  function buildCardElement(dev) {
-    const resolved = resolveDeviceUrl(dev);
-    const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
-    const typeLabel = ICON_LABELS[dev.icon] || "网络设备";
+  function renderMobileDeviceList(host, list) {
+    const box = document.createElement("div");
+    box.className = "mob-dev-list";
+    for (const dev of list) {
+      const resolved = resolveDeviceUrl(dev);
+      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
+      const svc = getServiceStatus(dev);
 
-    const card = document.createElement("a");
-    card.className = "dev-card";
-    card.dataset.id = dev.id;
-    card.href = resolved.url;
-    card.target = "_blank";
-    card.rel = "noopener noreferrer";
-    card.draggable = sortMode;
+      const row = document.createElement("div");
+      row.className = "mob-dev-row";
+      row.appendChild(buildThumbNode(dev, "dev-thumb", 20));
 
-    const top = document.createElement("div");
-    top.className = "dev-card-top";
-    top.appendChild(buildAvatarEl(dev));
+      const main = document.createElement("div");
+      main.className = "mob-dev-main";
+      const name = document.createElement("div");
+      name.className = "u-card-title";
+      name.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+      const meta = document.createElement("div");
+      meta.className = "u-card-meta mono";
+      meta.textContent = `${dev.site} · ${displayAddr}`;
+      main.append(name, meta);
 
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.className = "more-btn";
-    moreBtn.title = "更多操作";
-    moreBtn.setAttribute("aria-label", `更多操作 ${dev.name}`);
-    moreBtn.appendChild(makeSvg(`<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>`, 18));
-    moreBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openActionSheet(dev);
-    });
-    top.appendChild(moreBtn);
+      const right = document.createElement("div");
+      right.className = "mob-dev-right";
+      right.appendChild(makeStatusInline(svc.tone, svc.label));
 
-    const body = document.createElement("div");
-    body.className = "dev-card-body";
-    const nameRow = document.createElement("div");
-    nameRow.className = "dev-name-row";
-    if (dev.pinned) {
-      const pin = makeSvg(`<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/>`, 13);
-      pin.classList.add("pin-icon");
-      nameRow.appendChild(pin);
+      if (sortMode) {
+        const up = document.createElement("button");
+        up.className = "icon-btn bordered"; up.textContent = "↑";
+        up.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, -1); });
+        const dn = document.createElement("button");
+        dn.className = "icon-btn bordered"; dn.textContent = "↓";
+        dn.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, 1); });
+        right.append(up, dn);
+      } else {
+        const openA = document.createElement("a");
+        openA.className = "icon-btn";
+        openA.href = resolved.url;
+        openA.target = "_blank";
+        openA.rel = "noopener noreferrer";
+        openA.title = "打开后台";
+        openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 16));
+        openA.addEventListener("click", (e) => e.stopPropagation());
+        right.appendChild(openA);
+      }
+
+      row.append(main, right);
+      row.addEventListener("click", () => openDeviceDrawer(dev));
+      box.appendChild(row);
     }
-    const nameEl = document.createElement("div");
-    nameEl.className = "dev-name";
-    nameEl.textContent = dev.name;
-    nameRow.appendChild(nameEl);
-
-    const meta = document.createElement("div");
-    meta.className = "dev-meta";
-    meta.textContent = dev.note ? `${typeLabel} · ${dev.note}` : typeLabel;
-    body.append(nameRow, meta);
-
-    const statusRow = document.createElement("div");
-    statusRow.style.display = "flex";
-    statusRow.style.alignItems = "center";
-    statusRow.style.gap = "6px";
-    statusRow.style.flexWrap = "wrap";
-    statusRow.appendChild(buildStatusBadgeEl(dev));
-
-    const altTag = document.createElement("span");
-    altTag.className = "alt-pill";
-    altTag.dataset.altId = dev.id;
-    altTag.textContent = "备用";
-    altTag.hidden = !resolved.autoFallback;
-    statusRow.appendChild(altTag);
-
-    const foot = document.createElement("div");
-    foot.className = "dev-card-foot";
-    const addrBtn = document.createElement("button");
-    addrBtn.type = "button";
-    addrBtn.className = "addr-copy";
-    addrBtn.title = "点击复制地址";
-    const addrTxt = document.createElement("span");
-    addrTxt.textContent = displayAddr;
-    addrBtn.append(addrTxt, makeSvg(`<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, 11));
-    addrBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      copyText(displayAddr);
-      showToast(`已复制 ${displayAddr}`);
-    });
-    foot.appendChild(addrBtn);
-
-    const sortBar = document.createElement("div");
-    sortBar.className = "sort-bar";
-    const upBtn = document.createElement("button");
-    upBtn.type = "button";
-    upBtn.className = "sort-move-btn";
-    upBtn.textContent = "← 前移";
-    upBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, -1); });
-    const dnBtn = document.createElement("button");
-    dnBtn.type = "button";
-    dnBtn.className = "sort-move-btn";
-    dnBtn.textContent = "后移 →";
-    dnBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, 1); });
-    sortBar.append(upBtn, dnBtn);
-
-    card.append(top, body, statusRow, foot, sortBar);
-
-    card.addEventListener("click", (e) => {
-      if (sortMode) e.preventDefault();
-    });
-
-    bindDragEvents(card, dev.id);
-    return card;
+    host.appendChild(box);
   }
 
-  function buildListRowElement(dev) {
-    const resolved = resolveDeviceUrl(dev);
-    const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
-    const typeLabel = ICON_LABELS[dev.icon] || "网络设备";
+  function renderDeviceCards(host, list) {
+    const grid = document.createElement("div");
+    grid.className = "card-grid";
+    for (const dev of list) {
+      const resolved = resolveDeviceUrl(dev);
+      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
+      const svc = getServiceStatus(dev);
 
-    const row = document.createElement("a");
-    row.className = "dev-row";
-    row.dataset.id = dev.id;
-    row.href = resolved.url;
-    row.target = "_blank";
-    row.rel = "noopener noreferrer";
-    row.draggable = sortMode;
+      const card = document.createElement("div");
+      card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "");
+      card.draggable = sortMode;
 
-    row.appendChild(buildAvatarEl(dev));
+      const head = document.createElement("div");
+      head.className = "u-card-head";
+      head.appendChild(buildThumbNode(dev, "u-card-thumb", 22));
+      const openA = document.createElement("a");
+      openA.className = "icon-btn";
+      openA.href = resolved.url;
+      openA.target = "_blank";
+      openA.rel = "noopener noreferrer";
+      openA.title = "直接打开后台";
+      openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 15));
+      openA.addEventListener("click", (e) => e.stopPropagation());
+      head.appendChild(openA);
 
-    const main = document.createElement("div");
-    main.className = "dev-row-main";
-    const nameRow = document.createElement("div");
-    nameRow.className = "dev-name-row";
-    if (dev.pinned) {
-      const pin = makeSvg(`<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/>`, 12);
-      pin.classList.add("pin-icon");
-      nameRow.appendChild(pin);
+      const title = document.createElement("div");
+      title.className = "u-card-title";
+      title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+
+      const meta = document.createElement("div");
+      meta.className = "u-card-meta";
+      meta.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
+
+      const status = makeStatusInline(svc.tone, svc.label);
+
+      const addr = document.createElement("div");
+      addr.className = "u-card-meta mono";
+      addr.textContent = displayAddr;
+
+      card.append(head, title, meta, status, addr);
+      card.addEventListener("click", () => openDeviceDrawer(dev));
+      bindDragEvents(card, dev.id);
+      grid.appendChild(card);
     }
-    const nameEl = document.createElement("div");
-    nameEl.className = "dev-name";
-    nameEl.textContent = dev.name;
-    nameRow.appendChild(nameEl);
-
-    const meta = document.createElement("div");
-    meta.className = "dev-meta";
-    meta.textContent = `${typeLabel} · ${displayAddr}`;
-    main.append(nameRow, meta);
-
-    const right = document.createElement("div");
-    right.className = "dev-row-right";
-    right.appendChild(buildStatusBadgeEl(dev));
-
-    if (sortMode) {
-      const up = document.createElement("button");
-      up.type = "button";
-      up.className = "icon-btn";
-      up.style.width = "32px"; up.style.height = "32px"; up.style.minWidth = "32px";
-      up.textContent = "↑";
-      up.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, -1); });
-      const dn = document.createElement("button");
-      dn.type = "button";
-      dn.className = "icon-btn";
-      dn.style.width = "32px"; dn.style.height = "32px"; dn.style.minWidth = "32px";
-      dn.textContent = "↓";
-      dn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, 1); });
-      right.append(up, dn);
-    }
-
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.className = "more-btn";
-    moreBtn.style.margin = "0";
-    moreBtn.setAttribute("aria-label", `更多操作 ${dev.name}`);
-    moreBtn.appendChild(makeSvg(`<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>`, 17));
-    moreBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openActionSheet(dev);
-    });
-    right.appendChild(moreBtn);
-
-    row.append(main, right);
-    row.addEventListener("click", (e) => { if (sortMode) e.preventDefault(); });
-    bindDragEvents(row, dev.id);
-    return row;
+    host.appendChild(grid);
   }
 
   function bindDragEvents(el, id) {
@@ -893,11 +1066,7 @@
       el.classList.remove("dragging");
       document.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over"));
     });
-    el.addEventListener("dragover", (e) => {
-      if (!sortMode) return;
-      e.preventDefault();
-      el.classList.add("drag-over");
-    });
+    el.addEventListener("dragover", (e) => { if (sortMode) { e.preventDefault(); el.classList.add("drag-over"); } });
     el.addEventListener("dragleave", () => el.classList.remove("drag-over"));
     el.addEventListener("drop", (e) => {
       if (!sortMode) return;
@@ -925,488 +1094,482 @@
     enqueueSave();
   }
 
-  function renderDevices() {
-    const host = document.getElementById("deviceContainer");
-    const scrollY = window.scrollY;
-    host.textContent = "";
-
-    if (!devicesLoaded) {
-      const skel = document.createElement("div");
-      skel.className = "device-grid";
-      for (let i = 0; i < 4; i++) {
-        const s = document.createElement("div");
-        s.className = "skeleton-card";
-        skel.appendChild(s);
-      }
-      host.appendChild(skel);
-      return;
-    }
-
-    const filtered = getFilteredDevices();
-    if (!filtered.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      const h3 = document.createElement("h3");
-      h3.textContent = searchQuery ? "未找到匹配的设备" : "还没有添加设备";
-      const p = document.createElement("p");
-      p.textContent = searchQuery ? "尝试更换搜索关键词或清除站点筛选。" : "点击下方按钮添加你的 NAS、路由器或网络服务。";
-      const btn = document.createElement("button");
-      btn.className = "btn btn-primary";
-      btn.textContent = searchQuery ? "清除搜索" : "+ 添加第一台设备";
-      btn.addEventListener("click", () => {
-        if (searchQuery) {
-          searchQuery = "";
-          document.getElementById("searchInput").value = "";
-          renderDevices();
-        } else {
-          openDeviceModal(null);
-        }
-      });
-      empty.append(h3, p, btn);
-      host.appendChild(empty);
-      return;
-    }
-
-    const orderedSites = getOrderedSites().filter((s) => filtered.some((d) => d.site === s));
-    const currentLoc = statusPayload && statusPayload.tailscale ? statusPayload.tailscale.location : "";
-
-    for (const site of orderedSites) {
-      const list = filtered.filter((d) => d.site === site);
-      const sec = document.createElement("section");
-      sec.className = "site-section";
-
-      const head = document.createElement("div");
-      head.className = "site-header";
-      const tg = document.createElement("div");
-      tg.className = "site-title-group";
-      const title = document.createElement("h2");
-      title.className = "site-title";
-      title.textContent = site;
-      const cnt = document.createElement("span");
-      cnt.className = "site-tag";
-      cnt.textContent = `${list.length} 台`;
-      tg.append(title, cnt);
-      if (currentLoc && currentLoc === site) {
-        const localTag = document.createElement("span");
-        localTag.className = "site-tag local";
-        localTag.textContent = "当前所在";
-        tg.appendChild(localTag);
-      }
-      head.appendChild(tg);
-      sec.appendChild(head);
-
-      if (layoutMode === "list") {
-        const box = document.createElement("div");
-        box.className = "device-list";
-        for (const d of list) box.appendChild(buildListRowElement(d));
-        sec.appendChild(box);
-      } else {
-        const grid = document.createElement("div");
-        grid.className = "device-grid";
-        for (const d of list) grid.appendChild(buildCardElement(d));
-        sec.appendChild(grid);
-      }
-      host.appendChild(sec);
-    }
-
-    window.scrollTo(0, scrollY);
-  }
-
-  function renderDevicesView() {
-    renderFilterPills();
-    renderDevices();
-    updateOverviewCard();
-  }
-
-  function updateDeviceBadgesInPlace() {
-    for (const d of devices) {
-      const st = computeDeviceStatus(d);
-      document.querySelectorAll(`[data-status-id="${CSS.escape(d.id)}"]`).forEach((badge) => {
-        badge.className = `status-badge ${st.cls}`;
-        badge.lastElementChild.textContent = st.label;
-      });
-      const resolved = resolveDeviceUrl(d);
-      document.querySelectorAll(`[data-id="${CSS.escape(d.id)}"]`).forEach((card) => {
-        card.setAttribute("href", resolved.url);
-      });
-      document.querySelectorAll(`[data-alt-id="${CSS.escape(d.id)}"]`).forEach((tag) => {
-        tag.hidden = !resolved.autoFallback;
-      });
-    }
-  }
-
-  /* ==================== Per-Card Action Sheet ==================== */
-  function openActionSheet(dev) {
+  /* ==================== Right Device Detail Drawer ==================== */
+  function openDeviceDrawer(dev, animateOpen = true) {
+    selectedDeviceId = dev.id;
     const resolved = resolveDeviceUrl(dev);
-    const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
-    document.getElementById("sheetDevName").textContent = dev.name;
-    document.getElementById("sheetDevSub").textContent = `${dev.site} · ${displayAddr}`;
-    const list = document.getElementById("sheetItems");
-    list.textContent = "";
-
+    const p = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
+    const svc = getServiceStatus(dev);
+    const srvLink = getServerLinkStatus(dev);
+    const cliReach = getClientReachStatus(dev);
     const readOnly = Boolean(publicConfig && publicConfig.readOnly);
-    const items = [
-      { label: "打开管理后台", fn: () => window.open(resolved.url, "_blank", "noopener,noreferrer") },
-      { label: "复制管理地址", fn: () => { copyText(displayAddr); showToast(`已复制 ${displayAddr}`); } },
-      ...(dev.ssh ? [{ label: "复制 SSH 命令", fn: () => { copyText(dev.ssh); showToast(`已复制 ${dev.ssh}`); } }] : []),
-      { label: "选择访问地址", fn: () => openAddrPicker(dev) },
-      { label: "查看详细状态", fn: () => openDeviceDetail(dev) },
-      ...(!readOnly ? [
-        { label: dev.pinned ? "取消置顶" : "置顶设备", fn: () => togglePin(dev.id) },
-        { label: "编辑设备", fn: () => openDeviceModal(dev) },
-        { label: "删除设备", danger: true, fn: () => confirmDeleteDevice(dev) }
-      ] : [])
-    ];
 
-    for (const it of items) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sheet-item" + (it.danger ? " danger" : "");
-      btn.textContent = it.label;
-      btn.addEventListener("click", () => {
-        closeActionSheet();
-        it.fn();
-      });
-      list.appendChild(btn);
-    }
-    document.getElementById("actionSheetMask").classList.add("open");
-  }
+    document.getElementById("drawerTitle").textContent = dev.name;
+    const body = document.getElementById("drawerBody");
+    body.textContent = "";
 
-  function closeActionSheet() {
-    document.getElementById("actionSheetMask").classList.remove("open");
-  }
+    // Hero
+    const hero = document.createElement("div");
+    hero.className = "drawer-hero";
+    hero.appendChild(buildThumbNode(dev, "drawer-hero-img", 28));
+    const hInfo = document.createElement("div");
+    hInfo.style.minWidth = "0";
+    const hName = document.createElement("div");
+    hName.style.fontWeight = "700"; hName.style.fontSize = "15px";
+    hName.textContent = dev.name;
+    const hSub = document.createElement("div");
+    hSub.className = "setting-desc";
+    hSub.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "网络设备"}${dev.note ? ` · ${dev.note}` : ""}`;
+    const openLink = document.createElement("a");
+    openLink.className = "btn btn-primary";
+    openLink.style.marginTop = "8px";
+    openLink.href = resolved.url;
+    openLink.target = "_blank";
+    openLink.rel = "noopener noreferrer";
+    openLink.textContent = "打开管理后台";
+    hInfo.append(hName, hSub, openLink);
+    hero.appendChild(hInfo);
+    body.appendChild(hero);
 
-  function togglePin(id) {
-    const dev = devices.find((d) => d.id === id);
-    if (!dev) return;
-    dev.pinned = !dev.pinned;
-    renderDevices();
-    enqueueSave();
-    showToast(dev.pinned ? "已置顶" : "已取消置顶");
-  }
+    // Telemetry section
+    const sec1 = document.createElement("div");
+    sec1.className = "drawer-section";
+    const t1 = document.createElement("div");
+    t1.className = "drawer-sec-title"; t1.textContent = "实时状态（双视角）";
+    const kv1 = document.createElement("div");
+    kv1.className = "kv-table";
+    kv1.append(
+      makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
+      makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
+      makeKvRow("当前客户端可达", makeStatusInline(cliReach.tone, cliReach.label)),
+      makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
+      makeKvRow("最近检测时间", lastProbedClock),
+      makeKvRow("异常原因", p.error || "无")
+    );
+    sec1.append(t1, kv1);
+    body.appendChild(sec1);
 
-  function confirmDeleteDevice(dev) {
-    openConfirm("删除设备", `确认从控制台移除「${dev.name}」吗？删除后可通过 Toast 撤销或历史快照恢复。`, () => {
-      const idx = devices.findIndex((d) => d.id === dev.id);
-      if (idx < 0) return;
-      lastDeleted = { item: devices[idx], idx };
-      devices.splice(idx, 1);
-      renderDevicesView();
-      enqueueSave();
-      showToast(`已删除「${dev.name}」`, "撤销", () => {
-        if (!lastDeleted) return;
-        devices.splice(lastDeleted.idx, 0, lastDeleted.item);
-        lastDeleted = null;
-        renderDevicesView();
-        enqueueSave();
-        showToast("已恢复设备");
-      });
-    });
-  }
-
-  function openDeviceDetail(dev) {
-    document.getElementById("detailTitle").textContent = `${dev.name} · 实时详情`;
-    const kv = document.getElementById("detailKv");
-    kv.textContent = "";
-    const probe = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
-    const cProbe = clientProbes[dev.id] || "unknown";
-    const resolved = resolveDeviceUrl(dev);
-
-    const rows = [
-      ["所属站点", dev.site],
-      ["设备类型", ICON_LABELS[dev.icon] || "网络设备"],
-      ["当前选用地址", `${URL_KEY_LABELS[resolved.key] || resolved.key} · ${resolved.url}`],
-      ["服务端探测", probe.serviceState ? `${probe.serviceState}${probe.httpStatus ? ` (HTTP ${probe.httpStatus})` : ""}` : "暂无数据"],
-      ["TCP / HTTP 耗时", `${probe.tcpMs != null ? probe.tcpMs + "ms" : "-"} / ${probe.httpMs != null ? probe.httpMs + "ms" : "-"}`],
-      ["客户端探测", cProbe === "reachable" ? "本机可达" : (cProbe === "mixed_content_restricted" ? "混合内容受限" : "受限或未知")],
-      ["异常原因", probe.error || "无"],
-      ["最近在线", probe.lastOnline ? new Date(probe.lastOnline).toLocaleString() : "-"],
-      ["备注", dev.note || "无"]
-    ];
-    for (const [k, v] of rows) kv.appendChild(makeKvRow(k, v));
-    document.getElementById("detailModal").classList.add("open");
-  }
-
-  function openAddrPicker(dev) {
-    document.getElementById("addrPickerTitle").textContent = `${dev.name} · 选择访问地址`;
-    const list = document.getElementById("addrPickerList");
-    list.textContent = "";
+    // Addresses & SSH section
+    const sec2 = document.createElement("div");
+    sec2.className = "drawer-section";
+    const t2 = document.createElement("div");
+    t2.className = "drawer-sec-title"; t2.textContent = "可用访问地址与 SSH";
     const urls = dev.urls || { lan: dev.url };
-    const probe = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
-    const urlProbes = probe.urlProbes || {};
-
-    let count = 0;
     for (const k of ["lan", "tailscale", "magicdns", "custom", "fallback"]) {
       const u = urls[k];
       if (!u || !isSafeHttpUrl(u)) continue;
-      count++;
       const row = document.createElement("div");
-      row.className = "backup-item";
+      row.className = "backup-row";
       const left = document.createElement("div");
       left.style.minWidth = "0";
-      const title = document.createElement("div");
-      title.style.fontWeight = "600";
-      const up = urlProbes[k];
-      const stTxt = up ? (up.healthy ? " · 服务端正常" : ` · ${up.serviceState || "异常"}`) : "";
-      title.textContent = `${URL_KEY_LABELS[k]}${stTxt}`;
-      const sub = document.createElement("div");
-      sub.className = "setting-desc mono";
-      sub.textContent = u;
-      left.append(title, sub);
+      const lbl = document.createElement("div");
+      lbl.style.fontWeight = "600";
+      lbl.textContent = URL_KEY_LABELS[k];
+      const uTxt = document.createElement("div");
+      uTxt.className = "setting-desc mono";
+      uTxt.style.overflow = "hidden"; uTxt.style.textOverflow = "ellipsis";
+      uTxt.textContent = u;
+      left.append(lbl, uTxt);
 
-      const openBtn = document.createElement("button");
-      openBtn.className = "btn btn-primary btn-sm";
-      openBtn.textContent = "打开";
-      openBtn.addEventListener("click", () => {
-        document.getElementById("addrPickerModal").classList.remove("open");
-        window.open(u, "_blank", "noopener,noreferrer");
+      const actWrap = document.createElement("div");
+      actWrap.style.display = "flex"; actWrap.style.gap = "4px";
+      const cpBtn = document.createElement("button");
+      cpBtn.className = "btn btn-ghost"; cpBtn.textContent = "复制";
+      cpBtn.addEventListener("click", () => { copyText(u); showToast("已复制地址"); });
+      const goA = document.createElement("a");
+      goA.className = "btn btn-secondary"; goA.href = u; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "访问";
+      actWrap.append(cpBtn, goA);
+      row.append(left, actWrap);
+      sec2.appendChild(row);
+    }
+
+    if (dev.ssh) {
+      const sshRow = document.createElement("div");
+      sshRow.className = "backup-row";
+      const sTxt = document.createElement("span");
+      sTxt.className = "mono"; sTxt.textContent = dev.ssh;
+      const sBtn = document.createElement("button");
+      sBtn.className = "btn btn-secondary"; sBtn.textContent = "复制 SSH";
+      sBtn.addEventListener("click", () => { copyText(dev.ssh); showToast(`已复制 ${dev.ssh}`); });
+      sshRow.append(sTxt, sBtn);
+      sec2.appendChild(sshRow);
+    }
+    body.appendChild(sec2);
+
+    // Footer buttons
+    const foot = document.getElementById("drawerFoot");
+    foot.textContent = "";
+    if (!readOnly) {
+      const pinBtn = document.createElement("button");
+      pinBtn.className = "btn btn-secondary";
+      pinBtn.textContent = dev.pinned ? "取消置顶" : "置顶";
+      pinBtn.addEventListener("click", () => {
+        dev.pinned = !dev.pinned;
+        refreshActiveViews();
+        enqueueSave();
+        showToast(dev.pinned ? "已置顶" : "已取消置顶");
       });
-      row.append(left, openBtn);
-      list.appendChild(row);
+
+      const editBtn = document.createElement("button");
+      editBtn.className = "btn btn-secondary";
+      editBtn.style.flex = "1";
+      editBtn.textContent = "编辑设备";
+      editBtn.addEventListener("click", () => openDeviceModal(dev));
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn btn-danger";
+      delBtn.textContent = "删除";
+      delBtn.addEventListener("click", () => confirmDeleteDevice(dev));
+      foot.append(pinBtn, editBtn, delBtn);
     }
 
-    if (!count) {
-      const p = document.createElement("p");
-      p.className = "setting-desc";
-      p.textContent = "该设备暂未配置其他可用地址，可在编辑设备中补充。";
-      list.appendChild(p);
-    }
-    document.getElementById("addrPickerModal").classList.add("open");
+    if (animateOpen) showDrawerShell();
+    renderDevices();
   }
 
-  /* ==================== Render: Lightweight Interactive SVG Topology ==================== */
-  function linkColorVar(state) {
-    switch (state) {
-      case "lan": return "var(--st-green)";
-      case "ts_direct": return "var(--st-blue)";
-      case "ts_peer_relay":
-      case "ts_derp_relay": return "var(--st-orange)";
-      case "device_offline": return "var(--st-red)";
-      default: return "var(--st-gray)";
+  function openGenericNodeDrawer(title, subtitle, rows) {
+    selectedDeviceId = null;
+    document.getElementById("drawerTitle").textContent = title;
+    const body = document.getElementById("drawerBody");
+    body.textContent = "";
+    const sub = document.createElement("p");
+    sub.className = "setting-desc";
+    sub.style.marginBottom = "12px";
+    sub.textContent = subtitle;
+    const kv = document.createElement("div");
+    kv.className = "kv-table";
+    for (const [k, v] of rows) kv.appendChild(makeKvRow(k, v));
+    body.append(sub, kv);
+    document.getElementById("drawerFoot").textContent = "";
+    showDrawerShell();
+  }
+
+  function showDrawerShell() {
+    document.body.classList.add("drawer-open");
+    document.getElementById("detailDrawer").classList.add("open");
+    document.getElementById("detailDrawer").setAttribute("aria-hidden", "false");
+    document.getElementById("drawerBackdrop").classList.add("open");
+  }
+
+  function closeDrawer() {
+    selectedDeviceId = null;
+    document.body.classList.remove("drawer-open");
+    document.getElementById("detailDrawer").classList.remove("open");
+    document.getElementById("detailDrawer").setAttribute("aria-hidden", "true");
+    document.getElementById("drawerBackdrop").classList.remove("open");
+    renderDevices();
+  }
+
+  /* ==================== Overview View (Real Data Only) ==================== */
+  function renderOverview() {
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const sites = getOrderedSites();
+    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy);
+    const abnormal = devices.filter((d) => probes[d.id] && !probes[d.id].healthy);
+
+    document.getElementById("kpiSites").textContent = String(sites.length);
+    document.getElementById("kpiLocalSite").textContent = `Portal 位于：${ts.localSite || "未配置"}`;
+    document.getElementById("kpiTotal").textContent = String(devices.length);
+    document.getElementById("kpiPinned").textContent = `置顶设备：${devices.filter((d) => d.pinned).length}`;
+    document.getElementById("kpiHealthy").textContent = `${healthy.length} / ${devices.length}`;
+    document.getElementById("kpiUnhealthy").textContent = `异常设备：${abnormal.length}`;
+    document.getElementById("kpiTs").textContent = ts.available ? (ts.backendState || "Running") : "未接入";
+    document.getElementById("kpiProbedTime").textContent = `最近检测 ${lastProbedClock}`;
+
+    // Context & Subnets
+    const ctxKv = document.getElementById("ovContextKv");
+    ctxKv.textContent = "";
+    ctxKv.append(
+      makeKvRow("当前访问来源 IP", ts.clientIp || "未知"),
+      makeKvRow("识别位置", ts.location || "未知"),
+      makeKvRow("Tailscale 状态", ts.available ? (ts.backendState || "Running") : "未接入")
+    );
+    const cfgSites = (publicConfig && publicConfig.sites) || [];
+    for (const s of cfgSites) {
+      const sl = (ts.siteLinks && ts.siteLinks[s.name]) || null;
+      const linkInfo = sl ? `${formatLink(sl).label}${sl.peerHost ? ` (${sl.peerHost})` : ""}` : (s.name === ts.localSite ? "本地站点" : "未知");
+      ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
     }
+
+    // Abnormal panel
+    const abBody = document.getElementById("ovAbnormalBody");
+    abBody.textContent = "";
+    if (!statusPayload) {
+      abBody.textContent = "等待首次检测完成...";
+    } else if (!abnormal.length) {
+      abBody.appendChild(makeStatusInline("ok", "当前所有已配置设备服务探测正常"));
+    } else {
+      const kv = document.createElement("div");
+      kv.className = "kv-table";
+      for (const d of abnormal) {
+        const p = probes[d.id] || {};
+        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${p.serviceState || "不可达"}${p.error ? ` · ${p.error}` : ""}`)));
+      }
+      abBody.appendChild(kv);
+    }
+
+    // Latency table
+    const tbody = document.getElementById("ovLatencyTbody");
+    tbody.textContent = "";
+    for (const d of devices) {
+      const p = probes[d.id] || {};
+      const svc = getServiceStatus(d);
+      const cli = getClientReachStatus(d);
+      const tr = document.createElement("tr");
+      tr.addEventListener("click", () => openDeviceDrawer(d));
+      const cells = [
+        d.name,
+        d.site,
+        makeStatusInline(svc.tone, svc.label),
+        p.tcpMs != null ? `${p.tcpMs} ms` : "—",
+        p.httpMs != null ? `${p.httpMs} ms` : "—",
+        makeStatusInline(cli.tone, cli.label)
+      ];
+      cells.forEach((c, idx) => {
+        const td = document.createElement("td");
+        if (idx === 3 || idx === 4) td.className = "mono";
+        if (c instanceof Node) td.appendChild(c);
+        else td.textContent = c;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+  }
+
+  /* ==================== Topology View (Zoomable / Pannable UniFi SVG) ==================== */
+  function toneStroke(tone) {
+    return ({ ok: "var(--st-ok)", ts: "var(--st-ts)", socks: "var(--st-socks)", relay: "var(--st-relay)", err: "var(--st-err)" })[tone] || "var(--st-unk)";
+  }
+
+  function applyTopoTransform() {
+    const g = document.getElementById("topoViewport");
+    if (g) g.setAttribute("transform", `translate(${topoPanX}, ${topoPanY}) scale(${topoScale})`);
+    document.getElementById("topoZoomReset").textContent = `${Math.round(topoScale * 100)}%`;
   }
 
   function renderTopology() {
-    const host = document.getElementById("topoSvgHost");
-    host.textContent = "";
+    const svg = document.getElementById("topoSvg");
+    svg.textContent = "";
+    const ns = "http://www.w3.org/2000/svg";
 
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
     const siteList = sites.length ? sites : ["默认站点"];
 
-    const svgNS = "http://www.w3.org/2000/svg";
-    const colW = 240;
-    const width = Math.max(640, siteList.length * colW + 80);
+    const colW = 280;
+    const width = Math.max(880, siteList.length * colW + 140);
     const maxDevs = Math.max(1, ...siteList.map((s) => devices.filter((d) => d.site === s).length));
-    const height = 270 + maxDevs * 54;
-
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("class", "topo-svg");
+    const height = 370 + maxDevs * 64;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
-    const addEl = (tag, attrs) => {
-      const el = document.createElementNS(svgNS, tag);
-      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-      svg.appendChild(el);
-      return el;
+    const vp = document.createElementNS(ns, "g");
+    vp.setAttribute("id", "topoViewport");
+    svg.appendChild(vp);
+
+    const addLine = (dPath, stroke, dashed = false, label = "", lx = 0, ly = 0) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", dPath);
+      p.setAttribute("fill", "none");
+      p.setAttribute("stroke", stroke);
+      p.setAttribute("stroke-width", "1.8");
+      if (dashed) p.setAttribute("stroke-dasharray", "5 4");
+      vp.appendChild(p);
+      if (label) {
+        const pw = Math.max(54, label.length * 9 + 14);
+        const bg = document.createElementNS(ns, "rect");
+        bg.setAttribute("x", String(lx - pw / 2));
+        bg.setAttribute("y", String(ly - 11));
+        bg.setAttribute("width", String(pw));
+        bg.setAttribute("height", "18");
+        bg.setAttribute("rx", "4");
+        bg.setAttribute("fill", "var(--panel)");
+        bg.setAttribute("stroke", "var(--border)");
+        bg.setAttribute("stroke-width", "0.9");
+        vp.appendChild(bg);
+
+        const t = document.createElementNS(ns, "text");
+        t.setAttribute("x", String(lx));
+        t.setAttribute("y", String(ly + 1.5));
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("fill", "var(--text-secondary)");
+        t.setAttribute("font-size", "10.5");
+        t.setAttribute("font-weight", "600");
+        t.textContent = label;
+        vp.appendChild(t);
+      }
     };
 
-    const drawNode = (x, y, w, h, title, sub, accent, onClick) => {
-      const g = document.createElementNS(svgNS, "g");
+    const addNode = (x, y, w, h, title, sub, dotTone, thumbSrc, onClick) => {
+      const g = document.createElementNS(ns, "g");
       g.setAttribute("class", "topo-node");
-      const rect = document.createElementNS(svgNS, "rect");
-      rect.setAttribute("x", String(x));
-      rect.setAttribute("y", String(y));
-      rect.setAttribute("width", String(w));
-      rect.setAttribute("height", String(h));
-      rect.setAttribute("rx", "14");
-      rect.setAttribute("fill", "var(--surface-2)");
-      rect.setAttribute("stroke", "var(--border-strong)");
-      rect.setAttribute("stroke-width", "1.2");
 
-      const dot = document.createElementNS(svgNS, "circle");
-      dot.setAttribute("cx", String(x + 16));
-      dot.setAttribute("cy", String(y + h / 2));
-      dot.setAttribute("r", "4.5");
-      dot.setAttribute("fill", accent);
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("class", "node-box");
+      rect.setAttribute("x", String(x)); rect.setAttribute("y", String(y));
+      rect.setAttribute("width", String(w)); rect.setAttribute("height", String(h));
+      rect.setAttribute("rx", "8");
+      rect.setAttribute("fill", "var(--panel)");
+      rect.setAttribute("stroke", "var(--border)");
+      rect.setAttribute("stroke-width", "1");
+      g.appendChild(rect);
 
-      const t1 = document.createElementNS(svgNS, "text");
-      t1.setAttribute("x", String(x + 28));
-      t1.setAttribute("y", String(y + 21));
-      t1.setAttribute("fill", "var(--text)");
-      t1.setAttribute("font-size", "13");
-      t1.setAttribute("font-weight", "700");
-      t1.textContent = title.slice(0, 18);
+      let textX = x + 16;
+      if (thumbSrc) {
+        const img = document.createElementNS(ns, "image");
+        img.setAttribute("href", thumbSrc);
+        img.setAttribute("x", String(x + 10));
+        img.setAttribute("y", String(y + (h - 32) / 2));
+        img.setAttribute("width", "32");
+        img.setAttribute("height", "32");
+        g.appendChild(img);
+        textX = x + 50;
+      }
 
-      const t2 = document.createElementNS(svgNS, "text");
-      t2.setAttribute("x", String(x + 28));
-      t2.setAttribute("y", String(y + 37));
-      t2.setAttribute("fill", "var(--text-muted)");
-      t2.setAttribute("font-size", "11");
-      t2.textContent = sub.slice(0, 24);
+      const dot = document.createElementNS(ns, "circle");
+      dot.setAttribute("cx", String(x + w - 14));
+      dot.setAttribute("cy", String(y + 15));
+      dot.setAttribute("r", "3.8");
+      dot.setAttribute("fill", toneStroke(dotTone));
+      g.appendChild(dot);
 
-      g.append(rect, dot, t1, t2);
-      g.addEventListener("click", onClick);
-      svg.appendChild(g);
+      const t1 = document.createElementNS(ns, "text");
+      t1.setAttribute("x", String(textX)); t1.setAttribute("y", String(y + 21));
+      t1.setAttribute("fill", "var(--text)"); t1.setAttribute("font-size", "12.5"); t1.setAttribute("font-weight", "600");
+      t1.textContent = title.slice(0, 20);
+
+      const t2 = document.createElementNS(ns, "text");
+      t2.setAttribute("x", String(textX)); t2.setAttribute("y", String(y + 37));
+      t2.setAttribute("fill", "var(--text-muted)"); t2.setAttribute("font-size", "10");
+      t2.textContent = sub.slice(0, 34);
+
+      g.append(t1, t2);
+      g.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+      vp.appendChild(g);
     };
 
     const cx = width / 2;
 
-    // 1. Client -> Portal link
-    const c2sState = ts.location && ts.location === ts.localSite ? "lan"
-      : (ts.clientToServer ? ts.clientToServer.state : "link_unknown");
-    addEl("line", {
-      x1: cx, y1: 68, x2: cx, y2: 112,
-      stroke: linkColorVar(c2sState), "stroke-width": 2.4,
-      "stroke-dasharray": c2sState === "link_unknown" ? "5 4" : ""
-    });
+    // Client -> Portal Link (shifted down below top-left legend)
+    const c2sConfirmed = ts.location && ts.location === ts.localSite
+      ? { tone: "ok", label: "局域网", dashed: false }
+      : (ts.clientToServer && ts.clientToServer.state !== "link_unknown"
+        ? { ...formatLink(ts.clientToServer), dashed: false }
+        : { tone: "unk", label: "路径未知", dashed: true });
 
-    // Client Node
-    drawNode(cx - 110, 18, 220, 50, "当前客户端", ts.clientIp ? `IP: ${ts.clientIp}` : "来源未知", linkColorVar(c2sState), () => {
-      showInspector("当前访问客户端", [
-        ["客户端 IP", ts.clientIp || "未知"],
-        ["识别位置", ts.location || "unknown"],
-        ["到 Portal 链路", mapLinkToStyle({ state: c2sState }).label]
+    addLine(`M ${cx} 122 L ${cx} 174`, toneStroke(c2sConfirmed.tone), c2sConfirmed.dashed, c2sConfirmed.label, cx, 148);
+
+    // Client node
+    addNode(cx - 120, 70, 240, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2sConfirmed.tone, "", () => {
+      openGenericNodeDrawer("当前访问客户端", "客户端访问来源与已确认路径", [
+        ["来源 IP", ts.clientIp || "未知"],
+        ["识别位置", ts.location || "未知"],
+        ["到 Portal 链路", c2sConfirmed.label]
       ]);
     });
 
-    // Portal Server Node
+    // Portal node
     const selfName = (ts.self && ts.self.hostName) ? ts.self.hostName : "Homelab Portal";
-    drawNode(cx - 110, 112, 220, 50, `Portal · ${selfName}`, `所在站点：${ts.localSite || "本地"}`, ts.available ? "var(--st-blue)" : "var(--st-gray)", () => {
-      showInspector("Portal 服务端", [
+    addNode(cx - 120, 174, 240, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
+      openGenericNodeDrawer("Portal 服务端", "当前运行 Homelab Portal 的主机", [
         ["主机名", selfName],
         ["所在站点", ts.localSite || "未配置"],
         ["Tailscale 状态", ts.available ? (ts.backendState || "Running") : "未接入"],
-        ["Tailscale IP", (ts.self && ts.self.tailscaleIps && ts.self.tailscaleIps[0]) || "-"]
+        ["Tailscale IP", (ts.self && ts.self.tailscaleIps && ts.self.tailscaleIps[0]) || "—"]
       ]);
     });
 
-    // 2. Sites + Devices
-    const startX = (width - siteList.length * colW) / 2 + 15;
+    // Sites & Devices
+    const startX = (width - siteList.length * colW) / 2 + 16;
     siteList.forEach((siteName, idx) => {
       const sx = startX + idx * colW;
-      const scx = sx + 105;
-      const siteLink = (ts.siteLinks && ts.siteLinks[siteName]) || { state: siteName === ts.localSite ? "lan" : "link_unknown" };
-      const lColor = linkColorVar(siteLink.state);
+      const scx = sx + 124;
+      const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
+      const slFmt = formatLink(sl);
+      const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
 
-      addEl("path", {
-        d: `M ${cx} 162 C ${cx} 186, ${scx} 180, ${scx} 204`,
-        fill: "none", stroke: lColor, "stroke-width": 2.2,
-        "stroke-dasharray": siteLink.state === "link_unknown" || siteLink.state === "link_idle" ? "5 4" : ""
-      });
+      addLine(`M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), isLogical, slFmt.label, (cx + scx) / 2, 252);
 
-      const siteSub = siteLink.peerHost
-        ? `${mapLinkToStyle(siteLink).label} · ${siteLink.peerHost}`
-        : mapLinkToStyle(siteLink).label;
+      const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
+      const firstCidr = (cfgSite && cfgSite.cidrs && cfgSite.cidrs[0]) || "";
+      const siteSub = sl && sl.peerHost ? `${sl.peerHost} · ${firstCidr}` : (firstCidr || "站点网络");
 
-      drawNode(sx, 204, 210, 48, `站点 · ${siteName}`, siteSub, lColor, () => {
-        const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
-        showInspector(`站点：${siteName}`, [
-          ["Portal 到站点链路", mapLinkToStyle(siteLink).label],
-          ["子网路由节点", siteLink.peerHost || (siteName === ts.localSite ? "本站点直连" : "未匹配")],
-          ["DERP 区域", siteLink.relay || "-"],
-          ["配置网段", cfgSite ? (cfgSite.cidrs || []).join(", ") : "-"]
+      addNode(sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
+        openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
+          ["Portal 到站点链路", slFmt.label],
+          ["子网路由节点", (sl && sl.peerHost) || (siteName === ts.localSite ? "本站点直连" : "未匹配")],
+          ["DERP 区域", (sl && sl.relay) || "—"],
+          ["配置网段", cfgSite ? (cfgSite.cidrs || []).join(", ") : "—"]
         ]);
       });
 
       const siteDevs = devices.filter((d) => d.site === siteName);
       siteDevs.forEach((dev, dIdx) => {
-        const dy = 268 + dIdx * 52;
+        const dy = 348 + dIdx * 62;
+        const svc = getServiceStatus(dev);
         const p = probes[dev.id] || {};
-        const dColor = !statusPayload ? "var(--st-gray)" : (p.healthy ? "var(--st-green)" : "var(--st-red)");
-        addEl("line", { x1: scx, y1: dy - 16, x2: scx, y2: dy, stroke: dColor, "stroke-width": 1.6 });
-        drawNode(sx + 8, dy, 194, 42, dev.name, p.healthy ? `正常 · ${p.httpMs != null ? p.httpMs + "ms" : (p.tcpMs != null ? p.tcpMs + "ms" : "")}` : (p.serviceState || "未探测"), dColor, () => {
-          showInspector(dev.name, [
-            ["管理地址", dev.url],
-            ["服务端状态", p.serviceState || "未知"],
-            ["TCP / HTTP", `${p.tcpMs != null ? p.tcpMs + "ms" : "-"} / ${p.httpMs != null ? p.httpMs + "ms" : "-"}`],
-            ["客户端可达", clientProbes[dev.id] === "reachable" ? "本机可达" : "受限或未知"],
-            ["错误详情", p.error || "无"]
-          ]);
-        });
+        addLine(`M ${scx} ${dy - 22} L ${scx} ${dy}`, toneStroke(svc.tone), !p.healthy);
+        addNode(sx + 8, dy, 232, 48, dev.name, `${svc.label} · ${getLatencyText(dev)}`, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
       });
     });
 
-    host.appendChild(svg);
+    applyTopoTransform();
   }
 
-  function showInspector(title, pairs) {
-    const box = document.getElementById("topoInspector");
-    box.textContent = "";
-    const h3 = document.createElement("h3");
-    h3.textContent = title;
-    const list = document.createElement("div");
-    list.className = "kv-list";
-    for (const [k, v] of pairs) list.appendChild(makeKvRow(k, v));
-    box.append(h3, list);
-  }
-
-  /* ==================== Render: Diagnostics View ==================== */
-  function makeKvRow(k, v) {
-    const row = document.createElement("div");
-    row.className = "kv-row";
-    const kEl = document.createElement("span");
-    kEl.className = "kv-k";
-    kEl.textContent = k;
-    const vEl = document.createElement("span");
-    vEl.className = "kv-v";
-    vEl.textContent = String(v);
-    row.append(kEl, vEl);
-    return row;
-  }
-
+  /* ==================== Diagnostics View ==================== */
   function renderDiagnostics() {
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
 
-    const clientKv = document.getElementById("diagClientKv");
-    clientKv.textContent = "";
-    const cRows = [
-      ["客户端访问来源 IP", ts.clientIp || "未知"],
-      ["识别的网络位置", ts.location || "unknown"],
-      ["Portal 所在站点", ts.localSite || "未配置"],
-      ["Tailscale 运行状态", ts.available ? (ts.backendState || "Running") : (ts.error || "未接入")],
-      ["客户端到 Portal 链路", ts.clientToServer ? mapLinkToStyle(ts.clientToServer).label : (ts.location === ts.localSite ? "局域网" : "链路未知")],
-      ["最近探测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "-"]
-    ];
-    for (const [k, v] of cRows) clientKv.appendChild(makeKvRow(k, v));
+    const cKv = document.getElementById("diagClientKv");
+    cKv.textContent = "";
+    cKv.append(
+      makeKvRow("客户端来源 IP", ts.clientIp || "未知"),
+      makeKvRow("识别网络位置", ts.location || "未知"),
+      makeKvRow("Portal 所在站点", ts.localSite || "未配置"),
+      makeKvRow("Tailscale 状态", ts.available ? (ts.backendState || "Running") : (ts.error || "未接入")),
+      makeKvRow("最近探测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "—")
+    );
 
-    const sitesKv = document.getElementById("diagSitesKv");
-    sitesKv.textContent = "";
-    const siteLinks = ts.siteLinks || {};
-    const siteKeys = Object.keys(siteLinks);
-    if (!siteKeys.length) {
-      sitesKv.appendChild(makeKvRow("站点链路", "暂无已配置的站点链路信息"));
+    const sKv = document.getElementById("diagSitesKv");
+    sKv.textContent = "";
+    const links = ts.siteLinks || {};
+    const keys = Object.keys(links);
+    if (!keys.length) {
+      sKv.appendChild(makeKvRow("站点路由", "暂无已配置站点链路"));
     } else {
-      for (const s of siteKeys) {
-        const l = siteLinks[s];
-        const info = `${mapLinkToStyle(l).label}${l.peerHost ? ` · ${l.peerHost}` : ""}${l.relay ? ` · DERP(${l.relay})` : ""}`;
-        sitesKv.appendChild(makeKvRow(`Portal → ${s}`, info));
+      for (const k of keys) {
+        const l = links[k];
+        const f = formatLink(l);
+        sKv.appendChild(makeKvRow(`Portal → ${k}`, makeStatusInline(f.tone, `${f.label}${l.peerHost ? ` · ${l.peerHost}` : ""}`)));
       }
     }
 
-    document.getElementById("diagProbedAt").textContent = lastProbedClock !== "--:--" ? `最近探测 ${lastProbedClock}` : "";
+    document.getElementById("diagTimeLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
 
     const tbody = document.getElementById("diagProbeTbody");
     tbody.textContent = "";
     for (const d of devices) {
       const p = probes[d.id] || {};
-      const cp = clientProbes[d.id] || "unknown";
+      const svc = getServiceStatus(d);
+      const cli = getClientReachStatus(d);
       const tr = document.createElement("tr");
+      tr.addEventListener("click", () => openDeviceDrawer(d));
       const cells = [
         d.name,
         d.site,
-        p.serviceState ? `${p.serviceState}${p.httpStatus ? ` (${p.httpStatus})` : ""}` : "未探测",
-        `${p.tcpMs != null ? p.tcpMs + "ms" : "-"} / ${p.httpMs != null ? p.httpMs + "ms" : "-"}`,
-        cp === "reachable" ? (clientAutoFallback[d.id] ? `备用可达 (${clientAutoFallback[d.id].key})` : "本机可达") : (cp === "mixed_content_restricted" ? "混合内容受限" : "受限/未知"),
-        p.error || "-"
+        makeStatusInline(svc.tone, `${p.serviceState || svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`),
+        getLatencyText(d),
+        makeStatusInline(cli.tone, cli.label),
+        p.error || "—"
       ];
-      cells.forEach((txt, i) => {
+      cells.forEach((c, idx) => {
         const td = document.createElement("td");
-        if (i === 3) td.className = "mono";
-        td.textContent = txt;
+        if (idx === 3) td.className = "mono";
+        if (c instanceof Node) td.appendChild(c);
+        else td.textContent = c;
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
@@ -1415,12 +1578,10 @@
     const evKv = document.getElementById("diagEventsKv");
     evKv.textContent = "";
     if (!events.length) {
-      evKv.appendChild(makeKvRow("状态记录", "近期无离线或恢复事件"));
+      evKv.appendChild(makeKvRow("事件记录", "近期无离线或恢复事件"));
     } else {
       for (const ev of events.slice(0, 15)) {
-        const t = ev.at ? new Date(ev.at).toLocaleString() : "";
-        const label = ev.event === "recovered" ? "恢复正常" : "服务不可达";
-        evKv.appendChild(makeKvRow(ev.name || ev.id, `${label} · ${t}`));
+        evKv.appendChild(makeKvRow(ev.name || ev.id, `${ev.event === "recovered" ? "恢复正常" : "服务不可达"} · ${ev.at ? new Date(ev.at).toLocaleString() : ""}`));
       }
     }
   }
@@ -1430,20 +1591,20 @@
     const probes = (statusPayload && statusPayload.probes) || {};
     const lines = [
       `=== Homelab Portal 诊断报告 (${new Date().toLocaleString()}) ===`,
-      `版本: ${publicConfig ? publicConfig.version : "2.1.0"}`,
+      `版本: ${publicConfig ? publicConfig.version : "2.2.0"}`,
       `客户端 IP: ${ts.clientIp || "未知"} | 识别位置: ${ts.location || "unknown"} | Portal 站点: ${ts.localSite || "-"}`,
       `Tailscale: ${ts.available ? (ts.backendState || "Running") : "未接入"}`,
       `--- 设备探测 ---`
     ];
     for (const d of devices) {
       const p = probes[d.id] || {};
-      lines.push(`- ${d.name} [${d.site}] ${d.url} | 服务端:${p.serviceState || "-"} (TCP:${p.tcpMs ?? "-"}ms HTTP:${p.httpMs ?? "-"}ms) | 客户端:${clientProbes[d.id] || "unknown"} | err:${p.error || "none"}`);
+      lines.push(`- ${d.name} [${d.site}] ${d.url} | 服务端:${p.serviceState || "-"} (${getLatencyText(d)}) | 客户端:${clientProbes[d.id] || "unknown"} | err:${p.error || "none"}`);
     }
     copyText(lines.join("\n"));
     showToast("诊断报告已复制");
   }
 
-  /* ==================== Render: Settings View ==================== */
+  /* ==================== Settings View ==================== */
   function loadSettingsView() {
     applyThemeMode(getThemeMode());
     document.getElementById("prioritizeLocalCheck").checked = prioritizeLocal;
@@ -1451,9 +1612,8 @@
     document.getElementById("defaultIconSelect").value = defaultIcon;
     document.getElementById("adminTokenInput").value = getAdminToken();
     document.getElementById("rememberTokenCheck").checked = Boolean(localStorage.getItem(TOKEN_LOCAL_KEY));
-
     if (publicConfig) {
-      document.getElementById("cfgTitleInput").value = publicConfig.title || "家庭网络";
+      document.getElementById("cfgTitleInput").value = publicConfig.title || "Homelab";
       document.getElementById("cfgLocalSiteInput").value = publicConfig.localSite || "";
       renderSitesEditor(publicConfig.sites || []);
     }
@@ -1469,42 +1629,31 @@
 
   function buildSiteRow(site) {
     const wrap = document.createElement("div");
-    wrap.className = "site-edit-item";
+    wrap.className = "site-edit-row";
     const row1 = document.createElement("div");
     row1.className = "field-grid";
 
     const fName = document.createElement("div");
     fName.className = "field";
-    const lName = document.createElement("label");
-    lName.textContent = "站点名称";
-    const iName = document.createElement("input");
-    iName.type = "text"; iName.className = "se-name"; iName.value = site.name || ""; iName.placeholder = "例如：站点 A";
+    const lName = document.createElement("label"); lName.textContent = "站点名称";
+    const iName = document.createElement("input"); iName.type = "text"; iName.className = "se-name"; iName.value = site.name || ""; iName.placeholder = "例如：站点 A";
     fName.append(lName, iName);
 
     const fRouter = document.createElement("div");
     fRouter.className = "field";
-    const lRouter = document.createElement("label");
-    lRouter.textContent = "Tailscale 路由节点名（可选）";
-    const iRouter = document.createElement("input");
-    iRouter.type = "text"; iRouter.className = "se-router"; iRouter.value = site.router_hostname_hint || ""; iRouter.placeholder = "例如：nas";
+    const lRouter = document.createElement("label"); lRouter.textContent = "Tailscale 路由节点名（可选）";
+    const iRouter = document.createElement("input"); iRouter.type = "text"; iRouter.className = "se-router"; iRouter.value = site.router_hostname_hint || ""; iRouter.placeholder = "例如：nas";
     fRouter.append(lRouter, iRouter);
     row1.append(fName, fRouter);
 
     const fCidr = document.createElement("div");
-    fCidr.className = "field";
-    fCidr.style.marginBottom = "6px";
-    const lCidr = document.createElement("label");
-    lCidr.textContent = "CIDR 网段（逗号分隔）";
-    const iCidr = document.createElement("input");
-    iCidr.type = "text"; iCidr.className = "se-cidrs";
-    iCidr.value = Array.isArray(site.cidrs) ? site.cidrs.join(", ") : "";
-    iCidr.placeholder = "192.168.2.0/24";
+    fCidr.className = "field"; fCidr.style.marginBottom = "8px";
+    const lCidr = document.createElement("label"); lCidr.textContent = "CIDR 网段（逗号分隔）";
+    const iCidr = document.createElement("input"); iCidr.type = "text"; iCidr.className = "se-cidrs"; iCidr.value = Array.isArray(site.cidrs) ? site.cidrs.join(", ") : ""; iCidr.placeholder = "192.168.10.0/24";
     fCidr.append(lCidr, iCidr);
 
     const rmBtn = document.createElement("button");
-    rmBtn.type = "button";
-    rmBtn.className = "btn btn-danger btn-sm";
-    rmBtn.textContent = "移除此站点";
+    rmBtn.type = "button"; rmBtn.className = "btn btn-danger"; rmBtn.textContent = "移除此站点";
     rmBtn.addEventListener("click", () => wrap.remove());
 
     wrap.append(row1, fCidr, rmBtn);
@@ -1512,7 +1661,7 @@
   }
 
   async function saveSitesConfig() {
-    const rows = [...document.querySelectorAll("#sitesEditorList .site-edit-item")];
+    const rows = [...document.querySelectorAll("#sitesEditorList .site-edit-row")];
     const sites = [];
     rows.forEach((r, idx) => {
       const name = r.querySelector(".se-name").value.trim();
@@ -1526,7 +1675,7 @@
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify({
-          title: document.getElementById("cfgTitleInput").value.trim() || "家庭网络",
+          title: document.getElementById("cfgTitleInput").value.trim() || "Homelab",
           local_site: document.getElementById("cfgLocalSiteInput").value.trim(),
           sites
         })
@@ -1546,29 +1695,25 @@
 
   async function loadBackupsList() {
     const box = document.getElementById("backupList");
-    box.textContent = "正在加载备份...";
+    box.textContent = "加载中...";
     try {
       const res = await fetchWithTimeout("/api/backups", { cache: "no-store" }, 4000);
       const data = await res.json();
       box.textContent = "";
       if (!data.ok || !data.backups || !data.backups.length) {
-        const p = document.createElement("p");
-        p.className = "setting-desc";
-        p.textContent = "暂无历史快照。";
-        box.appendChild(p);
+        box.textContent = "暂无历史快照。";
         return;
       }
       for (const b of data.backups) {
         const row = document.createElement("div");
-        row.className = "backup-item";
+        row.className = "backup-row";
         const lbl = document.createElement("span");
         lbl.className = "mono";
         lbl.textContent = `${b.name} (${Math.max(1, Math.round(b.size / 1024))} KB)`;
         const btn = document.createElement("button");
-        btn.className = "btn btn-secondary btn-sm";
-        btn.textContent = "恢复";
+        btn.className = "btn btn-secondary"; btn.textContent = "恢复";
         btn.addEventListener("click", () => {
-          openConfirm("恢复历史备份", `确认恢复快照 ${b.name} 吗？当前列表会自动备份。`, () => restoreBackup(b.name));
+          openConfirm("恢复历史快照", `确认恢复 ${b.name} 吗？当前列表会自动备份。`, () => restoreBackup(b.name));
         });
         row.append(lbl, btn);
         box.appendChild(row);
@@ -1590,8 +1735,8 @@
         devices = data.devices;
         revision = data.revision;
         clearLocalDraft();
-        setSyncBadge("synced", `已同步 r${revision}`);
-        renderDevicesView();
+        setSyncState("ok", `已同步 r${revision}`);
+        refreshActiveViews();
         showToast("备份已恢复");
         refreshStatus(true, false);
       } else {
@@ -1602,7 +1747,7 @@
     }
   }
 
-  /* ==================== Add / Edit Device Modal & Image Compression ==================== */
+  /* ==================== Add / Edit / Delete Device ==================== */
   function setImagePreview(dataUri) {
     pendingImageData = dataUri || "";
     const box = document.getElementById("inImagePreview");
@@ -1611,11 +1756,10 @@
     if (pendingImageData) {
       const img = document.createElement("img");
       img.src = pendingImageData;
-      img.alt = "预览";
       box.appendChild(img);
       clearBtn.hidden = false;
     } else {
-      box.textContent = "无";
+      box.textContent = "默认";
       clearBtn.hidden = true;
     }
   }
@@ -1628,18 +1772,16 @@
         const img = new Image();
         img.onerror = () => reject(new Error("decode_error"));
         img.onload = () => {
-          const size = 96;
+          const size = 128;
           const canvas = document.createElement("canvas");
-          canvas.width = size;
-          canvas.height = size;
+          canvas.width = size; canvas.height = size;
           const ctx = canvas.getContext("2d");
-          const minDim = Math.min(img.width, img.height);
-          const sx = (img.width - minDim) / 2;
-          const sy = (img.height - minDim) / 2;
-          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
-          let out = canvas.toDataURL("image/webp", 0.82);
+          const scale = Math.min(size / img.width, size / img.height);
+          const w = img.width * scale, h = img.height * scale;
+          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+          let out = canvas.toDataURL("image/webp", 0.86);
           if (!out.startsWith("data:image/webp")) out = canvas.toDataURL("image/png");
-          if (out.length > 46000) out = canvas.toDataURL("image/jpeg", 0.78);
+          if (out.length > 46000) out = canvas.toDataURL("image/jpeg", 0.8);
           resolve(out);
         };
         img.src = reader.result;
@@ -1656,7 +1798,6 @@
     document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
     document.getElementById("inSite").value = dev ? dev.site : (currentSite !== "all" ? currentSite : "");
     document.getElementById("inIcon").value = dev ? (dev.icon || "app") : defaultIcon;
-    document.getElementById("inColor").value = dev ? (dev.color || "c-blue") : "c-blue";
     document.getElementById("inPreferredUrl").value = dev ? (dev.preferredUrl || "auto") : "auto";
     document.getElementById("inUrlTs").value = dev && dev.urls ? (dev.urls.tailscale || "") : "";
     document.getElementById("inUrlDns").value = dev && dev.urls ? (dev.urls.magicdns || "") : "";
@@ -1695,7 +1836,7 @@
       desc: document.getElementById("inDesc").value.trim() || url.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
       site: document.getElementById("inSite").value.trim() || "默认",
       icon: document.getElementById("inIcon").value,
-      color: document.getElementById("inColor").value,
+      color: "c-slate",
       image: pendingImageData,
       ssh: document.getElementById("inSsh").value.trim(),
       note: document.getElementById("inNote").value.trim(),
@@ -1710,88 +1851,160 @@
     }
 
     document.getElementById("deviceModal").classList.remove("open");
-    renderDevicesView();
+    refreshActiveViews();
     enqueueSave();
     showToast(editingId ? "设备已更新" : "设备已添加");
-    setTimeout(() => refreshStatus(true, false), 350);
+    setTimeout(() => refreshStatus(true, false), 300);
   }
 
-  /* ==================== Event Bindings & Boot ==================== */
-  function initDateText() {
-    const d = new Date();
-    const days = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-    const text = `${d.getMonth() + 1}月${d.getDate()}日 ${days[d.getDay()]}`;
-    document.getElementById("todayText").textContent = text;
-    document.getElementById("sidebarDate").textContent = text;
+  function confirmDeleteDevice(dev) {
+    openConfirm("删除设备", `确认移除「${dev.name}」吗？删除后可通过撤销或历史快照恢复。`, () => {
+      const idx = devices.findIndex((d) => d.id === dev.id);
+      if (idx < 0) return;
+      lastDeleted = { item: devices[idx], idx };
+      devices.splice(idx, 1);
+      if (selectedDeviceId === dev.id) closeDrawer();
+      refreshActiveViews();
+      enqueueSave();
+      showToast(`已删除「${dev.name}」`, "撤销", () => {
+        if (!lastDeleted) return;
+        devices.splice(lastDeleted.idx, 0, lastDeleted.item);
+        lastDeleted = null;
+        refreshActiveViews();
+        enqueueSave();
+        showToast("已恢复设备");
+      });
+    });
+  }
+
+  /* ==================== Column Picker & Bindings ==================== */
+  function renderColumnPicker() {
+    const box = document.getElementById("colChecks");
+    box.textContent = "";
+    for (const c of ALL_COLUMNS) {
+      const lbl = document.createElement("label");
+      lbl.className = "col-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(visibleCols[c.key]);
+      cb.addEventListener("change", () => {
+        visibleCols[c.key] = cb.checked;
+        localStorage.setItem(COLS_KEY, JSON.stringify(visibleCols));
+        renderDevices();
+      });
+      const txt = document.createElement("span");
+      txt.textContent = c.label;
+      lbl.append(cb, txt);
+      box.appendChild(lbl);
+    }
   }
 
   function bindEvents() {
-    // 4-tab nav
-    document.querySelectorAll("[data-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    // Expandable rail
+    if (localStorage.getItem(RAIL_KEY) === "1") document.body.classList.add("rail-expanded");
+    document.getElementById("railToggleBtn").addEventListener("click", () => {
+      const exp = document.body.classList.toggle("rail-expanded");
+      localStorage.setItem(RAIL_KEY, exp ? "1" : "0");
     });
 
-    // Header & Overview actions
-    document.getElementById("syncStatusBtn").addEventListener("click", () => switchTab("settings"));
-    document.getElementById("sidebarSyncBtn").addEventListener("click", () => switchTab("settings"));
-    document.getElementById("ovDiagBtn").addEventListener("click", () => switchTab("diagnostics"));
+    // Tabs
+    document.querySelectorAll("[data-tab]").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+
+    // Topbar actions
+    document.getElementById("syncBtn").addEventListener("click", () => switchTab("settings"));
+    document.getElementById("globalRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("ovRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("diagRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("diagCopyBtn").addEventListener("click", copyDiagnosticsReport);
-    document.getElementById("openAddBtn").addEventListener("click", () => openDeviceModal(null));
+    document.getElementById("topAddBtn").addEventListener("click", () => openDeviceModal(null));
+    document.getElementById("quickThemeBtn").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      applyThemeMode(cur === "dark" ? "light" : "dark");
+    });
 
     // Search
-    const searchBar = document.getElementById("searchBar");
-    const searchInput = document.getElementById("searchInput");
-    document.getElementById("searchToggleBtn").addEventListener("click", () => {
-      searchBar.classList.toggle("open");
-      if (searchBar.classList.contains("open")) searchInput.focus();
-      else { searchQuery = ""; searchInput.value = ""; renderDevices(); }
-    });
-    searchInput.addEventListener("input", (e) => {
-      searchQuery = e.target.value;
+    const gSearch = document.getElementById("globalSearchInput");
+    const mSearch = document.getElementById("mobileSearchInput");
+    const onSearch = (val) => {
+      searchQuery = val;
+      if (activeTab !== "devices") switchTab("devices");
       renderDevices();
-    });
-    searchInput.addEventListener("keydown", (e) => {
+    };
+    gSearch.addEventListener("input", (e) => { mSearch.value = e.target.value; onSearch(e.target.value); });
+    mSearch.addEventListener("input", (e) => { gSearch.value = e.target.value; onSearch(e.target.value); });
+    gSearch.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         const first = getFilteredDevices()[0];
         if (first) window.open(resolveDeviceUrl(first).url, "_blank", "noopener,noreferrer");
-      } else if (e.key === "Escape") {
-        searchBar.classList.remove("open");
-        searchQuery = "";
-        searchInput.value = "";
-        renderDevices();
       }
     });
+    document.getElementById("mobileSearchToggle").addEventListener("click", () => {
+      const bar = document.getElementById("mobileSearchBar");
+      bar.hidden = !bar.hidden;
+      if (!bar.hidden) mSearch.focus();
+      else { mSearch.value = ""; gSearch.value = ""; onSearch(""); }
+    });
 
-    // Layout & Sort
-    document.getElementById("layoutCardBtn").addEventListener("click", () => applyLayoutMode("card"));
-    document.getElementById("layoutListBtn").addEventListener("click", () => applyLayoutMode("list"));
+    // Toolbar controls
+    document.getElementById("modeTableBtn").addEventListener("click", () => applyLayoutMode("table"));
+    document.getElementById("modeCardBtn").addEventListener("click", () => applyLayoutMode("card"));
     document.getElementById("sortModeBtn").addEventListener("click", () => {
       sortMode = !sortMode;
-      document.body.classList.toggle("sort-mode", sortMode);
-      document.getElementById("sortModeBtn").classList.toggle("active", sortMode);
-      document.getElementById("sortModeLabel").textContent = sortMode ? "完成" : "排序";
+      document.getElementById("sortModeBtn").textContent = sortMode ? "完成排序" : "排序";
       renderDevices();
     });
 
-    // Settings controls
-    document.querySelectorAll("#themeSeg button").forEach((b) => {
-      b.addEventListener("click", () => applyThemeMode(b.dataset.themeVal));
+    const colPop = document.getElementById("colPopover");
+    document.getElementById("colPickerBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      colPop.hidden = !colPop.hidden;
     });
-    document.querySelectorAll("#layoutSeg button").forEach((b) => {
-      b.addEventListener("click", () => applyLayoutMode(b.dataset.layoutVal));
+    document.addEventListener("click", (e) => {
+      if (!colPop.hidden && !colPop.contains(e.target) && e.target.id !== "colPickerBtn") colPop.hidden = true;
     });
+
+    // Drawer close
+    document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
+    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+
+    // Topology zoom & pan
+    const stage = document.getElementById("topoStage");
+    document.getElementById("topoZoomIn").addEventListener("click", () => { topoScale = Math.min(2, +(topoScale + 0.15).toFixed(2)); applyTopoTransform(); });
+    document.getElementById("topoZoomOut").addEventListener("click", () => { topoScale = Math.max(0.5, +(topoScale - 0.15).toFixed(2)); applyTopoTransform(); });
+    document.getElementById("topoZoomReset").addEventListener("click", () => { topoScale = 1; topoPanX = 0; topoPanY = 0; applyTopoTransform(); });
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      topoScale = Math.max(0.5, Math.min(2, +(topoScale + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
+      applyTopoTransform();
+    }, { passive: false });
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".topo-node") || e.target.closest("button")) return;
+      topoDragging = true;
+      topoDragStart = { x: e.clientX - topoPanX, y: e.clientY - topoPanY };
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!topoDragging) return;
+      topoPanX = e.clientX - topoDragStart.x;
+      topoPanY = e.clientY - topoDragStart.y;
+      applyTopoTransform();
+    });
+    window.addEventListener("pointerup", () => { topoDragging = false; });
+
+    // Settings
+    document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => applyThemeMode(b.dataset.themeVal)));
+    document.querySelectorAll("#layoutSeg button").forEach((b) => b.addEventListener("click", () => applyLayoutMode(b.dataset.layoutVal)));
     document.getElementById("prioritizeLocalCheck").addEventListener("change", (e) => {
       prioritizeLocal = e.target.checked;
       localStorage.setItem(PRIORITIZE_LOCAL_KEY, prioritizeLocal ? "1" : "0");
-      renderDevicesView();
+      refreshActiveViews();
     });
     document.getElementById("addrPrefSelect").addEventListener("change", (e) => {
       addrPref = e.target.value;
       localStorage.setItem(ADDR_PREF_KEY, addrPref);
-      renderDevices();
+      refreshActiveViews();
       runClientProbes(++clientProbeSeq);
       showToast("全局地址偏好已更新");
     });
@@ -1799,17 +2012,9 @@
       defaultIcon = e.target.value;
       localStorage.setItem(DEFAULT_ICON_KEY, defaultIcon);
     });
-    document.getElementById("goSortBtn").addEventListener("click", () => {
-      switchTab("devices");
-      if (!sortMode) document.getElementById("sortModeBtn").click();
-    });
-    document.getElementById("addSiteRowBtn").addEventListener("click", () => {
-      document.getElementById("sitesEditorList").appendChild(buildSiteRow({}));
-    });
+    document.getElementById("addSiteRowBtn").addEventListener("click", () => document.getElementById("sitesEditorList").appendChild(buildSiteRow({})));
     document.getElementById("saveSitesConfigBtn").addEventListener("click", saveSitesConfig);
-    document.getElementById("forcePullBtn").addEventListener("click", () => {
-      loadDevicesFromServer().then(() => refreshStatus(true, true));
-    });
+    document.getElementById("forcePullBtn").addEventListener("click", () => loadDevicesFromServer().then(() => refreshStatus(true, true)));
     document.getElementById("saveTokenBtn").addEventListener("click", () => {
       setAdminToken(document.getElementById("adminTokenInput").value, document.getElementById("rememberTokenCheck").checked);
       showToast("口令已更新");
@@ -1820,100 +2025,74 @@
     document.getElementById("exportBtn").addEventListener("click", () => {
       const blob = new Blob([JSON.stringify({ schema_version: 2, revision, devices }, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `homelab-devices-r${revision}.json`;
-      a.click();
+      a.href = URL.createObjectURL(blob); a.download = `homelab-devices-r${revision}.json`; a.click();
       URL.revokeObjectURL(a.href);
     });
-    document.getElementById("exportCfgBtn").addEventListener("click", () => {
-      window.open("/api/config/export", "_blank", "noopener");
-    });
+    document.getElementById("exportCfgBtn").addEventListener("click", () => window.open("/api/config/export", "_blank", "noopener"));
     document.getElementById("importBtn").addEventListener("click", () => document.getElementById("importFileInput").click());
     document.getElementById("importFileInput").addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      e.target.value = "";
+      const file = e.target.files[0]; e.target.value = "";
       if (!file) return;
       try {
         const parsed = JSON.parse(await file.text());
         const list = Array.isArray(parsed) ? parsed : parsed.devices;
         if (!Array.isArray(list)) throw new Error("invalid");
         devices = list;
-        renderDevicesView();
+        refreshActiveViews();
         enqueueSave();
         showToast(`已导入 ${list.length} 台设备`);
-      } catch {
-        showToast("导入失败：JSON 格式无效");
-      }
+      } catch { showToast("导入失败：JSON 格式无效"); }
     });
 
-    // Device Modal & Image Upload
+    // Device modal & image upload
     document.getElementById("uploadImageBtn").addEventListener("click", () => document.getElementById("inImageFile").click());
     document.getElementById("clearImageBtn").addEventListener("click", () => setImagePreview(""));
     document.getElementById("inImageFile").addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      e.target.value = "";
+      const file = e.target.files[0]; e.target.value = "";
       if (!file) return;
-      try {
-        const dataUri = await compressImageFile(file);
-        setImagePreview(dataUri);
-      } catch {
-        showToast("图片读取失败，请更换 PNG/JPG/WebP 图片");
-      }
+      try { setImagePreview(await compressImageFile(file)); } catch { showToast("图片读取失败"); }
     });
     document.getElementById("cancelDeviceBtn").addEventListener("click", () => document.getElementById("deviceModal").classList.remove("open"));
     document.getElementById("saveDeviceBtn").addEventListener("click", saveDeviceFromModal);
 
-    // Other Modals
-    document.getElementById("closeDetailBtn").addEventListener("click", () => document.getElementById("detailModal").classList.remove("open"));
-    document.getElementById("closeAddrPickerBtn").addEventListener("click", () => document.getElementById("addrPickerModal").classList.remove("open"));
-    document.getElementById("closeChangelogBtn").addEventListener("click", () => document.getElementById("changelogModal").classList.remove("open"));
-    document.getElementById("openChangelogBtn").addEventListener("click", () => {
-      const box = document.getElementById("changelogBody");
-      box.textContent = "";
-      const notes = [
-        ["v2.1.0", "全新 Apple Home / UniFi / Vercel 设计语言重构：四栏导航、中性网络概览、SVG 实时拓扑、独立网络诊断与 iOS 分组设置、自定义设备图片。"],
-        ["v2.0.1", "无损 v1→v2 迁移、原子发布回滚、分离 TCP/HTTP 探测与客户端/服务端链路归因、多端串行同步队列与 409 冲突保护。"],
-        ["v2.0.0", "模块化零依赖后端、Tailscale LocalAPI、多地址管理、SSRF/CSRF 安全加固与 PWA 支持。"]
-      ];
-      for (const [ver, txt] of notes) box.appendChild(makeKvRow(ver, txt));
-      document.getElementById("changelogModal").classList.add("open");
-    });
-
-    // Conflict Modal
+    // Conflict / Confirm / Changelog
     document.getElementById("conflictUseServerBtn").addEventListener("click", () => {
       if (conflictServerLatest) {
         devices = conflictServerLatest.devices || [];
         revision = conflictServerLatest.revision || 0;
         clearLocalDraft();
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ revision, devices }));
-        setSyncBadge("synced", `已同步 r${revision}`);
-        renderDevicesView();
+        setSyncState("ok", `已同步 r${revision}`);
+        refreshActiveViews();
       }
       document.getElementById("conflictModal").classList.remove("open");
       showToast("已采用服务端最新配置");
     });
     document.getElementById("conflictForceMineBtn").addEventListener("click", () => {
-      if (conflictServerLatest && typeof conflictServerLatest.revision === "number") {
-        revision = conflictServerLatest.revision;
-      }
+      if (conflictServerLatest && typeof conflictServerLatest.revision === "number") revision = conflictServerLatest.revision;
       document.getElementById("conflictModal").classList.remove("open");
       enqueueSave();
     });
-
-    // Confirm Modal
-    document.getElementById("confirmCancelBtn").addEventListener("click", () => {
-      confirmCallback = null;
-      document.getElementById("confirmModal").classList.remove("open");
-    });
+    document.getElementById("confirmCancelBtn").addEventListener("click", () => { confirmCallback = null; document.getElementById("confirmModal").classList.remove("open"); });
     document.getElementById("confirmOkBtn").addEventListener("click", () => {
-      const cb = confirmCallback;
-      confirmCallback = null;
+      const cb = confirmCallback; confirmCallback = null;
       document.getElementById("confirmModal").classList.remove("open");
       if (cb) cb();
     });
+    document.getElementById("closeChangelogBtn").addEventListener("click", () => document.getElementById("changelogModal").classList.remove("open"));
+    document.getElementById("openChangelogBtn").addEventListener("click", () => {
+      const box = document.getElementById("changelogBody");
+      box.textContent = "";
+      const notes = [
+        ["v2.2.0", "商业级 UniFi Network 风格重构：52px 顶栏、64px 可展开图标导航栏、高密度设备表格与自定义列、368px 右侧详情抽屉、本地透明硬件产品缩略图、可缩放拖动拓扑画布与纯真实数据概览页。"],
+        ["v2.1.0", "四栏导航、SVG 拓扑、独立诊断与分组设置。"],
+        ["v2.0.1", "无损迁移、原子发布回滚、TCP/HTTP 探测解耦与 409 冲突保护。"]
+      ];
+      for (const [v, t] of notes) box.appendChild(makeKvRow(v, t));
+      document.getElementById("changelogModal").classList.add("open");
+    });
 
-    // Backdrop dismiss
-    for (const id of ["actionSheetMask", "deviceModal", "detailModal", "addrPickerModal", "confirmModal", "changelogModal"]) {
+    for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal"]) {
       const el = document.getElementById(id);
       el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("open"); });
     }
@@ -1921,27 +2100,23 @@
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       if (e.target.matches("input, textarea, select")) return;
-      if (e.key === "/") {
-        e.preventDefault();
-        switchTab("devices");
-        searchBar.classList.add("open");
-        searchInput.focus();
-      } else if (e.key === "r" || e.key === "R") {
-        refreshStatus(true, true);
-      } else if (e.key === "1") {
-        switchTab("devices");
-      } else if (e.key === "2") {
-        switchTab("topology");
-      } else if (e.key === "3") {
-        switchTab("diagnostics");
-      } else if (e.key === "4") {
-        switchTab("settings");
-      } else if (e.key === "Escape") {
-        document.querySelectorAll(".modal-mask.open, .sheet-mask.open").forEach((m) => m.classList.remove("open"));
+      if (e.key === "/") { e.preventDefault(); gSearch.focus(); }
+      else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
+      else if (e.key === "1") switchTab("overview");
+      else if (e.key === "2") switchTab("topology");
+      else if (e.key === "3") switchTab("devices");
+      else if (e.key === "4") switchTab("diagnostics");
+      else if (e.key === "5") switchTab("settings");
+      else if (e.key === "Escape") {
+        document.querySelectorAll(".modal-mask.open").forEach((m) => m.classList.remove("open"));
+        closeDrawer();
       }
     });
 
-    // Online / Visibility
+    window.addEventListener("resize", () => {
+      if (activeTab === "devices") renderDevices();
+    });
+
     window.addEventListener("online", () => {
       document.getElementById("offlineBanner").hidden = true;
       refreshStatus(true, false);
@@ -1949,15 +2124,13 @@
     });
     window.addEventListener("offline", () => {
       isStale = true;
-      document.getElementById("offlineBannerText").textContent = "网络连接已断开，历史状态已标记为过期。";
+      document.getElementById("offlineBannerText").textContent = "网络连接已断开，已切换至离线缓存状态。";
       document.getElementById("offlineBanner").hidden = false;
-      updateDeviceBadgesInPlace();
+      refreshActiveViews();
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      } else {
+      if (document.hidden) { clearInterval(pollTimer); pollTimer = null; }
+      else {
         const pollMs = ((publicConfig && publicConfig.frontendPollSec) || 30) * 1000;
         if (Date.now() - lastProbedMs > 10000) refreshStatus(false, false);
         startPolling(pollMs);
@@ -1973,15 +2146,13 @@
   }
 
   function registerServiceWorker() {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   // Boot
-  initDateText();
   applyThemeMode(getThemeMode());
   applyLayoutMode(layoutMode);
+  renderColumnPicker();
   bindEvents();
   registerServiceWorker();
   renderDevices();

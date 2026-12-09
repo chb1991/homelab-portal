@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.1.0}"
+REF="${REF:-v2.2.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -175,6 +175,11 @@ FILES=(
   "html/manifest.json"
   "html/icon.png"
   "html/icon-192.png"
+  "html/devices/nas-ds220.png"
+  "html/devices/server-oect.png"
+  "html/devices/router-be6500.png"
+  "html/devices/router-ax3000.png"
+  "html/devices/gateway-openwrt.png"
   "config.example.json"
   "devices.example.json"
   "docker-compose.yml"
