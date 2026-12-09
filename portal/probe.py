@@ -60,7 +60,8 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
             path,
             headers={
                 "Host": parsed.netloc,
-                "User-Agent": "HomelabPortal/2.0.1",
+                "User-Agent": "HomelabPortal/2.2.0",
+                "Accept": "*/*",
                 "Connection": "close",
             },
         )
@@ -162,10 +163,10 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
             raw_sock.close()
         return {**base_fail, "serviceState": "unreachable", "error": f"net_{exc.errno or 'error'}", "resolvedIp": resolved_ip}
 
-    # 3. HTTP/HTTPS HEAD check with remaining budget; fallback to GET if HEAD unsupported (405/501/protocol)
+    # 3. HTTP/HTTPS HEAD check with remaining budget; fallback to GET if HEAD unsupported (400/405/501/protocol)
     rem = max(0.3, deadline - time.monotonic())
     status, http_ms, http_err = _http_roundtrip(parsed, raw_sock, rem, verify_tls, method="HEAD")
-    if status in (405, 501) or http_err == "http_protocol":
+    if status in (400, 405, 501) or http_err == "http_protocol":
         rem2 = max(0.3, deadline - time.monotonic())
         retry_sock = None
         try:
