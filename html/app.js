@@ -70,6 +70,7 @@
   let lastProbedClock = "--:--";
   let isStale = false;
   let devicesLoaded = false;
+  let lastKnownLocation = "";
 
   let saveQueueRunning = false;
   let pendingSave = false;
@@ -544,8 +545,14 @@
         await loadDevicesFromServer();
       }
 
-      updateOverviewCard();
-      updateDeviceBadgesInPlace();
+      const newLoc = (payload.tailscale && payload.tailscale.location) || "";
+      if (newLoc && newLoc !== lastKnownLocation) {
+        lastKnownLocation = newLoc;
+        renderDevicesView();
+      } else {
+        updateOverviewCard();
+        updateDeviceBadgesInPlace();
+      }
       if (activeTab === "topology") renderTopology();
       if (activeTab === "diagnostics") renderDiagnostics();
 

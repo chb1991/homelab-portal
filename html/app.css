@@ -110,6 +110,10 @@ html, body {
   overflow-x: hidden;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 button, input, select, textarea {
   font: inherit;
   color: inherit;
@@ -296,6 +300,10 @@ a {
 
   .main-stage {
     padding: var(--sp-8) var(--sp-8) var(--sp-8);
+  }
+
+  .page-header .sync-chip {
+    display: none;
   }
 }
 
