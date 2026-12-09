@@ -304,12 +304,12 @@
           <div class="settings-group">
             <div class="settings-group-title">家庭网络</div>
             <div class="settings-card">
-              <div class="setting-row">
+              <div class="setting-row stack-mobile">
                 <div class="setting-info">
                   <div class="setting-label">全局访问地址偏好</div>
                   <div class="setting-desc">智能模式默认优先局域网原地址，并在实测不可达时自动启用已验证备用地址</div>
                 </div>
-                <select id="addrPrefSelect" style="height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-2);">
+                <select id="addrPrefSelect" class="setting-select">
                   <option value="auto">智能（推荐）</option>
                   <option value="lan">局域网原地址</option>
                   <option value="tailscale">Tailscale 地址</option>
@@ -346,12 +346,12 @@
           <div class="settings-group">
             <div class="settings-group-title">设备管理</div>
             <div class="settings-card">
-              <div class="setting-row">
+              <div class="setting-row stack-mobile">
                 <div class="setting-info">
                   <div class="setting-label">新增设备默认图标</div>
                   <div class="setting-desc">新建设备表单默认选中的图标类型</div>
                 </div>
-                <select id="defaultIconSelect" style="height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface-2);">
+                <select id="defaultIconSelect" class="setting-select">
                   <option value="app">通用应用</option>
                   <option value="nas">NAS 存储</option>
                   <option value="router">路由器</option>
