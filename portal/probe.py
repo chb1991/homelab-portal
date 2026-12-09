@@ -9,6 +9,7 @@ Server-side dual-layer probe engine (v2.0.1):
 - Actual probedAt timestamp preserved separately from API response time
 """
 
+import collections
 import concurrent.futures
 import http.client
 import socket
@@ -226,7 +227,12 @@ class ProbeEngine:
         self._probed_at_iso = ""
         self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState}
         self._events = []
+        self._trend = collections.deque(maxlen=48)
         self.update_config(config)
+
+    def get_trend(self):
+        with self._lock:
+            return list(self._trend)
 
     def update_config(self, config):
         probe_cfg = (config or {}).get("probe") or {}
@@ -393,6 +399,18 @@ class ProbeEngine:
                     "probedAt": probed_iso,
                     "urlProbes": url_probes,
                 }
+
+            # Record lightweight real probe snapshot for trend charts (zero fake data)
+            tcp_vals = [v["tcpMs"] for v in final.values() if isinstance(v.get("tcpMs"), (int, float))]
+            http_vals = [v["httpMs"] for v in final.values() if isinstance(v.get("httpMs"), (int, float))]
+            healthy_cnt = sum(1 for v in final.values() if v.get("healthy"))
+            self._trend.append({
+                "ts": probed_iso,
+                "healthy": healthy_cnt,
+                "total": len(final),
+                "avgTcpMs": round(sum(tcp_vals) / len(tcp_vals), 1) if tcp_vals else None,
+                "avgHttpMs": round(sum(http_vals) / len(http_vals), 1) if http_vals else None,
+            })
         return final, probed_iso
 
     def _record_event(self, device_name, kind, ts):

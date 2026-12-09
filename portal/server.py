@@ -274,6 +274,7 @@ def make_handler(app: PortalApp):
                     "tailscale": ts_info,
                     "probes": probes,
                     "events": events,
+                    "history": app.probe.get_trend(),
                     "config": app.public_config(),
                 })
                 return

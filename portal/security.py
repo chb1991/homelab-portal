@@ -275,6 +275,34 @@ def sanitize_device(raw, index=0):
     if image and not IMAGE_DATA_URI_RE.match(image):
         image = ""
 
+    # Optional multi-service entrypoints per device (e.g. DSM / Photos / Drive / Docker / LuCI)
+    raw_services = raw.get("services") if isinstance(raw.get("services"), list) else []
+    services = []
+    seen_default = False
+    for s_idx, rs in enumerate(raw_services[:16]):
+        if not isinstance(rs, dict):
+            continue
+        s_name = sanitize_text(rs.get("name"), 48)
+        s_url = str(rs.get("url") or "").strip()
+        if not s_name or not is_valid_http_url(s_url):
+            continue
+        s_id = sanitize_text(rs.get("id") or f"svc_{s_idx + 1}", 48)
+        if not ID_RE.match(s_id):
+            s_id = f"svc_{s_idx + 1}"
+        s_icon = sanitize_text(rs.get("icon") or "app", 24)
+        if s_icon not in ALLOWED_ICONS:
+            s_icon = "app"
+        is_def = bool(rs.get("isDefault", False)) and not seen_default
+        if is_def:
+            seen_default = True
+        services.append({
+            "id": s_id,
+            "name": s_name,
+            "url": s_url,
+            "icon": s_icon,
+            "isDefault": is_def,
+        })
+
     return {
         "id": dev_id,
         "name": name,
@@ -287,6 +315,7 @@ def sanitize_device(raw, index=0):
         "icon": icon,
         "color": color,
         "image": image,
+        "services": services,
         "pinned": pinned,
         "note": note,
     }

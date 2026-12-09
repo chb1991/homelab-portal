@@ -6,8 +6,9 @@
 
   const STORAGE_KEY = "homelab_portal_cache_v2";
   const DRAFT_KEY = "homelab_portal_draft_v2";
+  const RECENT_KEY = "homelab_portal_recent_v1";
   const THEME_KEY = "homelab_portal_theme_mode";
-  const LAYOUT_KEY = "homelab_portal_layout_v22";
+  const LAYOUT_KEY = "homelab_portal_layout_v23";
   const COLS_KEY = "homelab_portal_cols_v22";
   const RAIL_KEY = "homelab_portal_rail_exp";
   const ADDR_PREF_KEY = "homelab_portal_addr_pref";
@@ -62,7 +63,8 @@
   let activeTab = "devices";
   let currentSite = "all";
   let searchQuery = "";
-  let layoutMode = localStorage.getItem(LAYOUT_KEY) || "table";
+  let layoutMode = localStorage.getItem(LAYOUT_KEY) || "card";
+  let recentVisits = loadRecentVisits();
   let visibleCols = loadColsPref();
   let addrPref = localStorage.getItem(ADDR_PREF_KEY) || "auto";
   let prioritizeLocal = localStorage.getItem(PRIORITIZE_LOCAL_KEY) !== "0";
@@ -104,6 +106,28 @@
       if (saved && typeof saved === "object") return { ...DEFAULT_COLS, ...saved };
     } catch {}
     return { ...DEFAULT_COLS };
+  }
+
+  function loadRecentVisits() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+      if (Array.isArray(arr)) return arr.filter((x) => x && x.name && isSafeHttpUrl(x.url)).slice(0, 6);
+    } catch {}
+    return [];
+  }
+
+  function recordVisit(name, url) {
+    if (!name || !isSafeHttpUrl(url)) return;
+    recentVisits = [{ name, url, at: Date.now() }, ...recentVisits.filter((x) => x.url !== url)].slice(0, 6);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentVisits)); } catch {}
+    renderRecentSection();
+  }
+
+  function resolveLaunchUrl(dev) {
+    const svcs = Array.isArray(dev.services) ? dev.services : [];
+    const defSvc = svcs.find((s) => s.isDefault && isSafeHttpUrl(s.url));
+    if (defSvc) return { url: defSvc.url, key: "service", serviceName: defSvc.name, autoFallback: false };
+    return resolveDeviceUrl(dev);
   }
 
   /* ==================== Hardware Thumbnail Matching ==================== */
@@ -316,7 +340,7 @@
   }
 
   function applyLayoutMode(mode) {
-    layoutMode = mode === "card" ? "card" : "table";
+    layoutMode = mode === "table" ? "table" : "card";
     localStorage.setItem(LAYOUT_KEY, layoutMode);
     document.getElementById("modeTableBtn").classList.toggle("active", layoutMode === "table");
     document.getElementById("modeCardBtn").classList.toggle("active", layoutMode === "card");
@@ -694,7 +718,10 @@
   function refreshActiveViews() {
     updateTopbarContext();
     renderSiteTabs();
+    renderPinnedSection();
+    renderRecentSection();
     renderDevices();
+    renderHomeSummaryStrip();
     if (activeTab === "overview") renderOverview();
     if (activeTab === "topology") renderTopology();
     if (activeTab === "diagnostics") renderDiagnostics();
@@ -1008,51 +1035,239 @@
     host.appendChild(box);
   }
 
+  function buildLaunchCard(dev) {
+    const launch = resolveLaunchUrl(dev);
+    const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+    const svc = getServiceStatus(dev);
+    const services = Array.isArray(dev.services) ? dev.services : [];
+
+    // Card body itself is a direct 1-click launch anchor!
+    const card = document.createElement("a");
+    card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "");
+    card.href = launch.url;
+    card.target = "_blank";
+    card.rel = "noopener noreferrer";
+    card.draggable = sortMode;
+    card.addEventListener("click", (e) => {
+      if (sortMode) { e.preventDefault(); return; }
+      recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+    });
+
+    const head = document.createElement("div");
+    head.className = "u-card-head";
+    head.appendChild(buildThumbNode(dev, "u-card-thumb", 22));
+
+    const acts = document.createElement("div");
+    acts.className = "u-card-actions";
+    if (sortMode) {
+      const up = document.createElement("button");
+      up.type = "button"; up.className = "icon-btn"; up.textContent = "←"; up.title = "前移";
+      up.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, -1); });
+      const dn = document.createElement("button");
+      dn.type = "button"; dn.className = "icon-btn"; dn.textContent = "→"; dn.title = "后移";
+      dn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, 1); });
+      acts.append(up, dn);
+    } else {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "icon-btn";
+      moreBtn.title = "详情、多服务与配置";
+      moreBtn.setAttribute("aria-label", `${dev.name} 详情与操作`);
+      moreBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 16));
+      moreBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openDeviceDrawer(dev);
+      });
+      acts.appendChild(moreBtn);
+    }
+    head.appendChild(acts);
+
+    const title = document.createElement("div");
+    title.className = "u-card-title";
+    title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+
+    const meta = document.createElement("div");
+    meta.className = "u-card-meta";
+    meta.textContent = `${dev.site} · ${launch.serviceName || ICON_LABELS[dev.icon] || "设备"}`;
+
+    const status = makeStatusInline(svc.tone, svc.label);
+
+    card.append(head, title, meta, status);
+
+    if (services.length > 0) {
+      const chips = document.createElement("div");
+      chips.className = "svc-chips";
+      for (const s of services.slice(0, 3)) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "svc-chip";
+        chip.textContent = s.name;
+        chip.title = s.url;
+        chip.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          recordVisit(`${dev.name} · ${s.name}`, s.url);
+          window.open(s.url, "_blank", "noopener,noreferrer");
+        });
+        chips.appendChild(chip);
+      }
+      if (services.length > 3) {
+        const moreChip = document.createElement("button");
+        moreChip.type = "button";
+        moreChip.className = "svc-chip";
+        moreChip.textContent = `+${services.length - 3}`;
+        moreChip.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openDeviceDrawer(dev);
+        });
+        chips.appendChild(moreChip);
+      }
+      card.appendChild(chips);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "u-card-foot";
+    const addrBtn = document.createElement("button");
+    addrBtn.type = "button";
+    addrBtn.className = "addr-btn";
+    addrBtn.style.fontSize = "11.5px";
+    addrBtn.title = "点击复制地址";
+    addrBtn.textContent = displayAddr;
+    addrBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      copyText(displayAddr);
+      showToast(`已复制 ${displayAddr}`);
+    });
+    foot.appendChild(addrBtn);
+    card.appendChild(foot);
+
+    bindDragEvents(card, dev.id);
+    return card;
+  }
+
   function renderDeviceCards(host, list) {
     const grid = document.createElement("div");
     grid.className = "card-grid";
-    for (const dev of list) {
-      const resolved = resolveDeviceUrl(dev);
-      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
-      const svc = getServiceStatus(dev);
-
-      const card = document.createElement("div");
-      card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "");
-      card.draggable = sortMode;
-
-      const head = document.createElement("div");
-      head.className = "u-card-head";
-      head.appendChild(buildThumbNode(dev, "u-card-thumb", 22));
-      const openA = document.createElement("a");
-      openA.className = "icon-btn";
-      openA.href = resolved.url;
-      openA.target = "_blank";
-      openA.rel = "noopener noreferrer";
-      openA.title = "直接打开后台";
-      openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 15));
-      openA.addEventListener("click", (e) => e.stopPropagation());
-      head.appendChild(openA);
-
-      const title = document.createElement("div");
-      title.className = "u-card-title";
-      title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
-
-      const meta = document.createElement("div");
-      meta.className = "u-card-meta";
-      meta.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
-
-      const status = makeStatusInline(svc.tone, svc.label);
-
-      const addr = document.createElement("div");
-      addr.className = "u-card-meta mono";
-      addr.textContent = displayAddr;
-
-      card.append(head, title, meta, status, addr);
-      card.addEventListener("click", () => openDeviceDrawer(dev));
-      bindDragEvents(card, dev.id);
-      grid.appendChild(card);
-    }
+    for (const dev of list) grid.appendChild(buildLaunchCard(dev));
     host.appendChild(grid);
+  }
+
+  function renderPinnedSection() {
+    const sec = document.getElementById("pinnedSection");
+    const host = document.getElementById("pinnedHost");
+    const pinned = devices.filter((d) => d.pinned);
+    if (!pinned.length || searchQuery.trim()) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    host.textContent = "";
+    renderDeviceCards(host, pinned);
+  }
+
+  function renderRecentSection() {
+    const sec = document.getElementById("recentSection");
+    const host = document.getElementById("recentHost");
+    if (!recentVisits.length || searchQuery.trim()) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    host.textContent = "";
+    for (const r of recentVisits.slice(0, 5)) {
+      const a = document.createElement("a");
+      a.className = "recent-pill";
+      a.href = r.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = r.name;
+      a.addEventListener("click", () => recordVisit(r.name, r.url));
+      host.appendChild(a);
+    }
+  }
+
+  function makeMiniDonutSvg(healthy, total, size = 36) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("viewBox", "0 0 36 36");
+    const r = 13;
+    const circ = 2 * Math.PI * r;
+    const pct = total > 0 ? Math.max(0, Math.min(1, healthy / total)) : 0;
+
+    const bg = document.createElementNS(ns, "circle");
+    bg.setAttribute("cx", "18"); bg.setAttribute("cy", "18"); bg.setAttribute("r", String(r));
+    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "4");
+    svg.appendChild(bg);
+
+    const fg = document.createElementNS(ns, "circle");
+    fg.setAttribute("cx", "18"); fg.setAttribute("cy", "18"); fg.setAttribute("r", String(r));
+    fg.setAttribute("fill", "none");
+    fg.setAttribute("stroke", healthy === total && total > 0 ? "var(--st-ok)" : (healthy > 0 ? "var(--st-relay)" : "var(--st-err)"));
+    fg.setAttribute("stroke-width", "4");
+    fg.setAttribute("stroke-linecap", "round");
+    fg.setAttribute("stroke-dasharray", `${(circ * pct).toFixed(1)} ${circ.toFixed(1)}`);
+    fg.setAttribute("transform", "rotate(-90 18 18)");
+    svg.appendChild(fg);
+    return svg;
+  }
+
+  function makeMiniSparklineSvg(history) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "76"); svg.setAttribute("height", "24"); svg.setAttribute("viewBox", "0 0 76 24");
+    const pts = (history || []).map((h) => h.avgHttpMs ?? h.avgTcpMs).filter((v) => typeof v === "number");
+    if (pts.length < 2) {
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", "2"); line.setAttribute("y1", "12"); line.setAttribute("x2", "74"); line.setAttribute("y2", "12");
+      line.setAttribute("stroke", "var(--border)"); line.setAttribute("stroke-dasharray", "3 3");
+      svg.appendChild(line);
+      return svg;
+    }
+    const maxV = Math.max(10, ...pts);
+    const minV = Math.min(0, ...pts);
+    const span = Math.max(1, maxV - minV);
+    const coords = pts.map((v, i) => {
+      const x = 2 + (i / (pts.length - 1)) * 72;
+      const y = 21 - ((v - minV) / span) * 18;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    const poly = document.createElementNS(ns, "polyline");
+    poly.setAttribute("fill", "none");
+    poly.setAttribute("stroke", "var(--brand)");
+    poly.setAttribute("stroke-width", "1.6");
+    poly.setAttribute("points", coords);
+    svg.appendChild(poly);
+    return svg;
+  }
+
+  function renderHomeSummaryStrip() {
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const history = (statusPayload && statusPayload.history) || [];
+    const total = devices.length;
+    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+
+    const donutHost = document.getElementById("homeMiniDonut");
+    donutHost.textContent = "";
+    donutHost.appendChild(makeMiniDonutSvg(healthy, total, 36));
+
+    const sparkHost = document.getElementById("homeMiniSpark");
+    sparkHost.textContent = "";
+    sparkHost.appendChild(makeMiniSparklineSvg(history));
+
+    document.getElementById("homeNetTitle").textContent = statusPayload ? `服务可达 ${healthy} / ${total}` : `设备总数 ${total} · 检测中`;
+    const loc = ts.location && ts.location !== "unknown" ? ts.location : "位置未知";
+    const tsStr = ts.available ? `Tailscale ${ts.backendState || "Running"}` : "Tailscale 未接入";
+    document.getElementById("homeNetSub").textContent = `${loc} · ${tsStr} · 最近检测 ${lastProbedClock}`;
+
+    const lastPt = history.length ? history[history.length - 1] : null;
+    const avgMs = lastPt ? (lastPt.avgHttpMs ?? lastPt.avgTcpMs) : null;
+    document.getElementById("homeAvgMs").textContent = avgMs != null ? `${avgMs} ms` : "— ms";
   }
 
   function bindDragEvents(el, id) {
@@ -1148,6 +1363,36 @@
     );
     sec1.append(t1, kv1);
     body.appendChild(sec1);
+
+    // Multi-Service Entrypoints section (if configured)
+    const services = Array.isArray(dev.services) ? dev.services : [];
+    if (services.length > 0) {
+      const secSvc = document.createElement("div");
+      secSvc.className = "drawer-section";
+      const tSvc = document.createElement("div");
+      tSvc.className = "drawer-sec-title"; tSvc.textContent = "快捷服务入口";
+      secSvc.appendChild(tSvc);
+      for (const s of services) {
+        const row = document.createElement("div");
+        row.className = "backup-row";
+        const left = document.createElement("div");
+        left.style.minWidth = "0";
+        const lbl = document.createElement("div");
+        lbl.style.fontWeight = "600";
+        lbl.textContent = s.isDefault ? `${s.name}（默认）` : s.name;
+        const uTxt = document.createElement("div");
+        uTxt.className = "setting-desc mono";
+        uTxt.style.overflow = "hidden"; uTxt.style.textOverflow = "ellipsis";
+        uTxt.textContent = s.url;
+        left.append(lbl, uTxt);
+        const goA = document.createElement("a");
+        goA.className = "btn btn-primary"; goA.href = s.url; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "打开";
+        goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, s.url));
+        row.append(left, goA);
+        secSvc.appendChild(row);
+      }
+      body.appendChild(secSvc);
+    }
 
     // Addresses & SSH section
     const sec2 = document.createElement("div");
@@ -1309,32 +1554,121 @@
       abBody.appendChild(kv);
     }
 
-    // Latency table
-    const tbody = document.getElementById("ovLatencyTbody");
-    tbody.textContent = "";
+    // 1. Service Health Donut SVG
+    const donutHost = document.getElementById("ovDonutHost");
+    donutHost.textContent = "";
+    const donutWrap = document.createElement("div");
+    donutWrap.className = "donut-layout";
+    donutWrap.appendChild(makeMiniDonutSvg(healthy.length, devices.length, 108));
+    const legend = document.createElement("div");
+    legend.className = "donut-legend";
+    const pct = devices.length ? Math.round((healthy.length / devices.length) * 100) : 0;
+    legend.append(
+      makeKvRow("健康率", `${pct}% (${healthy.length}/${devices.length})`),
+      makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
+      makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
+      makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
+    );
+    donutWrap.appendChild(legend);
+    donutHost.appendChild(donutWrap);
+
+    // 2. TCP / HTTP Trend Line SVG (real probe samples only)
+    const trendHost = document.getElementById("ovTrendHost");
+    trendHost.textContent = "";
+    const history = (statusPayload && statusPayload.history) || [];
+    const validHist = history.filter((h) => h.avgTcpMs != null || h.avgHttpMs != null);
+    if (validHist.length < 2) {
+      const hint = document.createElement("div");
+      hint.className = "setting-desc";
+      hint.textContent = `已采集 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制 TCP / HTTP 趋势曲线。`;
+      trendHost.appendChild(hint);
+    } else {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("width", "100%"); svg.setAttribute("height", "140"); svg.setAttribute("viewBox", "0 0 420 140");
+      const allVals = validHist.flatMap((h) => [h.avgTcpMs, h.avgHttpMs]).filter((v) => typeof v === "number");
+      const maxV = Math.max(20, ...allVals);
+      const mkPts = (key) => validHist.map((h, i) => {
+        const v = h[key];
+        if (typeof v !== "number") return null;
+        const x = 36 + (i / (validHist.length - 1)) * 370;
+        const y = 114 - (v / maxV) * 94;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).filter(Boolean).join(" ");
+
+      for (const frac of [0, 0.5, 1]) {
+        const y = 114 - frac * 94;
+        const gl = document.createElementNS(ns, "line");
+        gl.setAttribute("x1", "36"); gl.setAttribute("y1", String(y)); gl.setAttribute("x2", "406"); gl.setAttribute("y2", String(y));
+        gl.setAttribute("stroke", "var(--border-subtle)");
+        svg.appendChild(gl);
+        const lb = document.createElementNS(ns, "text");
+        lb.setAttribute("x", "30"); lb.setAttribute("y", String(y + 3)); lb.setAttribute("text-anchor", "end");
+        lb.setAttribute("fill", "var(--text-muted)"); lb.setAttribute("font-size", "9.5");
+        lb.textContent = `${Math.round(maxV * frac)}`;
+        svg.appendChild(lb);
+      }
+
+      const pHttp = document.createElementNS(ns, "polyline");
+      pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
+      pHttp.setAttribute("points", mkPts("avgHttpMs"));
+      svg.appendChild(pHttp);
+
+      const pTcp = document.createElementNS(ns, "polyline");
+      pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
+      pTcp.setAttribute("points", mkPts("avgTcpMs"));
+      svg.appendChild(pTcp);
+
+      const lg = document.createElementNS(ns, "text");
+      lg.setAttribute("x", "406"); lg.setAttribute("y", "134"); lg.setAttribute("text-anchor", "end");
+      lg.setAttribute("fill", "var(--text-muted)"); lg.setAttribute("font-size", "10");
+      lg.textContent = `蓝线 TCP · 绿线 HTTP (ms) · 共 ${validHist.length} 点`;
+      svg.appendChild(lg);
+      trendHost.appendChild(svg);
+    }
+
+    // 3. Per-Device Horizontal Bar Chart
+    const barHost = document.getElementById("ovBarHost");
+    barHost.textContent = "";
+    const barWrap = document.createElement("div");
+    barWrap.className = "bar-chart";
+    const maxLat = Math.max(20, ...devices.map((d) => {
+      const p = probes[d.id] || {};
+      return Math.max(p.tcpMs || 0, p.httpMs || 0);
+    }));
     for (const d of devices) {
       const p = probes[d.id] || {};
-      const svc = getServiceStatus(d);
-      const cli = getClientReachStatus(d);
-      const tr = document.createElement("tr");
-      tr.addEventListener("click", () => openDeviceDrawer(d));
-      const cells = [
-        d.name,
-        d.site,
-        makeStatusInline(svc.tone, svc.label),
-        p.tcpMs != null ? `${p.tcpMs} ms` : "—",
-        p.httpMs != null ? `${p.httpMs} ms` : "—",
-        makeStatusInline(cli.tone, cli.label)
-      ];
-      cells.forEach((c, idx) => {
-        const td = document.createElement("td");
-        if (idx === 3 || idx === 4) td.className = "mono";
-        if (c instanceof Node) td.appendChild(c);
-        else td.textContent = c;
-        tr.appendChild(td);
-      });
-      tbody.appendChild(tr);
+      const item = document.createElement("div");
+      item.className = "bar-item";
+      item.style.cursor = "pointer";
+      item.addEventListener("click", () => openDeviceDrawer(d));
+
+      const nm = document.createElement("div");
+      nm.className = "bar-name";
+      nm.textContent = d.name;
+
+      const tracks = document.createElement("div");
+      tracks.className = "bar-tracks";
+      const t1 = document.createElement("div"); t1.className = "bar-track";
+      const f1 = document.createElement("div"); f1.className = "bar-fill-tcp";
+      f1.style.width = `${p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0}%`;
+      t1.appendChild(f1);
+
+      const t2 = document.createElement("div"); t2.className = "bar-track";
+      const f2 = document.createElement("div"); f2.className = "bar-fill-http";
+      f2.style.width = `${p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0}%`;
+      t2.appendChild(f2);
+      tracks.append(t1, t2);
+
+      const val = document.createElement("div");
+      val.className = "mono";
+      val.style.textAlign = "right"; val.style.fontSize = "12px"; val.style.color = "var(--text-secondary)";
+      val.textContent = getLatencyText(d);
+
+      item.append(nm, tracks, val);
+      barWrap.appendChild(item);
     }
+    barHost.appendChild(barWrap);
   }
 
   /* ==================== Topology View (Zoomable / Pannable UniFi SVG) ==================== */
@@ -1807,8 +2141,41 @@
     document.getElementById("inNote").value = dev ? (dev.note || "") : "";
     document.getElementById("inPinned").checked = Boolean(dev && dev.pinned);
     setImagePreview(dev ? (dev.image || "") : "");
+    renderSvcEditor(dev && Array.isArray(dev.services) ? dev.services : []);
     document.getElementById("deviceModal").classList.add("open");
     setTimeout(() => document.getElementById("inName").focus(), 40);
+  }
+
+  function renderSvcEditor(services) {
+    const box = document.getElementById("svcEditorList");
+    box.textContent = "";
+    for (const s of services) box.appendChild(buildSvcEditRow(s));
+  }
+
+  function buildSvcEditRow(svc) {
+    const row = document.createElement("div");
+    row.className = "svc-edit-row";
+    const grid = document.createElement("div");
+    grid.className = "field-grid";
+    const f1 = document.createElement("div"); f1.className = "field"; f1.style.marginBottom = "6px";
+    const i1 = document.createElement("input"); i1.type = "text"; i1.className = "svc-name"; i1.placeholder = "服务名（如 Photos）"; i1.value = svc.name || "";
+    f1.appendChild(i1);
+    const f2 = document.createElement("div"); f2.className = "field"; f2.style.marginBottom = "6px";
+    const i2 = document.createElement("input"); i2.type = "url"; i2.className = "svc-url"; i2.placeholder = "http://..."; i2.value = svc.url || "";
+    f2.appendChild(i2);
+    grid.append(f1, f2);
+
+    const foot = document.createElement("div");
+    foot.style.display = "flex"; foot.style.justifyContent = "space-between"; foot.style.alignItems = "center";
+    const lbl = document.createElement("label"); lbl.className = "check-row";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "svc-def"; cb.checked = Boolean(svc.isDefault);
+    const sp = document.createElement("span"); sp.className = "setting-desc"; sp.textContent = "设为点击卡片默认打开";
+    lbl.append(cb, sp);
+    const rm = document.createElement("button"); rm.type = "button"; rm.className = "btn btn-ghost"; rm.style.height = "26px"; rm.textContent = "移除";
+    rm.addEventListener("click", () => row.remove());
+    foot.append(lbl, rm);
+    row.append(grid, foot);
+    return row;
   }
 
   function saveDeviceFromModal() {
@@ -1827,6 +2194,18 @@
       if (v && !isSafeHttpUrl(v)) { showToast(`${URL_KEY_LABELS[k]} 格式不合法`); return; }
     }
 
+    const services = [];
+    let seenDef = false;
+    document.querySelectorAll("#svcEditorList .svc-edit-row").forEach((r, idx) => {
+      const sn = r.querySelector(".svc-name").value.trim();
+      const su = r.querySelector(".svc-url").value.trim();
+      if (!sn && !su) return;
+      if (!sn || !isSafeHttpUrl(su)) return;
+      const isDef = r.querySelector(".svc-def").checked && !seenDef;
+      if (isDef) seenDef = true;
+      services.push({ id: `svc_${idx + 1}`, name: sn, url: su, icon: "app", isDefault: isDef });
+    });
+
     const item = {
       id: editingId || `dev_${Date.now().toString(36)}`,
       name,
@@ -1838,6 +2217,7 @@
       icon: document.getElementById("inIcon").value,
       color: "c-slate",
       image: pendingImageData,
+      services,
       ssh: document.getElementById("inSsh").value.trim(),
       note: document.getElementById("inNote").value.trim(),
       pinned: document.getElementById("inPinned").checked
@@ -2084,12 +2464,17 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
-        ["v2.2.0", "商业级 UniFi Network 风格重构：52px 顶栏、64px 可展开图标导航栏、高密度设备表格与自定义列、368px 右侧详情抽屉、本地透明硬件产品缩略图、可缩放拖动拓扑画布与纯真实数据概览页。"],
-        ["v2.1.0", "四栏导航、SVG 拓扑、独立诊断与分组设置。"],
+        ["v2.3.0", "产品定位升级为「专业设备启动台 + 轻量网络监控」：首屏常用设备置顶与最近访问、卡片一键直达默认服务、单设备多服务入口、底部轻量概况条、概览页真实 SVG 环形图/趋势折线图/耗时柱状图、瞬时缓存渲染。"],
+        ["v2.2.0", "商业级 UniFi Network 风格重构：52px 顶栏、64px 可展开图标导航栏、368px 右侧详情抽屉、本地透明硬件产品缩略图与可缩放拓扑画布。"],
         ["v2.0.1", "无损迁移、原子发布回滚、TCP/HTTP 探测解耦与 409 冲突保护。"]
       ];
       for (const [v, t] of notes) box.appendChild(makeKvRow(v, t));
       document.getElementById("changelogModal").classList.add("open");
+    });
+
+    document.getElementById("homeToOverviewBtn").addEventListener("click", () => switchTab("overview"));
+    document.getElementById("addSvcRowBtn").addEventListener("click", () => {
+      document.getElementById("svcEditorList").appendChild(buildSvcEditRow({}));
     });
 
     for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal"]) {
@@ -2097,14 +2482,14 @@
       el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("open"); });
     }
 
-    // Keyboard shortcuts
+    // Keyboard shortcuts (ordered by frequency: 1=设备 2=概览 3=拓扑 4=诊断 5=设置)
     document.addEventListener("keydown", (e) => {
       if (e.target.matches("input, textarea, select")) return;
       if (e.key === "/") { e.preventDefault(); gSearch.focus(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
-      else if (e.key === "1") switchTab("overview");
-      else if (e.key === "2") switchTab("topology");
-      else if (e.key === "3") switchTab("devices");
+      else if (e.key === "1") switchTab("devices");
+      else if (e.key === "2") switchTab("overview");
+      else if (e.key === "3") switchTab("topology");
       else if (e.key === "4") switchTab("diagnostics");
       else if (e.key === "5") switchTab("settings");
       else if (e.key === "Escape") {
@@ -2149,13 +2534,21 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
-  // Boot
+  // Boot: Render cached devices immediately (0ms wait — never block access on network probes)
+  try {
+    const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (cached && Array.isArray(cached.devices) && cached.devices.length) {
+      devices = cached.devices;
+      revision = cached.revision || 0;
+      devicesLoaded = true;
+    }
+  } catch {}
   applyThemeMode(getThemeMode());
   applyLayoutMode(layoutMode);
   renderColumnPicker();
   bindEvents();
   registerServiceWorker();
-  renderDevices();
+  refreshActiveViews();
   loadDevicesFromServer().then(() => {
     refreshStatus(false, false);
     startPolling(30000);

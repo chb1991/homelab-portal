@@ -63,20 +63,20 @@
   </header>
 
   <div class="workspace-shell">
-    <!-- 64px Expandable Left Icon Rail -->
+    <!-- 64px Expandable Left Icon Rail (Ordered by usage frequency) -->
     <aside class="nav-rail" aria-label="主导航">
       <div class="rail-items">
-        <button class="rail-btn" data-tab="overview" title="概览（1）">
+        <button class="rail-btn active" data-tab="devices" title="设备（1）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
+          <span class="rail-label">设备</span>
+        </button>
+        <button class="rail-btn" data-tab="overview" title="概览（2）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
           <span class="rail-label">概览</span>
         </button>
-        <button class="rail-btn" data-tab="topology" title="拓扑（2）">
+        <button class="rail-btn" data-tab="topology" title="拓扑（3）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
           <span class="rail-label">拓扑</span>
-        </button>
-        <button class="rail-btn active" data-tab="devices" title="设备（3）">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
-          <span class="rail-label">设备</span>
         </button>
         <button class="rail-btn" data-tab="diagnostics" title="诊断（4）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -107,17 +107,32 @@
         </div>
       </div>
 
-      <!-- ==================== TAB 1: DEVICES (DEFAULT) ==================== -->
+      <!-- ==================== TAB 1: DEVICES (LAUNCHPAD HOME) ==================== -->
       <section class="view-pane active" id="view-devices" aria-label="设备">
         <div class="mobile-status-strip" id="mobileStatusStrip">
           <span class="st-inline unk" id="mobLocText"><span class="dot dot-unk"></span><span>检测中</span></span>
           <span class="tabular" style="color:var(--text-muted)" id="mobSummaryText">-- / -- 可达</span>
         </div>
 
-        <div class="view-head">
+        <!-- 1. 常用设备 (Pinned Launchpad — Above the fold) -->
+        <div class="launchpad-section" id="pinnedSection" hidden>
+          <div class="section-bar">
+            <span class="section-label">常用设备</span>
+            <span class="section-hint">点击卡片直接进入后台 · 右上角查看详情与服务</span>
+          </div>
+          <div id="pinnedHost"></div>
+        </div>
+
+        <!-- 1b. 最近访问 (Compact quick reopen) -->
+        <div class="recent-strip" id="recentSection" hidden>
+          <span class="recent-label">最近访问</span>
+          <div class="recent-pills" id="recentHost"></div>
+        </div>
+
+        <!-- 2. 全部设备 -->
+        <div class="view-head" style="margin-bottom:10px">
           <div>
-            <h1 class="view-title" id="devicesViewTitle">网络设备</h1>
-            <div class="view-sub" id="devicesViewSub">点击设备行查看详情，点击名称直接打开管理后台</div>
+            <h1 class="view-title" id="devicesViewTitle">全部设备</h1>
           </div>
           <div class="view-actions">
             <span class="tabular" style="font-size:12px;color:var(--text-muted)" id="lastProbedLabel"></span>
@@ -134,21 +149,37 @@
               <div id="colChecks"></div>
             </div>
             <div class="seg-group" role="group" aria-label="视图模式">
-              <button class="active" id="modeTableBtn" title="列表视图">列表</button>
-              <button id="modeCardBtn" title="卡片视图">卡片</button>
+              <button class="active" id="modeCardBtn" title="卡片视图">卡片</button>
+              <button id="modeTableBtn" title="列表视图">列表</button>
             </div>
           </div>
         </div>
 
         <div id="devicesHost"></div>
+
+        <!-- 3. 轻量网络概况（置于设备列表下方，绝不挤占首屏） -->
+        <div class="home-net-strip" id="homeSummaryStrip">
+          <div class="home-net-left">
+            <div class="mini-donut-host" id="homeMiniDonut" aria-hidden="true"></div>
+            <div>
+              <div class="home-net-title" id="homeNetTitle">服务可达率 -- / --</div>
+              <div class="home-net-sub" id="homeNetSub">当前位置检测中 · Tailscale 检测中</div>
+            </div>
+          </div>
+          <div class="home-net-right">
+            <div class="mini-spark-host" id="homeMiniSpark" aria-hidden="true"></div>
+            <span class="mono" style="font-size:12px;color:var(--text-secondary)" id="homeAvgMs">-- ms</span>
+            <button class="btn btn-ghost" id="homeToOverviewBtn">概览 →</button>
+          </div>
+        </div>
       </section>
 
-      <!-- ==================== TAB 2: OVERVIEW ==================== -->
+      <!-- ==================== TAB 2: OVERVIEW (LIGHTWEIGHT CHARTS) ==================== -->
       <section class="view-pane" id="view-overview" aria-label="概览">
         <div class="view-head">
           <div>
             <h1 class="view-title">网络概览</h1>
-            <div class="view-sub">仅展示已采集的真实站点、链路与服务探测数据</div>
+            <div class="view-sub">基于真实探测采样的健康度、响应趋势与站点链路</div>
           </div>
           <div class="view-actions">
             <button class="btn btn-secondary" id="ovRefreshBtn">重新检测</button>
@@ -164,7 +195,7 @@
           <div class="kpi-box">
             <div class="kpi-label">设备总数</div>
             <div class="kpi-val tabular" id="kpiTotal">--</div>
-            <div class="kpi-sub" id="kpiPinned">置顶设备：--</div>
+            <div class="kpi-sub" id="kpiPinned">常用置顶：--</div>
           </div>
           <div class="kpi-box">
             <div class="kpi-label">服务可达</div>
@@ -180,31 +211,31 @@
 
         <div class="ov-grid cols-2">
           <div class="panel">
+            <div class="panel-head"><div class="panel-title">服务健康环形图</div></div>
+            <div class="panel-body chart-box" id="ovDonutHost"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">TCP / HTTP 平均响应趋势</div>
+              <span class="setting-desc">真实采样点</span>
+            </div>
+            <div class="panel-body chart-box" id="ovTrendHost"></div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><div class="panel-title">设备响应耗时对比（TCP / HTTP ms）</div></div>
+          <div class="panel-body" id="ovBarHost"></div>
+        </div>
+
+        <div class="ov-grid cols-2">
+          <div class="panel">
             <div class="panel-head"><div class="panel-title">当前访问与站点子网</div></div>
             <div class="panel-body"><div class="kv-table" id="ovContextKv"></div></div>
           </div>
           <div class="panel">
             <div class="panel-head"><div class="panel-title">异常与不可达设备</div></div>
             <div class="panel-body" id="ovAbnormalBody"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">最近探测耗时（TCP / HTTP）</div></div>
-          <div class="table-scroll">
-            <table class="unifi-table">
-              <thead>
-                <tr>
-                  <th>设备</th>
-                  <th>站点</th>
-                  <th>服务端状态</th>
-                  <th>TCP 耗时</th>
-                  <th>HTTP 耗时</th>
-                  <th>客户端可达</th>
-                </tr>
-              </thead>
-              <tbody id="ovLatencyTbody"></tbody>
-            </table>
           </div>
         </div>
       </section>
@@ -317,11 +348,11 @@
               <div class="setting-row">
                 <div class="setting-info">
                   <div class="setting-label">设备默认视图</div>
-                  <div class="setting-desc">桌面端默认紧凑表格，移动端默认原生列表</div>
+                  <div class="setting-desc">默认卡片启动台模式，可随时切换紧凑表格/列表</div>
                 </div>
                 <div class="seg-group" id="layoutSeg">
-                  <button data-layout-val="table">列表</button>
                   <button data-layout-val="card">卡片</button>
+                  <button data-layout-val="table">列表</button>
                 </div>
               </div>
               <div class="setting-row">
@@ -476,8 +507,12 @@
     </aside>
   </div>
 
-  <!-- Mobile Bottom Navigation (5 Tabs) -->
+  <!-- Mobile Bottom Navigation (5 Tabs ordered by frequency) -->
   <nav class="mobile-tabbar" aria-label="移动端底部导航">
+    <button class="mob-tab active" data-tab="devices">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
+      <span>设备</span>
+    </button>
     <button class="mob-tab" data-tab="overview">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
       <span>概览</span>
@@ -485,10 +520,6 @@
     <button class="mob-tab" data-tab="topology">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
       <span>拓扑</span>
-    </button>
-    <button class="mob-tab active" data-tab="devices">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
-      <span>设备</span>
     </button>
     <button class="mob-tab" data-tab="diagnostics">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -555,6 +586,12 @@
           <input type="file" id="inImageFile" accept="image/png,image/jpeg,image/webp" hidden />
         </div>
       </div>
+
+      <details class="extra-box">
+        <summary>快捷服务入口（单设备多服务，如 Photos / Drive / Docker / 代理）</summary>
+        <div id="svcEditorList"></div>
+        <button type="button" class="btn btn-secondary" id="addSvcRowBtn" style="margin-top:4px">+ 添加服务入口</button>
+      </details>
 
       <details class="extra-box">
         <summary>多地址、SSH 与备注</summary>
