@@ -32,6 +32,7 @@
   let pollTimer = null;
   let checkSeq = 0;
   let clientProbeSeq = 0;
+  let clientAutoFallback = {};
   let isChecking = false;
   let lastProbedMs = 0;
   let lastProbedClock = "--:--";
@@ -175,30 +176,37 @@
     });
   }
 
-  /* ==================== 智能访问地址（不静默跳转未经确认地址） ==================== */
+  /* ==================== 智能访问地址（仅切换至已实测可达地址，绝不盲跳） ==================== */
   function resolveDeviceUrl(dev) {
     const urls = dev.urls || {};
     const pref = (dev.preferredUrl && dev.preferredUrl !== "auto") ? dev.preferredUrl : addrPref;
 
     if (pref !== "auto" && urls[pref] && isSafeHttpUrl(urls[pref])) {
-      return { url: urls[pref], key: pref, suggestedAlt: null };
+      return { url: urls[pref], key: pref, autoFallback: false, suggestedAlt: null };
     }
 
     // 默认优先使用主地址（支持 Tailscale 子网路由直接访问原始 LAN IP）
     const primaryUrl = (urls.lan && isSafeHttpUrl(urls.lan)) ? urls.lan : (isSafeHttpUrl(dev.url) ? dev.url : "#");
+
+    // 如果客户端实测主地址不可达、但备用地址已实测可达，自动切换至该已验证地址并标注角标
+    const autoFb = clientAutoFallback[dev.id];
+    if (autoFb && urls[autoFb.key] === autoFb.url && isSafeHttpUrl(autoFb.url)) {
+      return { url: autoFb.url, key: autoFb.key, autoFallback: true, suggestedAlt: null };
+    }
+
     let suggestedAlt = null;
 
-    // 如果主地址服务端探测不可达，检查是否有其他已验证健康的备用地址，仅作建议提示不静默跳转
+    // 如果主地址服务端探测不可达，检查是否有其他已验证健康的备用地址，提供快捷按钮
     const probe = statusPayload && statusPayload.probes ? statusPayload.probes[dev.id] : null;
     if (probe && !probe.healthy && probe.urlProbes) {
-      for (const k of ["tailscale", "magicdns", "custom", "fallback"]) {
+      for (const k of ["fallback", "tailscale", "magicdns", "custom"]) {
         if (probe.urlProbes[k] && probe.urlProbes[k].healthy && isSafeHttpUrl(probe.urlProbes[k].url)) {
           suggestedAlt = { key: k, url: probe.urlProbes[k].url };
           break;
         }
       }
     }
-    return { url: primaryUrl, key: "lan", suggestedAlt };
+    return { url: primaryUrl, key: "lan", autoFallback: false, suggestedAlt };
   }
 
   /* ==================== 真实状态判定（严格分离 Portal 视角与客户端视角） ==================== */
@@ -276,23 +284,62 @@
     return { cls: "link_unknown", label: `服务正常·链路未知` };
   }
 
-  /* ==================== 客户端轻量可达性探测（带序号防覆盖） ==================== */
+  /* ==================== 客户端轻量可达性探测（带序号防覆盖 + 实测备用自动切换） ==================== */
+  async function probeUrlFromClient(url) {
+    if (!isSafeHttpUrl(url)) return "invalid";
+    if (window.location.protocol === "https:" && url.startsWith("http://")) {
+      return "mixed_content_restricted";
+    }
+    try {
+      await fetchWithTimeout(url, { mode: "no-cors", cache: "no-store" }, 1800);
+      return "reachable";
+    } catch {
+      return "restricted_or_unknown";
+    }
+  }
+
   async function runClientProbes(seq) {
     await Promise.all(devices.map(async (dev) => {
-      const { url } = resolveDeviceUrl(dev);
-      if (!isSafeHttpUrl(url)) {
-        if (seq === clientProbeSeq) clientProbes[dev.id] = "invalid";
+      const urls = dev.urls || {};
+      const pref = (dev.preferredUrl && dev.preferredUrl !== "auto") ? dev.preferredUrl : addrPref;
+      const primaryUrl = (pref !== "auto" && urls[pref] && isSafeHttpUrl(urls[pref]))
+        ? urls[pref]
+        : ((urls.lan && isSafeHttpUrl(urls.lan)) ? urls.lan : dev.url);
+
+      const primaryState = await probeUrlFromClient(primaryUrl);
+      if (seq !== clientProbeSeq) return;
+
+      if (primaryState === "reachable") {
+        clientProbes[dev.id] = "reachable";
+        delete clientAutoFallback[dev.id];
         return;
       }
-      if (window.location.protocol === "https:" && url.startsWith("http://")) {
-        if (seq === clientProbeSeq) clientProbes[dev.id] = "mixed_content_restricted";
-        return;
+
+      // 仅在 auto 模式且主地址非混合内容受限时，探测备用地址是否由本机实测可达
+      let switched = null;
+      if (pref === "auto" && primaryState !== "mixed_content_restricted") {
+        const srvProbe = statusPayload && statusPayload.probes ? statusPayload.probes[dev.id] : null;
+        for (const k of ["fallback", "custom", "tailscale", "magicdns"]) {
+          const altUrl = urls[k];
+          if (!altUrl || altUrl === primaryUrl || !isSafeHttpUrl(altUrl)) continue;
+          if (srvProbe && srvProbe.urlProbes && srvProbe.urlProbes[k] && srvProbe.urlProbes[k].healthy === false) {
+            continue;
+          }
+          const altState = await probeUrlFromClient(altUrl);
+          if (seq !== clientProbeSeq) return;
+          if (altState === "reachable") {
+            switched = { key: k, url: altUrl };
+            break;
+          }
+        }
       }
-      try {
-        await fetchWithTimeout(url, { mode: "no-cors", cache: "no-store" }, 1800);
-        if (seq === clientProbeSeq) clientProbes[dev.id] = "reachable";
-      } catch {
-        if (seq === clientProbeSeq) clientProbes[dev.id] = "restricted_or_unknown";
+
+      if (switched) {
+        clientAutoFallback[dev.id] = switched;
+        clientProbes[dev.id] = "reachable";
+      } else {
+        delete clientAutoFallback[dev.id];
+        clientProbes[dev.id] = primaryState;
       }
     }));
     if (seq === clientProbeSeq) updateAllCardBadges();
@@ -568,7 +615,15 @@
       }
       const card = document.querySelector(`.folder-card[data-id="${CSS.escape(d.id)}"]`);
       if (card) {
-        card.setAttribute("href", resolveDeviceUrl(d).url);
+        const resolved = resolveDeviceUrl(d);
+        card.setAttribute("href", resolved.url);
+        const autoTag = card.querySelector(".auto-fb-tag");
+        if (autoTag) {
+          autoTag.hidden = !resolved.autoFallback;
+          if (resolved.autoFallback) {
+            autoTag.title = `当前网络下主地址不可达，已自动切换至已验证可达的 ${resolved.key} 地址：${resolved.url}`;
+          }
+        }
       }
     }
   }
@@ -694,6 +749,15 @@
       showToast(`已复制 ${displayIp}`);
     });
     footLeft.appendChild(ipBtn);
+
+    const autoFbTag = document.createElement("span");
+    autoFbTag.className = "ssh-chip auto-fb-tag";
+    autoFbTag.textContent = "备用";
+    autoFbTag.hidden = !resolved.autoFallback;
+    if (resolved.autoFallback) {
+      autoFbTag.title = `当前网络下主地址不可达，已自动切换至已验证可达的 ${resolved.key} 地址：${resolved.url}`;
+    }
+    footLeft.appendChild(autoFbTag);
 
     if (resolved.suggestedAlt) {
       const altBtn = document.createElement("button");
