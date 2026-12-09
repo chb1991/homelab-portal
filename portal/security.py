@@ -33,8 +33,15 @@ BLOCKED_PROBE_NETS = [
     ipaddress.ip_network("::ffff:169.254.0.0/112"),
 ]
 
-ALLOWED_ICONS = {"nas", "router", "server", "wifi", "app"}
-ALLOWED_COLORS = {"c-blue", "c-violet", "c-teal", "c-amber", "c-rose"}
+ALLOWED_ICONS = {
+    "nas", "router", "server", "wifi", "app",
+    "switch", "camera", "home", "mac", "printer", "docker", "shield",
+}
+ALLOWED_COLORS = {
+    "c-blue", "c-violet", "c-teal", "c-amber", "c-rose",
+    "c-indigo", "c-green", "c-slate",
+}
+IMAGE_DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$")
 ALLOWED_URL_KEYS = ("lan", "tailscale", "magicdns", "custom", "fallback")
 MAX_DEVICES = 200
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -264,6 +271,10 @@ def sanitize_device(raw, index=0):
     if not urls.get("lan"):
         urls["lan"] = url
 
+    image = str(raw.get("image") or "").strip()
+    if image and not IMAGE_DATA_URI_RE.match(image):
+        image = ""
+
     return {
         "id": dev_id,
         "name": name,
@@ -275,6 +286,7 @@ def sanitize_device(raw, index=0):
         "site": site,
         "icon": icon,
         "color": color,
+        "image": image,
         "pinned": pinned,
         "note": note,
     }

@@ -1,12 +1,12 @@
 {
-  "name": "Homelab Portal · 设备控制台",
-  "short_name": "设备控制台",
-  "description": "Tailscale 多地点家庭网络与设备控制台",
+  "name": "家庭网络 · Homelab Portal",
+  "short_name": "家庭网络",
+  "description": "Tailscale 多地点家庭网络与设备控制中心",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F5F7FB",
-  "theme_color": "#4A7BF7",
+  "background_color": "#F2F3F7",
+  "theme_color": "#3478F6",
   "icons": [
     {
       "src": "icon-192.png",
