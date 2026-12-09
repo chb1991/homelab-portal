@@ -266,14 +266,27 @@ class TailscaleCollector:
         client_peer = find_peer_by_tailscale_ip(peers, client_ip) if is_tailscale_ip(client_ip) else None
         client_link = classify_peer_link(client_peer) if client_peer else None
 
-        # Determine client location via longest-prefix site CIDR, then SNAT subnet router IP, then Tailscale client
+        # Determine client location:
+        # 100.64.0.0/10 & fd7a:115c:a1e0::/48 are Tailscale CGNAT addresses — never classify as physical LAN!
         location = "unknown"
         location_source = "unmatched"
         norm_ip = normalize_ip(client_ip)
+        ts_client = is_tailscale_ip(norm_ip)
 
         if norm_ip in ("127.0.0.1", "::1"):
             location = local_site_name or "local"
             location_source = "loopback"
+        elif ts_client:
+            for sname, peer in site_peers.items():
+                if peer:
+                    p_ips = [normalize_ip(x) for x in (peer.get("TailscaleIPs") or [])]
+                    if norm_ip in p_ips:
+                        location = sname
+                        location_source = "subnet_router_snat"
+                        break
+            if location == "unknown":
+                location = "remote"
+                location_source = "tailscale_client"
         else:
             best_cidr_len = -1
             for site in sites_cfg:
@@ -283,19 +296,6 @@ class TailscaleCollector:
                         best_cidr_len = net.prefixlen
                         location = sname
                         location_source = "cidr"
-
-            if location == "unknown" and is_tailscale_ip(norm_ip):
-                for sname, peer in site_peers.items():
-                    if peer:
-                        p_ips = [normalize_ip(x) for x in (peer.get("TailscaleIPs") or [])]
-                        if norm_ip in p_ips:
-                            location = sname
-                            location_source = "subnet_router_snat"
-                            break
-
-            if location == "unknown" and is_tailscale_ip(norm_ip):
-                location = "remote"
-                location_source = "tailscale_client"
 
         subnet_routers = []
         if self_node.get("PrimaryRoutes"):
@@ -335,6 +335,7 @@ class TailscaleCollector:
             "clientIp": norm_ip,
             "location": location,
             "locationSource": location_source,
+            "isTailscaleClient": ts_client,
             "localSite": local_site_name,
             "siteLinks": site_links,
             "clientToServer": client_link,

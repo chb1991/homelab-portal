@@ -40,6 +40,38 @@
 
   const URL_KEY_LABELS = { lan: "局域网", tailscale: "Tailscale", magicdns: "MagicDNS", custom: "自定义域名", fallback: "备用地址" };
 
+  const ERROR_ZH = {
+    tcp_timeout: "TCP 建连超时",
+    connection_refused: "目标端口拒绝连接",
+    tls_error: "TLS 证书握手失败",
+    http_timeout: "HTTP 响应超时",
+    http_protocol: "HTTP 协议异常",
+    http_io_error: "HTTP 连接中断",
+    blocked_by_ssrf_policy: "探测策略白名单禁止",
+    dns_failed: "域名 DNS 解析失败",
+    invalid_scheme: "不支持的协议类型",
+    invalid_url: "URL 格式不合法",
+    probe_exception: "探测执行异常"
+  };
+
+  function explainErrorZh(err) {
+    if (!err) return "无";
+    return ERROR_ZH[err] || err;
+  }
+
+  function flashCopyBtn(btn, textToCopy, toastLabel) {
+    copyText(textToCopy);
+    const orig = btn.textContent;
+    btn.classList.add("copied");
+    btn.textContent = "✓ 已复制";
+    showToast(`已复制 ${toastLabel || textToCopy}`);
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(() => {
+      btn.classList.remove("copied");
+      btn.textContent = orig;
+    }, 1500);
+  }
+
   const ALL_COLUMNS = [
     { key: "type", label: "类型" },
     { key: "site", label: "站点" },
@@ -99,6 +131,14 @@
   let topoPanY = 0;
   let topoDragging = false;
   let topoDragStart = { x: 0, y: 0 };
+
+  // Spotlight palette & Chart state
+  let cmdActiveIdx = 0;
+  let cmdItemsCache = [];
+  let showSeriesTcp = true;
+  let showSeriesHttp = true;
+  let overviewChartAnimated = false;
+  let clientProbesRunning = false;
 
   function loadColsPref() {
     try {
@@ -411,8 +451,22 @@
   function getServerLinkStatus(dev) {
     if (!navigator.onLine || isStale || !statusPayload) return { tone: "unk", label: "未知" };
     const ts = statusPayload.tailscale || {};
-    if (ts.localSite && dev.site === ts.localSite) return { tone: "ok", label: "Portal 局域网" };
     const sl = (ts.siteLinks || {})[dev.site];
+    if (ts.localSite && dev.site === ts.localSite) {
+      // Distinguish Portal's own local subnet vs a secondary routed subnet (e.g. OpenWrt 192.168.10.x)
+      const cfgSite = (publicConfig && publicConfig.sites || []).find((s) => s.name === dev.site);
+      const cidrs = (cfgSite && cfgSite.cidrs) || [];
+      if (cidrs.length > 1) {
+        try {
+          const host = new URL(dev.url).hostname;
+          const primaryPrefix = cidrs[0].split("/")[0].split(".").slice(0, 3).join(".");
+          if (primaryPrefix && !host.startsWith(primaryPrefix + ".")) {
+            return { tone: "unk", label: "本地站点路由" };
+          }
+        } catch {}
+      }
+      return { tone: "ok", label: "Portal 局域网" };
+    }
     return formatLink(sl);
   }
 
@@ -449,6 +503,8 @@
   }
 
   async function runClientProbes(seq) {
+    clientProbesRunning = true;
+    if (activeTab === "diagnostics") renderDiagSteps();
     await Promise.all(devices.map(async (dev) => {
       const urls = dev.urls || {};
       const pref = (dev.preferredUrl && dev.preferredUrl !== "auto") ? dev.preferredUrl : addrPref;
@@ -491,6 +547,7 @@
     }));
 
     if (seq === clientProbeSeq) {
+      clientProbesRunning = false;
       refreshActiveViews();
     }
   }
@@ -695,13 +752,19 @@
     let locLabel = "位置未知";
     if (!navigator.onLine || isStale) {
       tone = "unk";
-      locLabel = !navigator.onLine ? "离线缓存" : "服务端未连接";
+      locLabel = !navigator.onLine ? `离线缓存 (${lastProbedClock})` : "服务端未连接";
+    } else if (ts.isTailscaleClient || ts.locationSource === "tailscale_client") {
+      tone = "ts";
+      locLabel = "Tailscale 远程接入";
+    } else if (ts.locationSource === "subnet_router_snat" && ts.location) {
+      tone = "ts";
+      locLabel = `${ts.location} · TS 子网转发`;
     } else if (ts.location && ts.location !== "unknown" && ts.location !== "remote") {
       tone = "ok";
-      locLabel = `${ts.location}`;
+      locLabel = `${ts.location} · 局域网`;
     } else if (ts.location === "remote") {
       tone = "ts";
-      locLabel = "远程 · Tailscale";
+      locLabel = "Tailscale 远程接入";
     }
 
     dot.className = `dot dot-${tone}`;
@@ -795,10 +858,14 @@
     host.textContent = "";
 
     if (!devicesLoaded) {
-      const box = document.createElement("div");
-      box.className = "panel empty-box";
-      box.textContent = "正在加载设备列表...";
-      host.appendChild(box);
+      const skel = document.createElement("div");
+      skel.className = "skel-grid";
+      for (let i = 0; i < 4; i++) {
+        const c = document.createElement("div");
+        c.className = "skel-card";
+        skel.appendChild(c);
+      }
+      host.appendChild(skel);
       return;
     }
 
@@ -861,12 +928,15 @@
       const srvLink = getServerLinkStatus(dev);
       const cliReach = getClientReachStatus(dev);
 
-      // Col 0: Dot + Thumb + Name (click opens backend)
+      // Col 0: Thumb + Name (avoid duplicate status dot when service column is shown)
       const tdName = document.createElement("td");
       const cell = document.createElement("div");
       cell.className = "dev-cell";
-      const dot = document.createElement("span");
-      dot.className = `dot dot-${svc.tone}`;
+      if (!visibleCols.service) {
+        const dot = document.createElement("span");
+        dot.className = `dot dot-${svc.tone}`;
+        cell.appendChild(dot);
+      }
       const thumb = buildThumbNode(dev, "dev-thumb", 19);
       const nameWrap = document.createElement("div");
       const link = document.createElement("a");
@@ -875,7 +945,10 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
-      link.addEventListener("click", (e) => e.stopPropagation());
+      link.addEventListener("click", (e) => {
+        e.stopPropagation();
+        recordVisit(dev.name, resolved.url);
+      });
       nameWrap.appendChild(link);
       if (dev.note) {
         const sub = document.createElement("div");
@@ -883,7 +956,7 @@
         sub.textContent = dev.note;
         nameWrap.appendChild(sub);
       }
-      cell.append(dot, thumb, nameWrap);
+      cell.append(thumb, nameWrap);
       tdName.appendChild(cell);
       tr.appendChild(tdName);
 
@@ -907,8 +980,7 @@
         btn.textContent = displayAddr;
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          copyText(displayAddr);
-          showToast(`已复制 ${displayAddr}`);
+          flashCopyBtn(btn, displayAddr, displayAddr);
         });
         td.appendChild(btn);
         tr.appendChild(td);
@@ -1138,10 +1210,13 @@
     addrBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      copyText(displayAddr);
-      showToast(`已复制 ${displayAddr}`);
+      flashCopyBtn(addrBtn, displayAddr, displayAddr);
     });
-    foot.appendChild(addrBtn);
+    const arrow = document.createElement("span");
+    arrow.className = "launch-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 14));
+    foot.append(addrBtn, arrow);
     card.appendChild(foot);
 
     bindDragEvents(card, dev.id);
@@ -1189,7 +1264,7 @@
     }
   }
 
-  function makeMiniDonutSvg(healthy, total, size = 36) {
+  function makeMiniDonutSvg(healthy, total, size = 36, showCenterLabel = false) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", String(size));
@@ -1201,18 +1276,36 @@
 
     const bg = document.createElementNS(ns, "circle");
     bg.setAttribute("cx", "18"); bg.setAttribute("cy", "18"); bg.setAttribute("r", String(r));
-    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "4");
+    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "3.6");
     svg.appendChild(bg);
 
     const fg = document.createElementNS(ns, "circle");
+    fg.setAttribute("class", "donut-anim");
     fg.setAttribute("cx", "18"); fg.setAttribute("cy", "18"); fg.setAttribute("r", String(r));
     fg.setAttribute("fill", "none");
     fg.setAttribute("stroke", healthy === total && total > 0 ? "var(--st-ok)" : (healthy > 0 ? "var(--st-relay)" : "var(--st-err)"));
-    fg.setAttribute("stroke-width", "4");
+    fg.setAttribute("stroke-width", "3.6");
     fg.setAttribute("stroke-linecap", "round");
     fg.setAttribute("stroke-dasharray", `${(circ * pct).toFixed(1)} ${circ.toFixed(1)}`);
     fg.setAttribute("transform", "rotate(-90 18 18)");
     svg.appendChild(fg);
+
+    if (showCenterLabel) {
+      const pctText = document.createElementNS(ns, "text");
+      pctText.setAttribute("x", "18"); pctText.setAttribute("y", "17.5");
+      pctText.setAttribute("text-anchor", "middle");
+      pctText.setAttribute("fill", "var(--text)");
+      pctText.setAttribute("font-size", "7.4");
+      pctText.setAttribute("font-weight", "700");
+      pctText.textContent = `${Math.round(pct * 100)}%`;
+      const subText = document.createElementNS(ns, "text");
+      subText.setAttribute("x", "18"); subText.setAttribute("y", "23.2");
+      subText.setAttribute("text-anchor", "middle");
+      subText.setAttribute("fill", "var(--text-muted)");
+      subText.setAttribute("font-size", "4.3");
+      subText.textContent = `${healthy}/${total}`;
+      svg.append(pctText, subText);
+    }
     return svg;
   }
 
@@ -1266,8 +1359,13 @@
     document.getElementById("homeNetSub").textContent = `${loc} · ${tsStr} · 最近检测 ${lastProbedClock}`;
 
     const lastPt = history.length ? history[history.length - 1] : null;
-    const avgMs = lastPt ? (lastPt.avgHttpMs ?? lastPt.avgTcpMs) : null;
-    document.getElementById("homeAvgMs").textContent = avgMs != null ? `${avgMs} ms` : "— ms";
+    if (lastPt && lastPt.avgHttpMs != null) {
+      document.getElementById("homeAvgMs").textContent = `均值 HTTP ${lastPt.avgHttpMs} ms`;
+    } else if (lastPt && lastPt.avgTcpMs != null) {
+      document.getElementById("homeAvgMs").textContent = `均值 TCP ${lastPt.avgTcpMs} ms`;
+    } else {
+      document.getElementById("homeAvgMs").textContent = "均值 — ms";
+    }
   }
 
   function bindDragEvents(el, id) {
@@ -1359,7 +1457,7 @@
       makeKvRow("当前客户端可达", makeStatusInline(cliReach.tone, cliReach.label)),
       makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
       makeKvRow("最近检测时间", lastProbedClock),
-      makeKvRow("异常原因", p.error || "无")
+      makeKvRow("异常原因", explainErrorZh(p.error))
     );
     sec1.append(t1, kv1);
     body.appendChild(sec1);
@@ -1491,14 +1589,16 @@
 
   function showDrawerShell() {
     document.body.classList.add("drawer-open");
+    if (window.innerWidth < 960) document.body.classList.add("drawer-lock");
     document.getElementById("detailDrawer").classList.add("open");
     document.getElementById("detailDrawer").setAttribute("aria-hidden", "false");
     document.getElementById("drawerBackdrop").classList.add("open");
+    document.getElementById("drawerCloseBtn").focus();
   }
 
   function closeDrawer() {
     selectedDeviceId = null;
-    document.body.classList.remove("drawer-open");
+    document.body.classList.remove("drawer-open", "drawer-lock");
     document.getElementById("detailDrawer").classList.remove("open");
     document.getElementById("detailDrawer").setAttribute("aria-hidden", "true");
     document.getElementById("drawerBackdrop").classList.remove("open");
@@ -1537,34 +1637,38 @@
       ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
     }
 
-    // Abnormal panel
+    // Abnormal panel (compact when empty to eliminate wasted blank space)
+    const abPanel = document.getElementById("ovAbnormalPanel");
     const abBody = document.getElementById("ovAbnormalBody");
     abBody.textContent = "";
     if (!statusPayload) {
+      abPanel.classList.add("ov-abnormal-compact");
       abBody.textContent = "等待首次检测完成...";
     } else if (!abnormal.length) {
-      abBody.appendChild(makeStatusInline("ok", "当前所有已配置设备服务探测正常"));
+      abPanel.classList.add("ov-abnormal-compact");
+      abBody.appendChild(makeStatusInline("ok", "当前所有设备服务正常，无异常项"));
     } else {
+      abPanel.classList.remove("ov-abnormal-compact");
       const kv = document.createElement("div");
       kv.className = "kv-table";
       for (const d of abnormal) {
         const p = probes[d.id] || {};
-        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${p.serviceState || "不可达"}${p.error ? ` · ${p.error}` : ""}`)));
+        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${p.serviceState || "不可达"}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`)));
       }
       abBody.appendChild(kv);
     }
 
-    // 1. Service Health Donut SVG
+    // 1. Service Health Donut SVG (with center percentage & count)
     const donutHost = document.getElementById("ovDonutHost");
     donutHost.textContent = "";
     const donutWrap = document.createElement("div");
     donutWrap.className = "donut-layout";
-    donutWrap.appendChild(makeMiniDonutSvg(healthy.length, devices.length, 108));
+    donutWrap.appendChild(makeMiniDonutSvg(healthy.length, devices.length, 118, true));
     const legend = document.createElement("div");
     legend.className = "donut-legend";
     const pct = devices.length ? Math.round((healthy.length / devices.length) * 100) : 0;
     legend.append(
-      makeKvRow("健康率", `${pct}% (${healthy.length}/${devices.length})`),
+      makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
       makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
       makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
       makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
@@ -1572,7 +1676,7 @@
     donutWrap.appendChild(legend);
     donutHost.appendChild(donutWrap);
 
-    // 2. TCP / HTTP Trend Line SVG (real probe samples only)
+    // 2. Interactive TCP / HTTP Trend Line SVG (real time axis + crosshair + hover tooltip + legend toggles)
     const trendHost = document.getElementById("ovTrendHost");
     trendHost.textContent = "";
     const history = (statusPayload && statusPayload.history) || [];
@@ -1580,54 +1684,125 @@
     if (validHist.length < 2) {
       const hint = document.createElement("div");
       hint.className = "setting-desc";
-      hint.textContent = `已采集 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制 TCP / HTTP 趋势曲线。`;
+      hint.textContent = `已采集 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制时间轴响应趋势图。`;
       trendHost.appendChild(hint);
     } else {
       const ns = "http://www.w3.org/2000/svg";
+      const W = 440, H = 156, padL = 38, padR = 14, padT = 14, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
       const svg = document.createElementNS(ns, "svg");
-      svg.setAttribute("width", "100%"); svg.setAttribute("height", "140"); svg.setAttribute("viewBox", "0 0 420 140");
-      const allVals = validHist.flatMap((h) => [h.avgTcpMs, h.avgHttpMs]).filter((v) => typeof v === "number");
-      const maxV = Math.max(20, ...allVals);
-      const mkPts = (key) => validHist.map((h, i) => {
-        const v = h[key];
-        if (typeof v !== "number") return null;
-        const x = 36 + (i / (validHist.length - 1)) * 370;
-        const y = 114 - (v / maxV) * 94;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).filter(Boolean).join(" ");
+      svg.setAttribute("width", "100%"); svg.setAttribute("height", String(H)); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+      const vals = [];
+      if (showSeriesTcp) vals.push(...validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number"));
+      if (showSeriesHttp) vals.push(...validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number"));
+      const maxV = Math.max(20, ...vals);
+      const xAt = (i) => padL + (i / (validHist.length - 1)) * plotW;
+      const yAt = (v) => padT + plotH - (v / maxV) * plotH;
 
       for (const frac of [0, 0.5, 1]) {
-        const y = 114 - frac * 94;
+        const y = padT + plotH - frac * plotH;
         const gl = document.createElementNS(ns, "line");
-        gl.setAttribute("x1", "36"); gl.setAttribute("y1", String(y)); gl.setAttribute("x2", "406"); gl.setAttribute("y2", String(y));
+        gl.setAttribute("x1", String(padL)); gl.setAttribute("y1", String(y)); gl.setAttribute("x2", String(W - padR)); gl.setAttribute("y2", String(y));
         gl.setAttribute("stroke", "var(--border-subtle)");
         svg.appendChild(gl);
         const lb = document.createElementNS(ns, "text");
-        lb.setAttribute("x", "30"); lb.setAttribute("y", String(y + 3)); lb.setAttribute("text-anchor", "end");
+        lb.setAttribute("x", String(padL - 6)); lb.setAttribute("y", String(y + 3)); lb.setAttribute("text-anchor", "end");
         lb.setAttribute("fill", "var(--text-muted)"); lb.setAttribute("font-size", "9.5");
         lb.textContent = `${Math.round(maxV * frac)}`;
         svg.appendChild(lb);
       }
 
-      const pHttp = document.createElementNS(ns, "polyline");
-      pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
-      pHttp.setAttribute("points", mkPts("avgHttpMs"));
-      svg.appendChild(pHttp);
+      // Real time axis labels (start, mid, end)
+      const fmtT = (iso) => {
+        if (!iso) return "";
+        const d = new Date(iso);
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      };
+      const tickIdxs = [...new Set([0, Math.floor((validHist.length - 1) / 2), validHist.length - 1])];
+      for (const ti of tickIdxs) {
+        const tx = document.createElementNS(ns, "text");
+        tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
+        tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === validHist.length - 1 ? "end" : "middle"));
+        tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
+        tx.textContent = fmtT(validHist[ti].ts);
+        svg.appendChild(tx);
+      }
 
-      const pTcp = document.createElementNS(ns, "polyline");
-      pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
-      pTcp.setAttribute("points", mkPts("avgTcpMs"));
-      svg.appendChild(pTcp);
+      const mkPts = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? `${xAt(i).toFixed(1)},${yAt(h[key]).toFixed(1)}` : null)).filter(Boolean).join(" ");
+      const animCls = overviewChartAnimated ? "" : "chart-line-anim";
 
-      const lg = document.createElementNS(ns, "text");
-      lg.setAttribute("x", "406"); lg.setAttribute("y", "134"); lg.setAttribute("text-anchor", "end");
-      lg.setAttribute("fill", "var(--text-muted)"); lg.setAttribute("font-size", "10");
-      lg.textContent = `蓝线 TCP · 绿线 HTTP (ms) · 共 ${validHist.length} 点`;
-      svg.appendChild(lg);
-      trendHost.appendChild(svg);
+      if (showSeriesHttp) {
+        const pHttp = document.createElementNS(ns, "polyline");
+        pHttp.setAttribute("class", animCls);
+        pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
+        pHttp.setAttribute("points", mkPts("avgHttpMs"));
+        svg.appendChild(pHttp);
+      }
+      if (showSeriesTcp) {
+        const pTcp = document.createElementNS(ns, "polyline");
+        pTcp.setAttribute("class", animCls);
+        pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
+        pTcp.setAttribute("points", mkPts("avgTcpMs"));
+        svg.appendChild(pTcp);
+      }
+
+      // Crosshair & Hover Tooltip
+      const crosshair = document.createElementNS(ns, "line");
+      crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
+      crosshair.setAttribute("stroke", "var(--text-muted)"); crosshair.setAttribute("stroke-dasharray", "3 3");
+      crosshair.style.display = "none";
+      svg.appendChild(crosshair);
+
+      const dotTcp = document.createElementNS(ns, "circle");
+      dotTcp.setAttribute("r", "3.5"); dotTcp.setAttribute("fill", "var(--brand)"); dotTcp.style.display = "none";
+      const dotHttp = document.createElementNS(ns, "circle");
+      dotHttp.setAttribute("r", "3.5"); dotHttp.setAttribute("fill", "var(--st-ok)"); dotHttp.style.display = "none";
+      svg.append(dotTcp, dotHttp);
+
+      const tip = document.createElement("div");
+      tip.className = "chart-tooltip";
+      tip.hidden = true;
+      trendHost.append(svg, tip);
+
+      const hitRect = document.createElementNS(ns, "rect");
+      hitRect.setAttribute("x", String(padL)); hitRect.setAttribute("y", String(padT));
+      hitRect.setAttribute("width", String(plotW)); hitRect.setAttribute("height", String(plotH));
+      hitRect.setAttribute("fill", "transparent");
+      hitRect.style.cursor = "crosshair";
+      svg.appendChild(hitRect);
+
+      hitRect.addEventListener("pointermove", (e) => {
+        const rect = svg.getBoundingClientRect();
+        const relX = ((e.clientX - rect.left) / rect.width) * W;
+        const frac = Math.max(0, Math.min(1, (relX - padL) / plotW));
+        const idx = Math.round(frac * (validHist.length - 1));
+        const pt = validHist[idx];
+        const cx = xAt(idx);
+        crosshair.setAttribute("x1", String(cx)); crosshair.setAttribute("x2", String(cx));
+        crosshair.style.display = "";
+        if (showSeriesTcp && typeof pt.avgTcpMs === "number") {
+          dotTcp.setAttribute("cx", String(cx)); dotTcp.setAttribute("cy", String(yAt(pt.avgTcpMs))); dotTcp.style.display = "";
+        } else dotTcp.style.display = "none";
+        if (showSeriesHttp && typeof pt.avgHttpMs === "number") {
+          dotHttp.setAttribute("cx", String(cx)); dotHttp.setAttribute("cy", String(yAt(pt.avgHttpMs))); dotHttp.style.display = "";
+        } else dotHttp.style.display = "none";
+
+        tip.hidden = false;
+        tip.textContent = `${fmtT(pt.ts)} · TCP ${pt.avgTcpMs ?? "—"}ms · HTTP ${pt.avgHttpMs ?? "—"}ms (${pt.healthy}/${pt.total})`;
+        const leftPx = Math.min(trendHost.clientWidth - 180, Math.max(8, e.clientX - trendHost.getBoundingClientRect().left + 10));
+        tip.style.left = `${leftPx}px`;
+        tip.style.top = "8px";
+      });
+      hitRect.addEventListener("pointerleave", () => {
+        crosshair.style.display = "none";
+        dotTcp.style.display = "none";
+        dotHttp.style.display = "none";
+        tip.hidden = true;
+      });
     }
 
-    // 3. Per-Device Horizontal Bar Chart
+    // 3. Per-Device Horizontal Bar Chart (with first-render smooth grow)
     const barHost = document.getElementById("ovBarHost");
     barHost.textContent = "";
     const barWrap = document.createElement("div");
@@ -1636,6 +1811,7 @@
       const p = probes[d.id] || {};
       return Math.max(p.tcpMs || 0, p.httpMs || 0);
     }));
+    const barAnim = overviewChartAnimated ? "" : " bar-grow-anim";
     for (const d of devices) {
       const p = probes[d.id] || {};
       const item = document.createElement("div");
@@ -1650,28 +1826,29 @@
       const tracks = document.createElement("div");
       tracks.className = "bar-tracks";
       const t1 = document.createElement("div"); t1.className = "bar-track";
-      const f1 = document.createElement("div"); f1.className = "bar-fill-tcp";
+      const f1 = document.createElement("div"); f1.className = "bar-fill-tcp" + barAnim;
       f1.style.width = `${p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0}%`;
       t1.appendChild(f1);
 
       const t2 = document.createElement("div"); t2.className = "bar-track";
-      const f2 = document.createElement("div"); f2.className = "bar-fill-http";
+      const f2 = document.createElement("div"); f2.className = "bar-fill-http" + barAnim;
       f2.style.width = `${p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0}%`;
       t2.appendChild(f2);
       tracks.append(t1, t2);
 
       const val = document.createElement("div");
       val.className = "mono";
-      val.style.textAlign = "right"; val.style.fontSize = "12px"; val.style.color = "var(--text-secondary)";
-      val.textContent = getLatencyText(d);
+      val.style.textAlign = "right"; val.style.fontSize = "11.5px"; val.style.color = "var(--text-secondary)";
+      val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"}`;
 
       item.append(nm, tracks, val);
       barWrap.appendChild(item);
     }
     barHost.appendChild(barWrap);
+    overviewChartAnimated = true;
   }
 
-  /* ==================== Topology View (Zoomable / Pannable UniFi SVG) ==================== */
+  /* ==================== Topology View (Hub-and-Spoke UniFi SVG · No Chained Devices) ==================== */
   function toneStroke(tone) {
     return ({ ok: "var(--st-ok)", ts: "var(--st-ts)", socks: "var(--st-socks)", relay: "var(--st-relay)", err: "var(--st-err)" })[tone] || "var(--st-unk)";
   }
@@ -1679,7 +1856,6 @@
   function applyTopoTransform() {
     const g = document.getElementById("topoViewport");
     if (g) g.setAttribute("transform", `translate(${topoPanX}, ${topoPanY}) scale(${topoScale})`);
-    document.getElementById("topoZoomReset").textContent = `${Math.round(topoScale * 100)}%`;
   }
 
   function renderTopology() {
@@ -1692,52 +1868,80 @@
     const sites = getOrderedSites();
     const siteList = sites.length ? sites : ["默认站点"];
 
-    const colW = 280;
-    const width = Math.max(880, siteList.length * colW + 140);
+    const colW = 300;
+    const width = Math.max(920, siteList.length * colW + 140);
     const maxDevs = Math.max(1, ...siteList.map((s) => devices.filter((d) => d.site === s).length));
-    const height = 370 + maxDevs * 64;
+    const height = 380 + maxDevs * 64;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
     const vp = document.createElementNS(ns, "g");
     vp.setAttribute("id", "topoViewport");
     svg.appendChild(vp);
 
-    const addLine = (dPath, stroke, dashed = false, label = "", lx = 0, ly = 0) => {
+    const topoNodes = [];
+    const topoEdges = [];
+
+    const addEdge = (fromId, toId, dPath, stroke, opts = {}) => {
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "topo-edge");
+      g.dataset.from = fromId;
+      g.dataset.to = toId;
+
       const p = document.createElementNS(ns, "path");
       p.setAttribute("d", dPath);
       p.setAttribute("fill", "none");
       p.setAttribute("stroke", stroke);
       p.setAttribute("stroke-width", "1.8");
-      if (dashed) p.setAttribute("stroke-dasharray", "5 4");
-      vp.appendChild(p);
-      if (label) {
-        const pw = Math.max(54, label.length * 9 + 14);
+      if (opts.activeFlow) p.setAttribute("class", "topo-link-active");
+      else if (opts.dashed) p.setAttribute("stroke-dasharray", "5 4");
+      g.appendChild(p);
+
+      if (opts.label) {
+        const pw = Math.max(58, opts.label.length * 9 + 14);
         const bg = document.createElementNS(ns, "rect");
-        bg.setAttribute("x", String(lx - pw / 2));
-        bg.setAttribute("y", String(ly - 11));
+        bg.setAttribute("x", String(opts.lx - pw / 2));
+        bg.setAttribute("y", String(opts.ly - 11));
         bg.setAttribute("width", String(pw));
         bg.setAttribute("height", "18");
         bg.setAttribute("rx", "4");
         bg.setAttribute("fill", "var(--panel)");
         bg.setAttribute("stroke", "var(--border)");
         bg.setAttribute("stroke-width", "0.9");
-        vp.appendChild(bg);
+        g.appendChild(bg);
 
         const t = document.createElementNS(ns, "text");
-        t.setAttribute("x", String(lx));
-        t.setAttribute("y", String(ly + 1.5));
+        t.setAttribute("x", String(opts.lx));
+        t.setAttribute("y", String(opts.ly + 1.5));
         t.setAttribute("text-anchor", "middle");
         t.setAttribute("fill", "var(--text-secondary)");
         t.setAttribute("font-size", "10.5");
         t.setAttribute("font-weight", "600");
-        t.textContent = label;
-        vp.appendChild(t);
+        t.textContent = opts.label;
+        g.appendChild(t);
       }
+      vp.appendChild(g);
+      topoEdges.push(g);
     };
 
-    const addNode = (x, y, w, h, title, sub, dotTone, thumbSrc, onClick) => {
+    const highlightNode = (nodeId) => {
+      const related = new Set([nodeId]);
+      for (const e of topoEdges) {
+        const hit = e.dataset.from === nodeId || e.dataset.to === nodeId;
+        e.classList.toggle("topo-dimmed", !hit);
+        if (hit) { related.add(e.dataset.from); related.add(e.dataset.to); }
+      }
+      for (const n of topoNodes) n.classList.toggle("topo-dimmed", !related.has(n.dataset.nid));
+    };
+
+    const clearHighlight = () => {
+      for (const e of topoEdges) e.classList.remove("topo-dimmed");
+      for (const n of topoNodes) n.classList.remove("topo-dimmed");
+    };
+
+    const addNode = (nid, x, y, w, h, title, sub, dotTone, thumbSrc, onClick) => {
       const g = document.createElementNS(ns, "g");
       g.setAttribute("class", "topo-node");
+      g.dataset.nid = nid;
 
       const rect = document.createElementNS(ns, "rect");
       rect.setAttribute("class", "node-box");
@@ -1779,80 +1983,161 @@
       t2.textContent = sub.slice(0, 34);
 
       g.append(t1, t2);
+      g.addEventListener("pointerenter", () => highlightNode(nid));
+      g.addEventListener("pointerleave", clearHighlight);
       g.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
       vp.appendChild(g);
+      topoNodes.push(g);
     };
 
     const cx = width / 2;
 
-    // Client -> Portal Link (shifted down below top-left legend)
-    const c2sConfirmed = ts.location && ts.location === ts.localSite
-      ? { tone: "ok", label: "局域网", dashed: false }
-      : (ts.clientToServer && ts.clientToServer.state !== "link_unknown"
-        ? { ...formatLink(ts.clientToServer), dashed: false }
-        : { tone: "unk", label: "路径未知", dashed: true });
+    // Client -> Portal Link (honest: 100.64.0.0/10 is never labeled physical LAN)
+    let c2s = { tone: "unk", label: "路径未知", dashed: true, activeFlow: false };
+    if (ts.locationSource === "cidr" || ts.locationSource === "loopback") {
+      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, activeFlow: false };
+    } else if (ts.clientToServer && ts.clientToServer.state !== "link_unknown") {
+      const f = formatLink(ts.clientToServer);
+      const activeTs = ["ts_direct", "ts_derp_relay", "ts_peer_relay"].includes(ts.clientToServer.state);
+      c2s = { tone: f.tone, label: f.label, dashed: !activeTs, activeFlow: activeTs };
+    }
 
-    addLine(`M ${cx} 122 L ${cx} 174`, toneStroke(c2sConfirmed.tone), c2sConfirmed.dashed, c2sConfirmed.label, cx, 148);
+    addEdge("client", "portal", `M ${cx} 122 L ${cx} 174`, toneStroke(c2s.tone), {
+      dashed: c2s.dashed, activeFlow: c2s.activeFlow, label: c2s.label, lx: cx, ly: 148
+    });
 
-    // Client node
-    addNode(cx - 120, 70, 240, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2sConfirmed.tone, "", () => {
+    addNode("client", cx - 120, 70, 240, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
       openGenericNodeDrawer("当前访问客户端", "客户端访问来源与已确认路径", [
         ["来源 IP", ts.clientIp || "未知"],
-        ["识别位置", ts.location || "未知"],
-        ["到 Portal 链路", c2sConfirmed.label]
+        ["位置判定依据", ts.locationSource || "unmatched"],
+        ["到 Portal 链路", c2s.label]
       ]);
     });
 
-    // Portal node
-    const selfName = (ts.self && ts.self.hostName) ? ts.self.hostName : "Homelab Portal";
-    addNode(cx - 120, 174, 240, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
+    const selfName = ts.selfHost || "Homelab Portal";
+    addNode("portal", cx - 120, 174, 240, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
       openGenericNodeDrawer("Portal 服务端", "当前运行 Homelab Portal 的主机", [
         ["主机名", selfName],
         ["所在站点", ts.localSite || "未配置"],
         ["Tailscale 状态", ts.available ? (ts.backendState || "Running") : "未接入"],
-        ["Tailscale IP", (ts.self && ts.self.tailscaleIps && ts.self.tailscaleIps[0]) || "—"]
+        ["Tailscale IP", (ts.selfIps && ts.selfIps[0]) || "—"]
       ]);
     });
 
-    // Sites & Devices
-    const startX = (width - siteList.length * colW) / 2 + 16;
+    // Sites & Hub-and-Spoke Bus Branches (devices NEVER chained in series!)
+    const startX = (width - siteList.length * colW) / 2 + 20;
     siteList.forEach((siteName, idx) => {
+      const siteId = `site_${idx}`;
       const sx = startX + idx * colW;
       const scx = sx + 124;
       const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
       const slFmt = formatLink(sl);
+      const activeTs = Boolean(sl && ["ts_direct", "ts_derp_relay", "ts_peer_relay"].includes(sl.state));
       const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
 
-      addLine(`M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), isLogical, slFmt.label, (cx + scx) / 2, 252);
+      addEdge("portal", siteId, `M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), {
+        dashed: isLogical, activeFlow: activeTs, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
+      });
 
       const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
       const firstCidr = (cfgSite && cfgSite.cidrs && cfgSite.cidrs[0]) || "";
-      const siteSub = sl && sl.peerHost ? `${sl.peerHost} · ${firstCidr}` : (firstCidr || "站点网络");
+      const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (firstCidr || "站点网络");
 
-      addNode(sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
+      addNode(siteId, sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
         openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
           ["Portal 到站点链路", slFmt.label],
-          ["子网路由节点", (sl && sl.peerHost) || (siteName === ts.localSite ? "本站点直连" : "未匹配")],
+          ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
           ["DERP 区域", (sl && sl.relay) || "—"],
           ["配置网段", cfgSite ? (cfgSite.cidrs || []).join(", ") : "—"]
         ]);
       });
 
+      // Hub-and-spoke bus spine on left side of devices so EVERY device connects directly to its site!
       const siteDevs = devices.filter((d) => d.site === siteName);
+      const busX = sx + 12;
       siteDevs.forEach((dev, dIdx) => {
+        const devId = `dev_${dev.id}`;
         const dy = 348 + dIdx * 62;
+        const midY = dy + 24;
         const svc = getServiceStatus(dev);
         const p = probes[dev.id] || {};
-        addLine(`M ${scx} ${dy - 22} L ${scx} ${dy}`, toneStroke(svc.tone), !p.healthy);
-        addNode(sx + 8, dy, 232, 48, dev.name, `${svc.label} · ${getLatencyText(dev)}`, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
+        // Orthogonal branch directly from site bottom (busX, 326) -> (busX, midY) -> device left edge (sx + 28, midY)
+        addEdge(siteId, devId, `M ${busX} 326 L ${busX} ${midY} L ${sx + 28} ${midY}`, toneStroke(svc.tone), {
+          dashed: !p.healthy, activeFlow: false
+        });
+        addNode(devId, sx + 28, dy, 224, 48, dev.name, `${svc.label} · ${getLatencyText(dev)}`, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
       });
     });
 
     applyTopoTransform();
   }
 
-  /* ==================== Diagnostics View ==================== */
+  /* ==================== Diagnostics View (Real Steps + Chinese Error Reasons) ==================== */
+  function renderDiagSteps() {
+    const box = document.getElementById("diagStepsList");
+    const sum = document.getElementById("diagStepsSummary");
+    if (!box) return;
+    box.textContent = "";
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+    const cliOk = devices.filter((d) => clientProbes[d.id] === "reachable").length;
+
+    const steps = [
+      {
+        title: "1. Portal 服务端状态",
+        running: isChecking && !statusPayload,
+        tone: !statusPayload ? "unk" : (isStale ? "err" : "ok"),
+        detail: !statusPayload ? "连接中..." : (isStale ? "连接异常" : `已连接 · r${revision}`)
+      },
+      {
+        title: "2. Tailscale LocalAPI",
+        running: isChecking,
+        tone: !statusPayload ? "unk" : (ts.available ? "ok" : "relay"),
+        detail: !statusPayload ? "等待中" : (ts.available ? `${ts.backendState || "Running"} · ${ts.selfHost || "本机"}` : (ts.error || "未接入"))
+      },
+      {
+        title: "3. 服务端 TCP / HTTP 探测",
+        running: isChecking,
+        tone: !statusPayload ? "unk" : (healthy === devices.length ? "ok" : (healthy > 0 ? "relay" : "err")),
+        detail: !statusPayload ? "等待中" : `${healthy}/${devices.length} 台正常`
+      },
+      {
+        title: "4. 浏览器客户端可达性",
+        running: clientProbesRunning,
+        tone: clientProbesRunning ? "unk" : (cliOk > 0 ? "ok" : "unk"),
+        detail: clientProbesRunning ? "并发探测中..." : `${cliOk}/${devices.length} 台本机可达`
+      }
+    ];
+
+    sum.textContent = (isChecking || clientProbesRunning) ? "正在执行真实探测..." : `已完成 · ${lastProbedClock}`;
+    for (const s of steps) {
+      const el = document.createElement("div");
+      el.className = "diag-step";
+      if (s.running) {
+        const sp = document.createElement("span");
+        sp.className = "step-spin";
+        el.appendChild(sp);
+      } else {
+        const dot = document.createElement("span");
+        dot.className = `dot dot-${s.tone}`;
+        el.appendChild(dot);
+      }
+      const info = document.createElement("div");
+      const t = document.createElement("div");
+      t.style.fontWeight = "600"; t.style.fontSize = "12.5px";
+      t.textContent = s.title;
+      const d = document.createElement("div");
+      d.className = "setting-desc";
+      d.textContent = s.detail;
+      info.append(t, d);
+      el.appendChild(info);
+      box.appendChild(el);
+    }
+  }
+
   function renderDiagnostics() {
+    renderDiagSteps();
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
@@ -1897,7 +2182,7 @@
         makeStatusInline(svc.tone, `${p.serviceState || svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`),
         getLatencyText(d),
         makeStatusInline(cli.tone, cli.label),
-        p.error || "—"
+        explainErrorZh(p.error)
       ];
       cells.forEach((c, idx) => {
         const td = document.createElement("td");
@@ -2305,27 +2590,168 @@
       applyThemeMode(cur === "dark" ? "light" : "dark");
     });
 
-    // Search
-    const gSearch = document.getElementById("globalSearchInput");
+    // Spotlight / Raycast Global Search Palette (Ctrl+K / Cmd+K / /)
+    const cmdMask = document.getElementById("cmdPalette");
+    const cmdInput = document.getElementById("cmdInput");
+    const cmdResults = document.getElementById("cmdResults");
+
+    const buildHighlightedEl = (text, q) => {
+      const span = document.createElement("span");
+      if (!q) { span.textContent = text; return span; }
+      const idx = text.toLowerCase().indexOf(q.toLowerCase());
+      if (idx < 0) { span.textContent = text; return span; }
+      span.append(
+        document.createTextNode(text.slice(0, idx)),
+        Object.assign(document.createElement("mark"), { textContent: text.slice(idx, idx + q.length) }),
+        document.createTextNode(text.slice(idx + q.length))
+      );
+      return span;
+    };
+
+    const renderCmdResults = () => {
+      const q = cmdInput.value.trim();
+      const ql = q.toLowerCase();
+      cmdResults.textContent = "";
+      cmdItemsCache = [];
+
+      if (!q && recentVisits.length) {
+        const lbl = document.createElement("div");
+        lbl.className = "cmd-group-label"; lbl.textContent = "最近访问";
+        cmdResults.appendChild(lbl);
+        for (const r of recentVisits.slice(0, 4)) {
+          cmdItemsCache.push({ type: "recent", title: r.name, sub: r.url, url: r.url, dev: null });
+        }
+      }
+
+      const devMatches = devices.filter((d) => {
+        if (!ql) return true;
+        const svcText = (d.services || []).map((s) => `${s.name} ${s.url}`).join(" ").toLowerCase();
+        return `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url} ${svcText}`.toLowerCase().includes(ql);
+      });
+
+      if (devMatches.length) {
+        const lbl = document.createElement("div");
+        lbl.className = "cmd-group-label"; lbl.textContent = q ? `匹配设备 (${devMatches.length})` : "所有设备";
+        cmdResults.appendChild(lbl);
+        for (const d of devMatches) {
+          const launch = resolveLaunchUrl(d);
+          cmdItemsCache.push({ type: "device", title: d.name, sub: `${d.site} · ${d.desc || launch.url}`, url: launch.url, dev: d });
+          if (q && Array.isArray(d.services)) {
+            for (const s of d.services) {
+              if (`${s.name} ${s.url}`.toLowerCase().includes(ql)) {
+                cmdItemsCache.push({ type: "service", title: `${d.name} · ${s.name}`, sub: s.url, url: s.url, dev: d });
+              }
+            }
+          }
+        }
+      }
+
+      if (!cmdItemsCache.length) {
+        const empty = document.createElement("div");
+        empty.className = "setting-desc";
+        empty.style.padding = "20px"; empty.style.textAlign = "center";
+        empty.textContent = "未找到匹配的设备或服务";
+        cmdResults.appendChild(empty);
+        return;
+      }
+
+      if (cmdActiveIdx >= cmdItemsCache.length) cmdActiveIdx = 0;
+      cmdItemsCache.forEach((it, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cmd-item" + (idx === cmdActiveIdx ? " active" : "");
+        const left = document.createElement("div");
+        left.className = "cmd-item-left";
+        if (it.dev) left.appendChild(buildThumbNode(it.dev, "cmd-item-thumb", 16));
+        const txts = document.createElement("div");
+        txts.style.minWidth = "0";
+        const t = document.createElement("div");
+        t.className = "cmd-item-title";
+        t.appendChild(buildHighlightedEl(it.title, q));
+        const s = document.createElement("div");
+        s.className = "cmd-item-sub mono";
+        s.appendChild(buildHighlightedEl(it.sub, q));
+        txts.append(t, s);
+        left.appendChild(txts);
+
+        const right = document.createElement("span");
+        right.className = "setting-desc";
+        right.textContent = it.type === "recent" ? "最近" : "打开 ↗";
+        btn.append(left, right);
+
+        btn.addEventListener("pointerenter", () => {
+          cmdActiveIdx = idx;
+          cmdResults.querySelectorAll(".cmd-item").forEach((el, i) => el.classList.toggle("active", i === idx));
+        });
+        btn.addEventListener("click", () => {
+          recordVisit(it.title, it.url);
+          closeCmdPalette();
+          window.open(it.url, "_blank", "noopener,noreferrer");
+        });
+        cmdResults.appendChild(btn);
+      });
+    };
+
+    const openCmdPalette = () => {
+      cmdActiveIdx = 0;
+      cmdInput.value = "";
+      cmdMask.classList.add("open");
+      renderCmdResults();
+      setTimeout(() => cmdInput.focus(), 20);
+    };
+
+    const closeCmdPalette = () => {
+      cmdMask.classList.remove("open");
+    };
+
+    document.getElementById("globalSearchTrigger").addEventListener("click", openCmdPalette);
+    cmdMask.addEventListener("click", (e) => { if (e.target === cmdMask) closeCmdPalette(); });
+    cmdInput.addEventListener("input", () => { cmdActiveIdx = 0; renderCmdResults(); });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx + 1) % cmdItemsCache.length; renderCmdResults(); }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx - 1 + cmdItemsCache.length) % cmdItemsCache.length; renderCmdResults(); }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const it = cmdItemsCache[cmdActiveIdx];
+        if (it) { recordVisit(it.title, it.url); closeCmdPalette(); window.open(it.url, "_blank", "noopener,noreferrer"); }
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        const it = cmdItemsCache[cmdActiveIdx];
+        if (it && it.dev) { closeCmdPalette(); openDeviceDrawer(it.dev); }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeCmdPalette();
+      }
+    });
+
+    // Mobile inline search
     const mSearch = document.getElementById("mobileSearchInput");
-    const onSearch = (val) => {
-      searchQuery = val;
+    mSearch.addEventListener("input", (e) => {
+      searchQuery = e.target.value;
       if (activeTab !== "devices") switchTab("devices");
       renderDevices();
-    };
-    gSearch.addEventListener("input", (e) => { mSearch.value = e.target.value; onSearch(e.target.value); });
-    mSearch.addEventListener("input", (e) => { gSearch.value = e.target.value; onSearch(e.target.value); });
-    gSearch.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        const first = getFilteredDevices()[0];
-        if (first) window.open(resolveDeviceUrl(first).url, "_blank", "noopener,noreferrer");
-      }
     });
     document.getElementById("mobileSearchToggle").addEventListener("click", () => {
       const bar = document.getElementById("mobileSearchBar");
       bar.hidden = !bar.hidden;
       if (!bar.hidden) mSearch.focus();
-      else { mSearch.value = ""; gSearch.value = ""; onSearch(""); }
+      else { mSearch.value = ""; searchQuery = ""; renderDevices(); }
+    });
+
+    // Overview Chart Legend Toggles
+    document.getElementById("toggleSeriesTcp").addEventListener("click", (e) => {
+      showSeriesTcp = !showSeriesTcp;
+      e.currentTarget.classList.toggle("active", showSeriesTcp);
+      renderOverview();
+    });
+    document.getElementById("toggleSeriesHttp").addEventListener("click", (e) => {
+      showSeriesHttp = !showSeriesHttp;
+      e.currentTarget.classList.toggle("active", showSeriesHttp);
+      renderOverview();
     });
 
     // Toolbar controls
@@ -2350,10 +2776,11 @@
     document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
     document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
 
-    // Topology zoom & pan
+    // Topology zoom, pan, fit & center
     const stage = document.getElementById("topoStage");
     document.getElementById("topoZoomIn").addEventListener("click", () => { topoScale = Math.min(2, +(topoScale + 0.15).toFixed(2)); applyTopoTransform(); });
     document.getElementById("topoZoomOut").addEventListener("click", () => { topoScale = Math.max(0.5, +(topoScale - 0.15).toFixed(2)); applyTopoTransform(); });
+    document.getElementById("topoFitBtn").addEventListener("click", () => { topoScale = 0.92; topoPanX = 0; topoPanY = 0; applyTopoTransform(); });
     document.getElementById("topoZoomReset").addEventListener("click", () => { topoScale = 1; topoPanX = 0; topoPanY = 0; applyTopoTransform(); });
     stage.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -2482,10 +2909,16 @@
       el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("open"); });
     }
 
-    // Keyboard shortcuts (ordered by frequency: 1=设备 2=概览 3=拓扑 4=诊断 5=设置)
+    // Keyboard shortcuts (Ctrl+K / Cmd+K Spotlight, 1-5 tabs, R refresh, Esc close)
     document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (cmdMask.classList.contains("open")) closeCmdPalette();
+        else openCmdPalette();
+        return;
+      }
       if (e.target.matches("input, textarea, select")) return;
-      if (e.key === "/") { e.preventDefault(); gSearch.focus(); }
+      if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
       else if (e.key === "1") switchTab("devices");
       else if (e.key === "2") switchTab("overview");
@@ -2493,6 +2926,7 @@
       else if (e.key === "4") switchTab("diagnostics");
       else if (e.key === "5") switchTab("settings");
       else if (e.key === "Escape") {
+        closeCmdPalette();
         document.querySelectorAll(".modal-mask.open").forEach((m) => m.classList.remove("open"));
         closeDrawer();
       }
@@ -2509,11 +2943,12 @@
     });
     window.addEventListener("offline", () => {
       isStale = true;
-      document.getElementById("offlineBannerText").textContent = "网络连接已断开，已切换至离线缓存状态。";
+      document.getElementById("offlineBannerText").textContent = `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`;
       document.getElementById("offlineBanner").hidden = false;
       refreshActiveViews();
     });
     document.addEventListener("visibilitychange", () => {
+      document.body.classList.toggle("page-hidden", document.hidden);
       if (document.hidden) { clearInterval(pollTimer); pollTimer = null; }
       else {
         const pollMs = ((publicConfig && publicConfig.frontendPollSec) || 30) * 1000;

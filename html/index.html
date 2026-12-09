@@ -34,11 +34,11 @@
     </div>
 
     <div class="topbar-center">
-      <div class="global-search">
+      <button type="button" class="global-search global-search-trigger" id="globalSearchTrigger" aria-label="打开全局快捷搜索">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" id="globalSearchInput" placeholder="搜索设备、IP、型号或站点..." aria-label="全局搜索" />
-        <span class="kbd">/</span>
-      </div>
+        <span class="search-placeholder">搜索设备、服务、IP 或站点...</span>
+        <span class="kbd">⌘K</span>
+      </button>
     </div>
 
     <div class="topbar-right">
@@ -217,23 +217,29 @@
           <div class="panel">
             <div class="panel-head">
               <div class="panel-title">TCP / HTTP 平均响应趋势</div>
-              <span class="setting-desc">真实采样点</span>
+              <div class="chart-legend-btns">
+                <button type="button" class="legend-toggle active" id="toggleSeriesTcp"><span class="dot dot-ts"></span>TCP 建连</button>
+                <button type="button" class="legend-toggle active" id="toggleSeriesHttp"><span class="dot dot-ok"></span>HTTP 请求</button>
+              </div>
             </div>
-            <div class="panel-body chart-box" id="ovTrendHost"></div>
+            <div class="panel-body chart-box" id="ovTrendHost" style="position:relative"></div>
           </div>
         </div>
 
-        <div class="panel" style="margin-bottom:14px">
-          <div class="panel-head"><div class="panel-title">设备响应耗时对比（TCP / HTTP ms）</div></div>
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head">
+            <div class="panel-title">设备响应耗时对比</div>
+            <span class="setting-desc">蓝条：TCP 建连耗时 · 绿条：HTTP 请求耗时 (ms)</span>
+          </div>
           <div class="panel-body" id="ovBarHost"></div>
         </div>
 
-        <div class="ov-grid cols-2">
+        <div class="ov-grid cols-2" id="ovBottomGrid">
           <div class="panel">
             <div class="panel-head"><div class="panel-title">当前访问与站点子网</div></div>
             <div class="panel-body"><div class="kv-table" id="ovContextKv"></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" id="ovAbnormalPanel">
             <div class="panel-head"><div class="panel-title">异常与不可达设备</div></div>
             <div class="panel-body" id="ovAbnormalBody"></div>
           </div>
@@ -245,7 +251,7 @@
         <div class="view-head">
           <div>
             <h1 class="view-title">网络拓扑</h1>
-            <div class="view-sub">实线为已确认链路，虚线为逻辑配置或未确认路径 · 点击节点打开详情抽屉</div>
+            <div class="view-sub">实线为已确认链路，流动虚线为活跃 Tailscale 链路，静态虚线为逻辑配置或未确认路径</div>
           </div>
           <div class="view-actions">
             <button class="btn btn-secondary" id="topoRefreshBtn">刷新拓扑</button>
@@ -255,8 +261,8 @@
         <div class="topo-stage" id="topoStage">
           <div class="topo-toolbar">
             <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ok)"></span>局域网（已确认）</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ts)"></span>TS 直连（已确认）</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-relay)"></span>DERP / Peer 中继</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ts)"></span>TS 活跃直连</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-relay)"></span>TS 中继</span>
             <span class="legend-chip"><span class="legend-bar" style="border-top:2px dashed var(--st-unk);height:0"></span>逻辑拓扑 / 路径未知</span>
             <span class="legend-chip"><span class="legend-bar" style="background:var(--st-err)"></span>离线 / 不可达</span>
           </div>
@@ -264,7 +270,8 @@
           <div class="topo-zoom-ctrls">
             <button id="topoZoomOut" title="缩小">−</button>
             <button id="topoZoomIn" title="放大">+</button>
-            <button id="topoZoomReset" title="重置视图">100%</button>
+            <button id="topoFitBtn" title="适应画布">适应</button>
+            <button id="topoZoomReset" title="一键居中">居中</button>
           </div>
         </div>
       </section>
@@ -279,6 +286,16 @@
           <div class="view-actions">
             <button class="btn btn-secondary" id="diagCopyBtn">复制诊断报告</button>
             <button class="btn btn-primary" id="diagRefreshBtn">重新检测</button>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head">
+            <div class="panel-title">实时检测步骤</div>
+            <span class="setting-desc" id="diagStepsSummary">就绪</span>
+          </div>
+          <div class="panel-body">
+            <div class="diag-steps" id="diagStepsList"></div>
           </div>
         </div>
 
@@ -530,6 +547,23 @@
       <span>设置</span>
     </button>
   </nav>
+
+  <!-- Spotlight / Raycast Global Quick Search Palette (Ctrl+K / Cmd+K) -->
+  <div class="cmd-mask" id="cmdPalette" role="dialog" aria-modal="true" aria-label="全局快捷搜索">
+    <div class="cmd-box">
+      <div class="cmd-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="cmdInput" placeholder="搜索设备、服务、IP 或站点，回车直接打开..." autocomplete="off" />
+        <span class="kbd">ESC</span>
+      </div>
+      <div class="cmd-results" id="cmdResults"></div>
+      <div class="cmd-foot">
+        <span><span class="kbd">↑</span> <span class="kbd">↓</span> 选择</span>
+        <span><span class="kbd">↵</span> 打开后台</span>
+        <span><span class="kbd">Tab</span> 查看详情</span>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite">

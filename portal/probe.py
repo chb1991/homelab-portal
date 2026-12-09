@@ -171,9 +171,12 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
         rem2 = max(0.3, deadline - time.monotonic())
         retry_sock = None
         try:
+            t_retry = time.monotonic()
             retry_sock = socket.socket(chosen_family, socket.SOCK_STREAM)
             retry_sock.settimeout(rem2)
             retry_sock.connect((resolved_ip, port))
+            # Measure TCP & HTTP on the exact same connection so timings are never mixed across sockets
+            tcp_ms = max(1, round((time.monotonic() - t_retry) * 1000))
             status, http_ms, http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
             retry_sock = None
         except Exception:
