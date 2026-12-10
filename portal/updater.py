@@ -13,6 +13,7 @@ from pathlib import Path
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 STRICT_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 SAFE_PROXY_RE = re.compile(r"^https://[A-Za-z0-9._-]+(?::\d+)?(?:/[A-Za-z0-9._/-]*)?$")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def _now_iso():
@@ -244,7 +245,7 @@ class PortalUpdater:
         try:
             if self._log_file.is_file():
                 lines = self._log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                log_lines = lines[-25:]
+                log_lines = [ANSI_RE.sub("", ln).replace("\r", "") for ln in lines[-25:]]
         except Exception:
             pass
 

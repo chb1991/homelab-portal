@@ -4,6 +4,7 @@ import unittest
 
 from portal.internet import InternetMonitor
 from portal.server import PortalApp
+from portal.updater import PortalUpdater
 
 
 class TestV211Stability(unittest.TestCase):
@@ -37,10 +38,18 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.11.0")
+                self.assertTrue(app.public_config()["version"] == "2.11.1")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
+
+    def test_updater_strips_ansi_from_log_lines(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            u = PortalUpdater(td_path, td_path, "2.11.1")
+            (td_path / "update.log").write_text("\x1b[1;34m[INFO]\x1b[0m 正在下载源码归档包...\n", encoding="utf-8")
+            st = u.get_status()
+            self.assertEqual(st["logLines"], ["[INFO] 正在下载源码归档包..."])
 
 
 if __name__ == "__main__":

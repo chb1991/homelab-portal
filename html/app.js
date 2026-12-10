@@ -4439,17 +4439,20 @@
       }
 
       const targetNum = updateInfo.latestVersion;
+      const stripAnsi = (s) => String(s || "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r/g, "");
+      const upgradeStartedAt = Date.now();
       let ticks = 0;
-      clearInterval(updatePollTimer);
-      updatePollTimer = setInterval(async () => {
+      const pollOnce = async () => {
         ticks += 1;
-        fill.style.width = `${Math.min(92, 22 + ticks * 5)}%`;
+        const elapsedMs = Date.now() - upgradeStartedAt;
+        fill.style.width = `${Math.min(92, 22 + Math.floor(elapsedMs / 1500))}%`;
         try {
-          const hRes = await fetchWithTimeout("/api/health", { cache: "no-store" }, 2500);
+          const hRes = await fetchWithTimeout("/api/health", { cache: "no-store" }, 3000);
           if (hRes.ok) {
             const hData = await hRes.json().catch(() => ({}));
             if (hData.version === targetNum) {
               clearInterval(updatePollTimer);
+              updatePollTimer = null;
               fill.style.width = "100%";
               stepTxt.textContent = `升级成功（v${targetNum}），正在刷新页面...`;
               showToast(`已成功升级至 v${targetNum}`);
@@ -4457,32 +4460,38 @@
               return;
             }
           }
-          const sRes = await fetchWithTimeout("/api/update/status", { cache: "no-store" }, 2500);
+          const sRes = await fetchWithTimeout("/api/update/status", { cache: "no-store" }, 3000);
           if (sRes.ok) {
             const sData = await sRes.json().catch(() => ({}));
             if (sData.step) stepTxt.textContent = sData.step;
             if (Array.isArray(sData.logLines) && sData.logLines.length) {
               logPre.hidden = false;
-              logPre.textContent = sData.logLines.join("\n");
+              logPre.textContent = sData.logLines.map(stripAnsi).join("\n");
               logPre.scrollTop = logPre.scrollHeight;
             }
             if (sData.state === "error") {
               clearInterval(updatePollTimer);
+              updatePollTimer = null;
               applyBtn.disabled = false;
               fill.style.width = "100%";
               stepTxt.textContent = `升级失败：${sData.error || "已自动回滚"}`;
               showToast("升级失败，已自动回滚至原版本");
+              return;
             }
           }
         } catch {
           stepTxt.textContent = "服务正在切换并重启，等待自动重连...";
         }
-        if (ticks >= 60) {
+        if (elapsedMs >= 240000) {
           clearInterval(updatePollTimer);
+          updatePollTimer = null;
           applyBtn.disabled = false;
           stepTxt.textContent = "等待超时，请手动刷新页面确认当前版本。";
         }
-      }, 1800);
+      };
+      clearInterval(updatePollTimer);
+      updatePollTimer = setInterval(pollOnce, 1800);
+      pollOnce();
     } catch {
       applyBtn.disabled = false;
       stepTxt.textContent = "升级请求失败，请检查网络连接。";

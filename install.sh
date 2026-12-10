@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.11.0}"
+REF="${REF:-v2.11.1}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -39,10 +39,17 @@ PREV_UNIT_BACKUP=""
 PREV_COMPOSE_BACKUP=""
 PREV_DATA_BACKUP=""
 
-info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
-warn()  { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
-ok()    { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
-err()   { printf '\033[1;31m[ERR]\033[0m %s\n' "$*" >&2; exit 1; }
+if [ -t 1 ]; then
+  info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
+  warn()  { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
+  ok()    { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
+  err()   { printf '\033[1;31m[ERR]\033[0m %s\n' "$*" >&2; exit 1; }
+else
+  info()  { printf '[INFO] %s\n' "$*"; }
+  warn()  { printf '[WARN] %s\n' "$*"; }
+  ok()    { printf '[OK] %s\n' "$*"; }
+  err()   { printf '[ERR] %s\n' "$*" >&2; exit 1; }
+fi
 
 rollback() {
   if [ "$SWITCH_STARTED" -ne 1 ] || [ "$ROLLBACK_DONE" -eq 1 ]; then
@@ -195,12 +202,57 @@ FILES=(
   "docker-compose.yml"
 )
 
-for rel in "${FILES[@]}"; do
-  dst="${STAGING_DIR}/${rel}"
-  mkdir -p "$(dirname "$dst")"
-  curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
-  [ -s "$dst" ] || err "下载文件为空: ${rel}"
-done
+TAR_OK=0
+if command -v tar >/dev/null 2>&1; then
+  TAR_FILE="${ROLLBACK_META}/release.tar.gz"
+  TAR_EXTRACT="${ROLLBACK_META}/extract"
+  mkdir -p "$TAR_EXTRACT"
+  TAR_SRC="https://github.com/${REPO}/archive/refs/tags/${REF}.tar.gz"
+  CANDIDATES=()
+  if [ -n "$GH_PROXY" ]; then
+    CANDIDATES+=("${GH_PROXY}${TAR_SRC}")
+    if [ "$GH_PROXY" != "https://ghfast.top/" ]; then
+      CANDIDATES+=("https://ghfast.top/${TAR_SRC}")
+    fi
+  fi
+  CANDIDATES+=("$TAR_SRC")
+
+  for u in "${CANDIDATES[@]}"; do
+    info "正在下载源码归档包..."
+    if curl -fsSL --retry 1 --connect-timeout 10 --max-time 45 "$u" -o "$TAR_FILE" && [ -s "$TAR_FILE" ]; then
+      if tar -xzf "$TAR_FILE" -C "$TAR_EXTRACT" --strip-components=1 2>/dev/null && [ -s "${TAR_EXTRACT}/VERSION" ]; then
+        TAR_OK=1
+        break
+      fi
+    fi
+    rm -f "$TAR_FILE"
+  done
+
+  if [ "$TAR_OK" -eq 1 ]; then
+    info "源码归档包下载并解压完成，正在校验文件..."
+    for rel in "${FILES[@]}"; do
+      src="${TAR_EXTRACT}/${rel}"
+      dst="${STAGING_DIR}/${rel}"
+      if [ ! -s "$src" ]; then
+        warn "归档包缺少文件 ${rel}，回退至逐文件下载"
+        TAR_OK=0
+        break
+      fi
+      mkdir -p "$(dirname "$dst")"
+      cp -f "$src" "$dst"
+    done
+  fi
+fi
+
+if [ "$TAR_OK" -eq 0 ]; then
+  info "使用逐文件方式下载 (${#FILES[@]} 个文件)..."
+  for rel in "${FILES[@]}"; do
+    dst="${STAGING_DIR}/${rel}"
+    mkdir -p "$(dirname "$dst")"
+    curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
+    [ -s "$dst" ] || err "下载文件为空: ${rel}"
+  done
+fi
 
 EXPECTED_VER="$(tr -d ' \r\n' < "${STAGING_DIR}/VERSION")"
 [ -n "$EXPECTED_VER" ] || err "VERSION 文件无效"

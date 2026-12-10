@@ -1470,7 +1470,7 @@ body.reduce-motion *::after {
 .setting-row:last-child { border-bottom: none; }
 .setting-row.setting-row-stack { display: block; }
 .setting-row-stack .setting-info { margin-bottom: 10px; }
-.setting-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.setting-actions-row { display: flex; gap: 8px; row-gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .setting-info { flex: 1; min-width: 180px; }
 .setting-label { font-size: 13.5px; font-weight: 600; }
 .setting-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
@@ -1683,23 +1683,77 @@ body.reduce-motion *::after {
 }
 
 @media (max-width: 959px) {
+  .topbar {
+    padding: env(safe-area-inset-top) 10px 0;
+    gap: 6px;
+  }
+  .topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .brand-group {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+    gap: 6px;
+  }
+  .brand-logo {
+    flex-shrink: 0;
+  }
+  .brand-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .brand-product {
     display: none;
+  }
+  .topbar-right {
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .topbar-right .icon-btn {
+    width: 30px;
+    height: 30px;
   }
   #syncText {
     display: none;
   }
   .sync-indicator {
-    width: 30px;
+    width: 22px;
     padding: 0;
     justify-content: center;
   }
+  .update-badge {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11px;
+    gap: 3px;
+    flex-shrink: 0;
+  }
   #topAddBtn {
-    width: 34px;
+    width: 30px;
+    height: 30px;
     padding: 0;
   }
   #topAddBtn span {
     display: none;
+  }
+  .modal-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .update-badge {
+    padding: 0 6px;
+  }
+  #updateBadgeText {
+    max-width: 48px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

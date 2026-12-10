@@ -77,13 +77,18 @@ TMP_INSTALL="$(mktemp /tmp/homelab-portal-install.XXXXXX.sh)"
 trap 'rm -f "$TMP_INSTALL"' EXIT
 
 DOWNLOADED=0
+RAW_SCRIPT_URL="https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh"
 if [ -n "$GH_PROXY" ]; then
-  if curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "${GH_PROXY}https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh" -o "$TMP_INSTALL"; then
+  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "${GH_PROXY}${RAW_SCRIPT_URL}" -o "$TMP_INSTALL"; then
+    DOWNLOADED=1
+  elif curl -fsSL --retry 1 --connect-timeout 8 --max-time 25 "https://ghfast.top/${RAW_SCRIPT_URL}" -o "$TMP_INSTALL"; then
+    GH_PROXY="https://ghfast.top/"
     DOWNLOADED=1
   fi
 fi
 if [ "$DOWNLOADED" -eq 0 ]; then
-  if curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh" -o "$TMP_INSTALL"; then
+  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$RAW_SCRIPT_URL" -o "$TMP_INSTALL"; then
+    GH_PROXY=""
     DOWNLOADED=1
   fi
 fi
