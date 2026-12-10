@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "homelab-portal-";
-const CACHE_VERSION = "homelab-portal-v2.7.5";
+const CACHE_VERSION = "homelab-portal-v2.7.6";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
   "/devices/router-be6500.png",
   "/devices/router-ax3000.png",
   "/devices/gateway-openwrt.png",
+  "/devices/printer-dcp1519.png",
   "/isp/cmcc.png",
   "/isp/cucc.png",
   "/isp/ctcc.png"

@@ -225,6 +225,9 @@
     if (text.includes("openwrt") || text.includes("亚瑟") || text.includes("ax1800") || text.includes("京东云") || dev.icon === "wifi") {
       return "devices/gateway-openwrt.png";
     }
+    if (text.includes("1519") || text.includes("dcp") || text.includes("brother") || text.includes("兄弟") || text.includes("cups") || text.includes("打印") || dev.icon === "printer") {
+      return "devices/printer-dcp1519.png";
+    }
     if (dev.icon === "router") {
       return "devices/router-be6500.png";
     }

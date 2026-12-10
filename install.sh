@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.7.5}"
+REF="${REF:-v2.7.6}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -184,6 +184,7 @@ FILES=(
   "html/devices/router-be6500.png"
   "html/devices/router-ax3000.png"
   "html/devices/gateway-openwrt.png"
+  "html/devices/printer-dcp1519.png"
   "html/isp/cmcc.png"
   "html/isp/cucc.png"
   "html/isp/ctcc.png"
