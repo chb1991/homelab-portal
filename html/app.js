@@ -171,7 +171,7 @@
 
   function isInternetVisible() {
     if (window.innerWidth >= 960) return !railCollapsed;
-    return inetMobileOpen;
+    return inetMobileOpen || activeTab === "devices";
   }
 
   function loadColsPref() {
@@ -3086,6 +3086,7 @@
 
     // Internet Status Panel bindings (Desktop docked in left rail / Mobile bottom sheet)
     document.getElementById("inetToggleBtn").addEventListener("click", () => setInetMobileOpen(!inetMobileOpen));
+    document.getElementById("mobileInetCard").addEventListener("click", () => setInetMobileOpen(true));
     document.getElementById("inetCloseBtn").addEventListener("click", () => setInetMobileOpen(false));
     document.getElementById("inetBackdrop").addEventListener("click", () => setInetMobileOpen(false));
     document.getElementById("inetMaskBtn").addEventListener("click", () => {
@@ -3315,6 +3316,10 @@
 
     downEl.textContent = formatRate(traffic.downMbps);
     upEl.textContent = formatRate(traffic.upMbps);
+    const mobDn = document.getElementById("mobInetDown");
+    const mobUp = document.getElementById("mobInetUp");
+    if (mobDn) mobDn.textContent = formatRate(traffic.downMbps);
+    if (mobUp) mobUp.textContent = formatRate(traffic.upMbps);
     srcEl.textContent = `${traffic.sourceLabel}（非整屋主路由总带宽）`;
 
     const series = traffic.series || [];
@@ -3487,6 +3492,38 @@
     const miniDot = document.getElementById("inetMiniDot");
     if (miniDot) miniDot.className = `dot dot-${connTone} rail-mini-dot`;
     ispHead.append(brandWrap, makeStatusInline(connTone, connLbl));
+
+    // Sync Mobile Compact Internet Card (< 960px)
+    const mobLogo = document.getElementById("mobInetLogo");
+    if (mobLogo) {
+      mobLogo.textContent = "";
+      mobLogo.className = `isp-badge mob-isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
+      if (ctx.kind === "site" && ispBrand.code) {
+        mobLogo.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
+      } else {
+        mobLogo.appendChild(makeNetworkContextIcon(ctx.kind));
+      }
+      document.getElementById("mobInetTitle").textContent = ctx.kind === "site"
+        ? `${curSite.name} · ${inetCfg.isp || ispBrand.title || "家庭宽带"}${inetCfg.plan ? " " + inetCfg.plan : ""}`
+        : ctx.title;
+      document.getElementById("mobInetSub").textContent = ctx.kind === "site"
+        ? `${ctx.sub}${ts.selfHost ? " · " + ts.selfHost : ""}`
+        : `${ctx.sub} · 家中节点 ${curSite.name}`;
+      const mobDn = document.getElementById("mobInetDown");
+      const mobUp = document.getElementById("mobInetUp");
+      const traffic = internetPayload && internetPayload.traffic;
+      mobDn.textContent = (isLocal && traffic && traffic.available) ? formatRate(traffic.downMbps) : "—";
+      mobUp.textContent = (isLocal && traffic && traffic.available) ? formatRate(traffic.upMbps) : "—";
+      const mob3Lbl = document.getElementById("mobInetThirdLbl");
+      const mob3Val = document.getElementById("mobInetThirdVal");
+      if (isLocal && internetPayload && internetPayload.publicIpv4) {
+        mob3Lbl.textContent = "公网 IPv4";
+        mob3Val.textContent = maskIpText(internetPayload.publicIpv4);
+      } else {
+        mob3Lbl.textContent = "站点状态";
+        mob3Val.textContent = connLbl;
+      }
+    }
 
     renderInternetTrafficOnly();
 

@@ -776,21 +776,109 @@ a {
 }
 
 /* Mobile concise status bar (hidden on desktop where Overview/Topbar suffice) */
-.mobile-status-strip {
+/* Mobile Compact Internet & Network Summary Card (< 960px) */
+.mob-inet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease);
+}
+
+.mob-inet-card:active {
+  border-color: var(--brand);
+}
+
+.mob-inet-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  margin-bottom: 12px;
-  border-radius: var(--r-panel);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  font-size: 12.5px;
+}
+
+.mob-inet-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mob-isp-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.mob-inet-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mob-inet-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mob-inet-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mob-inet-more {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.mob-inet-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mob-inet-m {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mob-inet-mlbl {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mob-inet-mval {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (min-width: 960px) {
-  .mobile-status-strip { display: none; }
+  .mob-inet-card { display: none; }
 }
 
 /* UniFi Data Table */
@@ -931,6 +1019,8 @@ a {
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
   padding: 12px;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1685,6 +1775,32 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+}
+
+.u-card-foot > :first-child {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  #pinnedHost .u-card {
+    padding: 11px;
+  }
+  .u-card-foot {
+    gap: 4px;
+  }
+  .u-card-foot .addr-btn,
+  .u-card-foot .mono,
+  .u-card-foot .u-card-meta {
+    font-size: 10.5px;
+    letter-spacing: -0.025em;
+    padding-left: 0;
+    padding-right: 0;
+  }
 }
 
 .svc-chips {
@@ -1968,6 +2084,7 @@ a {
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   transition: transform 180ms var(--ease), color 180ms var(--ease);
 }
 

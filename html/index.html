@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.7.4" />
+  <link rel="stylesheet" href="app.css?v=2.7.5" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -228,9 +228,36 @@
 
       <!-- ==================== TAB 1: DEVICES (LAUNCHPAD HOME) ==================== -->
       <section class="view-pane active" id="view-devices" aria-label="设备">
-        <div class="mobile-status-strip" id="mobileStatusStrip">
-          <span class="st-inline unk" id="mobLocText"><span class="dot dot-unk"></span><span>检测中</span></span>
-          <span class="tabular" style="color:var(--text-muted)" id="mobSummaryText">-- / -- 可达</span>
+        <!-- Mobile Compact Internet & Network Summary Card (< 960px, zero-click visibility) -->
+        <div class="mob-inet-card" id="mobileInetCard" role="button" tabindex="0" aria-label="查看完整互联网与 Tailscale 状态">
+          <div class="mob-inet-top">
+            <div class="mob-inet-left">
+              <div class="isp-badge mob-isp-badge" id="mobInetLogo"></div>
+              <div style="min-width:0">
+                <div class="mob-inet-title" id="mobInetTitle">检测网络中...</div>
+                <div class="mob-inet-sub" id="mobInetSub">正在获取当前网络环境</div>
+              </div>
+            </div>
+            <div class="mob-inet-right">
+              <span class="st-inline unk" id="mobLocText"><span class="dot dot-unk"></span><span>检测中</span></span>
+              <span class="mob-inet-more">详情 ▸</span>
+            </div>
+          </div>
+          <div class="mob-inet-metrics">
+            <div class="mob-inet-m">
+              <span class="mob-inet-mlbl"><span class="rate-dot down"></span>下载</span>
+              <span class="mob-inet-mval mono" id="mobInetDown">—</span>
+            </div>
+            <div class="mob-inet-m">
+              <span class="mob-inet-mlbl"><span class="rate-dot up"></span>上传</span>
+              <span class="mob-inet-mval mono" id="mobInetUp">—</span>
+            </div>
+            <div class="mob-inet-m">
+              <span class="mob-inet-mlbl" id="mobInetThirdLbl">公网 IPv4</span>
+              <span class="mob-inet-mval mono" id="mobInetThirdVal">—</span>
+            </div>
+          </div>
+          <span hidden id="mobSummaryText"></span>
         </div>
 
         <!-- 1. 常用设备 (Pinned Launchpad — Above the fold) -->
@@ -858,6 +885,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.7.4" defer></script>
+  <script src="app.js?v=2.7.5" defer></script>
 </body>
 </html>
