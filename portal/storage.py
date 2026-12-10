@@ -184,11 +184,18 @@ def save_config_updates(config_path, current_config, updates):
             nc["cooldown_sec"] = max(10, min(3600, int(unc["cooldown_sec"])))
         new_cfg["notifications"] = nc
     if isinstance(updates.get("proxy_egress"), dict):
-        from .proxy_egress import sanitize_cidrs, validate_internal_service_url
+        from .proxy_egress import sanitize_cidrs, validate_internal_service_url, validate_public_ip
         pe = dict(new_cfg.get("proxy_egress") or {})
         upe = updates["proxy_egress"]
         if "enabled" in upe:
             pe["enabled"] = bool(upe["enabled"])
+        if "mode" in upe:
+            m = str(upe["mode"] or "client").strip().lower()
+            pe["mode"] = m if m in ("client", "openwrt_proxy") else "client"
+        if "expectedIp" in upe:
+            pe["expectedIp"] = validate_public_ip(upe["expectedIp"])
+        if "clientIntervalMin" in upe:
+            pe["clientIntervalMin"] = max(1, min(60, int(upe["clientIntervalMin"])))
         if "name" in upe:
             pe["name"] = sanitize_text(upe["name"], 40) or "OpenWrt 代理"
         if "clientCidrs" in upe:

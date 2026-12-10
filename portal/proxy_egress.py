@@ -77,6 +77,22 @@ def validate_internal_service_url(raw_url, allowed_schemes=("http", "https")):
     return u.rstrip("/")
 
 
+def validate_public_ip(raw_ip):
+    """Validate that raw_ip is a globally routable public IPv4/IPv6 address."""
+    s = (raw_ip or "").strip()
+    if not s:
+        return ""
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        raise ValueError("invalid_ip_address")
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        raise ValueError("ip_must_be_public")
+    if is_private_or_tailscale_ip(str(ip)):
+        raise ValueError("ip_must_be_public")
+    return str(ip)
+
+
 def sanitize_cidrs(cidrs):
     out = []
     if isinstance(cidrs, str):
@@ -294,6 +310,7 @@ class ProxyEgressMonitor:
         self._last_error_at = 0.0
 
         self._geo_cache = {}  # ip -> (monotonic_ts, geo_dict)
+        self._geo_rate_window = []  # monotonic timestamps for lightweight rate limiting
         self._state = self._empty_state()
         self._cfg = {}
         self.update_config(config)
@@ -340,8 +357,24 @@ class ProxyEgressMonitor:
 
     def update_config(self, config):
         raw = (config or {}).get("proxy_egress") or {}
+        mode = str(raw.get("mode") or "client").strip().lower()
+        if mode not in ("client", "openwrt_proxy"):
+            mode = "client"
+        expected_ip = ""
+        try:
+            expected_ip = validate_public_ip(raw.get("expectedIp") or "")
+        except ValueError:
+            expected_ip = ""
+        try:
+            interval_min = max(1, min(60, int(raw.get("clientIntervalMin", 5))))
+        except (TypeError, ValueError):
+            interval_min = 5
+
         cleaned = {
             "enabled": bool(raw.get("enabled", False)),
+            "mode": mode,
+            "expectedIp": expected_ip,
+            "clientIntervalMin": interval_min,
             "name": str(raw.get("name") or "OpenWrt 代理").strip()[:40],
             "clientCidrs": [],
             "controllerUrl": "",
@@ -376,6 +409,9 @@ class ProxyEgressMonitor:
             c = dict(self._cfg)
             return {
                 "enabled": c.get("enabled", False),
+                "mode": c.get("mode", "client"),
+                "expectedIp": c.get("expectedIp", ""),
+                "clientIntervalMin": int(c.get("clientIntervalMin", 5)),
                 "name": c.get("name", "OpenWrt 代理"),
                 "clientCidrs": list(c.get("clientCidrs") or []),
                 "controllerUrl": c.get("controllerUrl", ""),
@@ -383,6 +419,27 @@ class ProxyEgressMonitor:
                 "selectorGroup": c.get("selectorGroup", ""),
                 "proxyUrl": self._redact_proxy_url(c.get("proxyUrl", "")),
             }
+
+    def lookup_public_geo(self, raw_ip):
+        """Public-IP-only GeoIP lookup with 24h cache and lightweight rate limiting."""
+        ip = validate_public_ip(raw_ip)
+        if not ip:
+            raise ValueError("missing_ip")
+        now = time.monotonic()
+        with self._lock:
+            cached = self._geo_cache.get(ip)
+            if cached and (now - cached[0]) < GEO_TTL_SEC:
+                return {"ok": True, "ip": ip, "cached": True, "geo": dict(cached[1])}
+            # Rate limit uncached external GeoIP queries (max 15 / 60s)
+            self._geo_rate_window = [t for t in self._geo_rate_window if (now - t) < 60.0]
+            if len(self._geo_rate_window) >= 15:
+                raise RuntimeError("geoip_rate_limited")
+            self._geo_rate_window.append(now)
+
+        geo = self._lookup_geo(ip)
+        if not geo:
+            return {"ok": False, "ip": ip, "cached": False, "error": "geoip_lookup_failed", "geo": None}
+        return {"ok": True, "ip": ip, "cached": False, "geo": geo}
 
     @staticmethod
     def _redact_proxy_url(u):

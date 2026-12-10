@@ -2931,6 +2931,12 @@
     const peEn = document.getElementById("proxyEnabledCheck");
     if (peEn) {
       peEn.checked = Boolean(pe.enabled);
+      const expIn = document.getElementById("proxyExpectedIpInput");
+      if (expIn) expIn.value = pe.expectedIp || "";
+      const intIn = document.getElementById("proxyIntervalInput");
+      if (intIn) intIn.value = String(pe.clientIntervalMin || 5);
+      const modeSel = document.getElementById("proxyModeSelect");
+      if (modeSel) modeSel.value = pe.mode || "client";
       document.getElementById("proxyCidrsInput").value = (pe.clientCidrs || []).join(", ");
       document.getElementById("proxyGroupInput").value = pe.selectorGroup || "";
       document.getElementById("proxyCtrlUrlInput").value = pe.controllerUrl || "";
@@ -3844,8 +3850,15 @@
     if (saveProxyBtn) {
       const submitProxyCfg = async (clearSecret = false) => {
         try {
+          const modeEl = document.getElementById("proxyModeSelect");
+          const expEl = document.getElementById("proxyExpectedIpInput");
+          const intEl = document.getElementById("proxyIntervalInput");
+          const parsedInt = parseInt((intEl && intEl.value) || "5", 10);
           const payload = {
             enabled: document.getElementById("proxyEnabledCheck").checked,
+            mode: (modeEl && modeEl.value) || "client",
+            expectedIp: (expEl && expEl.value.trim()) || "",
+            clientIntervalMin: Number.isFinite(parsedInt) ? Math.max(1, Math.min(60, parsedInt)) : 5,
             clientCidrs: document.getElementById("proxyCidrsInput").value.trim(),
             selectorGroup: document.getElementById("proxyGroupInput").value.trim(),
             controllerUrl: document.getElementById("proxyCtrlUrlInput").value.trim(),
@@ -3864,11 +3877,9 @@
             if (data.config) publicConfig = data.config;
             if (data.proxyEgress) proxyEgressPayload = data.proxyEgress;
             loadSettingsView();
-            renderProxyEgress();
-            if (proxyEgressPayload && proxyEgressPayload.refreshing) {
-              setTimeout(() => fetchProxyEgress(false, false), 2200);
-            }
-            showToast(clearSecret ? "已清除控制器密钥" : "OpenWrt 代理出口配置已保存");
+            startProxyEgressScheduler();
+            fetchProxyEgress(true, false);
+            showToast(clearSecret ? "已清除控制器密钥" : "代理出口配置已保存");
           } else {
             showToast(`保存失败：${data.error || res.status}`);
           }
@@ -3879,6 +3890,8 @@
       saveProxyBtn.addEventListener("click", () => submitProxyCfg(false));
       const clrSecBtn = document.getElementById("clearProxySecretBtn");
       if (clrSecBtn) clrSecBtn.addEventListener("click", () => submitProxyCfg(true));
+      const testProxyBtn = document.getElementById("testProxyEgressBtn");
+      if (testProxyBtn) testProxyBtn.addEventListener("click", () => fetchProxyEgress(true, true));
     }
 
     const proxyRefBtn = document.getElementById("proxyRefreshBtn");
@@ -5115,12 +5128,207 @@
     }
   }
 
-  /* ==================== OpenWrt Proxy Egress Telemetry ==================== */
+  /* ==================== Proxy Egress Telemetry (Client Direct + Advanced OpenWrt) ==================== */
+  const CLIENT_EGRESS_CACHE_KEY = "homelab_client_egress_v1";
   let proxyEgressPayload = null;
   let proxyFollowupTimer = null;
+  let proxyClientTimer = null;
+  let proxyNetDebounceTimer = null;
   let proxyUserToggled = false;
+  let clientEgressBusy = false;
+
+  function loadClientEgressCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CLIENT_EGRESS_CACHE_KEY) || "null");
+      if (raw && typeof raw === "object" && raw.ip) return raw;
+    } catch {}
+    return null;
+  }
+
+  function saveClientEgressCache(rec) {
+    try {
+      localStorage.setItem(CLIENT_EGRESS_CACHE_KEY, JSON.stringify(rec));
+    } catch {}
+  }
+
+  function getProxyEgressConfig() {
+    return (publicConfig && publicConfig.proxyEgress) || { enabled: false, mode: "client", expectedIp: "", clientIntervalMin: 5 };
+  }
+
+  function buildClientProxyPayload(rec, opts = {}) {
+    const cfg = getProxyEgressConfig();
+    const expected = (cfg.expectedIp || "").trim();
+    const ip = (rec && rec.ip) || "";
+    const geo = (rec && rec.geo) || {};
+    const stale = Boolean(opts.stale);
+    let status = "unknown";
+    let statusLabel = "待检测";
+    let ipMatched = false;
+
+    if (opts.refreshing && !ip) {
+      status = "unknown";
+      statusLabel = "检测中...";
+    } else if (stale && ip) {
+      status = "stale";
+      statusLabel = "数据过期（上次结果）";
+      ipMatched = Boolean(expected && ip === expected);
+    } else if (!ip) {
+      status = "stopped";
+      statusLabel = "公网出口检测失败";
+    } else if (expected) {
+      if (ip === expected) {
+        status = "active";
+        statusLabel = "固定节点 IP 匹配";
+        ipMatched = true;
+      } else {
+        status = "mismatch";
+        statusLabel = "出口 IP 不匹配";
+      }
+    } else {
+      status = "client_ok";
+      statusLabel = "客户端公网出口";
+    }
+
+    return {
+      ok: true,
+      enabled: Boolean(cfg.enabled),
+      mode: "client",
+      status,
+      statusLabel,
+      stale,
+      ipMatched,
+      expectedIp: expected,
+      refreshing: Boolean(opts.refreshing),
+      lastError: opts.error || "",
+      updatedAt: (rec && rec.checkedAt) || "",
+      clientAccess: { onOpenWrt: false, reason: "client_direct" },
+      controller: {},
+      egress: {
+        ipv4: ip,
+        ipv6: "",
+        probeMs: rec && typeof rec.probeMs === "number" ? rec.probeMs : null,
+        probeTarget: (rec && rec.probeTarget) || "api.ipify.org",
+        probePath: "客户端浏览器直连检测",
+        dataSource: "浏览器直连 api.ipify.org"
+      },
+      geo: {
+        country: geo.country || "",
+        countryCode: geo.countryCode || "",
+        flag: geo.flag || "",
+        city: geo.city || "",
+        isp: geo.isp || "",
+        org: geo.org || "",
+        asn: geo.asn || "",
+        ipType: geo.ipType || "",
+        provider: geo.provider || "",
+        note: geo.note || "归属地仅供参考，非物理机房验证"
+      }
+    };
+  }
+
+  async function runClientEgressCheck(forceGeo = false, manual = false) {
+    const cfg = getProxyEgressConfig();
+    if (!cfg.enabled) {
+      proxyEgressPayload = { ok: true, enabled: false };
+      renderProxyEgress();
+      return;
+    }
+    if (clientEgressBusy) return;
+    clientEgressBusy = true;
+
+    const cached = loadClientEgressCache();
+    proxyEgressPayload = buildClientProxyPayload(cached, { refreshing: true });
+    renderProxyEgress();
+
+    let detectedIp = "";
+    let probeMs = null;
+    let usedTarget = "api.ipify.org";
+    let errMsg = "";
+    const endpoints = [
+      ["https://api.ipify.org?format=json", "api.ipify.org"],
+      ["https://api4.ipify.org?format=json", "api4.ipify.org"]
+    ];
+
+    try {
+      for (const [url, label] of endpoints) {
+        const t0 = performance.now();
+        try {
+          const res = await fetchWithTimeout(url, { cache: "no-store", mode: "cors" }, 5000, "clientEgressIp");
+          if (!res.ok) { errMsg = `HTTP ${res.status}`; continue; }
+          const data = await res.json().catch(() => null);
+          const ip = data && typeof data.ip === "string" ? data.ip.trim() : "";
+          if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+            detectedIp = ip;
+            probeMs = Math.round(performance.now() - t0);
+            usedTarget = label;
+            errMsg = "";
+            break;
+          }
+        } catch (e) {
+          errMsg = (e && e.name === "AbortError") ? "查询超时 (5s)" : "网络请求失败";
+        }
+      }
+
+      if (!detectedIp) {
+        proxyEgressPayload = buildClientProxyPayload(cached, {
+          stale: Boolean(cached && cached.ip),
+          error: errMsg || "出口 IP 查询失败"
+        });
+        renderProxyEgress();
+        if (manual) showToast(`代理出口检测失败：${errMsg || "网络不可达"}`);
+        return;
+      }
+
+      // Reuse 24h cached GeoIP when IP is unchanged
+      let geo = null;
+      let geoErr = "";
+      const geoAgeOk = Boolean(cached && cached.ip === detectedIp && cached.geo && cached.geoFetchedAt && (Date.now() - cached.geoFetchedAt) < 86400000);
+      if (!forceGeo && geoAgeOk) {
+        geo = cached.geo;
+      } else {
+        try {
+          const gRes = await fetchWithTimeout(`/api/geoip?ip=${encodeURIComponent(detectedIp)}`, { cache: "no-store" }, 6000, "clientEgressGeo");
+          const gData = await gRes.json().catch(() => null);
+          if (gRes.ok && gData && gData.ok && gData.geo) {
+            geo = gData.geo;
+          } else {
+            geoErr = (gData && gData.error) || `GeoIP HTTP ${gRes.status}`;
+            if (cached && cached.ip === detectedIp && cached.geo) geo = cached.geo;
+          }
+        } catch {
+          geoErr = "归属地查询失败";
+          if (cached && cached.ip === detectedIp && cached.geo) geo = cached.geo;
+        }
+      }
+
+      const rec = {
+        ip: detectedIp,
+        probeMs,
+        probeTarget: usedTarget,
+        checkedAt: new Date().toISOString(),
+        geo: geo || {},
+        geoFetchedAt: geo ? (geoAgeOk && !forceGeo ? cached.geoFetchedAt : Date.now()) : 0
+      };
+      saveClientEgressCache(rec);
+      proxyEgressPayload = buildClientProxyPayload(rec, { stale: false, error: geoErr });
+      renderProxyEgress();
+      if (manual) showToast(`出口 IP：${detectedIp}`);
+    } finally {
+      clientEgressBusy = false;
+    }
+  }
 
   async function fetchProxyEgress(force = false, manual = false) {
+    const cfg = getProxyEgressConfig();
+    if (!cfg.enabled) {
+      proxyEgressPayload = { ok: true, enabled: false };
+      renderProxyEgress();
+      return;
+    }
+    if ((cfg.mode || "client") === "client") {
+      await runClientEgressCheck(force, manual);
+      return;
+    }
     try {
       const res = await fetchWithTimeout(
         force ? "/api/proxy-egress?force=1" : "/api/proxy-egress",
@@ -5145,6 +5353,26 @@
     }
   }
 
+  function startProxyEgressScheduler() {
+    clearInterval(proxyClientTimer);
+    proxyClientTimer = null;
+    const cfg = getProxyEgressConfig();
+    if (!cfg.enabled || (cfg.mode || "client") !== "client") return;
+    const ms = Math.max(1, Math.min(60, Number(cfg.clientIntervalMin) || 5)) * 60000;
+    proxyClientTimer = setInterval(() => {
+      if (!document.hidden && navigator.onLine) runClientEgressCheck(false, false);
+    }, ms);
+  }
+
+  function scheduleClientEgressOnNetChange() {
+    const cfg = getProxyEgressConfig();
+    if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden) return;
+    clearTimeout(proxyNetDebounceTimer);
+    proxyNetDebounceTimer = setTimeout(() => {
+      if (!document.hidden && navigator.onLine) runClientEgressCheck(false, false);
+    }, 1500);
+  }
+
   function renderProxyEgress() {
     const sec = document.getElementById("inetProxySec");
     const det = document.getElementById("inetProxyDetails");
@@ -5162,15 +5390,18 @@
     }
 
     sec.hidden = false;
+    const isClientMode = (pe.mode || "client") === "client";
     const onOpenWrt = Boolean(pe.clientAccess && pe.clientAccess.onOpenWrt);
     if (det && !proxyUserToggled) {
-      det.open = onOpenWrt;
+      det.open = isClientMode ? true : onOpenWrt;
     }
 
     const toneMap = {
-      active: ["ok", "代理有效"],
+      active: ["ok", isClientMode ? "固定节点匹配" : "代理有效"],
+      client_ok: ["ts", "公网出口"],
+      mismatch: ["relay", "IP 不匹配"],
       direct: ["ts", "直连出口"],
-      stopped: ["err", "未运行"],
+      stopped: ["err", isClientMode ? "检测失败" : "未运行"],
       stale: ["relay", "数据过期"],
       unknown: ["unk", "未知"],
       unconfigured: ["unk", "未配置"]
@@ -5187,10 +5418,11 @@
     const ipV4 = eg.ipv4 || "";
     const ipV6 = eg.ipv6 || "";
 
-    // Mobile compact embedded strip inside top network card: ONLY auto-show when confirmed on OpenWrt
+    // Mobile compact embedded strip: show when fixed node IP matches (client mode) or confirmed on OpenWrt (advanced mode)
+    const showMobStrip = isClientMode ? Boolean(pe.ipMatched) : onOpenWrt;
     if (mobStrip) {
-      mobStrip.hidden = !onOpenWrt;
-      if (onOpenWrt) {
+      mobStrip.hidden = !showMobStrip;
+      if (showMobStrip) {
         document.getElementById("mobProxyDot").className = `dot dot-${tone}`;
         document.getElementById("mobProxyLoc").textContent = `${geo.flag ? geo.flag + " " : ""}${locText}`;
         document.getElementById("mobProxyIp").textContent = ipV4 ? maskIpText(ipV4) : (ctrl.node || "—");
@@ -5224,7 +5456,7 @@
       ipLine.className = "proxy-ip-line";
       const lbl = document.createElement("span");
       lbl.className = "inet-sec-meta";
-      lbl.textContent = "代理出口 IPv4";
+      lbl.textContent = isClientMode ? "当前出口 IPv4" : "代理出口 IPv4";
       ipLine.append(lbl, makeCopyIpNode(ipV4));
       body.appendChild(ipLine);
     }
@@ -5232,6 +5464,10 @@
     const kv = document.createElement("div");
     kv.className = "kv-table";
     if (ipV6) kv.appendChild(makeKvRow("代理 IPv6", makeCopyIpNode(ipV6)));
+    if (isClientMode && pe.expectedIp) {
+      const mTxt = pe.ipMatched ? "固定节点 IP 匹配" : `与预设 ${maskIpText(pe.expectedIp)} 不一致`;
+      kv.appendChild(makeKvRow("节点核对", mTxt));
+    }
     if (ctrl.group || ctrl.node) {
       const chainTitle = Array.isArray(ctrl.chain) && ctrl.chain.length > 1 ? ctrl.chain.join(" → ") : "";
       const nodeVal = document.createElement("span");
@@ -5245,12 +5481,11 @@
     if (ispText) kv.appendChild(makeKvRow("服务商 / ASN", ispText));
     if (geo.ipType) kv.appendChild(makeKvRow("IP 类型", geo.ipType));
     if (typeof eg.probeMs === "number") {
-      kv.appendChild(makeKvRow("代理耗时", `${eg.probeMs} ms`));
+      kv.appendChild(makeKvRow("探测耗时", `${eg.probeMs} ms`));
     } else if (typeof ctrl.controllerDelayMs === "number") {
       kv.appendChild(makeKvRow("节点记录延迟", `${ctrl.controllerDelayMs} ms`));
     }
-    if (eg.probePath) kv.appendChild(makeKvRow("检测路径", eg.probePath));
-    if (eg.probeTarget) kv.appendChild(makeKvRow("探测目标", eg.probeTarget.replace(/^https?:\/\//, "")));
+    if (eg.probePath) kv.appendChild(makeKvRow("检测方式", eg.probePath));
     if (pe.updatedAt || pe.egressUpdatedAt || pe.nodeUpdatedAt) {
       const tsIso = pe.egressUpdatedAt || pe.updatedAt || pe.nodeUpdatedAt;
       const d = new Date(tsIso);
@@ -5268,12 +5503,28 @@
     }
   }
 
+  // Re-detect client egress on foreground return, network online, or NetworkInformation change
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) scheduleClientEgressOnNetChange();
+  });
+  window.addEventListener("online", scheduleClientEgressOnNetChange);
+  if (navigator.connection && typeof navigator.connection.addEventListener === "function") {
+    navigator.connection.addEventListener("change", scheduleClientEgressOnNetChange);
+  }
+  window.addEventListener("pagehide", () => {
+    clearInterval(proxyClientTimer);
+    clearTimeout(proxyFollowupTimer);
+    clearTimeout(proxyNetDebounceTimer);
+  });
+
   function startPolling(ms = 30000) {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
       if (!document.hidden && navigator.onLine) {
         refreshStatus(false, false);
-        fetchProxyEgress(false, false);
+        if ((getProxyEgressConfig().mode || "client") === "openwrt_proxy") {
+          fetchProxyEgress(false, false);
+        }
       }
     }, ms);
   }
@@ -5307,6 +5558,7 @@
   loadDevicesFromServer().then(() => {
     refreshStatus(false, false);
     fetchProxyEgress(false, false);
+    startProxyEgressScheduler();
     startPolling(30000);
     setTimeout(() => checkForUpdates(false, true), 3500);
   });

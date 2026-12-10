@@ -311,6 +311,20 @@ def make_handler(app: PortalApp):
                 self.send_json(200, app.proxy_egress.get_snapshot(client_ip=cip, force=force, local_wan_ipv4=wan_v4))
                 return
 
+            if path == "/api/geoip":
+                qs = parse_qs(parsed.query)
+                raw_ip = (qs.get("ip", [""])[0] or "").strip()
+                try:
+                    res = app.proxy_egress.lookup_public_geo(raw_ip)
+                    self.send_json(200 if res.get("ok") else 502, res)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(429, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(500, {"ok": False, "error": type(exc).__name__})
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")

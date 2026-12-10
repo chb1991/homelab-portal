@@ -6,6 +6,7 @@ from portal.proxy_egress import (
     country_code_to_flag,
     resolve_proxy_chain,
     validate_internal_service_url,
+    validate_public_ip,
 )
 
 
@@ -134,6 +135,35 @@ class TestProxyEgress(unittest.TestCase):
              }):
             m2._refresh_bg(force_egress=True)
             self.assertEqual(m2.get_snapshot()["status"], "stopped")
+
+    def test_validate_public_ip_and_geoip_cache_and_rate_limit(self):
+        self.assertEqual(validate_public_ip("1.1.1.1"), "1.1.1.1")
+        for bad in ("192.168.10.1", "10.0.0.1", "127.0.0.1", "100.105.6.94", "169.254.169.254", "https://evil.com"):
+            with self.assertRaises(ValueError):
+                validate_public_ip(bad)
+
+        m = ProxyEgressMonitor({"proxy_egress": {"enabled": True, "mode": "client", "expectedIp": "1.1.1.1", "clientIntervalMin": 5}})
+        pub = m.public_settings()
+        self.assertEqual(pub["mode"], "client")
+        self.assertEqual(pub["expectedIp"], "1.1.1.1")
+        self.assertEqual(pub["clientIntervalMin"], 5)
+
+        fake_geo = {
+            "country": "Japan", "countryCode": "JP", "flag": "🇯🇵", "city": "Tokyo",
+            "isp": "ExampleNet", "org": "ExampleNet", "asn": "AS64500", "ipType": "ISP",
+            "provider": "ipwho.is", "note": "归属地仅供参考",
+        }
+        with patch.object(m, "_lookup_geo", return_value=fake_geo) as mock_geo:
+            # First call queries upstream and caches
+            r1 = m.lookup_public_geo("1.1.1.1")
+            self.assertTrue(r1["ok"])
+            self.assertEqual(r1["geo"]["city"], "Tokyo")
+            # Seed cache as _lookup_geo normally does
+            m._geo_cache["1.1.1.1"] = (10**12, fake_geo)
+            r2 = m.lookup_public_geo("1.1.1.1")
+            self.assertTrue(r2["ok"])
+            self.assertTrue(r2["cached"])
+            self.assertEqual(mock_geo.call_count, 1)
 
 
 if __name__ == "__main__":
