@@ -440,10 +440,18 @@
   }
 
   function resolveLaunchUrl(dev) {
+    const resolved = resolveDeviceUrl(dev);
     const svcs = Array.isArray(dev.services) ? dev.services : [];
     const defSvc = svcs.find((s) => s.isDefault && isSafeHttpUrl(s.url));
-    if (defSvc) return { url: defSvc.url, key: "service", serviceName: defSvc.name, autoFallback: false };
-    return resolveDeviceUrl(dev);
+    if (defSvc) {
+      const lanBase = ((dev.urls && dev.urls.lan) || dev.lan_url || dev.url || "").replace(/\/+$/, "");
+      const svcClean = defSvc.url.replace(/\/+$/, "");
+      if (resolved.key !== "lan" && lanBase && svcClean === lanBase) {
+        return { ...resolved, serviceName: defSvc.name };
+      }
+      return { url: defSvc.url, key: "service", serviceName: defSvc.name, autoFallback: false, reason: "默认服务入口" };
+    }
+    return resolved;
   }
 
   /* ==================== Hardware Thumbnail Matching ==================== */
@@ -698,19 +706,127 @@
     requestAnimationFrame(() => window.scrollTo(0, savedY));
   }
 
-  /* ==================== Strict Dual-Layer Telemetry Helpers ==================== */
-  function resolveDeviceUrl(dev) {
-    const urls = dev.urls || {};
-    const pref = (dev.preferredUrl && dev.preferredUrl !== "auto") ? dev.preferredUrl : addrPref;
-    if (pref !== "auto" && urls[pref] && isSafeHttpUrl(urls[pref])) {
-      return { url: urls[pref], key: pref, autoFallback: false };
+  /* ==================== Entry Detection & Strict Dual-Layer Telemetry Helpers ==================== */
+  function isTailscaleHostStr(host) {
+    const h = String(host || "").trim().toLowerCase();
+    if (!h) return false;
+    if (h.endsWith(".ts.net")) return true;
+    const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) {
+      const a = parseInt(m[1], 10);
+      const b = parseInt(m[2], 10);
+      return a === 100 && b >= 64 && b <= 127;
     }
-    const primaryUrl = (urls.lan && isSafeHttpUrl(urls.lan)) ? urls.lan : (isSafeHttpUrl(dev.url) ? dev.url : "#");
+    return h.startsWith("fd7a:115c:a1e0:");
+  }
+
+  function isPrivateLanHostStr(host) {
+    const h = String(host || "").trim().toLowerCase();
+    if (!h) return false;
+    if (h === "localhost" || h === "::1") return true;
+    const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return false;
+    const a = parseInt(m[1], 10);
+    const b = parseInt(m[2], 10);
+    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+  }
+
+  function detectPortalEntry() {
+    const host = window.location.hostname || "";
+    const srvEntry = (statusPayload && statusPayload.entry) || null;
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const hostIsTs = isTailscaleHostStr(host) || Boolean(srvEntry && srvEntry.hostIsTailscale);
+    const clientIsTs = Boolean(ts.isTailscaleClient || (srvEntry && srvEntry.clientIsTailscale));
+
+    if (hostIsTs || clientIsTs) {
+      return {
+        accessType: "remote",
+        transport: "tailscale",
+        badge: "Remote · Tailscale",
+        portalOrigin: window.location.origin,
+        hostIsTs,
+        clientIsTs
+      };
+    }
+    if (isPrivateLanHostStr(host) || (srvEntry && srvEntry.accessType === "local")) {
+      return {
+        accessType: "local",
+        transport: "lan",
+        badge: "Local · LAN",
+        portalOrigin: window.location.origin,
+        hostIsTs: false,
+        clientIsTs: false
+      };
+    }
+    return {
+      accessType: "unknown",
+      transport: "unknown",
+      badge: "Unknown",
+      portalOrigin: window.location.origin,
+      hostIsTs: false,
+      clientIsTs: false
+    };
+  }
+
+  function getAddrModeSummary() {
+    const entry = detectPortalEntry();
+    if (addrPref === "lan") return "手动：本地 LAN";
+    if (addrPref === "tailscale") return "手动：Tailscale（无则子网路由）";
+    if (addrPref === "magicdns") return "手动：MagicDNS";
+    return entry.accessType === "remote"
+      ? "自动（远程入口 → 优先 Tailscale）"
+      : (entry.accessType === "local" ? "自动（本地入口 → 优先 LAN）" : "自动（未识别入口 → 默认 LAN）");
+  }
+
+  function setGlobalAddrPref(mode) {
+    addrPref = ["auto", "lan", "tailscale", "magicdns"].includes(mode) ? mode : "auto";
+    localStorage.setItem(ADDR_PREF_KEY, addrPref);
+    const sel = document.getElementById("addrPrefSelect");
+    if (sel) sel.value = addrPref;
+    refreshActiveViews();
+    showToast(`访问地址模式：${getAddrModeSummary()}`);
+  }
+
+  function resolveDeviceUrl(dev) {
+    const rawUrls = dev.urls || {};
+    const lanUrl = (rawUrls.lan && isSafeHttpUrl(rawUrls.lan))
+      ? rawUrls.lan
+      : ((dev.lan_url && isSafeHttpUrl(dev.lan_url)) ? dev.lan_url : (isSafeHttpUrl(dev.url) ? dev.url : "#"));
+    const tsUrl = (rawUrls.tailscale && isSafeHttpUrl(rawUrls.tailscale))
+      ? rawUrls.tailscale
+      : ((dev.tailscale_url && isSafeHttpUrl(dev.tailscale_url)) ? dev.tailscale_url : "");
+    const urls = { ...rawUrls, lan: lanUrl, tailscale: tsUrl };
+
+    const devPref = (dev.preferredUrl && dev.preferredUrl !== "auto")
+      ? dev.preferredUrl
+      : ((dev.access_mode && dev.access_mode !== "auto") ? dev.access_mode : "");
+    const pref = devPref || addrPref || "auto";
+
+    // Explicit user or per-device mode
+    if (pref !== "auto") {
+      if (urls[pref] && isSafeHttpUrl(urls[pref])) {
+        return { url: urls[pref], key: pref, autoFallback: false, reason: pref === "tailscale" ? "手动选用 Tailscale" : `手动选用 ${URL_KEY_LABELS[pref] || pref}` };
+      }
+      // Device has no dedicated Tailscale URL -> seamlessly use approved subnet route LAN URL
+      if (pref === "tailscale" && lanUrl !== "#") {
+        return { url: lanUrl, key: "lan", autoFallback: false, subnetRoute: true, reason: "无独立 TS 地址，走子网路由" };
+      }
+    }
+
+    // Auto mode: adapt cleanly to Portal access entry (Remote Tailscale vs Local LAN)
+    const entry = detectPortalEntry();
+    if (entry.accessType === "remote") {
+      if (tsUrl) {
+        return { url: tsUrl, key: "tailscale", autoFallback: false, reason: "远程入口自动选用 Tailscale" };
+      }
+      return { url: lanUrl, key: "lan", autoFallback: false, subnetRoute: true, reason: "远程入口 · 走子网路由" };
+    }
+
     const autoFb = clientAutoFallback[dev.id];
     if (autoFb && urls[autoFb.key] === autoFb.url && isSafeHttpUrl(autoFb.url)) {
-      return { url: autoFb.url, key: autoFb.key, autoFallback: true };
+      return { url: autoFb.url, key: autoFb.key, autoFallback: true, reason: "已自动回退至可达备用地址" };
     }
-    return { url: primaryUrl, key: "lan", autoFallback: false };
+    return { url: lanUrl, key: "lan", autoFallback: false, reason: entry.accessType === "local" ? "本地入口直连 LAN" : "默认 LAN 地址" };
   }
 
   function formatLink(link) {
@@ -1258,7 +1374,8 @@
       tr.draggable = sortMode;
 
       const resolved = resolveDeviceUrl(dev);
-      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
+      const launch = resolveLaunchUrl(dev);
+      const displayAddr = (resolved.key === "tailscale" || !dev.desc) ? launch.url.replace(/^https?:\/\//, "") : dev.desc;
       const svc = getServiceStatus(dev);
       const srvLink = getServerLinkStatus(dev);
       const cliReach = getClientReachStatus(dev);
@@ -1275,7 +1392,6 @@
       const thumb = buildThumbNode(dev, "dev-thumb-box", 24);
       const nameWrap = document.createElement("div");
       nameWrap.style.minWidth = "0";
-      const launch = resolveLaunchUrl(dev);
       const link = document.createElement("a");
       link.className = "dev-name-link";
       link.href = launch.url;
@@ -1492,7 +1608,9 @@
 
   function openMobileDeviceSheet(dev) {
     const launch = resolveLaunchUrl(dev);
-    const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+    const displayAddr = (launch.resolved && launch.resolved.key === "tailscale")
+      ? launch.url.replace(/^https?:\/\//, "")
+      : (dev.desc || launch.url.replace(/^https?:\/\//, ""));
     const readOnly = Boolean(publicConfig && publicConfig.readOnly);
     const services = Array.isArray(dev.services) ? dev.services : [];
     const items = [
@@ -1584,6 +1702,14 @@
         action: () => applyThemeMode(isDark ? "light" : "dark")
       },
       {
+        label: "切换访问地址模式",
+        meta: addrPref === "auto" ? "自动" : (addrPref === "lan" ? "本地 LAN" : "Tailscale"),
+        action: () => {
+          const next = addrPref === "auto" ? "tailscale" : (addrPref === "tailscale" ? "lan" : "auto");
+          setGlobalAddrPref(next);
+        }
+      },
+      {
         label: "查看完整互联网与 Tailscale 状态",
         action: () => setInetMobileOpen(true)
       },
@@ -1638,7 +1764,9 @@
     box.className = "mob-dev-list";
     for (const dev of list) {
       const launch = resolveLaunchUrl(dev);
-      const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+      const displayAddr = (launch.resolved && launch.resolved.key === "tailscale")
+        ? launch.url.replace(/^https?:\/\//, "")
+        : (dev.desc || launch.url.replace(/^https?:\/\//, ""));
       const svc = getServiceStatus(dev);
       const cli = getClientReachStatus(dev);
 
@@ -1729,7 +1857,9 @@
 
   function buildLaunchCard(dev) {
     const launch = resolveLaunchUrl(dev);
-    const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+    const displayAddr = (launch.resolved && launch.resolved.key === "tailscale")
+      ? launch.url.replace(/^https?:\/\//, "")
+      : (dev.desc || launch.url.replace(/^https?:\/\//, ""));
     const svc = getServiceStatus(dev);
     const services = Array.isArray(dev.services) ? dev.services : [];
 
@@ -2015,7 +2145,8 @@
   /* ==================== Right Device Detail Drawer ==================== */
   function openDeviceDrawer(dev, animateOpen = true) {
     selectedDeviceId = dev.id;
-    const resolved = resolveDeviceUrl(dev);
+    const launch = resolveLaunchUrl(dev);
+    const resolved = launch.resolved || resolveDeviceUrl(dev);
     const p = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
     const svc = getServiceStatus(dev);
     const srvLink = getServerLinkStatus(dev);
@@ -2041,7 +2172,7 @@
     const openLink = document.createElement("a");
     openLink.className = "btn btn-primary";
     openLink.style.marginTop = "8px";
-    openLink.href = resolved.url;
+    openLink.href = launch.url;
     openLink.target = "_blank";
     openLink.rel = "noopener noreferrer";
     openLink.textContent = "打开管理后台";
@@ -2058,6 +2189,7 @@
     kv1.className = "kv-table";
     kv1.append(
       makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
+      makeKvRow("当前选定入口", `${URL_KEY_LABELS[resolved.key] || "主地址"}（${resolved.reason}）`),
       makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
       makeKvRow("当前客户端可达", makeStatusInline(cliReach.tone, cliReach.label)),
       makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
@@ -2112,7 +2244,7 @@
       left.style.minWidth = "0";
       const lbl = document.createElement("div");
       lbl.style.fontWeight = "600";
-      lbl.textContent = URL_KEY_LABELS[k];
+      lbl.textContent = k === resolved.key ? `${URL_KEY_LABELS[k]}（当前选用）` : URL_KEY_LABELS[k];
       const uTxt = document.createElement("div");
       uTxt.className = "setting-desc mono";
       uTxt.style.overflow = "hidden"; uTxt.style.textOverflow = "ellipsis";
@@ -2245,13 +2377,17 @@
     kpiTsEl.appendChild(tsWrap);
     document.getElementById("kpiProbedTime").textContent = isStale ? `缓存于 ${lastProbedClock}` : `最近检测 ${lastProbedClock}`;
 
-    // Context & Subnets
+    // Context & Subnets (honest Local/Remote/Unknown + Portal origin + Auto address mode)
+    const entry = detectPortalEntry();
     const ctxKv = document.getElementById("ovContextKv");
     ctxKv.textContent = "";
     ctxKv.append(
+      makeKvRow("访问入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+      makeKvRow("当前 Portal 地址", entry.portalOrigin),
+      makeKvRow("地址选择策略", getAddrModeSummary()),
       makeKvRow("当前访问来源 IP", ts.clientIp || "未知"),
       makeKvRow("识别位置", ts.location || "未知"),
-      makeKvRow("Tailscale 状态", ts.available ? (ts.backendState || "Running") : "未接入")
+      makeKvRow("Tailscale 组网", isStale ? "未连接（缓存过期）" : (ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入"))
     );
     const cfgSites = (publicConfig && publicConfig.sites) || [];
     for (const s of cfgSites) {
@@ -3031,9 +3167,13 @@
       sumStrip.append(metrics, makeStatusInline(vTone, vText));
     }
 
+    const entry = detectPortalEntry();
     const cKv = document.getElementById("diagClientKv");
     cKv.textContent = "";
     cKv.append(
+      makeKvRow("访问入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+      makeKvRow("当前 Portal 地址", entry.portalOrigin),
+      makeKvRow("地址选择策略", getAddrModeSummary()),
       makeKvRow("客户端来源 IP", ts.clientIp || "未知"),
       makeKvRow("识别网络位置", ts.location || "未知"),
       makeKvRow("Portal 所在站点", ts.localSite || "未配置"),

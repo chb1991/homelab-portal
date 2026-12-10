@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.16.2")
+                self.assertTrue(app.public_config()["version"] == "2.17.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -74,6 +74,57 @@ class TestV211Stability(unittest.TestCase):
         self.assertGreaterEqual(len(routes), 8)
         for route_path, block in routes:
             self.assertIn("self._guard_write()", block, f"POST {route_path} missing _guard_write()")
+
+    def test_v217_remote_tailscale_entry_and_schema(self):
+        import json
+        import re
+        from portal.security import classify_portal_entry, sanitize_device, is_valid_host_header
+
+        # 1. Entry classification: LAN vs Tailscale IP vs MagicDNS vs Unknown
+        lan = classify_portal_entry("192.168.1.50:5005", "192.168.1.22")
+        self.assertEqual(lan["accessType"], "local")
+        self.assertEqual(lan["transport"], "lan")
+        self.assertFalse(lan["hostIsTailscale"])
+
+        ts_ip = classify_portal_entry("100.64.1.10:5005", "100.64.10.2")
+        self.assertEqual(ts_ip["accessType"], "remote")
+        self.assertEqual(ts_ip["transport"], "tailscale")
+        self.assertTrue(ts_ip["hostIsTailscale"])
+        self.assertTrue(ts_ip["clientIsTailscale"])
+
+        ts_dns = classify_portal_entry("portal.tailnet-abc.ts.net:5005", "100.64.10.2")
+        self.assertEqual(ts_dns["accessType"], "remote")
+        self.assertEqual(ts_dns["transport"], "tailscale")
+
+        # Valid Host headers for both LAN & Tailscale & MagicDNS
+        self.assertTrue(is_valid_host_header("192.168.1.50:5005"))
+        self.assertTrue(is_valid_host_header("100.64.1.10:5005"))
+        self.assertTrue(is_valid_host_header("portal.tailnet-abc.ts.net"))
+
+        # 2. Unified device URL fields (lan_url / tailscale_url / preferred_url / access_mode)
+        dev = sanitize_device({
+            "id": "nas1",
+            "name": "Test NAS",
+            "lan_url": "http://192.168.2.10:5000",
+            "tailscale_url": "http://100.64.2.20:5000",
+            "access_mode": "auto",
+            "site": "SiteB",
+        })
+        self.assertEqual(dev["url"], "http://192.168.2.10:5000")
+        self.assertEqual(dev["lan_url"], "http://192.168.2.10:5000")
+        self.assertEqual(dev["tailscale_url"], "http://100.64.2.20:5000")
+        self.assertEqual(dev["urls"]["lan"], "http://192.168.2.10:5000")
+        self.assertEqual(dev["urls"]["tailscale"], "http://100.64.2.20:5000")
+        self.assertEqual(dev["access_mode"], "auto")
+
+        # 3. Relative PWA manifest & zero hardcoded LAN/Tailscale Portal API URLs in app.js
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        manifest = json.loads((repo / "html" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["start_url"], "./")
+        self.assertEqual(manifest["scope"], "./")
+
+        js_text = (repo / "html" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'fetch\(["\']https?://(?:192\.168\.|100\.)', js_text), [])
 
 
 if __name__ == "__main__":

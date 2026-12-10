@@ -96,6 +96,53 @@ def is_private_or_tailscale_ip(ip_str):
     return ip_in_networks(ip_str, DEFAULT_PRIVATE_NETS)
 
 
+def classify_portal_entry(host_header, client_ip):
+    """Honestly classify Portal entry strictly from Host header and resolved client IP."""
+    raw_host = (host_header or "").strip()
+    hostname = raw_host
+    if hostname.startswith("["):
+        end = hostname.find("]")
+        hostname = hostname[1:end] if end > 0 else hostname
+    elif ":" in hostname:
+        hostname = hostname.rsplit(":", 1)[0]
+    hostname_l = hostname.lower()
+
+    host_is_ts = is_tailscale_ip(hostname) or hostname_l.endswith(".ts.net")
+    client_is_ts = is_tailscale_ip(client_ip)
+
+    host_is_lan = False
+    if hostname_l == "localhost":
+        host_is_lan = True
+    else:
+        norm_h = normalize_ip(hostname)
+        if norm_h and is_private_or_tailscale_ip(norm_h) and not is_tailscale_ip(norm_h):
+            host_is_lan = True
+
+    if host_is_ts or client_is_ts:
+        return {
+            "accessType": "remote",
+            "transport": "tailscale",
+            "portalHost": raw_host,
+            "hostIsTailscale": host_is_ts,
+            "clientIsTailscale": client_is_ts,
+        }
+    if host_is_lan:
+        return {
+            "accessType": "local",
+            "transport": "lan",
+            "portalHost": raw_host,
+            "hostIsTailscale": False,
+            "clientIsTailscale": False,
+        }
+    return {
+        "accessType": "unknown",
+        "transport": "unknown",
+        "portalHost": raw_host,
+        "hostIsTailscale": False,
+        "clientIsTailscale": False,
+    }
+
+
 def is_valid_host_header(host_header):
     if not host_header or not isinstance(host_header, str):
         return False
@@ -232,7 +279,7 @@ def sanitize_device(raw, index=0):
     if not name:
         raise ValueError(f"device[{index}].name is required")
 
-    url = str(raw.get("url") or "").strip()
+    url = str(raw.get("url") or raw.get("lan_url") or "").strip()
     if not is_valid_http_url(url):
         raise ValueError(f"device[{index}].url must be a valid http/https URL without credentials")
 
@@ -254,14 +301,17 @@ def sanitize_device(raw, index=0):
     if color not in ALLOWED_COLORS:
         color = "c-blue"
 
-    preferred_url = sanitize_text(raw.get("preferredUrl") or "auto", 24)
+    preferred_url = sanitize_text(
+        raw.get("preferredUrl") or raw.get("preferred_url") or raw.get("access_mode") or "auto", 24
+    )
     if preferred_url not in ("auto",) + ALLOWED_URL_KEYS:
         preferred_url = "auto"
 
     raw_urls = raw.get("urls") if isinstance(raw.get("urls"), dict) else {}
     urls = {}
     for key in ALLOWED_URL_KEYS:
-        val = str(raw_urls.get(key) or "").strip()
+        alias = raw.get(f"{key}_url") if key in ("lan", "tailscale", "magicdns", "custom", "fallback") else ""
+        val = str(raw_urls.get(key) or alias or "").strip()
         if val:
             if not is_valid_http_url(val):
                 raise ValueError(f"device[{index}].urls.{key} must be a valid http/https URL")
@@ -309,7 +359,11 @@ def sanitize_device(raw, index=0):
         "desc": desc,
         "url": url,
         "urls": urls,
+        "lan_url": urls.get("lan", url),
+        "tailscale_url": urls.get("tailscale", ""),
         "preferredUrl": preferred_url,
+        "preferred_url": preferred_url,
+        "access_mode": preferred_url if preferred_url in ("auto", "lan", "tailscale") else "auto",
         "ssh": ssh,
         "site": site,
         "icon": icon,

@@ -24,6 +24,7 @@ from .proxy_egress import ProxyEgressMonitor
 from .security import (
     check_admin_token,
     check_same_origin,
+    classify_portal_entry,
     is_private_or_tailscale_ip,
     is_valid_host_header,
     resolve_client_ip,
@@ -333,6 +334,7 @@ def make_handler(app: PortalApp):
                 snap = app.store.get_snapshot()
                 ts_info = app.ts.analyze(cip, app.config, force=force)
                 probes, events, probed_at = app.probe.get_probes(snap["devices"], revision=snap["revision"], force=force)
+                entry_info = classify_portal_entry(self.headers.get("Host", ""), cip)
                 self.send_json(200, {
                     "ok": True,
                     "app": "homelab-portal",
@@ -340,6 +342,7 @@ def make_handler(app: PortalApp):
                     "revision": snap["revision"],
                     "probedAt": probed_at,
                     "respondedAt": datetime.now(timezone.utc).isoformat(),
+                    "entry": entry_info,
                     "tailscale": ts_info,
                     "probes": probes,
                     "events": events,

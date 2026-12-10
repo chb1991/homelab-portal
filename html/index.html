@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.16.2" />
+  <link rel="stylesheet" href="app.css?v=2.17.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -646,13 +646,13 @@
             <div class="panel">
               <div class="setting-row stack-mobile">
                 <div class="setting-info">
-                  <div class="setting-label">全局访问地址偏好</div>
-                  <div class="setting-desc">智能模式默认优先局域网原地址，不可达时切换至已实测可达的备用地址</div>
+                  <div class="setting-label">全局访问地址模式</div>
+                  <div class="setting-desc">自动模式根据当前 Portal 入口智能切换：远程 Tailscale 入口优先用设备 Tailscale 地址（无独立 TS 地址自动走子网路由），本地入口优先用 LAN 地址</div>
                 </div>
                 <select id="addrPrefSelect" class="u-select">
-                  <option value="auto">智能（推荐）</option>
-                  <option value="lan">局域网原地址</option>
-                  <option value="tailscale">Tailscale 地址</option>
+                  <option value="auto">自动（远程优先 Tailscale · 本地用 LAN）</option>
+                  <option value="lan">本地局域网 (LAN)</option>
+                  <option value="tailscale">Tailscale 地址（无则走子网路由）</option>
                   <option value="magicdns">MagicDNS 地址</option>
                   <option value="custom">自定义域名</option>
                   <option value="fallback">备用地址</option>
@@ -1105,6 +1105,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.16.2" defer></script>
+  <script src="app.js?v=2.17.0" defer></script>
 </body>
 </html>

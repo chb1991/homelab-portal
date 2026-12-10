@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.17.0 (2026-12-10)
+
+### 5G 与 Loon 原生 Tailscale 远程访问兼容升级
+- **入口自适应智能地址选择**：根据当前 Portal 访问入口（`Local · LAN` / `Remote · Tailscale` / `Unknown`）自动决策设备打开地址——从 Tailscale 远程入口（如 `100.x.x.x:5005` 或 `.ts.net`）打开时，自动优先选用设备独立 Tailscale 地址，无独立 Tailscale 地址的设备无缝走已获批子网路由；支持「自动 / 本地 LAN / Tailscale」一键切换（移动端右上角更多菜单与设置页均可快速切换）。
+- **统一设备地址结构与后端入口识别**：`portal/security.py` 无损兼容 `lan_url`、`tailscale_url`、`preferred_url`、`access_mode` 字段与原有 `urls` 结构；`/api/status` 新增诚实的 `entry` 入口分类（仅基于真实 `Host` 与客户端 IP，绝不猜测或伪造）。
+- **PWA 相对路径与全相对 API 校验**：`html/manifest.json` 改用相对 `start_url: "./"` 与 `scope: "./"`，所有内部 API 均为相对路径 `/api/...`，彻底避免 PWA 跨网络访问时锁死固定局域网 IP；现有概览与诊断区新增访问入口类型、当前 Portal 地址与自动地址策略展示。
+
 ## v2.16.2 (2026-12-10)
 
 ### 离线 / 服务端未连接时全页状态同步修复
