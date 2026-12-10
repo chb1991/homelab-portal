@@ -3461,3 +3461,530 @@ body.hide-inet-module .rail-inet-mini,
 body.hide-inet-module .mob-inet-card {
   display: none !important;
 }
+
+/* ==========================================================================
+   v2.12.0 Mobile-First iOS / Safari / PWA Refinement (Desktop >=960px Untouched)
+   ========================================================================== */
+.mob-only-btn,
+.mob-inline-add,
+.mob-display-btn,
+.ptr-indicator {
+  display: none;
+}
+
+.mob-more-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+/* iOS Bottom Action Sheet (Long-Press / Topbar More / Display Settings) */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 270;
+  background: rgba(15, 23, 42, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease);
+}
+
+.sheet-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ios-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 280;
+  max-width: 520px;
+  margin: 0 auto;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  border-radius: 16px 16px 0 0;
+  padding: 8px 14px calc(12px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow-pop);
+  transform: translateY(104%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 240ms var(--ease), visibility 240ms var(--ease);
+}
+
+.ios-sheet.open {
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.ios-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border);
+  margin: 0 auto 10px;
+}
+
+.ios-sheet-head {
+  padding: 2px 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 6px;
+}
+
+.ios-sheet-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-sheet-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 58dvh;
+  overflow-y: auto;
+}
+
+.ios-sheet-item {
+  min-height: 46px;
+  padding: 0 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+  transition: background-color 100ms var(--ease), transform 100ms var(--ease);
+}
+
+.ios-sheet-item:active {
+  background: var(--hover);
+  transform: scale(0.985);
+}
+
+.ios-sheet-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ios-sheet-item-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ios-sheet-item.danger {
+  color: var(--st-err);
+}
+
+.ios-sheet-item.accent {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.ios-sheet-sep {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 6px;
+}
+
+.ios-sheet-cancel {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  transition: background-color 100ms var(--ease), transform 100ms var(--ease);
+}
+
+.ios-sheet-cancel:active {
+  transform: scale(0.985);
+}
+
+@media (max-width: 959px) {
+  :root {
+    --bg: #F4F5F7;
+    --r-panel: 12px;
+  }
+
+  .workspace-shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .main-content {
+    padding: 10px 12px calc(var(--tabbar-h) + 22px + env(safe-area-inset-bottom));
+  }
+
+  /* 1. Streamlined Mobile Topbar: Logo + Title + Search + More */
+  .topbar {
+    padding: env(safe-area-inset-top) 12px 0;
+    gap: 8px;
+  }
+
+  #updateBadgeBtn,
+  #syncBtn,
+  #globalRefreshBtn,
+  #inetToggleBtn,
+  #quickThemeBtn,
+  #topAddBtn {
+    display: none !important;
+  }
+
+  .mob-only-btn {
+    display: inline-grid;
+    position: relative;
+  }
+
+  .topbar-right {
+    gap: 2px;
+  }
+
+  .topbar-right .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .topbar-right .icon-btn:active {
+    transform: scale(0.96);
+    background: var(--hover);
+  }
+
+  /* Pull-to-Refresh Indicator */
+  .ptr-indicator {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    transition: height 180ms var(--ease), opacity 180ms var(--ease);
+  }
+
+  .ptr-indicator.pulling,
+  .ptr-indicator.refreshing {
+    opacity: 1;
+  }
+
+  .ptr-spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    border-top-color: var(--brand);
+  }
+
+  .ptr-indicator.refreshing .ptr-spinner {
+    animation: spin 0.7s linear infinite;
+  }
+
+  /* 2. Compact Top Network Status Card */
+  .mob-inet-card {
+    padding: 9px 12px;
+    margin-bottom: 10px;
+    border-radius: 12px;
+    transition: transform 100ms var(--ease), background-color 150ms var(--ease);
+  }
+
+  .mob-inet-card:active {
+    transform: scale(0.985);
+  }
+
+  .mob-inet-top {
+    margin-bottom: 7px;
+  }
+
+  .mob-isp-badge {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+
+  .mob-inet-title {
+    font-size: 13px;
+  }
+
+  .mob-inet-sub {
+    font-size: 11px;
+  }
+
+  .mob-inet-metrics {
+    padding-top: 7px;
+    gap: 6px;
+  }
+
+  .mob-inet-mval {
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #mobInetDown { color: var(--inet-down); }
+  #mobInetUp   { color: var(--inet-up); }
+
+  /* 3. Device Section Priority & Inline Add Button */
+  .launchpad-section {
+    margin-bottom: 12px;
+  }
+
+  .recent-strip {
+    margin-bottom: 10px;
+  }
+
+  .view-head {
+    margin-bottom: 8px !important;
+  }
+
+  .view-title {
+    font-size: 18px;
+  }
+
+  .mob-inline-add {
+    display: inline-flex;
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    border-radius: 8px;
+  }
+
+  .mob-inline-add:active {
+    transform: scale(0.97);
+  }
+
+  /* 4. Single-Row Merged Filter Bar */
+  .filter-bar {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .site-tabs {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .site-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .site-tab {
+    flex-shrink: 0;
+    transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+  }
+
+  .desk-tool-btn {
+    display: none !important;
+  }
+
+  .mob-display-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    border-radius: 8px;
+  }
+
+  .mob-display-btn:active {
+    transform: scale(0.97);
+  }
+
+  /* 5. Refined Mobile Device List Rows (60-66px, 40px thumb, 44x44 tap target) */
+  .mob-dev-list {
+    border-radius: 12px;
+  }
+
+  .mob-dev-row {
+    min-height: 62px;
+    padding: 8px 10px 8px 12px;
+    gap: 11px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    transition: background-color 100ms var(--ease), transform 100ms var(--ease);
+  }
+
+  .mob-dev-row:active {
+    transform: scale(0.985);
+    background: var(--hover);
+  }
+
+  .mob-dev-row .dev-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+  }
+
+  .mob-dev-row .dev-thumb img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mob-dev-name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-dev-ip {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-dev-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .mob-dev-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .mob-dev-st-lbl {
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .mob-dev-st-lbl.err   { color: var(--st-err); }
+  .mob-dev-st-lbl.relay { color: var(--st-relay); }
+  .mob-dev-st-lbl.unk   { color: var(--text-muted); }
+
+  .mob-row-more-btn {
+    width: 44px;
+    height: 44px;
+    margin: -6px -4px -6px 0;
+    border-radius: 10px;
+    display: inline-grid;
+    place-items: center;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition: background-color 100ms var(--ease), color 100ms var(--ease);
+  }
+
+  .mob-row-more-btn:active {
+    background: var(--bg-subtle);
+    color: var(--text);
+  }
+
+  /* 8. Compact Mobile Collapsed Overview Bar */
+  .mob-ov-toggle {
+    border-radius: 12px;
+    padding: 11px 14px;
+    gap: 10px;
+    transition: transform 100ms var(--ease), background-color 150ms var(--ease);
+  }
+
+  .mob-ov-toggle:active {
+    transform: scale(0.985);
+  }
+
+  .mob-ov-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .mob-ov-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .mob-ov-meta {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .mob-ov-arrow {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--brand);
+    flex-shrink: 0;
+  }
+
+  /* 9. Refined Mobile Bottom Tabbar */
+  .mob-tab {
+    border-radius: 10px;
+    transition: color 150ms var(--ease), background-color 150ms var(--ease), transform 100ms var(--ease);
+  }
+
+  .mob-tab.active {
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+
+  .mob-tab:active {
+    transform: scale(0.95);
+  }
+
+  /* 11. Safari >= 16px Input Font Size to Prevent Auto-Zoom */
+  input[type="text"],
+  input[type="url"],
+  input[type="password"],
+  input[type="search"],
+  select,
+  textarea,
+  .u-select,
+  .global-search input {
+    font-size: 16px !important;
+  }
+}

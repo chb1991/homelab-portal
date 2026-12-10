@@ -118,10 +118,13 @@
   let clientProbes = {};
   let clientAutoFallback = {};
 
+  const MOB_OV_OPEN_KEY = "homelab_mob_ov_open_v1";
   let activeTab = "devices";
   let currentSite = "all";
   let searchQuery = "";
-  let layoutMode = localStorage.getItem(LAYOUT_KEY) || "card";
+  let layoutMode = localStorage.getItem(LAYOUT_KEY) || (window.innerWidth < 960 ? "table" : "card");
+  let tabScrollY = {};
+  let suppressNextClickUntil = 0;
   let recentVisits = loadRecentVisits();
   let visibleCols = loadColsPref();
   let addrPref = localStorage.getItem(ADDR_PREF_KEY) || "auto";
@@ -608,6 +611,7 @@
 
   function switchTab(tab) {
     if (!["overview", "topology", "devices", "diagnostics", "settings"].includes(tab)) return;
+    tabScrollY[activeTab] = window.scrollY || 0;
     activeTab = tab;
     document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${tab}`));
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
@@ -615,6 +619,8 @@
     if (tab === "topology") renderTopology();
     if (tab === "diagnostics") renderDiagnostics();
     if (tab === "settings") loadSettingsView();
+    const savedY = tabScrollY[tab] || 0;
+    requestAnimationFrame(() => window.scrollTo(0, savedY));
   }
 
   /* ==================== Strict Dual-Layer Telemetry Helpers ==================== */
@@ -990,6 +996,17 @@
     mobLoc.firstElementChild.className = `dot dot-${tone}`;
     mobLoc.lastElementChild.textContent = locLabel;
     mobSum.textContent = `${healthy}/${devices.length} 可达 · ${lastProbedClock}`;
+    const mob3Val = document.getElementById("mobInetThirdVal");
+    const errCount = devices.filter((d) => getServiceStatus(d).tone === "err").length;
+    if (mob3Val) {
+      mob3Val.textContent = devices.length ? `${healthy} / ${devices.length}` : "—";
+      mob3Val.style.color = devices.length && healthy === devices.length ? "var(--st-ok)" : (errCount > 0 ? "var(--st-err)" : "var(--text)");
+    }
+    const mobOvMeta = document.getElementById("mobOvSummaryMeta");
+    if (mobOvMeta) {
+      const tsState = ts.backendState || (ts.available ? "Running" : "未知");
+      mobOvMeta.textContent = `可达 ${healthy}/${devices.length} · Tailscale ${tsState} · ${errCount} 异常`;
+    }
 
     document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
   }
@@ -1302,54 +1319,324 @@
     host.appendChild(panel);
   }
 
+  function bindLongPress(el, onTrigger) {
+    let timer = null;
+    let sx = 0;
+    let sy = 0;
+    const cancel = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+    };
+    el.addEventListener("touchstart", (e) => {
+      if (sortMode || e.touches.length !== 1) return;
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      cancel();
+      timer = setTimeout(() => {
+        timer = null;
+        suppressNextClickUntil = Date.now() + 550;
+        onTrigger();
+      }, 450);
+    }, { passive: true });
+    el.addEventListener("touchmove", (e) => {
+      if (!timer || !e.touches.length) return;
+      const dx = e.touches[0].clientX - sx;
+      const dy = e.touches[0].clientY - sy;
+      if (Math.hypot(dx, dy) > 10) cancel();
+    }, { passive: true });
+    el.addEventListener("touchend", cancel, { passive: true });
+    el.addEventListener("touchcancel", cancel, { passive: true });
+  }
+
+  function closeMobSheet() {
+    const bd = document.getElementById("mobSheetBackdrop");
+    const sh = document.getElementById("mobActionSheet");
+    if (bd) bd.classList.remove("open");
+    if (sh) {
+      sh.classList.remove("open");
+      sh.setAttribute("aria-hidden", "true");
+    }
+    document.body.classList.remove("drawer-lock");
+  }
+
+  function openMobSheet(title, sub, items) {
+    const bd = document.getElementById("mobSheetBackdrop");
+    const sh = document.getElementById("mobActionSheet");
+    const tEl = document.getElementById("mobSheetTitle");
+    const sEl = document.getElementById("mobSheetSub");
+    const body = document.getElementById("mobSheetBody");
+    if (!sh || !body) return;
+    tEl.textContent = title || "操作";
+    if (sub) {
+      sEl.textContent = sub;
+      sEl.hidden = false;
+    } else {
+      sEl.hidden = true;
+    }
+    body.textContent = "";
+    for (const it of items) {
+      if (it.sep) {
+        const sep = document.createElement("div");
+        sep.className = "ios-sheet-sep";
+        body.appendChild(sep);
+        continue;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ios-sheet-item" + (it.danger ? " danger" : "") + (it.accent ? " accent" : "");
+      const left = document.createElement("span");
+      left.className = "ios-sheet-item-left";
+      left.textContent = it.label;
+      btn.appendChild(left);
+      if (it.meta) {
+        const meta = document.createElement("span");
+        meta.className = "ios-sheet-item-meta";
+        meta.textContent = it.meta;
+        btn.appendChild(meta);
+      }
+      btn.addEventListener("click", () => {
+        closeMobSheet();
+        if (it.action) it.action();
+      });
+      body.appendChild(btn);
+    }
+    bd.classList.add("open");
+    sh.classList.add("open");
+    sh.setAttribute("aria-hidden", "false");
+    document.body.classList.add("drawer-lock");
+  }
+
+  function openMobileDeviceSheet(dev) {
+    const launch = resolveLaunchUrl(dev);
+    const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+    const readOnly = Boolean(publicConfig && publicConfig.readOnly);
+    const services = Array.isArray(dev.services) ? dev.services : [];
+    const items = [
+      {
+        label: "进入管理后台",
+        meta: "↗",
+        accent: true,
+        action: () => {
+          recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+          window.open(launch.url, "_blank", "noopener,noreferrer");
+        }
+      },
+      {
+        label: "复制管理地址",
+        meta: displayAddr,
+        action: () => copyText(displayAddr, `已复制 ${displayAddr}`)
+      },
+      {
+        label: dev.pinned ? "取消常用置顶" : "加入常用设备",
+        action: () => {
+          if (readOnly) { showToast("只读模式禁止修改"); return; }
+          dev.pinned = !dev.pinned;
+          refreshActiveViews();
+          enqueueSave();
+          showToast(dev.pinned ? "已加入常用设备" : "已取消置顶");
+        }
+      }
+    ];
+    if (services.length) {
+      items.push({ sep: true });
+      for (const s of services.slice(0, 4)) {
+        items.push({
+          label: `服务 · ${s.name}`,
+          meta: "打开 ↗",
+          action: () => {
+            recordVisit(`${dev.name} · ${s.name}`, s.url);
+            window.open(s.url, "_blank", "noopener,noreferrer");
+          }
+        });
+      }
+    }
+    items.push({ sep: true });
+    if (dev.ssh) {
+      items.push({
+        label: "复制 SSH 命令",
+        action: () => copyText(dev.ssh, "已复制 SSH 命令")
+      });
+    }
+    items.push({
+      label: "查看设备详情",
+      action: () => openDeviceDrawer(dev)
+    });
+    if (!readOnly) {
+      items.push({
+        label: "编辑设备",
+        action: () => openDeviceModal(dev)
+      });
+      items.push({ sep: true });
+      items.push({
+        label: "删除设备",
+        danger: true,
+        action: () => confirmDeleteDevice(dev)
+      });
+    }
+    openMobSheet(dev.name, `${dev.site} · ${displayAddr}`, items);
+  }
+
+  function openMobileMoreSheet() {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const syncText = (document.getElementById("syncText") && document.getElementById("syncText").textContent) || "同步中";
+    const items = [];
+    if (updateInfo && updateInfo.hasUpdate) {
+      items.push({
+        label: `发现新版本 ${updateInfo.latestTag || "v" + updateInfo.latestVersion}`,
+        meta: "立即升级",
+        accent: true,
+        action: () => openUpdateModal()
+      });
+      items.push({ sep: true });
+    }
+    items.push(
+      {
+        label: "立即刷新网络状态",
+        action: () => { refreshStatus(true, true); fetchInternetSnapshot(true, false); }
+      },
+      {
+        label: isDark ? "切换为浅色外观" : "切换为深色外观",
+        meta: isDark ? "当前深色" : "当前浅色",
+        action: () => applyThemeMode(isDark ? "light" : "dark")
+      },
+      {
+        label: "查看完整互联网与 Tailscale 状态",
+        action: () => openMobileInternetSheet()
+      },
+      {
+        label: "配置同步与备份",
+        meta: syncText,
+        action: () => switchTab("settings")
+      }
+    );
+    openMobSheet("更多操作", "快捷工具与系统状态", items);
+  }
+
+  function openMobileDisplaySheet() {
+    const items = [
+      {
+        label: "列表模式（高密度推荐）",
+        meta: layoutMode === "table" ? "当前 ✓" : "",
+        accent: layoutMode === "table",
+        action: () => applyLayoutMode("table")
+      },
+      {
+        label: "卡片模式",
+        meta: layoutMode === "card" ? "当前 ✓" : "",
+        accent: layoutMode === "card",
+        action: () => applyLayoutMode("card")
+      },
+      { sep: true },
+      {
+        label: sortMode ? "完成设备排序" : "调整设备顺序",
+        meta: sortMode ? "排序中" : "",
+        accent: sortMode,
+        action: () => {
+          sortMode = !sortMode;
+          document.getElementById("sortModeBtn").textContent = sortMode ? "完成排序" : "排序";
+          renderDevices();
+          showToast(sortMode ? "点击上下箭头调整顺序" : "已退出排序模式");
+        }
+      },
+      {
+        label: "自定义首页模块布局",
+        action: () => {
+          const btn = document.getElementById("openLayoutModalBtn");
+          if (btn) btn.click();
+        }
+      }
+    ];
+    openMobSheet("显示与排序设置", "设置将自动保存在本机", items);
+  }
+
   function renderMobileDeviceList(host, list) {
     const box = document.createElement("div");
     box.className = "mob-dev-list";
     for (const dev of list) {
-      const resolved = resolveDeviceUrl(dev);
-      const displayAddr = dev.desc || resolved.url.replace(/^https?:\/\//, "");
+      const launch = resolveLaunchUrl(dev);
+      const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
       const svc = getServiceStatus(dev);
+      const cli = getClientReachStatus(dev);
 
       const row = document.createElement("div");
       row.className = "mob-dev-row";
+      row.setAttribute("role", "button");
+      row.setAttribute("tabindex", "0");
       row.appendChild(buildThumbNode(dev, "dev-thumb", 20));
 
       const main = document.createElement("div");
       main.className = "mob-dev-main";
       const name = document.createElement("div");
-      name.className = "u-card-title";
+      name.className = "mob-dev-name";
       name.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
       const meta = document.createElement("div");
-      meta.className = "u-card-meta mono";
-      meta.textContent = `${dev.site} · ${displayAddr}`;
+      meta.className = "mob-dev-ip mono";
+      meta.textContent = currentSite === "all" ? `${dev.site} · ${displayAddr}` : displayAddr;
       main.append(name, meta);
 
       const right = document.createElement("div");
       right.className = "mob-dev-right";
-      right.appendChild(makeStatusInline(svc.tone, svc.label));
+
+      // Distinct accessible status dot + concise label only when non-normal / stale / restricted
+      const stWrap = document.createElement("span");
+      stWrap.className = "mob-dev-status";
+      let dotTone = svc.tone;
+      let stText = "";
+      let ariaDesc = `${dev.name}：${svc.label}`;
+      if (isStale) {
+        dotTone = "unk";
+        stText = "过期";
+        ariaDesc = `${dev.name}：缓存已过期`;
+      } else if (svc.tone === "ok") {
+        if (cli && cli.label === "浏览器受限") {
+          stText = "";
+          ariaDesc = `${dev.name}：服务端正常（浏览器探测受限，仍可直接访问）`;
+        }
+      } else {
+        stText = svc.label;
+      }
+      stWrap.setAttribute("aria-label", ariaDesc);
+      stWrap.title = ariaDesc;
+      const dot = document.createElement("span");
+      dot.className = `mob-dev-dot dot-${dotTone}`;
+      stWrap.appendChild(dot);
+      if (stText) {
+        const lbl = document.createElement("span");
+        lbl.className = `mob-dev-st-lbl ${dotTone}`;
+        lbl.textContent = stText;
+        stWrap.appendChild(lbl);
+      }
+      right.appendChild(stWrap);
 
       if (sortMode) {
         const up = document.createElement("button");
-        up.className = "icon-btn bordered"; up.textContent = "↑";
+        up.type = "button"; up.className = "icon-btn bordered"; up.textContent = "↑"; up.setAttribute("aria-label", "上移");
         up.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, -1); });
         const dn = document.createElement("button");
-        dn.className = "icon-btn bordered"; dn.textContent = "↓";
+        dn.type = "button"; dn.className = "icon-btn bordered"; dn.textContent = "↓"; dn.setAttribute("aria-label", "下移");
         dn.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, 1); });
         right.append(up, dn);
       } else {
-        const openA = document.createElement("a");
-        openA.className = "icon-btn";
-        openA.href = resolved.url;
-        openA.target = "_blank";
-        openA.rel = "noopener noreferrer";
-        openA.title = "打开后台";
-        openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 16));
-        openA.addEventListener("click", (e) => e.stopPropagation());
-        right.appendChild(openA);
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "mob-row-more-btn";
+        moreBtn.setAttribute("aria-label", `${dev.name} 更多操作`);
+        moreBtn.title = "更多操作";
+        moreBtn.appendChild(makeSvg(`<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>`, 17));
+        moreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openMobileDeviceSheet(dev);
+        });
+        right.appendChild(moreBtn);
       }
 
       row.append(main, right);
-      row.addEventListener("click", () => openDeviceDrawer(dev));
+      bindLongPress(row, () => openMobileDeviceSheet(dev));
+      row.addEventListener("click", () => {
+        if (sortMode || Date.now() < suppressNextClickUntil) return;
+        recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+        window.open(launch.url, "_blank", "noopener,noreferrer");
+      });
+      row.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
       box.appendChild(row);
     }
     host.appendChild(box);
@@ -1369,10 +1656,11 @@
     card.rel = "noopener noreferrer";
     card.draggable = sortMode;
     card.addEventListener("click", (e) => {
-      if (sortMode) { e.preventDefault(); return; }
+      if (sortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
       recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
     });
     card.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
+    bindLongPress(card, () => openMobileDeviceSheet(dev));
 
     const head = document.createElement("div");
     head.className = "u-card-head";
@@ -3148,17 +3436,101 @@
       });
     });
 
-    // Mobile on-demand Overview expand/collapse
+    // Mobile on-demand Overview expand/collapse (persisted)
     const mobOvBtn = document.getElementById("mobOvToggleBtn");
     if (mobOvBtn) {
+      const applyMobOvState = (expanded) => {
+        const sec = document.getElementById("homeOverviewSection");
+        sec.classList.toggle("mob-collapsed", !expanded);
+        mobOvBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        document.getElementById("mobOvToggleArrow").textContent = expanded ? "收起 ▴" : "展开 ▾";
+        if (expanded) renderOverview();
+      };
+      applyMobOvState(localStorage.getItem(MOB_OV_OPEN_KEY) === "1");
       mobOvBtn.addEventListener("click", () => {
         const sec = document.getElementById("homeOverviewSection");
-        const collapsed = sec.classList.toggle("mob-collapsed");
-        mobOvBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-        document.getElementById("mobOvToggleArrow").textContent = collapsed ? "展开 ▾" : "收起 ▴";
-        if (!collapsed) renderOverview();
+        const nextExpanded = sec.classList.contains("mob-collapsed");
+        localStorage.setItem(MOB_OV_OPEN_KEY, nextExpanded ? "1" : "0");
+        applyMobOvState(nextExpanded);
       });
     }
+
+    // Mobile Topbar More, Inline Add, Unified Display Menu, Action Sheet Close & Pull-to-Refresh
+    const mobMoreBtn = document.getElementById("mobileMoreBtn");
+    if (mobMoreBtn) mobMoreBtn.addEventListener("click", openMobileMoreSheet);
+    const mobAddBtn = document.getElementById("mobAddDevBtn");
+    if (mobAddBtn) mobAddBtn.addEventListener("click", () => openDeviceModal(null));
+    const mobDispBtn = document.getElementById("mobDisplayBtn");
+    if (mobDispBtn) mobDispBtn.addEventListener("click", openMobileDisplaySheet);
+    const mobSheetBd = document.getElementById("mobSheetBackdrop");
+    if (mobSheetBd) mobSheetBd.addEventListener("click", closeMobSheet);
+    const mobSheetCancel = document.getElementById("mobSheetCancelBtn");
+    if (mobSheetCancel) mobSheetCancel.addEventListener("click", closeMobSheet);
+
+    // PWA / Safari-safe Pull-to-Refresh (preserves device list, scroll, filter & last data)
+    (function initPullToRefresh() {
+      const ind = document.getElementById("ptrIndicator");
+      const txt = document.getElementById("ptrText");
+      if (!ind || !txt) return;
+      const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+      let startY = 0;
+      let pulling = false;
+      let dist = 0;
+      let busy = false;
+      const canPull = () => {
+        if (window.innerWidth >= 960 || busy) return false;
+        if ((window.scrollY || 0) > 2) return false;
+        if (document.body.classList.contains("drawer-lock")) return false;
+        if (document.querySelector(".modal-mask.open, .cmd-mask.open, .ios-sheet.open, .detail-drawer.open")) return false;
+        // In non-standalone iOS Safari, avoid conflicting with Safari's native PTR unless already scrolled to 0 cleanly
+        return isStandalone || true;
+      };
+      document.addEventListener("touchstart", (e) => {
+        if (!canPull() || e.touches.length !== 1) return;
+        startY = e.touches[0].clientY;
+        pulling = true;
+        dist = 0;
+      }, { passive: true });
+      document.addEventListener("touchmove", (e) => {
+        if (!pulling || !e.touches.length) return;
+        if ((window.scrollY || 0) > 2) { pulling = false; return; }
+        const dy = e.touches[0].clientY - startY;
+        if (dy <= 14) { dist = 0; return; }
+        // Only engage custom PTR smoothly in standalone PWA to avoid double-triggering Safari native PTR
+        if (!isStandalone) { pulling = false; return; }
+        dist = Math.min(84, (dy - 14) * 0.55);
+        ind.classList.add("pulling");
+        ind.style.height = `${Math.round(dist)}px`;
+        txt.textContent = dist >= 52 ? "松开立即刷新" : "下拉刷新状态";
+      }, { passive: true });
+      const finishPull = () => {
+        if (!pulling) return;
+        pulling = false;
+        if (dist >= 52 && !busy) {
+          busy = true;
+          ind.classList.remove("pulling");
+          ind.classList.add("refreshing");
+          ind.style.height = "38px";
+          txt.textContent = "正在刷新网络状态...";
+          Promise.allSettled([
+            refreshStatus(true, true),
+            fetchInternetSnapshot(true, false)
+          ]).finally(() => {
+            setTimeout(() => {
+              ind.classList.remove("refreshing");
+              ind.style.height = "0px";
+              busy = false;
+            }, 350);
+          });
+        } else {
+          ind.classList.remove("pulling");
+          ind.style.height = "0px";
+        }
+        dist = 0;
+      };
+      document.addEventListener("touchend", finishPull, { passive: true });
+      document.addEventListener("touchcancel", finishPull, { passive: true });
+    })();
 
     // Custom Home Layout Modal
     let draftLayout = [];
@@ -3974,12 +4346,16 @@
       mobUp.textContent = (isLocal && traffic && traffic.available) ? formatRate(traffic.upMbps) : "—";
       const mob3Lbl = document.getElementById("mobInetThirdLbl");
       const mob3Val = document.getElementById("mobInetThirdVal");
-      if (isLocal && internetPayload && internetPayload.publicIpv4) {
-        mob3Lbl.textContent = "公网 IPv4";
-        mob3Val.textContent = maskIpText(internetPayload.publicIpv4);
-      } else {
-        mob3Lbl.textContent = "站点状态";
-        mob3Val.textContent = connLbl;
+      const totalDevs = devices.length;
+      const okDevs = devices.filter((d) => getServiceStatus(d).tone === "ok").length;
+      const errDevs = devices.filter((d) => getServiceStatus(d).tone === "err").length;
+      mob3Lbl.textContent = "服务可达";
+      mob3Val.textContent = totalDevs ? `${okDevs} / ${totalDevs}` : "—";
+      mob3Val.style.color = totalDevs && okDevs === totalDevs ? "var(--st-ok)" : (errDevs > 0 ? "var(--st-err)" : "var(--text)");
+      const mobOvMeta = document.getElementById("mobOvSummaryMeta");
+      if (mobOvMeta) {
+        const tsState = ts.backendState || (ts.available ? "Running" : "未知");
+        mobOvMeta.textContent = `可达 ${okDevs}/${totalDevs} · Tailscale ${tsState} · ${errDevs} 异常`;
       }
     }
 
@@ -4344,6 +4720,8 @@
       } else {
         badge.hidden = true;
       }
+      const mobDot = document.getElementById("mobMoreDot");
+      if (mobDot) mobDot.hidden = !data.hasUpdate;
       if (data.checking) {
         clearTimeout(updateCheckFollowup);
         updateCheckFollowup = setTimeout(() => checkForUpdates(false, silent), 2500);
