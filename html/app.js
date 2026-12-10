@@ -1070,17 +1070,27 @@
     mobLoc.className = `st-inline ${tone}`;
     mobLoc.firstElementChild.className = `dot dot-${tone}`;
     mobLoc.lastElementChild.textContent = locLabel;
-    mobSum.textContent = `${healthy}/${devices.length} 可达 · ${lastProbedClock}`;
+    const okCount = isStale ? 0 : healthy;
+    mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${devices.length} 可达 · ${lastProbedClock}`;
     const mob3Val = document.getElementById("mobInetThirdVal");
-    const errCount = devices.filter((d) => getServiceStatus(d).tone === "err").length;
+    const errCount = isStale ? 0 : devices.filter((d) => getServiceStatus(d).tone === "err").length;
     if (mob3Val) {
-      mob3Val.textContent = devices.length ? `${healthy} / ${devices.length}` : "—";
-      mob3Val.style.color = devices.length && healthy === devices.length ? "var(--st-ok)" : (errCount > 0 ? "var(--st-err)" : "var(--text)");
+      if (isStale) {
+        mob3Val.textContent = "已过期";
+        mob3Val.style.color = "var(--text-muted)";
+      } else {
+        mob3Val.textContent = devices.length ? `${okCount} / ${devices.length}` : "—";
+        mob3Val.style.color = devices.length && okCount === devices.length ? "var(--st-ok)" : (errCount > 0 ? "var(--st-err)" : "var(--text)");
+      }
     }
     const mobOvMeta = document.getElementById("mobOvSummaryMeta");
     if (mobOvMeta) {
-      const tsState = ts.backendState || (ts.available ? "Running" : "未知");
-      mobOvMeta.textContent = `可达 ${healthy}/${devices.length} · Tailscale ${tsState} · ${errCount} 异常`;
+      if (isStale) {
+        mobOvMeta.textContent = `服务端未连接 · 状态已过期 (${lastProbedClock})`;
+      } else {
+        const tsState = ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入";
+        mobOvMeta.textContent = `可达 ${okCount}/${devices.length} · Tailscale ${tsState} · ${errCount} 异常`;
+      }
     }
 
     document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
@@ -2205,27 +2215,35 @@
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
-    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy);
-    const abnormal = devices.filter((d) => probes[d.id] && !probes[d.id].healthy);
+    const healthy = isStale ? [] : devices.filter((d) => probes[d.id] && probes[d.id].healthy);
+    const abnormal = isStale ? [] : devices.filter((d) => probes[d.id] && !probes[d.id].healthy);
 
     document.getElementById("kpiSites").textContent = String(sites.length);
     document.getElementById("kpiLocalSite").textContent = `Portal 位于：${ts.localSite || "未配置"}`;
     document.getElementById("kpiTotal").textContent = String(devices.length);
     document.getElementById("kpiPinned").textContent = `置顶设备：${devices.filter((d) => d.pinned).length}`;
-    document.getElementById("kpiHealthy").textContent = `${healthy.length} / ${devices.length}`;
-    document.getElementById("kpiUnhealthy").textContent = `异常设备：${abnormal.length}`;
+    const kpiH = document.getElementById("kpiHealthy");
+    if (isStale) {
+      kpiH.textContent = "已过期";
+      kpiH.classList.remove("kpi-ok");
+      document.getElementById("kpiUnhealthy").textContent = `服务端未连接（缓存于 ${lastProbedClock}）`;
+    } else {
+      kpiH.textContent = `${healthy.length} / ${devices.length}`;
+      kpiH.classList.toggle("kpi-ok", healthy.length === devices.length && devices.length > 0);
+      document.getElementById("kpiUnhealthy").textContent = `异常设备：${abnormal.length}`;
+    }
     const kpiTsEl = document.getElementById("kpiTs");
     kpiTsEl.textContent = "";
-    const tsRunning = Boolean(ts.available && (!ts.backendState || ts.backendState === "Running"));
+    const tsRunning = !isStale && Boolean(ts.available && (!ts.backendState || ts.backendState === "Running"));
     const tsWrap = document.createElement("span");
     tsWrap.className = "kpi-ts-inline";
     const tsDot = document.createElement("span");
-    tsDot.className = `dot dot-${tsRunning ? "ok" : (ts.available ? "relay" : "unk")}`;
+    tsDot.className = `dot dot-${isStale ? "unk" : (tsRunning ? "ok" : (ts.available ? "relay" : "unk"))}`;
     const tsLbl = document.createElement("span");
-    tsLbl.textContent = tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入");
+    tsLbl.textContent = isStale ? "未连接" : (tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入"));
     tsWrap.append(tsDot, tsLbl);
     kpiTsEl.appendChild(tsWrap);
-    document.getElementById("kpiProbedTime").textContent = `最近检测 ${lastProbedClock}`;
+    document.getElementById("kpiProbedTime").textContent = isStale ? `缓存于 ${lastProbedClock}` : `最近检测 ${lastProbedClock}`;
 
     // Context & Subnets
     const ctxKv = document.getElementById("ovContextKv");
@@ -2249,6 +2267,9 @@
     if (!statusPayload) {
       abPanel.classList.add("ov-abnormal-compact");
       abBody.textContent = "等待首次检测完成...";
+    } else if (isStale) {
+      abPanel.classList.add("ov-abnormal-compact");
+      abBody.appendChild(makeStatusInline("unk", `服务端未连接，历史探测状态已过期（上次 ${lastProbedClock}）`));
     } else if (!abnormal.length) {
       abPanel.classList.add("ov-abnormal-compact");
       abBody.appendChild(makeStatusInline("ok", "当前所有设备服务正常，无异常项"));
@@ -2265,47 +2286,62 @@
 
     // 1. Service Health Donut SVG (in-place update when already mounted — zero destroy/recreate flicker)
     const donutHost = document.getElementById("ovDonutHost");
-    const pct = devices.length ? Math.round((healthy.length / devices.length) * 100) : 0;
-    const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
-    if (existingSvg) {
-      const r = 48;
-      const circ = 2 * Math.PI * r;
-      const frac = devices.length > 0 ? Math.max(0, Math.min(1, healthy.length / devices.length)) : 0;
-      const fg = existingSvg.querySelector("circle.donut-anim");
-      if (fg) {
-        fg.setAttribute("stroke", healthy.length === devices.length && devices.length > 0 ? "var(--st-ok)" : (healthy.length > 0 ? "var(--st-relay)" : "var(--st-err)"));
-        fg.setAttribute("stroke-dasharray", `${(circ * frac).toFixed(1)} ${circ.toFixed(1)}`);
-      }
-      const pNum = existingSvg.querySelector("text[data-role='pct-num']");
-      const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
-      if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = String(pct);
-      if (pSub) pSub.textContent = `${healthy.length} / ${devices.length}`;
-      const leg = donutHost.querySelector(".donut-legend");
-      if (leg) {
-        leg.textContent = "";
-        leg.append(
+    const pct = (!isStale && devices.length) ? Math.round((healthy.length / devices.length) * 100) : 0;
+    const fillDonutLegend = (legEl) => {
+      legEl.textContent = "";
+      if (isStale) {
+        legEl.append(
+          makeKvRow("服务正常", "—"),
+          makeKvRow("服务异常", "—"),
+          makeKvRow("缓存过期", makeStatusInline("unk", `${devices.length} 台`))
+        );
+      } else {
+        legEl.append(
           makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
           makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
           makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
         );
       }
+    };
+    const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
+    if (existingSvg) {
+      const r = 48;
+      const circ = 2 * Math.PI * r;
+      const frac = (!isStale && devices.length > 0) ? Math.max(0, Math.min(1, healthy.length / devices.length)) : 0;
+      const fg = existingSvg.querySelector("circle.donut-anim");
+      if (fg) {
+        fg.setAttribute("stroke", isStale ? "var(--border)" : (healthy.length === devices.length && devices.length > 0 ? "var(--st-ok)" : (healthy.length > 0 ? "var(--st-relay)" : "var(--st-err)")));
+        fg.setAttribute("stroke-dasharray", `${(circ * frac).toFixed(1)} ${circ.toFixed(1)}`);
+      }
+      const pNum = existingSvg.querySelector("text[data-role='pct-num']");
+      const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
+      if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = isStale ? "--" : String(pct);
+      if (pSub) pSub.textContent = isStale ? "已过期" : `${healthy.length} / ${devices.length}`;
+      const leg = donutHost.querySelector(".donut-legend");
+      if (leg) fillDonutLegend(leg);
     } else {
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true);
+      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
-      if (texts[0]) texts[0].setAttribute("data-role", "pct-num");
-      if (texts[1]) texts[1].setAttribute("data-role", "pct-sub");
+      if (texts[0]) {
+        texts[0].setAttribute("data-role", "pct-num");
+        if (isStale && texts[0].firstChild) texts[0].firstChild.nodeValue = "--";
+      }
+      if (texts[1]) {
+        texts[1].setAttribute("data-role", "pct-sub");
+        if (isStale) texts[1].textContent = "已过期";
+      }
+      if (isStale) {
+        const fg = svgEl.querySelector("circle.donut-anim");
+        if (fg) fg.setAttribute("stroke", "var(--border)");
+      }
       donutWrap.appendChild(svgEl);
       const legend = document.createElement("div");
       legend.className = "donut-legend";
-      legend.append(
-        makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
-        makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
-        makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
-      );
+      fillDonutLegend(legend);
       donutWrap.appendChild(legend);
       donutHost.appendChild(donutWrap);
     }
@@ -4871,26 +4907,37 @@
       document.getElementById("mobInetTitle").textContent = ctx.kind === "site"
         ? `${curSite.name} · ${inetCfg.isp || ispBrand.title || "家庭宽带"}${inetCfg.plan ? " " + inetCfg.plan : ""}`
         : ctx.title;
-      document.getElementById("mobInetSub").textContent = ctx.kind === "site"
-        ? `${ctx.sub}${ts.selfHost ? " · " + ts.selfHost : ""}`
-        : `${ctx.sub} · 家中节点 ${curSite.name}`;
+      document.getElementById("mobInetSub").textContent = isStale
+        ? `服务端未连接 · 缓存于 ${lastProbedClock}`
+        : (ctx.kind === "site"
+          ? `${ctx.sub}${ts.selfHost ? " · " + ts.selfHost : ""}`
+          : `${ctx.sub} · 家中节点 ${curSite.name}`);
       const mobDn = document.getElementById("mobInetDown");
       const mobUp = document.getElementById("mobInetUp");
       const traffic = internetPayload && internetPayload.traffic;
-      mobDn.textContent = (isLocal && traffic && traffic.available) ? formatRate(traffic.downMbps) : "—";
-      mobUp.textContent = (isLocal && traffic && traffic.available) ? formatRate(traffic.upMbps) : "—";
+      mobDn.textContent = (!isStale && isLocal && traffic && traffic.available) ? formatRate(traffic.downMbps) : "—";
+      mobUp.textContent = (!isStale && isLocal && traffic && traffic.available) ? formatRate(traffic.upMbps) : "—";
       const mob3Lbl = document.getElementById("mobInetThirdLbl");
       const mob3Val = document.getElementById("mobInetThirdVal");
       const totalDevs = devices.length;
-      const okDevs = devices.filter((d) => getServiceStatus(d).tone === "ok").length;
-      const errDevs = devices.filter((d) => getServiceStatus(d).tone === "err").length;
+      const okDevs = isStale ? 0 : devices.filter((d) => getServiceStatus(d).tone === "ok").length;
+      const errDevs = isStale ? 0 : devices.filter((d) => getServiceStatus(d).tone === "err").length;
       mob3Lbl.textContent = "服务可达";
-      mob3Val.textContent = totalDevs ? `${okDevs} / ${totalDevs}` : "—";
-      mob3Val.style.color = totalDevs && okDevs === totalDevs ? "var(--st-ok)" : (errDevs > 0 ? "var(--st-err)" : "var(--text)");
+      if (isStale) {
+        mob3Val.textContent = "已过期";
+        mob3Val.style.color = "var(--text-muted)";
+      } else {
+        mob3Val.textContent = totalDevs ? `${okDevs} / ${totalDevs}` : "—";
+        mob3Val.style.color = totalDevs && okDevs === totalDevs ? "var(--st-ok)" : (errDevs > 0 ? "var(--st-err)" : "var(--text)");
+      }
       const mobOvMeta = document.getElementById("mobOvSummaryMeta");
       if (mobOvMeta) {
-        const tsState = ts.backendState || (ts.available ? "Running" : "未知");
-        mobOvMeta.textContent = `可达 ${okDevs}/${totalDevs} · Tailscale ${tsState} · ${errDevs} 异常`;
+        if (isStale) {
+          mobOvMeta.textContent = `服务端未连接 · 状态已过期 (${lastProbedClock})`;
+        } else {
+          const tsState = ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入";
+          mobOvMeta.textContent = `可达 ${okDevs}/${totalDevs} · Tailscale ${tsState} · ${errDevs} 异常`;
+        }
       }
     }
 
