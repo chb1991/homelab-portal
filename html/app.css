@@ -4091,86 +4091,211 @@ body.hide-inet-module .mob-inet-card {
 }
 
 /* ==========================================================================
-   v2.14.0 OpenWrt Proxy Egress Module (Desktop Left Panel & Mobile Strip)
+   v2.15.1 Unified UniFi "IP / 出口" Module (Local Network + Proxy Egress)
    ========================================================================== */
-.proxy-egress-details {
-  margin-top: 0;
-  border-top: none;
-  padding-top: 0;
+.ipe-details summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
 }
 
-.proxy-summary-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.ipe-details summary::-webkit-details-marker {
+  display: none;
 }
 
-.proxy-sum-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.proxy-egress-body {
-  margin-top: 8px;
-}
-
-.proxy-hero-row {
+.ipe-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
 }
 
-.proxy-geo-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.proxy-flag {
-  font-size: 16px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.proxy-loc-txt {
-  font-size: 12.5px;
+.ipe-title {
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.ipe-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ipe-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.ipe-icon-btn:hover {
+  background: var(--hover);
+  color: var(--brand);
+}
+
+.ipe-chevron {
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: transform 150ms var(--ease);
+}
+
+.ipe-details:not([open]) .ipe-chevron {
+  transform: rotate(-90deg);
+}
+
+.ipe-body {
+  margin-top: 10px;
+}
+
+.ipe-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ipe-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ipe-group-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.proxy-ip-line {
+.ipe-proxy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ipe-kv .kv-row {
+  min-height: 27px;
+  padding: 3px 0;
+  border-bottom: none;
+  gap: 8px;
+}
+
+.ipe-kv .kv-k {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ipe-kv .kv-v {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ipe-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 12px 0;
+}
+
+.ipe-hero-box {
+  background: var(--bg-subtle);
+  border-radius: 6px;
+  padding: 10px 10px 9px;
+  margin: 6px 0 8px;
+}
+
+.ipe-hero-loc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: 6px;
+  min-width: 0;
+}
+
+.ipe-hero-flag {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ipe-hero-loc-txt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ipe-hero-ip-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  margin-bottom: 6px;
-  font-size: 12px;
-  font-weight: 600;
 }
 
-.proxy-geo-note {
-  margin-top: 5px;
-  font-size: 10px;
+.ipe-hero-ip {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ipe-copy-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
   color: var(--text-muted);
-  line-height: 1.35;
+  flex-shrink: 0;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.ipe-copy-btn:hover {
+  background: var(--panel);
+  color: var(--brand);
+}
+
+.ipe-copy-btn.copied {
+  color: var(--st-ok);
+}
+
+.ipe-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
 }
 
 .mob-proxy-strip {

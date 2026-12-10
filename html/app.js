@@ -3894,18 +3894,33 @@
       if (testProxyBtn) testProxyBtn.addEventListener("click", () => fetchProxyEgress(true, true));
     }
 
-    const proxyRefBtn = document.getElementById("proxyRefreshBtn");
-    if (proxyRefBtn) {
-      proxyRefBtn.addEventListener("click", (e) => {
+    const ipeRefBtn = document.getElementById("ipEgressRefreshBtn");
+    if (ipeRefBtn) {
+      ipeRefBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        fetchInternetSnapshot(true, false);
         fetchProxyEgress(true, true);
       });
     }
-    const proxyDet = document.getElementById("inetProxyDetails");
-    if (proxyDet) {
-      proxyDet.addEventListener("toggle", () => {
-        proxyUserToggled = true;
+    const ipeMaskBtn = document.getElementById("ipEgressMaskBtn");
+    if (ipeMaskBtn) {
+      ipeMaskBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        inetMasked = !inetMasked;
+        localStorage.setItem(INET_MASK_KEY, inetMasked ? "1" : "0");
+        renderInternetSidebar();
+        renderProxyEgress();
+        showToast(inetMasked ? "已开启 IP 隐私遮挡" : "已显示完整 IP");
+      });
+    }
+    const ipeDet = document.getElementById("ipEgressDetails");
+    if (ipeDet) {
+      const savedOpen = localStorage.getItem("homelab_ip_egress_open_v1");
+      ipeDet.open = savedOpen === null ? true : savedOpen === "1";
+      ipeDet.addEventListener("toggle", () => {
+        localStorage.setItem("homelab_ip_egress_open_v1", ipeDet.open ? "1" : "0");
       });
     }
     document.getElementById("testNotifyBtn").addEventListener("click", async () => {
@@ -4607,7 +4622,7 @@
     const effGateway = inetCfg.gateway || inferred.gateway || (isLocal && internetPayload && internetPayload.gatewayDetected) || "";
     const effRouter = inetCfg.routerModel || inferred.routerModel || "";
 
-    document.getElementById("inetNodeTag").textContent = isLocal ? `本地 · ${ts.selfHost || "Portal"}` : `远端 · ${curSite.name}`;
+    document.getElementById("inetNodeTag").textContent = isLocal ? `${ts.selfHost || "Portal"}` : `远端 · ${curSite.name}`;
     const ipKv = document.getElementById("inetIpKv");
     ipKv.textContent = "";
     const nc = (internetPayload && internetPayload.netcheck) || {};
@@ -4617,9 +4632,6 @@
 
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
     const hasRemote = Boolean(remoteData && remoteData.ok);
-
-    const ipMoreWrap = document.getElementById("inetIpMoreWrap");
-    if (ipMoreWrap) ipMoreWrap.textContent = "";
 
     if (isLocal) {
       const pubV4Node = (internetPayload && internetPayload.publicIpv4)
@@ -4632,47 +4644,21 @@
         : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "采集中..." : "未分配");
       ipKv.append(
         makeKvRow("公网 IPv4", pubV4Node),
+        makeKvRow("公网 IPv6", pubV6Node),
         makeKvRow("网关 IP", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置")
+        makeKvRow("主路由器", effRouter || "未配置"),
+        makeKvRow("NAT 特征", natLabel),
+        makeKvRow("运行时间", formatUptime(internetPayload && internetPayload.hostUptimeSec))
       );
-      if (ipMoreWrap) {
-        const det = document.createElement("details");
-        det.className = "inet-routes-details";
-        const sum = document.createElement("summary");
-        sum.textContent = "IPv6 / NAT / 运行时间";
-        const moreKv = document.createElement("div");
-        moreKv.className = "kv-table";
-        moreKv.style.marginTop = "4px";
-        moreKv.append(
-          makeKvRow("公网 IPv6", pubV6Node),
-          makeKvRow("NAT 特征", natLabel),
-          makeKvRow(`${ts.selfHost || "Portal"} 运行`, formatUptime(internetPayload && internetPayload.hostUptimeSec))
-        );
-        det.append(sum, moreKv);
-        ipMoreWrap.appendChild(det);
-      }
     } else if (hasRemote) {
       ipKv.append(
         makeKvRow("公网 IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
+        makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
         makeKvRow("网关 IP", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置")
+        makeKvRow("主路由器", effRouter || "未配置"),
+        makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
+        makeKvRow("运行时间", formatUptime(remoteData.hostUptimeSec))
       );
-      if (ipMoreWrap) {
-        const det = document.createElement("details");
-        det.className = "inet-routes-details";
-        const sum = document.createElement("summary");
-        sum.textContent = "IPv6 / 子网路由 / 运行时间";
-        const moreKv = document.createElement("div");
-        moreKv.className = "kv-table";
-        moreKv.style.marginTop = "4px";
-        moreKv.append(
-          makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
-          makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
-          makeKvRow(`${remoteData.hostname || curSite.name} 运行`, formatUptime(remoteData.hostUptimeSec))
-        );
-        det.append(sum, moreKv);
-        ipMoreWrap.appendChild(det);
-      }
     } else {
       ipKv.append(
         makeKvRow("公网 IPv4", "需配置远端采集节点"),
@@ -5374,32 +5360,31 @@
   }
 
   function renderProxyEgress() {
-    const sec = document.getElementById("inetProxySec");
-    const det = document.getElementById("inetProxyDetails");
+    const grp = document.getElementById("ipEgressProxyGroup");
+    const div = document.getElementById("ipEgressDivider");
     const body = document.getElementById("inetProxyBody");
     const dot = document.getElementById("proxyStatusDot");
     const tag = document.getElementById("proxyStatusTag");
     const mobStrip = document.getElementById("mobProxyStrip");
-    if (!sec || !body) return;
+    if (!grp || !body) return;
 
     const pe = proxyEgressPayload;
     if (!pe || !pe.enabled) {
-      sec.hidden = true;
+      grp.hidden = true;
+      if (div) div.hidden = true;
       if (mobStrip) mobStrip.hidden = true;
       return;
     }
 
-    sec.hidden = false;
+    grp.hidden = false;
+    if (div) div.hidden = false;
     const isClientMode = (pe.mode || "client") === "client";
     const onOpenWrt = Boolean(pe.clientAccess && pe.clientAccess.onOpenWrt);
-    if (det && !proxyUserToggled) {
-      det.open = isClientMode ? true : onOpenWrt;
-    }
 
     const toneMap = {
       active: ["ok", isClientMode ? "固定节点匹配" : "代理有效"],
-      client_ok: ["ts", "公网出口"],
-      mismatch: ["relay", "IP 不匹配"],
+      client_ok: ["ts", "客户端公网出口"],
+      mismatch: ["relay", "出口 IP 不匹配"],
       direct: ["ts", "直连出口"],
       stopped: ["err", isClientMode ? "检测失败" : "未运行"],
       stale: ["relay", "数据过期"],
@@ -5433,36 +5418,53 @@
     }
 
     body.textContent = "";
-    const hero = document.createElement("div");
-    hero.className = "proxy-hero-row";
-    const geoMain = document.createElement("div");
-    geoMain.className = "proxy-geo-main";
+
+    // Single light-grey hero info box: Country/Flag/City (13px/500) + Large Egress IP (22px/700) + Copy button
+    const heroBox = document.createElement("div");
+    heroBox.className = "ipe-hero-box";
+    const locRow = document.createElement("div");
+    locRow.className = "ipe-hero-loc";
     if (geo.flag) {
       const fl = document.createElement("span");
-      fl.className = "proxy-flag";
+      fl.className = "ipe-hero-flag";
       fl.textContent = geo.flag;
-      geoMain.appendChild(fl);
+      locRow.appendChild(fl);
     }
     const locEl = document.createElement("span");
-    locEl.className = "proxy-loc-txt";
+    locEl.className = "ipe-hero-loc-txt";
     locEl.textContent = locText;
     locEl.title = locText;
-    geoMain.appendChild(locEl);
-    hero.append(geoMain, makeStatusInline(tone, pe.statusLabel || shortLbl));
-    body.appendChild(hero);
+    locRow.appendChild(locEl);
+    heroBox.appendChild(locRow);
 
+    const ipRow = document.createElement("div");
+    ipRow.className = "ipe-hero-ip-row";
+    const ipVal = document.createElement("span");
+    ipVal.className = "ipe-hero-ip";
+    ipVal.textContent = ipV4 ? maskIpText(ipV4) : (pe.refreshing ? "检测中..." : "—");
+    if (ipV4) ipVal.title = inetMasked ? "已开启隐私遮挡，点击右侧复制" : ipV4;
+    ipRow.appendChild(ipVal);
     if (ipV4) {
-      const ipLine = document.createElement("div");
-      ipLine.className = "proxy-ip-line";
-      const lbl = document.createElement("span");
-      lbl.className = "inet-sec-meta";
-      lbl.textContent = isClientMode ? "当前出口 IPv4" : "代理出口 IPv4";
-      ipLine.append(lbl, makeCopyIpNode(ipV4));
-      body.appendChild(ipLine);
+      const cpBtn = document.createElement("button");
+      cpBtn.type = "button";
+      cpBtn.className = "ipe-copy-btn";
+      cpBtn.title = "复制出口 IP";
+      cpBtn.setAttribute("aria-label", "复制出口 IP");
+      cpBtn.appendChild(makeSvg(`<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, 14));
+      cpBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyText(ipV4, `已复制 ${ipV4}`);
+        cpBtn.classList.add("copied");
+        setTimeout(() => cpBtn.classList.remove("copied"), 1500);
+      });
+      ipRow.appendChild(cpBtn);
     }
+    heroBox.appendChild(ipRow);
+    body.appendChild(heroBox);
 
+    // Unified flat key-value details (ISP and ASN on separate rows to prevent narrow-sidebar truncation)
     const kv = document.createElement("div");
-    kv.className = "kv-table";
+    kv.className = "kv-table ipe-kv";
     if (ipV6) kv.appendChild(makeKvRow("代理 IPv6", makeCopyIpNode(ipV6)));
     if (isClientMode && pe.expectedIp) {
       const mTxt = pe.ipMatched ? "固定节点 IP 匹配" : `与预设 ${maskIpText(pe.expectedIp)} 不一致`;
@@ -5477,8 +5479,14 @@
       kv.appendChild(makeKvRow("当前节点", nodeVal));
       if (ctrl.protocol) kv.appendChild(makeKvRow("代理协议", ctrl.protocol));
     }
-    const ispText = [geo.org || geo.isp, geo.asn].filter(Boolean).join(" · ");
-    if (ispText) kv.appendChild(makeKvRow("服务商 / ASN", ispText));
+    const ispName = geo.org || geo.isp || "";
+    if (ispName) {
+      const ispEl = document.createElement("span");
+      ispEl.textContent = ispName;
+      ispEl.title = ispName;
+      kv.appendChild(makeKvRow("服务商", ispEl));
+    }
+    if (geo.asn) kv.appendChild(makeKvRow("ASN", geo.asn));
     if (geo.ipType) kv.appendChild(makeKvRow("IP 类型", geo.ipType));
     if (typeof eg.probeMs === "number") {
       kv.appendChild(makeKvRow("探测耗时", `${eg.probeMs} ms`));
@@ -5495,12 +5503,10 @@
     if (pe.lastError) kv.appendChild(makeKvRow("异常说明", pe.lastError));
     body.appendChild(kv);
 
-    if (geo.note && (geo.country || geo.city)) {
-      const note = document.createElement("div");
-      note.className = "proxy-geo-note";
-      note.textContent = `${geo.note}${geo.provider ? " · " + geo.provider : ""}`;
-      body.appendChild(note);
-    }
+    const note = document.createElement("div");
+    note.className = "ipe-note";
+    note.textContent = "归属地由第三方 GeoIP 提供，仅供机房位置参考。";
+    body.appendChild(note);
   }
 
   // Re-detect client egress on foreground return, network online, or NetworkInformation change

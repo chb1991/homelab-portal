@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.15.0" />
+  <link rel="stylesheet" href="app.css?v=2.15.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -181,18 +181,41 @@
             </div>
           </div>
 
-          <!-- 4b. OpenWrt Proxy Egress (Between Broadband/Health and Tailscale) -->
-          <div class="inet-sec" id="inetProxySec" hidden>
-            <details class="inet-routes-details proxy-egress-details" id="inetProxyDetails">
-              <summary class="proxy-summary-bar">
-                <span class="proxy-sum-left">
-                  <span class="dot dot-unk" id="proxyStatusDot"></span>
-                  <span>代理出口</span>
-                  <span class="inet-sec-meta" id="proxyStatusTag">—</span>
+          <!-- 4b. Unified IP / 出口 Module (Local Network + Proxy Egress) -->
+          <div class="inet-sec ipe-sec" id="inetIpEgressSec">
+            <details class="ipe-details" id="ipEgressDetails" open>
+              <summary class="ipe-header">
+                <span class="ipe-title">IP / 出口</span>
+                <span class="ipe-header-actions">
+                  <button type="button" class="ipe-icon-btn" id="ipEgressRefreshBtn" title="刷新本地网络与客户端出口" aria-label="刷新 IP 与出口">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                  </button>
+                  <button type="button" class="ipe-icon-btn" id="ipEgressMaskBtn" title="隐藏或显示 IP" aria-label="切换 IP 隐私遮挡">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                  <span class="ipe-chevron" aria-hidden="true">▾</span>
                 </span>
-                <button type="button" class="inet-link-btn" id="proxyRefreshBtn" title="刷新 OpenWrt 代理出口">刷新</button>
               </summary>
-              <div class="proxy-egress-body" id="inetProxyBody"></div>
+              <div class="ipe-body">
+                <div class="ipe-group">
+                  <div class="ipe-group-head">
+                    <span class="ipe-group-title">本地网络</span>
+                    <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
+                  </div>
+                  <div class="kv-table ipe-kv" id="inetIpKv"></div>
+                </div>
+                <div class="ipe-divider" id="ipEgressDivider" hidden></div>
+                <div class="ipe-group" id="ipEgressProxyGroup" hidden>
+                  <div class="ipe-group-head">
+                    <span class="ipe-group-title">代理出口</span>
+                    <span class="ipe-proxy-badge" id="ipEgressProxyBadge">
+                      <span class="dot dot-ts" id="proxyStatusDot"></span>
+                      <span id="proxyStatusTag">客户端公网出口</span>
+                    </span>
+                  </div>
+                  <div id="inetProxyBody"></div>
+                </div>
+              </div>
             </details>
           </div>
 
@@ -207,18 +230,6 @@
             </div>
             <div class="kv-table" id="inetTsKv"></div>
             <div id="inetTsRoutesWrap"></div>
-          </div>
-
-          <!-- 6. IP, Gateway & NAT Details (Collapsible to keep sidebar crisp) -->
-          <div class="inet-sec">
-            <details class="inet-routes-details" style="margin-top:0;border-top:none;padding-top:0">
-              <summary>
-                <span>IP、网关与 NAT 详情</span>
-                <span class="inet-sec-meta" id="inetNodeTag" style="margin-right:6px">本地节点</span>
-              </summary>
-              <div class="kv-table" id="inetIpKv" style="margin-top:6px"></div>
-              <div id="inetIpMoreWrap"></div>
-            </details>
           </div>
 
           <!-- 7. Speed Test (Collapsible) -->
@@ -1090,6 +1101,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.15.0" defer></script>
+  <script src="app.js?v=2.15.1" defer></script>
 </body>
 </html>
