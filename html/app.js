@@ -2332,7 +2332,15 @@
     return { code: "", title: "" };
   }
 
-  function makeIspLogoSvg(code) {
+  function makeIspLogoNode(code, title) {
+    if (code === "cmcc" || code === "cucc" || code === "ctcc") {
+      const img = document.createElement("img");
+      img.className = "isp-logo-img";
+      img.src = `isp/${code}.png`;
+      img.alt = title || code;
+      img.loading = "lazy";
+      return img;
+    }
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", "18");
@@ -2340,17 +2348,7 @@
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", "none");
     svg.setAttribute("aria-hidden", "true");
-    if (code === "cmcc") {
-      // China Mobile stylized dual-wave + green accent dot
-      svg.innerHTML = `<path d="M4 13.5C5.8 9.2 9.2 7 12.2 7c3 0 4.8 1.9 7.8 5.2" stroke="#0085D0" stroke-width="2.2" stroke-linecap="round"/><path d="M4 16.5C7 13.2 8.8 11.3 11.8 11.3c3 0 6.4 2.2 8.2 6.5" stroke="#0085D0" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/><circle cx="17.8" cy="7.2" r="2.2" fill="#8DC63F"/>`;
-    } else if (code === "cucc") {
-      // China Unicom classic red knot mark
-      svg.innerHTML = `<rect x="5.2" y="5.2" width="13.6" height="13.6" rx="3.2" transform="rotate(45 12 12)" stroke="#E60012" stroke-width="2.1"/><circle cx="12" cy="12" r="3.1" stroke="#E60012" stroke-width="2"/><path d="M8.5 8.5L15.5 15.5M15.5 8.5L8.5 15.5" stroke="#E60012" stroke-width="1.6" stroke-linecap="round"/>`;
-    } else if (code === "ctcc") {
-      // China Telecom stylized dual-arc C-wings
-      svg.innerHTML = `<path d="M18.2 7.8A7.5 7.5 0 1 0 18.2 16.2" stroke="#005BAC" stroke-width="2.3" stroke-linecap="round"/><path d="M15.2 10.2A4 4 0 1 0 15.2 13.8" stroke="#0088CE" stroke-width="2.1" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.8" fill="#F39800"/>`;
-    } else if (code === "cbn") {
-      // China Broadnet red/blue broadcast arcs
+    if (code === "cbn") {
       svg.innerHTML = `<circle cx="12" cy="15.5" r="2.2" fill="#D9232E"/><path d="M7.5 12.2a6.4 6.4 0 0 1 9 0" stroke="#D9232E" stroke-width="2" stroke-linecap="round"/><path d="M4.5 9a10.6 10.6 0 0 1 15 0" stroke="#0066B3" stroke-width="2" stroke-linecap="round"/>`;
     } else {
       svg.innerHTML = `<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><line x1="3.5" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5a12 12 0 0 1 3.4 8.5 12 12 0 0 1-3.4 8.5 12 12 0 0 1-3.4-8.5A12 12 0 0 1 12 3.5z" stroke="currentColor" stroke-width="1.6"/>`;
@@ -3358,7 +3356,7 @@
     brandWrap.className = "inet-isp-brand";
     const badge = document.createElement("div");
     badge.className = `isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
-    badge.appendChild(makeIspLogoSvg(ispBrand.code));
+    badge.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
     const txts = document.createElement("div");
     const t1 = document.createElement("div");
     t1.style.fontWeight = "700"; t1.style.fontSize = "13px";
