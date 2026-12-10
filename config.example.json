@@ -23,6 +23,15 @@
     "fail_threshold": 2,
     "frontend_poll_sec": 30
   },
+  "proxy_egress": {
+    "enabled": false,
+    "name": "OpenWrt 代理",
+    "clientCidrs": ["192.168.10.0/24"],
+    "controllerUrl": "",
+    "controllerSecret": "",
+    "selectorGroup": "",
+    "proxyUrl": ""
+  },
   "security": {
     "private_only": true,
     "trusted_proxies": ["127.0.0.1", "::1"],

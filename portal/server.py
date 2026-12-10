@@ -20,6 +20,7 @@ from . import __version__
 from .internet import InternetMonitor
 from .notify import Notifier
 from .probe import ProbeEngine
+from .proxy_egress import ProxyEgressMonitor
 from .security import (
     check_admin_token,
     check_same_origin,
@@ -70,6 +71,7 @@ class PortalApp:
         self.notifier = Notifier(self.config)
         self.probe = ProbeEngine(self.config, data_dir=data_dir, notifier=self.notifier)
         self.internet = InternetMonitor(self.config, data_dir=data_dir)
+        self.proxy_egress = ProxyEgressMonitor(self.config)
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
@@ -107,6 +109,7 @@ class PortalApp:
                     for s in (cfg.get("sites") or [])
                 ],
                 "notifications": self.notifier.public_settings(),
+                "proxyEgress": self.proxy_egress.public_settings(),
                 "probe": {
                     "timeoutSec": float(probe.get("timeout_sec", 2.0)),
                     "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
@@ -127,6 +130,7 @@ class PortalApp:
             self.probe.update_config(new_cfg)
             self.internet.update_config(new_cfg)
             self.notifier.update_config(new_cfg)
+            self.proxy_egress.update_config(new_cfg)
         return self.public_config()
 
     def allow_force_refresh(self):
@@ -298,6 +302,15 @@ def make_handler(app: PortalApp):
                 self.send_json(200, {"ok": True, **app.internet.get_snapshot(force=force)})
                 return
 
+            if path == "/api/proxy-egress":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                force = want_force and app.allow_force_refresh()
+                cip = self._client_ip()
+                wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
+                self.send_json(200, app.proxy_egress.get_snapshot(client_ip=cip, force=force, local_wan_ipv4=wan_v4))
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -432,6 +445,28 @@ def make_handler(app: PortalApp):
                     self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
                 except Exception as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/config/proxy-egress":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err:
+                    self.send_json(400, {"ok": False, "error": err})
+                    return
+                try:
+                    pub = app.update_runtime_config({"proxy_egress": payload})
+                    cip = self._client_ip()
+                    wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
+                    self.send_json(200, {
+                        "ok": True,
+                        "config": pub,
+                        "proxyEgress": app.proxy_egress.get_snapshot(client_ip=cip, force=True, local_wan_ipv4=wan_v4),
+                    })
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(500, {"ok": False, "error": type(exc).__name__})
                 return
 
             if path == "/api/notify/test":

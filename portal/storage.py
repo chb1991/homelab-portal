@@ -183,6 +183,27 @@ def save_config_updates(config_path, current_config, updates):
         if "cooldown_sec" in unc:
             nc["cooldown_sec"] = max(10, min(3600, int(unc["cooldown_sec"])))
         new_cfg["notifications"] = nc
+    if isinstance(updates.get("proxy_egress"), dict):
+        from .proxy_egress import sanitize_cidrs, validate_internal_service_url
+        pe = dict(new_cfg.get("proxy_egress") or {})
+        upe = updates["proxy_egress"]
+        if "enabled" in upe:
+            pe["enabled"] = bool(upe["enabled"])
+        if "name" in upe:
+            pe["name"] = sanitize_text(upe["name"], 40) or "OpenWrt 代理"
+        if "clientCidrs" in upe:
+            pe["clientCidrs"] = sanitize_cidrs(upe["clientCidrs"])
+        if "controllerUrl" in upe:
+            pe["controllerUrl"] = validate_internal_service_url(upe["controllerUrl"], ("http", "https"))
+        if "selectorGroup" in upe:
+            pe["selectorGroup"] = sanitize_text(upe["selectorGroup"], 60)
+        if "proxyUrl" in upe:
+            pe["proxyUrl"] = validate_internal_service_url(upe["proxyUrl"], ("http", "https", "socks5", "socks5h"))
+        if upe.get("clearSecret"):
+            pe["controllerSecret"] = ""
+        elif "controllerSecret" in upe and str(upe["controllerSecret"] or "").strip():
+            pe["controllerSecret"] = str(upe["controllerSecret"]).strip()[:256]
+        new_cfg["proxy_egress"] = pe
 
     _atomic_write_json(config_path, new_cfg)
     new_cfg["_meta"] = {"corrupted": False, "error": ""}

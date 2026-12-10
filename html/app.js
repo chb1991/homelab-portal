@@ -2927,6 +2927,20 @@
       document.getElementById("notifyBarkInput").value = nc.barkUrl || "";
       document.getElementById("notifyWebhookInput").value = nc.webhookUrl || "";
     }
+    const pe = (publicConfig && publicConfig.proxyEgress) || {};
+    const peEn = document.getElementById("proxyEnabledCheck");
+    if (peEn) {
+      peEn.checked = Boolean(pe.enabled);
+      document.getElementById("proxyCidrsInput").value = (pe.clientCidrs || []).join(", ");
+      document.getElementById("proxyGroupInput").value = pe.selectorGroup || "";
+      document.getElementById("proxyCtrlUrlInput").value = pe.controllerUrl || "";
+      document.getElementById("proxyUrlInput").value = pe.proxyUrl || "";
+      const secIn = document.getElementById("proxyCtrlSecretInput");
+      secIn.value = "";
+      secIn.placeholder = pe.controllerSecretConfigured ? "已配置（留空保持不变）" : "留空表示不设密钥";
+      const clrBtn = document.getElementById("clearProxySecretBtn");
+      if (clrBtn) clrBtn.hidden = !pe.controllerSecretConfigured;
+    }
     loadBackupsList();
   }
 
@@ -3825,6 +3839,62 @@
         showToast("无法连接到服务端");
       }
     });
+
+    const saveProxyBtn = document.getElementById("saveProxyEgressBtn");
+    if (saveProxyBtn) {
+      const submitProxyCfg = async (clearSecret = false) => {
+        try {
+          const payload = {
+            enabled: document.getElementById("proxyEnabledCheck").checked,
+            clientCidrs: document.getElementById("proxyCidrsInput").value.trim(),
+            selectorGroup: document.getElementById("proxyGroupInput").value.trim(),
+            controllerUrl: document.getElementById("proxyCtrlUrlInput").value.trim(),
+            proxyUrl: document.getElementById("proxyUrlInput").value.trim(),
+            clearSecret
+          };
+          const secVal = document.getElementById("proxyCtrlSecretInput").value.trim();
+          if (secVal && !clearSecret) payload.controllerSecret = secVal;
+          const res = await fetchWithTimeout("/api/config/proxy-egress", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+          }, 8000);
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.ok) {
+            if (data.config) publicConfig = data.config;
+            if (data.proxyEgress) proxyEgressPayload = data.proxyEgress;
+            loadSettingsView();
+            renderProxyEgress();
+            if (proxyEgressPayload && proxyEgressPayload.refreshing) {
+              setTimeout(() => fetchProxyEgress(false, false), 2200);
+            }
+            showToast(clearSecret ? "已清除控制器密钥" : "OpenWrt 代理出口配置已保存");
+          } else {
+            showToast(`保存失败：${data.error || res.status}`);
+          }
+        } catch {
+          showToast("保存代理配置失败");
+        }
+      };
+      saveProxyBtn.addEventListener("click", () => submitProxyCfg(false));
+      const clrSecBtn = document.getElementById("clearProxySecretBtn");
+      if (clrSecBtn) clrSecBtn.addEventListener("click", () => submitProxyCfg(true));
+    }
+
+    const proxyRefBtn = document.getElementById("proxyRefreshBtn");
+    if (proxyRefBtn) {
+      proxyRefBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fetchProxyEgress(true, true);
+      });
+    }
+    const proxyDet = document.getElementById("inetProxyDetails");
+    if (proxyDet) {
+      proxyDet.addEventListener("toggle", () => {
+        proxyUserToggled = true;
+      });
+    }
     document.getElementById("testNotifyBtn").addEventListener("click", async () => {
       try {
         const res = await fetchWithTimeout("/api/notify/test", {
@@ -4013,6 +4083,7 @@
       inetMasked = !inetMasked;
       localStorage.setItem(INET_MASK_KEY, inetMasked ? "1" : "0");
       renderInternetSidebar();
+      renderProxyEgress();
       showToast(inetMasked ? "已开启 IP 隐私遮挡" : "已显示完整 IP");
     });
     document.getElementById("inetRefreshBtn").addEventListener("click", () => fetchInternetSnapshot(true, true));
@@ -5044,10 +5115,166 @@
     }
   }
 
+  /* ==================== OpenWrt Proxy Egress Telemetry ==================== */
+  let proxyEgressPayload = null;
+  let proxyFollowupTimer = null;
+  let proxyUserToggled = false;
+
+  async function fetchProxyEgress(force = false, manual = false) {
+    try {
+      const res = await fetchWithTimeout(
+        force ? "/api/proxy-egress?force=1" : "/api/proxy-egress",
+        { cache: "no-store" },
+        6000,
+        "proxyEgress"
+      );
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) return;
+      proxyEgressPayload = data;
+      renderProxyEgress();
+      if (manual) showToast("代理出口状态已刷新");
+      if (data.refreshing) {
+        clearTimeout(proxyFollowupTimer);
+        proxyFollowupTimer = setTimeout(() => {
+          if (!document.hidden) fetchProxyEgress(false, false);
+        }, 2200);
+      }
+    } catch {
+      if (manual) showToast("代理出口刷新失败");
+    }
+  }
+
+  function renderProxyEgress() {
+    const sec = document.getElementById("inetProxySec");
+    const det = document.getElementById("inetProxyDetails");
+    const body = document.getElementById("inetProxyBody");
+    const dot = document.getElementById("proxyStatusDot");
+    const tag = document.getElementById("proxyStatusTag");
+    const mobStrip = document.getElementById("mobProxyStrip");
+    if (!sec || !body) return;
+
+    const pe = proxyEgressPayload;
+    if (!pe || !pe.enabled) {
+      sec.hidden = true;
+      if (mobStrip) mobStrip.hidden = true;
+      return;
+    }
+
+    sec.hidden = false;
+    const onOpenWrt = Boolean(pe.clientAccess && pe.clientAccess.onOpenWrt);
+    if (det && !proxyUserToggled) {
+      det.open = onOpenWrt;
+    }
+
+    const toneMap = {
+      active: ["ok", "代理有效"],
+      direct: ["ts", "直连出口"],
+      stopped: ["err", "未运行"],
+      stale: ["relay", "数据过期"],
+      unknown: ["unk", "未知"],
+      unconfigured: ["unk", "未配置"]
+    };
+    const [tone, shortLbl] = toneMap[pe.status] || ["unk", "未知"];
+    if (dot) dot.className = `dot dot-${tone}`;
+    if (tag) tag.textContent = pe.refreshing ? "检测中..." : shortLbl;
+
+    const ctrl = pe.controller || {};
+    const eg = pe.egress || {};
+    const geo = pe.geo || {};
+    const locParts = [geo.country, geo.city].filter((x, i, a) => x && a.indexOf(x) === i);
+    const locText = locParts.length ? locParts.join(" · ") : (pe.refreshing ? "正在获取归属地..." : "归属地未知");
+    const ipV4 = eg.ipv4 || "";
+    const ipV6 = eg.ipv6 || "";
+
+    // Mobile compact embedded strip inside top network card: ONLY auto-show when confirmed on OpenWrt
+    if (mobStrip) {
+      mobStrip.hidden = !onOpenWrt;
+      if (onOpenWrt) {
+        document.getElementById("mobProxyDot").className = `dot dot-${tone}`;
+        document.getElementById("mobProxyLoc").textContent = `${geo.flag ? geo.flag + " " : ""}${locText}`;
+        document.getElementById("mobProxyIp").textContent = ipV4 ? maskIpText(ipV4) : (ctrl.node || "—");
+        const stEl = document.getElementById("mobProxyState");
+        stEl.textContent = shortLbl;
+        stEl.style.color = tone === "ok" ? "var(--st-ok)" : (tone === "err" ? "var(--st-err)" : (tone === "relay" ? "var(--st-relay)" : "var(--brand)"));
+      }
+    }
+
+    body.textContent = "";
+    const hero = document.createElement("div");
+    hero.className = "proxy-hero-row";
+    const geoMain = document.createElement("div");
+    geoMain.className = "proxy-geo-main";
+    if (geo.flag) {
+      const fl = document.createElement("span");
+      fl.className = "proxy-flag";
+      fl.textContent = geo.flag;
+      geoMain.appendChild(fl);
+    }
+    const locEl = document.createElement("span");
+    locEl.className = "proxy-loc-txt";
+    locEl.textContent = locText;
+    locEl.title = locText;
+    geoMain.appendChild(locEl);
+    hero.append(geoMain, makeStatusInline(tone, pe.statusLabel || shortLbl));
+    body.appendChild(hero);
+
+    if (ipV4) {
+      const ipLine = document.createElement("div");
+      ipLine.className = "proxy-ip-line";
+      const lbl = document.createElement("span");
+      lbl.className = "inet-sec-meta";
+      lbl.textContent = "代理出口 IPv4";
+      ipLine.append(lbl, makeCopyIpNode(ipV4));
+      body.appendChild(ipLine);
+    }
+
+    const kv = document.createElement("div");
+    kv.className = "kv-table";
+    if (ipV6) kv.appendChild(makeKvRow("代理 IPv6", makeCopyIpNode(ipV6)));
+    if (ctrl.group || ctrl.node) {
+      const chainTitle = Array.isArray(ctrl.chain) && ctrl.chain.length > 1 ? ctrl.chain.join(" → ") : "";
+      const nodeVal = document.createElement("span");
+      nodeVal.textContent = ctrl.node || "—";
+      if (chainTitle) nodeVal.title = `策略链路：${chainTitle}`;
+      if (ctrl.group) kv.appendChild(makeKvRow("策略组", ctrl.group));
+      kv.appendChild(makeKvRow("当前节点", nodeVal));
+      if (ctrl.protocol) kv.appendChild(makeKvRow("代理协议", ctrl.protocol));
+    }
+    const ispText = [geo.org || geo.isp, geo.asn].filter(Boolean).join(" · ");
+    if (ispText) kv.appendChild(makeKvRow("服务商 / ASN", ispText));
+    if (geo.ipType) kv.appendChild(makeKvRow("IP 类型", geo.ipType));
+    if (typeof eg.probeMs === "number") {
+      kv.appendChild(makeKvRow("代理耗时", `${eg.probeMs} ms`));
+    } else if (typeof ctrl.controllerDelayMs === "number") {
+      kv.appendChild(makeKvRow("节点记录延迟", `${ctrl.controllerDelayMs} ms`));
+    }
+    if (eg.probePath) kv.appendChild(makeKvRow("检测路径", eg.probePath));
+    if (eg.probeTarget) kv.appendChild(makeKvRow("探测目标", eg.probeTarget.replace(/^https?:\/\//, "")));
+    if (pe.updatedAt || pe.egressUpdatedAt || pe.nodeUpdatedAt) {
+      const tsIso = pe.egressUpdatedAt || pe.updatedAt || pe.nodeUpdatedAt;
+      const d = new Date(tsIso);
+      const hm = Number.isNaN(d.getTime()) ? tsIso : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+      kv.appendChild(makeKvRow("最近检测", pe.stale ? `${hm}（已过期）` : hm));
+    }
+    if (pe.lastError) kv.appendChild(makeKvRow("异常说明", pe.lastError));
+    body.appendChild(kv);
+
+    if (geo.note && (geo.country || geo.city)) {
+      const note = document.createElement("div");
+      note.className = "proxy-geo-note";
+      note.textContent = `${geo.note}${geo.provider ? " · " + geo.provider : ""}`;
+      body.appendChild(note);
+    }
+  }
+
   function startPolling(ms = 30000) {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
-      if (!document.hidden && navigator.onLine) refreshStatus(false, false);
+      if (!document.hidden && navigator.onLine) {
+        refreshStatus(false, false);
+        fetchProxyEgress(false, false);
+      }
     }, ms);
   }
 
@@ -5079,6 +5306,7 @@
   }
   loadDevicesFromServer().then(() => {
     refreshStatus(false, false);
+    fetchProxyEgress(false, false);
     startPolling(30000);
     setTimeout(() => checkForUpdates(false, true), 3500);
   });

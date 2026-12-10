@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.13.1" />
+  <link rel="stylesheet" href="app.css?v=2.14.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -181,6 +181,21 @@
             </div>
           </div>
 
+          <!-- 4b. OpenWrt Proxy Egress (Between Broadband/Health and Tailscale) -->
+          <div class="inet-sec" id="inetProxySec" hidden>
+            <details class="inet-routes-details proxy-egress-details" id="inetProxyDetails">
+              <summary class="proxy-summary-bar">
+                <span class="proxy-sum-left">
+                  <span class="dot dot-unk" id="proxyStatusDot"></span>
+                  <span>代理出口</span>
+                  <span class="inet-sec-meta" id="proxyStatusTag">—</span>
+                </span>
+                <button type="button" class="inet-link-btn" id="proxyRefreshBtn" title="刷新 OpenWrt 代理出口">刷新</button>
+              </summary>
+              <div class="proxy-egress-body" id="inetProxyBody"></div>
+            </details>
+          </div>
+
           <!-- 5. Tailscale Status (Core Visible, UPnP & Routes Collapsible) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
@@ -280,6 +295,14 @@
               <span class="mob-inet-mlbl" id="mobInetThirdLbl">服务可达</span>
               <span class="mob-inet-mval mono tabular" id="mobInetThirdVal">—</span>
             </div>
+          </div>
+          <div class="mob-proxy-strip" id="mobProxyStrip" hidden>
+            <span class="mob-proxy-left">
+              <span class="dot dot-unk" id="mobProxyDot"></span>
+              <span class="mob-proxy-loc" id="mobProxyLoc">—</span>
+              <span class="mob-proxy-ip mono tabular" id="mobProxyIp">—</span>
+            </span>
+            <span class="mob-proxy-state" id="mobProxyState">—</span>
           </div>
           <span hidden id="mobSummaryText"></span>
         </div>
@@ -728,6 +751,42 @@
               </div>
               <div class="setting-row setting-row-stack">
                 <div class="setting-info">
+                  <div class="setting-label">OpenWrt 代理出口检测（Proxy Egress）</div>
+                  <div class="setting-desc">只读对接 OpenClash / Mihomo 控制器与代理端口，仅在客户端接入 OpenWrt 网段时自动展示（密钥仅存服务端，不暴露给前端）</div>
+                </div>
+                <label class="check-row" style="margin-bottom:10px">
+                  <input type="checkbox" id="proxyEnabledCheck" />
+                  <span>启用 OpenWrt 代理出口模块</span>
+                </label>
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="proxyCidrsInput">OpenWrt 识别网段（CIDR，逗号分隔）</label>
+                    <input type="text" id="proxyCidrsInput" placeholder="192.168.10.0/24" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="proxyGroupInput">主策略组名称（可选，留空自动识别）</label>
+                    <input type="text" id="proxyGroupInput" placeholder="节点选择 / PROXY" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="proxyCtrlUrlInput">控制器 API 地址（仅限内网 / Tailscale IP）</label>
+                    <input type="url" id="proxyCtrlUrlInput" placeholder="http://192.168.10.1:9090" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label for="proxyCtrlSecretInput">控制器密钥 Secret（可选）</label>
+                    <input type="password" id="proxyCtrlSecretInput" placeholder="留空表示不设或保持现有密钥" autocomplete="off" />
+                  </div>
+                </div>
+                <div class="field" style="margin-top:6px">
+                  <label for="proxyUrlInput">OpenWrt 代理出口地址（HTTP / SOCKS5，仅限内网 / Tailscale IP）</label>
+                  <input type="url" id="proxyUrlInput" placeholder="http://192.168.10.1:7890 或 socks5://192.168.10.1:7891" autocomplete="off" />
+                </div>
+                <div class="setting-actions-row">
+                  <button type="button" class="btn btn-primary" id="saveProxyEgressBtn">保存代理配置</button>
+                  <button type="button" class="btn btn-secondary" id="clearProxySecretBtn" hidden>清除已存密钥</button>
+                </div>
+              </div>
+              <div class="setting-row setting-row-stack">
+                <div class="setting-info">
                   <div class="setting-label">服务端历史快照（最近 10 份）</div>
                   <div class="setting-desc">带版本锁安全恢复，恢复前自动备份当前数据</div>
                 </div>
@@ -1010,6 +1069,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.13.1" defer></script>
+  <script src="app.js?v=2.14.0" defer></script>
 </body>
 </html>
