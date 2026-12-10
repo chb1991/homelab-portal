@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.7 (2026-12-10)
+
+### 顶栏快捷入口
+- 顶栏位置状态旁新增 **Tailscale 后台快捷入口**（带 Tailscale 9 点标识与外链箭头），点击一键新标签页直达 `https://login.tailscale.com/admin/machines`。
+
 ## v2.7.6 (2026-12-10)
 
 ### 新增兄弟 DCP-1519 打印机产品图

@@ -208,6 +208,29 @@ a {
   white-space: nowrap;
 }
 
+.topbar-ts-link {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-btn);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.topbar-ts-link:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
 .topbar-center {
   flex: 1;
   max-width: 360px;
@@ -376,6 +399,7 @@ a {
 
 @media (min-width: 960px) {
   .topbar-site { display: inline-flex; }
+  .topbar-ts-link { display: inline-flex; }
   .topbar-center { display: block; }
   #mobileSearchToggle { display: none; }
   .inet-mobile-trigger { display: none !important; }
