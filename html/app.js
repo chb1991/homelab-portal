@@ -430,13 +430,24 @@
     }
   }
 
-  async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+  const inflightCtrls = new Map();
+  let inetReqSeq = 0;
+  let lastToastMsg = "";
+  let lastToastAt = 0;
+  let lastDevicesRenderSig = "";
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 5000, channel = "") {
+    if (channel && inflightCtrls.has(channel)) {
+      try { inflightCtrls.get(channel).abort(); } catch {}
+    }
     const ctrl = new AbortController();
+    if (channel) inflightCtrls.set(channel, ctrl);
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       return await fetch(url, { ...options, signal: ctrl.signal });
     } finally {
       clearTimeout(timer);
+      if (channel && inflightCtrls.get(channel) === ctrl) inflightCtrls.delete(channel);
     }
   }
 
@@ -498,6 +509,10 @@
   }
 
   function showToast(msg, actionLabel = null, actionCb = null) {
+    const now = Date.now();
+    if (!actionCb && msg === lastToastMsg && (now - lastToastAt) < 3500) return;
+    lastToastMsg = msg;
+    lastToastAt = now;
     const toast = document.getElementById("toast");
     document.getElementById("toastText").textContent = msg;
     const btn = document.getElementById("toastAction");
@@ -1054,11 +1069,12 @@
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
 
-  function renderDevices() {
+  function renderDevices(force = false) {
     const host = document.getElementById("devicesHost");
-    host.textContent = "";
-
     if (!devicesLoaded) {
+      if (lastDevicesRenderSig === "__skel__") return;
+      lastDevicesRenderSig = "__skel__";
+      host.textContent = "";
       const skel = document.createElement("div");
       skel.className = "skel-grid";
       for (let i = 0; i < 4; i++) {
@@ -1071,6 +1087,22 @@
     }
 
     const list = getFilteredDevices();
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const isMob = window.innerWidth < 960;
+    const sig = [
+      revision, currentSite, searchQuery, layoutMode, sortMode ? 1 : 0,
+      selectedDeviceId || "", addrPref, isMob ? 1 : 0, isStale ? 1 : 0,
+      JSON.stringify(visibleCols),
+      list.map((d) => {
+        const p = probes[d.id] || {};
+        return `${d.id}:${d.name}:${d.pinned ? 1 : 0}:${d.url}:${p.serviceState || ""}:${p.tcpMs ?? ""}:${p.httpMs ?? ""}:${clientProbes[d.id] || ""}`;
+      }).join("|")
+    ].join("#");
+    if (!force && sig === lastDevicesRenderSig && host.childElementCount > 0) {
+      return;
+    }
+    lastDevicesRenderSig = sig;
+    host.textContent = "";
     if (!list.length) {
       const empty = document.createElement("div");
       empty.className = "panel empty-box";
@@ -1857,23 +1889,54 @@
       abBody.appendChild(kv);
     }
 
-    // 1. Service Health Donut SVG (with center percentage & count)
+    // 1. Service Health Donut SVG (in-place update when already mounted — zero destroy/recreate flicker)
     const donutHost = document.getElementById("ovDonutHost");
-    donutHost.textContent = "";
-    const donutWrap = document.createElement("div");
-    donutWrap.className = "donut-layout";
-    donutWrap.appendChild(makeMiniDonutSvg(healthy.length, devices.length, 118, true));
-    const legend = document.createElement("div");
-    legend.className = "donut-legend";
     const pct = devices.length ? Math.round((healthy.length / devices.length) * 100) : 0;
-    legend.append(
-      makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
-      makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
-      makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
-      makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
-    );
-    donutWrap.appendChild(legend);
-    donutHost.appendChild(donutWrap);
+    const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
+    if (existingSvg) {
+      const r = 48;
+      const circ = 2 * Math.PI * r;
+      const frac = devices.length > 0 ? Math.max(0, Math.min(1, healthy.length / devices.length)) : 0;
+      const fg = existingSvg.querySelector("circle.donut-anim");
+      if (fg) {
+        fg.setAttribute("stroke", healthy.length === devices.length && devices.length > 0 ? "var(--st-ok)" : (healthy.length > 0 ? "var(--st-relay)" : "var(--st-err)"));
+        fg.setAttribute("stroke-dasharray", `${(circ * frac).toFixed(1)} ${circ.toFixed(1)}`);
+      }
+      const pNum = existingSvg.querySelector("text[data-role='pct-num']");
+      const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
+      if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = String(pct);
+      if (pSub) pSub.textContent = `${healthy.length} / ${devices.length}`;
+      const leg = donutHost.querySelector(".donut-legend");
+      if (leg) {
+        leg.textContent = "";
+        leg.append(
+          makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
+          makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
+          makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
+          makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
+        );
+      }
+    } else {
+      donutHost.textContent = "";
+      const donutWrap = document.createElement("div");
+      donutWrap.className = "donut-layout";
+      const svgEl = makeMiniDonutSvg(healthy.length, devices.length, 118, true);
+      svgEl.setAttribute("data-donut-svg", "1");
+      const texts = svgEl.querySelectorAll("text");
+      if (texts[0]) texts[0].setAttribute("data-role", "pct-num");
+      if (texts[1]) texts[1].setAttribute("data-role", "pct-sub");
+      donutWrap.appendChild(svgEl);
+      const legend = document.createElement("div");
+      legend.className = "donut-legend";
+      legend.append(
+        makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
+        makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
+        makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
+        makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
+      );
+      donutWrap.appendChild(legend);
+      donutHost.appendChild(donutWrap);
+    }
 
     // 2. Interactive TCP / HTTP Trend Line SVG (real time range + area fill + crosshair + tooltip)
     const trendHost = document.getElementById("ovTrendHost");
@@ -3425,6 +3488,15 @@
       document.getElementById("offlineBanner").hidden = false;
       refreshActiveViews();
     });
+    window.addEventListener("pagehide", () => {
+      clearInterval(pollTimer); pollTimer = null;
+      stopInetPolling();
+      clearInterval(inetSpeedPollTimer); inetSpeedPollTimer = null;
+      clearInterval(updatePollTimer); updatePollTimer = null;
+      clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
+      for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
+      inflightCtrls.clear();
+    });
     document.addEventListener("visibilitychange", () => {
       document.body.classList.toggle("page-hidden", document.hidden);
       if (document.hidden) {
@@ -3530,12 +3602,14 @@
   }
 
   async function fetchInternetSnapshot(force = false, manual = false) {
+    const seq = ++inetReqSeq;
     const btn = document.getElementById("inetRefreshBtn");
     if (btn) btn.classList.add("spinning");
     try {
-      const res = await fetchWithTimeout(force ? "/api/internet?force=1" : "/api/internet", { cache: "no-store" }, 10000);
+      const res = await fetchWithTimeout(force ? "/api/internet?force=1" : "/api/internet", { cache: "no-store" }, 10000, "internet");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (seq !== inetReqSeq) return;
       if (data.ok) {
         internetPayload = data;
         renderInternetSidebar();
@@ -3548,16 +3622,17 @@
           }, 2600);
         }
       }
-    } catch {
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
       if (manual) showToast("互联网接口请求超时，已保留上次数据");
     } finally {
-      if (btn) btn.classList.remove("spinning");
+      if (btn && seq === inetReqSeq) btn.classList.remove("spinning");
     }
   }
 
   async function fetchInternetTraffic() {
     try {
-      const res = await fetchWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000);
+      const res = await fetchWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic");
       if (!res.ok) return;
       const data = await res.json();
       if (data.ok && data.traffic && internetPayload) {
@@ -3652,9 +3727,9 @@
     const upEl = document.getElementById("inetUpVal");
     const srcEl = document.getElementById("inetTrafficSource");
     const chartHost = document.getElementById("inetTrafficChart");
-    chartHost.textContent = "";
 
     if (!isLocalSelected) {
+      chartHost.textContent = "";
       const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[curSite.name];
       if (rem && rem.ok && rem.traffic && rem.traffic.available) {
         downEl.textContent = formatRate(rem.traffic.downMbps);
@@ -3669,6 +3744,7 @@
     }
 
     if (!traffic || !traffic.available) {
+      chartHost.textContent = "";
       downEl.textContent = "—";
       upEl.textContent = "—";
       srcEl.textContent = (traffic && traffic.sourceLabel) || "暂不支持速率采集";
@@ -3685,8 +3761,6 @@
 
     const series = traffic.series || [];
     const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
     if (series.length >= 2) {
       const maxV = Math.max(1, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const mkPts = (k) => series.map((p, i) => {
@@ -3697,28 +3771,41 @@
       const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} 44 ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} 44 Z`;
       const upPts = mkPts("upMbps");
       const dnPts = mkPts("downMbps");
+      const upStr = upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
+      const dnStr = dnPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
 
-      const aUp = document.createElementNS(ns, "path");
-      aUp.setAttribute("d", mkArea(upPts));
-      aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.14");
-      const aDn = document.createElementNS(ns, "path");
-      aDn.setAttribute("d", mkArea(dnPts));
-      aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.16");
-
-      const pUp = document.createElementNS(ns, "polyline");
-      pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.6");
-      pUp.setAttribute("points", upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
-      const pDn = document.createElementNS(ns, "polyline");
-      pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.8");
-      pDn.setAttribute("points", dnPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
-      svg.append(aUp, aDn, pUp, pDn);
-    } else {
+      let svg = chartHost.querySelector("svg[data-inet-svg='1']");
+      if (!svg) {
+        chartHost.textContent = "";
+        svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("data-inet-svg", "1");
+        svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
+        const aUp = document.createElementNS(ns, "path");
+        aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.14");
+        const aDn = document.createElementNS(ns, "path");
+        aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.16");
+        const pUp = document.createElementNS(ns, "polyline");
+        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.6");
+        const pDn = document.createElementNS(ns, "polyline");
+        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.8");
+        svg.append(aUp, aDn, pUp, pDn);
+        chartHost.appendChild(svg);
+      }
+      svg.querySelector("[data-role='up-area']").setAttribute("d", mkArea(upPts));
+      svg.querySelector("[data-role='dn-area']").setAttribute("d", mkArea(dnPts));
+      svg.querySelector("[data-role='up-line']").setAttribute("points", upStr);
+      svg.querySelector("[data-role='dn-line']").setAttribute("points", dnStr);
+    } else if (!chartHost.querySelector("svg[data-inet-svg='empty']")) {
+      chartHost.textContent = "";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("data-inet-svg", "empty");
+      svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
       const l = document.createElementNS(ns, "line");
       l.setAttribute("x1", "4"); l.setAttribute("y1", "23"); l.setAttribute("x2", "256"); l.setAttribute("y2", "23");
       l.setAttribute("stroke", "var(--border)"); l.setAttribute("stroke-dasharray", "3 3");
       svg.appendChild(l);
+      chartHost.appendChild(svg);
     }
-    chartHost.appendChild(svg);
   }
 
   function detectCurrentNetworkContext(sites, ts) {

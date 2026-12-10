@@ -23,7 +23,7 @@
   --st-ok: #19A66A;
   --st-ts: #006FFF;
   --st-socks: #7C3AED;
-  --st-relay: #D97706;
+  --st-relay: #E9A23B;
   --st-err: #EF4444;
   --st-unk: #7B818C;
 
@@ -31,7 +31,7 @@
   --r-btn: 6px;
   --topbar-h: 52px;
   --rail-w: 64px;
-  --rail-exp: 256px;
+  --rail-exp: 248px;
   --drawer-w: 368px;
   --tabbar-h: 58px;
 
@@ -45,15 +45,15 @@
 
 [data-theme="dark"] {
   --bg: #15171A;
-  --bg-subtle: #1A1D21;
+  --bg-subtle: #25282D;
   --panel: #1E2024;
-  --hover: #25282E;
-  --border: #2B2F36;
-  --border-subtle: #23272D;
+  --hover: #282C33;
+  --border: #30343B;
+  --border-subtle: #262A30;
 
-  --text: #ECEEF2;
-  --text-secondary: #A6ACB8;
-  --text-muted: #7B818C;
+  --text: #F2F4F7;
+  --text-secondary: #C5CBD4;
+  --text-muted: #949BA6;
 
   --brand: #2B85FF;
   --brand-hover: #4796FF;
@@ -3068,12 +3068,27 @@ body.reduce-motion *::after {
   transition: background-color 120ms var(--ease), transform 100ms var(--ease);
 }
 
-.unifi-table tbody tr:hover {
-  background: rgba(0, 111, 255, 0.045);
-}
+@media (hover: hover) and (pointer: fine) {
+  .unifi-table tbody tr:hover {
+    background: rgba(0, 111, 255, 0.045);
+  }
 
-[data-theme="dark"] .unifi-table tbody tr:hover {
-  background: rgba(43, 133, 255, 0.09);
+  [data-theme="dark"] .unifi-table tbody tr:hover {
+    background: rgba(43, 133, 255, 0.09);
+  }
+
+  .unifi-table tbody tr:hover .dev-thumb-box img {
+    transform: scale(1.04);
+  }
+
+  .unifi-table tbody tr:hover .dev-name-link {
+    color: var(--brand);
+  }
+
+  .unifi-table tbody tr:hover .row-launch-btn {
+    color: var(--brand);
+    transform: translate(2px, -2px);
+  }
 }
 
 .unifi-table tbody tr:active {

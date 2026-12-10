@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.10.0" />
+  <link rel="stylesheet" href="app.css?v=2.11.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -151,17 +151,7 @@
             <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
           </div>
 
-          <!-- 3. IP & Gateway -->
-          <div class="inet-sec">
-            <div class="inet-sec-head">
-              <span>IP 与网关</span>
-              <span class="inet-sec-meta" id="inetNodeTag">本地节点</span>
-            </div>
-            <div class="kv-table" id="inetIpKv"></div>
-            <div id="inetIpMoreWrap"></div>
-          </div>
-
-          <!-- 4. Internet Latency Targets -->
+          <!-- 3. Internet Latency Targets (Default Visible) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>互联网响应</span>
@@ -170,7 +160,7 @@
             <div class="inet-targets" id="inetTargetsList"></div>
           </div>
 
-          <!-- 5. Internet Health 24h -->
+          <!-- 4. Internet Health 24h (Default Visible) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>Internet Health</span>
@@ -187,7 +177,7 @@
             </div>
           </div>
 
-          <!-- 6. Tailscale Module -->
+          <!-- 5. Tailscale Status (Core Visible, UPnP & Routes Collapsible) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>Tailscale 状态</span>
@@ -200,18 +190,34 @@
             <div id="inetTsRoutesWrap"></div>
           </div>
 
-          <!-- 7. Speed Test -->
+          <!-- 6. IP, Gateway & NAT Details (Collapsible to keep sidebar crisp) -->
+          <div class="inet-sec">
+            <details class="inet-routes-details" style="margin-top:0;border-top:none;padding-top:0">
+              <summary>
+                <span>IP、网关与 NAT 详情</span>
+                <span class="inet-sec-meta" id="inetNodeTag" style="margin-right:6px">本地节点</span>
+              </summary>
+              <div class="kv-table" id="inetIpKv" style="margin-top:6px"></div>
+              <div id="inetIpMoreWrap"></div>
+            </details>
+          </div>
+
+          <!-- 7. Speed Test (Collapsible) -->
           <div class="inet-sec" style="border-bottom:none">
-            <div class="inet-sec-head">
-              <span>Speed Test</span>
-              <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:24px;padding:0 8px;font-size:11px">Run Now</button>
-            </div>
-            <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
-              <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
-              <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
-            </div>
-            <div class="inet-speed-res" id="inetSpeedRes"></div>
-            <div class="inet-speed-hist" id="inetSpeedHist"></div>
+            <details class="inet-routes-details" style="margin-top:0;border-top:none;padding-top:0">
+              <summary><span>宽带测速 Speed Test</span></summary>
+              <div style="margin-top:8px">
+                <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
+                  <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:24px;padding:0 8px;font-size:11px">Run Now</button>
+                </div>
+                <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
+                  <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
+                  <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
+                </div>
+                <div class="inet-speed-res" id="inetSpeedRes"></div>
+                <div class="inet-speed-hist" id="inetSpeedHist"></div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -965,6 +971,6 @@
   <!-- Right-Click Device Context Menu -->
   <div class="ctx-menu" id="devContextMenu" role="menu" hidden></div>
 
-  <script src="app.js?v=2.10.0" defer></script>
+  <script src="app.js?v=2.11.0" defer></script>
 </body>
 </html>

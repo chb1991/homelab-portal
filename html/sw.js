@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "homelab-portal-";
-const CACHE_VERSION = "homelab-portal-v2.10.0";
+const CACHE_VERSION = "homelab-portal-v2.11.0";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -19,6 +19,7 @@ const STATIC_ASSETS = [
   "/isp/ctcc.png"
 ];
 const ALLOWED_PATHS = new Set(STATIC_ASSETS);
+const IMAGE_RE = /\.(png|jpg|jpeg|webp|svg|ico)$/i;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -50,9 +51,27 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML/JS/CSS so upgrades apply promptly, with cache fallback offline
+  // Cache-first + background revalidate for static images (instant 0ms icon render)
+  if (IMAGE_RE.test(url.pathname)) {
+    event.respondWith(
+      caches.match(req, { ignoreSearch: true }).then((cached) => {
+        const net = fetch(req).then((res) => {
+          if (res && res.status === 200 && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        }).catch(() => cached);
+        return cached || net;
+      })
+    );
+    return;
+  }
+
+  // Network-first (bypassing stale HTTP cache) for HTML/JS/CSS so upgrades never mix old/new versions;
+  // offline fallback uses ignoreSearch so ?v=X.Y.Z resolves cleanly to cached static assets.
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         if (res && res.status === 200 && res.type === "basic") {
           const copy = res.clone();
@@ -60,6 +79,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });
