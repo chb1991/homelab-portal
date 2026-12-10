@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.16.1 (2026-12-10)
+
+### 全仓库代码体检安全加固与 CSP 合规修复
+- **P0 写接口鉴权补齐**：为 `POST /api/update/apply`、`POST /api/internet/targets`、`POST /api/internet/speedtest` 与 `POST /api/notify/test` 统一补齐 `self._guard_write()` 校验，100% 写接口均受同源 CSRF、管理员口令与只读模式保护。
+- **P1 严格 CSP 零内联样式修复**：清除 `html/index.html` 中全部 47 处被 `style-src 'self'` 拦截的内联 `style="..."` 属性，迁移至 `app.css` 语义类（彻底修复拓扑图例色条、Tooltip 定位与口令行布局）。
+- **P1/P2 横竖屏防抖与全局监听合并**：`resize` 事件增加 `150ms` 防抖并同步自适应拓扑与实时流量折线图宽度；合并重复的 `visibilitychange` / `online` / `pagehide` 生命周期监听。
+
 ## v2.16.0 (2026-12-10)
 
 ### 移动端 UI/UX 最终专项精修（桌面端与 IP/出口融合模块保持不变）

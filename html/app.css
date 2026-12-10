@@ -4738,3 +4738,40 @@ body.hide-inet-module .mob-inet-card {
     color: var(--brand);
   }
 }
+
+/* ==========================================================================
+   v2.16.1 Strict CSP Utility & Component Classes (Zero Inline Styles in HTML)
+   ========================================================================== */
+.pos-rel { position: relative; }
+.min-w-0 { min-width: 0; }
+.inline-flex-8 { display: inline-flex; align-items: center; gap: 8px; }
+.flex-end-mb6 { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.flex-wrap-6-mb12 { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.flex-wrap-8 { display: flex; gap: 8px; flex-wrap: wrap; }
+.inet-sec-last { border-bottom: none; }
+.inet-details-flat { margin-top: 0; border-top: none; padding-top: 0; }
+.inet-speed-btn { height: 24px; padding: 0 8px; font-size: 11px; }
+.mob-search-box { height: 38px; }
+.view-head-tight { margin-bottom: 10px; }
+.muted-12 { font-size: 12px; color: var(--text-muted); }
+.ov-sub-title { font-size: 18px; }
+.kpi-ok { color: var(--st-ok); }
+.mb-8 { margin-bottom: 8px; }
+.mb-10 { margin-bottom: 10px; }
+.mb-14 { margin-bottom: 14px; }
+.mb-16 { margin-bottom: 16px; }
+.mt-4 { margin-top: 4px; }
+.mt-6 { margin-top: 6px; }
+.mt-8 { margin-top: 8px; }
+.mt-10 { margin-top: 10px; }
+.mt-12 { margin-top: 12px; }
+.mr-auto { margin-right: auto; }
+.lh-relaxed { line-height: 1.6; }
+.modal-box-sm { max-width: 380px; }
+.token-input { flex: 1; min-width: 180px; height: 36px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-subtle); }
+.legend-bar.st-ok { background: var(--st-ok); }
+.legend-bar.st-ts { background: var(--st-ts); }
+.legend-bar.st-socks { background: var(--st-socks); }
+.legend-bar.st-relay { background: var(--st-relay); }
+.legend-bar.st-unk { border-top: 2px dashed var(--st-unk); height: 0; background: transparent; }
+.legend-bar.st-err { background: var(--st-err); }

@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.16.0" />
+  <link rel="stylesheet" href="app.css?v=2.16.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -170,7 +170,7 @@
               <span>Internet Health</span>
               <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
             </div>
-            <div class="inet-health-wrap" style="position:relative">
+            <div class="inet-health-wrap pos-rel">
               <div class="inet-health-bar" id="inetHealthBar"></div>
               <div class="chart-tooltip" id="inetHealthTip" hidden></div>
             </div>
@@ -223,7 +223,7 @@
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>Tailscale 状态</span>
-              <span style="display:inline-flex;align-items:center;gap:8px">
+              <span class="inline-flex-8">
                 <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">后台 ↗</a>
                 <span class="inet-sec-meta" id="inetTsChecked">—</span>
               </span>
@@ -233,12 +233,12 @@
           </div>
 
           <!-- 7. Speed Test (Collapsible) -->
-          <div class="inet-sec" style="border-bottom:none">
-            <details class="inet-routes-details" style="margin-top:0;border-top:none;padding-top:0">
+          <div class="inet-sec inet-sec-last">
+            <details class="inet-routes-details inet-details-flat">
               <summary><span>宽带测速 Speed Test</span></summary>
-              <div style="margin-top:8px">
-                <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
-                  <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:24px;padding:0 8px;font-size:11px">Run Now</button>
+              <div class="mt-8">
+                <div class="flex-end-mb6">
+                  <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
                 </div>
                 <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
                   <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
@@ -270,7 +270,7 @@
       </div>
 
       <div class="mobile-search-bar" id="mobileSearchBar" hidden>
-        <div class="global-search" style="height:38px">
+        <div class="global-search mob-search-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="text" id="mobileSearchInput" placeholder="搜索设备、IP、型号或站点..." aria-label="移动端搜索" />
         </div>
@@ -283,7 +283,7 @@
           <div class="mob-inet-top">
             <div class="mob-inet-left">
               <div class="isp-badge mob-isp-badge" id="mobInetLogo"></div>
-              <div style="min-width:0">
+              <div class="min-w-0">
                 <div class="mob-inet-title" id="mobInetTitle">检测网络中...</div>
                 <div class="mob-inet-sub" id="mobInetSub">正在获取当前网络环境</div>
               </div>
@@ -335,12 +335,12 @@
 
         <!-- 2. 全部设备 -->
         <div id="allDevicesSection" data-module="devices">
-          <div class="view-head" style="margin-bottom:10px">
+          <div class="view-head view-head-tight">
             <div>
               <h1 class="view-title" id="devicesViewTitle">全部设备</h1>
             </div>
             <div class="view-actions">
-              <span class="tabular" style="font-size:12px;color:var(--text-muted)" id="lastProbedLabel"></span>
+              <span class="tabular muted-12" id="lastProbedLabel"></span>
               <button type="button" class="btn btn-primary mob-inline-add" id="mobAddDevBtn" aria-label="添加设备">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span>添加</span>
@@ -385,7 +385,7 @@
         <div class="home-overview-section mob-collapsed" id="homeOverviewSection" aria-label="网络概览">
           <div class="view-head">
             <div>
-              <h2 class="view-title" style="font-size:18px">网络概览</h2>
+              <h2 class="view-title ov-sub-title">网络概览</h2>
               <div class="view-sub">基于真实探测采样的健康度、响应趋势与站点链路</div>
             </div>
             <div class="view-actions">
@@ -415,7 +415,7 @@
                 <div class="kpi-label">服务可达</div>
                 <svg class="kpi-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
               </div>
-              <div class="kpi-val tabular" id="kpiHealthy" style="color:var(--st-ok)">--</div>
+              <div class="kpi-val tabular kpi-ok" id="kpiHealthy">--</div>
               <div class="kpi-sub" id="kpiUnhealthy">异常设备：--</div>
             </div>
             <div class="kpi-box">
@@ -449,11 +449,11 @@
                 </div>
                 <span class="trend-cur-val mono tabular" id="trendCurrentVal">—</span>
               </div>
-              <div class="panel-body chart-box" id="ovTrendHost" style="position:relative"></div>
+              <div class="panel-body chart-box pos-rel" id="ovTrendHost"></div>
             </div>
           </div>
 
-          <div class="panel" id="modBar" data-module="bar" style="margin-bottom:16px">
+          <div class="panel mb-16" id="modBar" data-module="bar">
             <div class="panel-head bar-panel-head">
               <div>
                 <div class="panel-title">设备响应耗时对比</div>
@@ -496,12 +496,12 @@
 
         <div class="topo-stage" id="topoStage">
           <div class="topo-toolbar">
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ok)"></span>局域网（已确认）</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ts)"></span>TS 直连（光点）</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-socks)"></span>SOCKS5</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-relay)"></span>DERP / Peer 中继</span>
-            <span class="legend-chip"><span class="legend-bar" style="border-top:2px dashed var(--st-unk);height:0"></span>逻辑 / 路径未知</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-err)"></span>异常 / 离线</span>
+            <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网（已确认）</span>
+            <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连（光点）</span>
+            <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
+            <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer 中继</span>
+            <span class="legend-chip"><span class="legend-bar st-unk"></span>逻辑 / 路径未知</span>
+            <span class="legend-chip"><span class="legend-bar st-err"></span>异常 / 离线</span>
           </div>
           <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
           <div class="topo-zoom-ctrls">
@@ -527,7 +527,7 @@
           </div>
         </div>
 
-        <div class="panel" style="margin-bottom:16px">
+        <div class="panel mb-16">
           <div class="panel-head">
             <div class="panel-title">诊断结论与检测步骤</div>
             <span class="setting-desc" id="diagStepsSummary">就绪</span>
@@ -549,10 +549,10 @@
           </div>
         </div>
 
-        <div class="panel" style="margin-bottom:14px">
+        <div class="panel mb-14">
           <div class="panel-head">
             <div class="panel-title">设备双层探测明细</div>
-            <span class="tabular" style="font-size:12px;color:var(--text-muted)" id="diagTimeLabel"></span>
+            <span class="tabular muted-12" id="diagTimeLabel"></span>
           </div>
           <div class="table-scroll diag-desk-table">
             <table class="unifi-table">
@@ -658,8 +658,8 @@
                   <option value="fallback">备用地址</option>
                 </select>
               </div>
-              <div class="setting-row" style="display:block">
-                <div class="setting-info" style="margin-bottom:10px">
+              <div class="setting-row setting-row-stack">
+                <div class="setting-info mb-10">
                   <div class="setting-label">控制台名称、本地站点与 CIDR 网段</div>
                   <div class="setting-desc">保存至服务端 config.json，驱动位置识别与 Tailscale 路由匹配</div>
                 </div>
@@ -726,16 +726,16 @@
                 </div>
                 <button class="btn btn-secondary" id="forcePullBtn">立即同步</button>
               </div>
-              <div class="setting-row" id="tokenRow" hidden style="display:block">
-                <div class="setting-info" style="margin-bottom:8px">
+              <div class="setting-row setting-row-stack" id="tokenRow" hidden>
+                <div class="setting-info mb-8">
                   <div class="setting-label">管理员口令</div>
                   <div class="setting-desc">默认仅保存在当前浏览器会话（关闭标签页清除）</div>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <input type="password" id="adminTokenInput" placeholder="输入管理员口令" autocomplete="off" style="flex:1;min-width:180px;height:36px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-subtle);" />
+                <div class="flex-wrap-8">
+                  <input type="password" id="adminTokenInput" class="token-input" placeholder="输入管理员口令" autocomplete="off" />
                   <button class="btn btn-primary" id="saveTokenBtn">保存口令</button>
                 </div>
-                <label class="check-row" style="margin-top:8px">
+                <label class="check-row mt-8">
                   <input type="checkbox" id="rememberTokenCheck" />
                   <span class="setting-desc">在本机持久记住口令</span>
                 </label>
@@ -745,7 +745,7 @@
                   <div class="setting-label">设备离线 / 恢复推送通知（可选）</div>
                   <div class="setting-desc">支持 iPhone Bark 或飞书 / 企业微信 / 通用 Webhook，仅在设备连续失败确认离线或恢复时推送（默认关闭）</div>
                 </div>
-                <label class="check-row" style="margin-bottom:10px">
+                <label class="check-row mb-10">
                   <input type="checkbox" id="notifyEnabledCheck" />
                   <span>启用离线 / 恢复通知</span>
                 </label>
@@ -769,7 +769,7 @@
                   <div class="setting-label">代理出口检测（Proxy Egress）</div>
                   <div class="setting-desc">默认由当前浏览器直接查询公网出口并由服务端缓存归属地（24 小时），无需 OpenWrt 开放控制器或 SOCKS5 端口，适合 PassWall / Xray 单节点场景</div>
                 </div>
-                <label class="check-row" style="margin-bottom:10px">
+                <label class="check-row mb-10">
                   <input type="checkbox" id="proxyEnabledCheck" />
                   <span>启用代理出口检测</span>
                 </label>
@@ -785,7 +785,7 @@
                 </div>
                 <details class="extra-box" id="proxyAdvancedBox">
                   <summary>高级模式：OpenClash / Mihomo 控制器与代理端口（可选）</summary>
-                  <div class="field" style="margin-bottom:8px">
+                  <div class="field mb-8">
                     <label for="proxyModeSelect">采集模式</label>
                     <select id="proxyModeSelect" class="u-select">
                       <option value="client">客户端直测模式（默认推荐，PassWall / 通用）</option>
@@ -810,7 +810,7 @@
                       <input type="password" id="proxyCtrlSecretInput" placeholder="留空表示不设或保持现有密钥" autocomplete="off" />
                     </div>
                   </div>
-                  <div class="field" style="margin-top:6px">
+                  <div class="field mt-6">
                     <label for="proxyUrlInput">OpenWrt 代理出口地址（HTTP / SOCKS5，仅限内网 / Tailscale IP）</label>
                     <input type="url" id="proxyUrlInput" placeholder="http://192.168.10.1:7890 或 socks5://192.168.10.1:7891" autocomplete="off" />
                   </div>
@@ -893,13 +893,13 @@
   <div class="modal-mask" id="inetTargetsModal" role="dialog" aria-modal="true" aria-labelledby="inetTargetsTitle">
     <div class="modal-box">
       <h3 id="inetTargetsTitle">自定义互联网延迟检测目标</h3>
-      <p class="setting-desc" style="margin-bottom:10px">支持中国大陆直连目标（百度 / 阿里 DNS / 腾讯 DNS）及海外目标（Microsoft / Google / Cloudflare）。非关键目标失败不会将整个宽带判为断网。</p>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px" id="inetPresetBtns">
+      <p class="setting-desc mb-10">支持中国大陆直连目标（百度 / 阿里 DNS / 腾讯 DNS）及海外目标（Microsoft / Google / Cloudflare）。非关键目标失败不会将整个宽带判为断网。</p>
+      <div class="flex-wrap-6-mb12" id="inetPresetBtns">
         <button type="button" class="btn btn-secondary" data-preset="cn">大陆默认（百度/阿里/腾讯）</button>
         <button type="button" class="btn btn-secondary" data-preset="global">混合（百度/Cloudflare/Google）</button>
       </div>
       <div id="inetTargetsEditor"></div>
-      <button type="button" class="btn btn-secondary" id="inetAddTargetBtn" style="margin-top:4px">+ 添加目标</button>
+      <button type="button" class="btn btn-secondary mt-4" id="inetAddTargetBtn">+ 添加目标</button>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="inetTargetsCancelBtn">取消</button>
         <button class="btn btn-primary" id="inetTargetsSaveBtn">保存目标</button>
@@ -983,7 +983,7 @@
       <details class="extra-box">
         <summary>快捷服务入口（单设备多服务，如 Photos / Drive / Docker / 代理）</summary>
         <div id="svcEditorList"></div>
-        <button type="button" class="btn btn-secondary" id="addSvcRowBtn" style="margin-top:4px">+ 添加服务入口</button>
+        <button type="button" class="btn btn-secondary mt-4" id="addSvcRowBtn">+ 添加服务入口</button>
       </details>
 
       <details class="extra-box">
@@ -1019,7 +1019,7 @@
   <div class="modal-mask" id="conflictModal" role="dialog" aria-modal="true" aria-labelledby="conflictTitle">
     <div class="modal-box">
       <h3 id="conflictTitle">多端配置版本冲突</h3>
-      <p class="setting-desc" id="conflictDesc" style="margin-bottom:14px;line-height:1.6"></p>
+      <p class="setting-desc mb-14 lh-relaxed" id="conflictDesc"></p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="conflictUseServerBtn">采用服务端最新</button>
         <button class="btn btn-primary" id="conflictForceMineBtn">保留我的改动并覆盖</button>
@@ -1029,9 +1029,9 @@
 
   <!-- Confirm Modal -->
   <div class="modal-mask" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <div class="modal-box" style="max-width:380px">
+    <div class="modal-box modal-box-sm">
       <h3 id="confirmTitle">确认操作</h3>
-      <p class="setting-desc" id="confirmDesc" style="line-height:1.6"></p>
+      <p class="setting-desc lh-relaxed" id="confirmDesc"></p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="confirmCancelBtn">取消</button>
         <button class="btn btn-danger" id="confirmOkBtn">确认</button>
@@ -1056,18 +1056,18 @@
       <h3 id="updateModalTitle">软件更新</h3>
       <div class="kv-table" id="updateSummaryKv"></div>
       <div class="update-notes-box" id="updateNotesBox" hidden></div>
-      <div class="field" id="updateProxyField" style="margin-top:10px">
+      <div class="field mt-10" id="updateProxyField">
         <label class="check-row">
           <input type="checkbox" id="updateUseProxyCheck" checked />
           <span>使用国内加速代理下载（gh-proxy.com）</span>
         </label>
       </div>
-      <div id="updateProgressWrap" hidden style="margin-top:12px">
+      <div id="updateProgressWrap" class="mt-12" hidden>
         <div class="inet-speed-bar"><div class="inet-speed-fill" id="updateProgressFill"></div></div>
-        <div class="setting-desc mono" id="updateStepText" style="margin-top:4px">准备升级...</div>
+        <div class="setting-desc mono mt-4" id="updateStepText">准备升级...</div>
         <pre class="update-log-pre" id="updateLogPre" hidden></pre>
       </div>
-      <div class="setting-desc" id="updateModeHint" style="margin-top:8px" hidden></div>
+      <div class="setting-desc mt-8" id="updateModeHint" hidden></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="updateCloseBtn">关闭</button>
         <button type="button" class="btn btn-secondary" id="updateCopyCmdBtn" hidden>复制升级命令</button>
@@ -1083,7 +1083,7 @@
       <p class="setting-desc">自由控制各模块的显示、隐藏与顺序（配置保存在本机浏览器）。</p>
       <div class="layout-list" id="layoutEditorList"></div>
       <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" id="layoutResetBtn" style="margin-right:auto">恢复默认</button>
+        <button type="button" class="btn btn-ghost mr-auto" id="layoutResetBtn">恢复默认</button>
         <button type="button" class="btn btn-secondary" id="layoutCancelBtn">取消</button>
         <button type="button" class="btn btn-primary" id="layoutSaveBtn">保存布局</button>
       </div>
@@ -1105,6 +1105,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.16.0" defer></script>
+  <script src="app.js?v=2.16.1" defer></script>
 </body>
 </html>

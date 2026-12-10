@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.16.0")
+                self.assertTrue(app.public_config()["version"] == "2.16.1")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -62,6 +62,18 @@ class TestV211Stability(unittest.TestCase):
         self.assertIn('id="motionLevelSeg"', html_text)
         self.assertIn('id="topoAnimToggleBtn"', html_text)
         self.assertIn("IntersectionObserver", js_text)
+
+    def test_v216_strict_csp_zero_inline_styles_and_post_guards(self):
+        import re
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        html_text = (repo / "html" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'style="[^"]+"', html_text), [])
+        srv_text = (repo / "portal" / "server.py").read_text(encoding="utf-8")
+        post_part = srv_text.split("def do_POST(self):", 1)[1].split("def log_message", 1)[0]
+        routes = re.findall(r'if path == "([^"]+)":([\s\S]*?)(?=if path == "|self\.send_json\(404)', post_part)
+        self.assertGreaterEqual(len(routes), 8)
+        for route_path, block in routes:
+            self.assertIn("self._guard_write()", block, f"POST {route_path} missing _guard_write()")
 
 
 if __name__ == "__main__":

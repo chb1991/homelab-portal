@@ -4322,16 +4322,30 @@
       }
     });
 
+    let resizeTimer = null;
     window.addEventListener("resize", () => {
-      if (activeTab === "devices") renderDevices();
-      if (window.innerWidth >= 960 && inetMobileOpen) setInetMobileOpen(false);
-      if (isInternetVisible()) startInetPolling();
-      else stopInetPolling();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (window.innerWidth >= 960 && inetMobileOpen) setInetMobileOpen(false);
+        if (activeTab === "devices") {
+          renderDevices(true);
+          renderRecentSection();
+        } else if (activeTab === "topology") {
+          renderTopology();
+        }
+        if (isInternetVisible()) {
+          renderInternetTrafficOnly();
+          startInetPolling();
+        } else {
+          stopInetPolling();
+        }
+      }, 150);
     });
 
     window.addEventListener("online", () => {
       document.getElementById("offlineBanner").hidden = true;
       refreshStatus(true, false);
+      scheduleClientEgressOnNetChange();
       if (hasLocalDraft()) enqueueSave();
     });
     window.addEventListener("offline", () => {
@@ -4341,11 +4355,15 @@
       refreshActiveViews();
     });
     window.addEventListener("pagehide", () => {
+      clearTimeout(resizeTimer); resizeTimer = null;
       clearInterval(pollTimer); pollTimer = null;
       stopInetPolling();
       clearInterval(inetSpeedPollTimer); inetSpeedPollTimer = null;
       clearInterval(updatePollTimer); updatePollTimer = null;
       clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
+      clearInterval(proxyClientTimer); proxyClientTimer = null;
+      clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
+      clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
       for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
       inflightCtrls.clear();
     });
@@ -4359,6 +4377,7 @@
         if (Date.now() - lastProbedMs > 10000) refreshStatus(false, false);
         startPolling(pollMs);
         if (isInternetVisible()) startInetPolling();
+        scheduleClientEgressOnNetChange();
       }
     });
 
@@ -5769,19 +5788,10 @@
     body.appendChild(note);
   }
 
-  // Re-detect client egress on foreground return, network online, or NetworkInformation change
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) scheduleClientEgressOnNetChange();
-  });
-  window.addEventListener("online", scheduleClientEgressOnNetChange);
+  // Re-detect client egress on NetworkInformation change (visibility/online/pagehide consolidated above)
   if (navigator.connection && typeof navigator.connection.addEventListener === "function") {
     navigator.connection.addEventListener("change", scheduleClientEgressOnNetChange);
   }
-  window.addEventListener("pagehide", () => {
-    clearInterval(proxyClientTimer);
-    clearTimeout(proxyFollowupTimer);
-    clearTimeout(proxyNetDebounceTimer);
-  });
 
   function startPolling(ms = 30000) {
     clearInterval(pollTimer);

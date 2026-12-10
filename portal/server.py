@@ -442,6 +442,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/internet/speedtest":
+                if not self._guard_write():
+                    return
                 started, msg = app.internet.start_speedtest()
                 if started:
                     self.send_json(200, {"ok": True, "status": msg})
@@ -450,6 +452,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/internet/targets":
+                if not self._guard_write():
+                    return
                 payload, err = self._read_json_body()
                 if err:
                     self.send_json(400, {"ok": False, "error": err})
@@ -484,6 +488,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/notify/test":
+                if not self._guard_write():
+                    return
                 payload, err = self._read_json_body()
                 if err:
                     self.send_json(400, {"ok": False, "error": err})
@@ -496,6 +502,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/update/apply":
+                if not self._guard_write():
+                    return
                 payload, err = self._read_json_body()
                 if err:
                     self.send_json(400, {"ok": False, "error": err})
