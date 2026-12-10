@@ -1313,7 +1313,8 @@
       JSON.stringify(visibleCols),
       list.map((d) => {
         const p = probes[d.id] || {};
-        return `${d.id}:${d.name}:${d.pinned ? 1 : 0}:${d.url}:${p.serviceState || ""}:${p.tcpMs ?? ""}:${p.httpMs ?? ""}:${clientProbes[d.id] || ""}`;
+        const sl = getServerLinkStatus(d);
+        return `${d.id}:${d.name}:${d.pinned ? 1 : 0}:${d.url}:${p.serviceState || ""}:${p.tcpMs ?? ""}:${p.httpMs ?? ""}:${sl.label}:${clientProbes[d.id] || ""}`;
       }).join("|")
     ].join("#");
     if (!force && sig === lastDevicesRenderSig && host.childElementCount > 0) {
@@ -1789,20 +1790,35 @@
       const right = document.createElement("div");
       right.className = "mob-dev-right";
 
-      // Distinct accessible status dot + concise label only when non-normal / stale / restricted
+      // Compact 2-line telemetry: connection type / service status + real TCP/HTTP latency
+      const srvLink = getServerLinkStatus(dev);
+      const telemetry = document.createElement("div");
+      telemetry.className = "mob-dev-telemetry";
+
       const stWrap = document.createElement("span");
       stWrap.className = "mob-dev-status";
       let dotTone = svc.tone;
+      let lblTone = svc.tone;
       let stText = "";
-      let ariaDesc = `${dev.name}：${svc.label}`;
+      let ariaDesc = `${dev.name}：${svc.label}，${srvLink.label}`;
       if (isStale) {
         dotTone = "unk";
+        lblTone = "unk";
         stText = "过期";
         ariaDesc = `${dev.name}：缓存已过期`;
       } else if (svc.tone === "ok") {
+        const linkShortMap = {
+          "局域网": "局域网",
+          "TS 直连": "TS 直连",
+          "TS DERP 中继": "DERP 中继",
+          "TS Peer 中继": "Peer 中继",
+          "链路空闲": "TS 空闲",
+          "链路未知": "正常"
+        };
+        stText = linkShortMap[srvLink.label] || srvLink.label || "正常";
+        lblTone = srvLink.label === "链路未知" ? "ok" : srvLink.tone;
         if (cli && cli.label === "浏览器受限") {
-          stText = "";
-          ariaDesc = `${dev.name}：服务端正常（浏览器探测受限，仍可直接访问）`;
+          ariaDesc = `${dev.name}：服务端正常 · ${srvLink.label}（浏览器探测受限，仍可直接访问）`;
         }
       } else {
         stText = svc.label;
@@ -1814,11 +1830,19 @@
       stWrap.appendChild(dot);
       if (stText) {
         const lbl = document.createElement("span");
-        lbl.className = `mob-dev-st-lbl ${dotTone}`;
+        lbl.className = `mob-dev-st-lbl ${lblTone}`;
         lbl.textContent = stText;
         stWrap.appendChild(lbl);
       }
-      right.appendChild(stWrap);
+
+      const latEl = document.createElement("span");
+      latEl.className = "mob-dev-lat mono";
+      const latTxt = isStale ? "—" : getLatencyText(dev);
+      latEl.textContent = latTxt;
+      latEl.title = isStale ? "缓存已过期" : `TCP / HTTP 耗时：${latTxt}`;
+
+      telemetry.append(stWrap, latEl);
+      right.appendChild(telemetry);
 
       if (sortMode) {
         const up = document.createElement("button");
@@ -2735,8 +2759,8 @@
       const vb = svg.viewBox && svg.viewBox.baseVal;
       const cw = (vb && vb.width) || svg.clientWidth || 360;
       const ch = (vb && vb.height) || svg.clientHeight || 520;
-      const padX = window.innerWidth < 960 ? 14 : 32;
-      const padTop = window.innerWidth < 960 ? 44 : 52;
+      const padX = window.innerWidth < 960 ? 12 : 32;
+      const padTop = window.innerWidth < 960 ? 50 : 52;
       const padBot = 46;
       const sx = (cw - padX * 2) / bb.width;
       const sy = (ch - padTop - padBot) / bb.height;
@@ -2775,6 +2799,15 @@
     vp.setAttribute("id", "topoViewport");
     svg.appendChild(vp);
 
+    // Explicit z-order layers: edges underneath nodes, labels cleanly on top
+    const edgesLayer = document.createElementNS(ns, "g");
+    edgesLayer.setAttribute("class", "topo-edges-layer");
+    const nodesLayer = document.createElementNS(ns, "g");
+    nodesLayer.setAttribute("class", "topo-nodes-layer");
+    const labelsLayer = document.createElementNS(ns, "g");
+    labelsLayer.setAttribute("class", "topo-labels-layer");
+    vp.append(edgesLayer, nodesLayer, labelsLayer);
+
     const topoNodes = [];
     const topoEdges = [];
 
@@ -2807,7 +2840,14 @@
         g.appendChild(dotPath);
       }
 
+      edgesLayer.appendChild(g);
+      topoEdges.push(g);
+
       if (opts.label) {
+        const lg = document.createElementNS(ns, "g");
+        lg.setAttribute("class", "topo-edge");
+        lg.dataset.from = fromId;
+        lg.dataset.to = toId;
         const pw = Math.max(58, opts.label.length * 9 + 14);
         const bg = document.createElementNS(ns, "rect");
         bg.setAttribute("x", String(opts.lx - pw / 2));
@@ -2818,7 +2858,7 @@
         bg.setAttribute("fill", "var(--panel)");
         bg.setAttribute("stroke", "var(--border)");
         bg.setAttribute("stroke-width", "0.9");
-        g.appendChild(bg);
+        lg.appendChild(bg);
 
         const t = document.createElementNS(ns, "text");
         t.setAttribute("x", String(opts.lx));
@@ -2828,10 +2868,10 @@
         t.setAttribute("font-size", "10.5");
         t.setAttribute("font-weight", "600");
         t.textContent = opts.label;
-        g.appendChild(t);
+        lg.appendChild(t);
+        labelsLayer.appendChild(lg);
+        topoEdges.push(lg);
       }
-      vp.appendChild(g);
-      topoEdges.push(g);
     };
 
     const highlightNode = (nodeId) => {
@@ -2898,13 +2938,15 @@
       g.addEventListener("pointerenter", () => highlightNode(nid));
       g.addEventListener("pointerleave", clearHighlight);
       g.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
-      vp.appendChild(g);
+      nodesLayer.appendChild(g);
       topoNodes.push(g);
     };
 
     const cx = width / 2;
-    const topNodeW = isMob ? Math.min(312, width - 28) : 240;
-    const topNodeX = cx - topNodeW / 2;
+    const hasMultiSites = siteList.length > 1;
+    const topNodeW = isMob ? Math.min(288, width - (hasMultiSites ? 44 : 28)) : 240;
+    const topNodeX = isMob && hasMultiSites ? Math.max(12, cx - topNodeW / 2 - 8) : (cx - topNodeW / 2);
+    const nodeCx = topNodeX + topNodeW / 2;
 
     const resolveFlowKind = (state) => {
       if (state === "ts_direct") return "direct";
@@ -2925,8 +2967,8 @@
 
     const clientY = isMob ? 12 : 70;
     const portalY = isMob ? 106 : 174;
-    addEdge("client", "portal", `M ${cx} ${clientY + 52} L ${cx} ${portalY}`, toneStroke(c2s.tone), {
-      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: cx, ly: (clientY + 52 + portalY) / 2
+    addEdge("client", "portal", `M ${nodeCx} ${clientY + 52} L ${nodeCx} ${portalY}`, toneStroke(c2s.tone), {
+      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: nodeCx, ly: (clientY + 52 + portalY) / 2
     });
 
     addNode("client", topNodeX, clientY, topNodeW, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
@@ -2959,7 +3001,7 @@
     };
 
     if (isMob) {
-      // Dedicated Mobile Single-Column Vertical Topology (fills ~90% viewport width, readable labels)
+      // Dedicated Mobile Single-Column Vertical Topology with dedicated right-side bypass trunk for remote sites
       let curY = portalY + 94;
       const sx = topNodeX;
       const busX = sx + 14;
@@ -2972,9 +3014,31 @@
         const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
 
         const siteTopY = curY;
-        addEdge("portal", siteId, `M ${cx} ${portalY + 52} L ${cx} ${siteTopY - 22} L ${cx} ${siteTopY}`, toneStroke(slFmt.tone), {
-          dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: cx, ly: siteTopY - 20
-        });
+        if (idx === 0) {
+          addEdge("portal", siteId, `M ${nodeCx} ${portalY + 52} L ${nodeCx} ${siteTopY}`, toneStroke(slFmt.tone), {
+            dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: nodeCx, ly: (portalY + 52 + siteTopY) / 2
+          });
+        } else {
+          // Route cleanly down the right gutter outside all upper site cards so no edge ever crosses a node
+          const r = 8;
+          const portalMidY = portalY + 26;
+          const portalRightX = sx + topNodeW;
+          const trunkX = portalRightX + 16 + (idx - 1) * 10;
+          const entryY = siteTopY - 28;
+          const bypassPath = [
+            `M ${portalRightX} ${portalMidY}`,
+            `L ${trunkX - r} ${portalMidY}`,
+            `Q ${trunkX} ${portalMidY} ${trunkX} ${portalMidY + r}`,
+            `L ${trunkX} ${entryY - r}`,
+            `Q ${trunkX} ${entryY} ${trunkX - r} ${entryY}`,
+            `L ${nodeCx + r} ${entryY}`,
+            `Q ${nodeCx} ${entryY} ${nodeCx} ${entryY + r}`,
+            `L ${nodeCx} ${siteTopY}`
+          ].join(" ");
+          addEdge("portal", siteId, bypassPath, toneStroke(slFmt.tone), {
+            dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: nodeCx, ly: entryY
+          });
+        }
 
         const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
         const allCidrs = (cfgSite && cfgSite.cidrs) || [];
@@ -3004,7 +3068,7 @@
           addNode(devId, sx + 26, dy, devW, 48, dev.name, subTxt, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
           curY += 58;
         });
-        curY += 34;
+        curY += 44;
       });
       fitTopoToView(false);
     } else {
