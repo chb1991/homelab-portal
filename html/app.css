@@ -1630,6 +1630,21 @@ body[data-motion="standard"] .topo-dot-flow {
   border: 1px solid var(--border);
   margin-bottom: 6px;
   font-size: 12.5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.backup-row > .mono {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-row > .btn {
+  flex-shrink: 0;
 }
 
 /* ==========================================================================

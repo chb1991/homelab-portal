@@ -3113,6 +3113,7 @@
         const lbl = document.createElement("span");
         lbl.className = "mono";
         lbl.textContent = `${b.name} (${Math.max(1, Math.round(b.size / 1024))} KB)`;
+        lbl.title = lbl.textContent;
         const btn = document.createElement("button");
         btn.className = "btn btn-secondary"; btn.textContent = "恢复";
         btn.addEventListener("click", () => {
