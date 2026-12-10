@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .internet import InternetMonitor
 from .probe import ProbeEngine
 from .security import (
     check_admin_token,
@@ -64,6 +65,7 @@ class PortalApp:
         self.store = DeviceStore(data_file, example_file=example_devices_file)
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         self.probe = ProbeEngine(self.config)
+        self.internet = InternetMonitor(self.config)
         self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
         self._last_force_at = 0.0
@@ -87,6 +89,7 @@ class PortalApp:
                         "name": s.get("name", ""),
                         "cidrs": list(s.get("cidrs") or []),
                         "router_hostname_hint": s.get("router_hostname_hint", ""),
+                        "internet": dict(s.get("internet") or {}),
                     }
                     for s in (cfg.get("sites") or [])
                 ],
@@ -108,6 +111,7 @@ class PortalApp:
             new_cfg = save_config_updates(self.config_file, self.config, updates)
             self.config = new_cfg
             self.probe.update_config(new_cfg)
+            self.internet.update_config(new_cfg)
         return self.public_config()
 
     def allow_force_refresh(self):
@@ -256,6 +260,17 @@ def make_handler(app: PortalApp):
                 self.send_json(200, {"ok": True, "backups": app.store.list_backups()})
                 return
 
+            if path == "/api/internet/traffic":
+                self.send_json(200, {"ok": True, "traffic": app.internet.sample_traffic()})
+                return
+
+            if path == "/api/internet":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                force = want_force and app.allow_force_refresh()
+                self.send_json(200, {"ok": True, **app.internet.get_snapshot(force=force)})
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -370,6 +385,26 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except Exception:
                     self.send_json(500, {"ok": False, "error": "restore_failed"})
+                return
+
+            if path == "/api/internet/speedtest":
+                started, msg = app.internet.start_speedtest()
+                if started:
+                    self.send_json(200, {"ok": True, "status": msg})
+                else:
+                    self.send_json(409, {"ok": False, "error": msg})
+                return
+
+            if path == "/api/internet/targets":
+                payload, err = self._read_json_body()
+                if err:
+                    self.send_json(400, {"ok": False, "error": err})
+                    return
+                try:
+                    pub = app.update_runtime_config({"internet_monitor": {"targets": payload.get("targets")}})
+                    self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
+                except Exception as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
                 return
 
             self.send_json(404, {"ok": False, "error": "not_found"})

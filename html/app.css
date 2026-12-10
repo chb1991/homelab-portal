@@ -2203,3 +2203,394 @@ a {
   from { transform: translateX(-100%); }
   to   { transform: translateX(100%); }
 }
+
+/* ==========================================================================
+   v2.5.0 UniFi-Style Right Internet Status Sidebar (300px Desktop / Sheet Mobile)
+   ========================================================================== */
+:root {
+  --inet-w: 300px;
+  --inet-down: #20B9D5;
+  --inet-up: #9365D8;
+}
+
+.inet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  background: rgba(15, 23, 42, 0.32);
+  display: none;
+}
+
+.inet-backdrop.open { display: block; }
+
+@media (min-width: 1280px) {
+  .inet-backdrop.open { display: none; }
+}
+
+.inet-sidebar {
+  position: fixed;
+  z-index: 66;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 220ms var(--ease), visibility 220ms var(--ease);
+}
+
+.inet-sidebar.open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+@media (min-width: 960px) {
+  .inet-sidebar {
+    top: var(--topbar-h);
+    right: 0;
+    bottom: 0;
+    width: var(--inet-w);
+    border-left: 1px solid var(--border);
+    transform: translateX(100%);
+  }
+  .inet-sidebar.open {
+    transform: translateX(0);
+  }
+}
+
+@media (min-width: 1280px) {
+  body.inet-open .main-content {
+    margin-right: var(--inet-w);
+  }
+  body.drawer-open .main-content {
+    margin-right: var(--drawer-w);
+  }
+}
+
+@media (max-width: 959px) {
+  .inet-backdrop {
+    z-index: 84;
+  }
+  .inet-sidebar {
+    z-index: 86;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 86dvh;
+    border-top: 1px solid var(--border);
+    border-radius: 14px 14px 0 0;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    box-shadow: var(--shadow-pop);
+    transform: translateY(100%);
+  }
+  .inet-sidebar.open {
+    transform: translateY(0);
+  }
+}
+
+.inet-head {
+  height: 46px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.inet-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.inet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px 20px;
+}
+
+/* Site Switcher (UniFi WAN1 / WAN2 Segmented Pill) */
+.inet-site-switch {
+  display: flex;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+  gap: 2px;
+}
+
+.inet-site-btn {
+  flex: 1;
+  height: 28px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 180ms var(--ease), color 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.inet-site-btn.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.inet-sec {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inet-sec:first-of-type {
+  padding-top: 2px;
+}
+
+.inet-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+}
+
+.inet-sec-meta {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+
+.inet-link-btn {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand);
+  text-transform: none;
+}
+
+.inet-link-btn:hover { text-decoration: underline; }
+
+/* ISP Header */
+.inet-isp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.inet-isp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.isp-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.isp-cmcc { color: #0085D0; }
+.isp-cucc { color: #E60012; }
+.isp-ctcc { color: #005BAC; }
+
+.inet-rates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.inet-rate-col {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.inet-rate-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rate-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.rate-dot.down { background: var(--inet-down); }
+.rate-dot.up   { background: var(--inet-up); }
+
+.inet-rate-val {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.inet-traffic-chart {
+  height: 54px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  padding: 4px;
+  margin-bottom: 5px;
+}
+
+.inet-source-note {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Latency Targets */
+.inet-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inet-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.inet-target-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inet-brand-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.inet-target-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.inet-target-metric {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* 24h Internet Health Timeline (UniFi bar) */
+.inet-health-bar {
+  display: grid;
+  grid-template-columns: repeat(48, 1fr);
+  gap: 2px;
+  height: 22px;
+  align-items: stretch;
+}
+
+.health-slot {
+  border-radius: 2px;
+  background: var(--border);
+  cursor: pointer;
+  transition: transform 120ms var(--ease), opacity 120ms var(--ease);
+}
+
+.health-slot:hover {
+  transform: scaleY(1.15);
+}
+
+.health-slot.ok       { background: var(--st-ok); }
+.health-slot.degraded { background: var(--st-relay); }
+.health-slot.down     { background: var(--st-err); }
+.health-slot.nodata   { background: var(--border); opacity: 0.65; }
+
+.inet-health-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 5px;
+}
+
+/* Speed Test */
+.inet-speed-progress {
+  margin-bottom: 8px;
+}
+
+.inet-speed-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.inet-speed-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--brand);
+  transition: width 220ms var(--ease);
+}
+
+.inet-speed-res {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.inet-speed-hist {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inet-ip-copy {
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: 4px;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.inet-ip-copy:hover {
+  background: var(--bg-subtle);
+  color: var(--brand);
+}
+
+.inet-ip-copy.copied {
+  color: var(--st-ok) !important;
+  font-weight: 600;
+}
+
+#inetToggleBtn.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}

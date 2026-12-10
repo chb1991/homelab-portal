@@ -160,6 +160,17 @@ def save_config_updates(config_path, current_config, updates):
         if "verify_tls" in up:
             p["verify_tls"] = bool(up["verify_tls"])
         new_cfg["probe"] = p
+    if isinstance(updates.get("internet_monitor"), dict):
+        im = dict(new_cfg.get("internet_monitor") or {})
+        uim = updates["internet_monitor"]
+        if "targets" in uim:
+            from .internet import sanitize_internet_targets
+            im["targets"] = sanitize_internet_targets(uim["targets"])
+        if "speedtest_url" in uim:
+            im["speedtest_url"] = sanitize_text(uim["speedtest_url"], 256)
+        if "speedtest_schedule_min" in uim:
+            im["speedtest_schedule_min"] = max(0, min(1440, int(uim["speedtest_schedule_min"])))
+        new_cfg["internet_monitor"] = im
 
     _atomic_write_json(config_path, new_cfg)
     new_cfg["_meta"] = {"corrupted": False, "error": ""}

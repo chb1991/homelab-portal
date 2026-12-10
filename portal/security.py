@@ -369,10 +369,19 @@ def validate_sites_list(sites):
             except ValueError:
                 raise ValueError(f"invalid CIDR in sites[{idx}]: {cs}")
         hint = sanitize_text(s.get("router_hostname_hint"), 64)
+        raw_inet = s.get("internet") if isinstance(s.get("internet"), dict) else {}
+        inet = {
+            "isp": sanitize_text(raw_inet.get("isp"), 40),
+            "ispCode": sanitize_text(raw_inet.get("ispCode"), 16).lower(),
+            "plan": sanitize_text(raw_inet.get("plan"), 24),
+            "gateway": sanitize_text(raw_inet.get("gateway"), 64),
+            "routerModel": sanitize_text(raw_inet.get("routerModel"), 48),
+        }
         cleaned.append({
             "id": sid,
             "name": name,
             "cidrs": cidrs,
             "router_hostname_hint": hint,
+            "internet": inet,
         })
     return cleaned

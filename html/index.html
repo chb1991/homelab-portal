@@ -52,6 +52,9 @@
       <button class="icon-btn" id="globalRefreshBtn" title="重新检测（R）" aria-label="重新检测">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
+      <button class="icon-btn" id="inetToggleBtn" title="展开 / 收起互联网状态侧栏" aria-label="互联网状态侧栏">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      </button>
       <button class="icon-btn" id="quickThemeBtn" title="切换浅色 / 深色主题" aria-label="切换主题">
         <svg id="quickThemeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
@@ -510,6 +513,108 @@
       </section>
     </main>
 
+    <!-- UniFi-Style Right Internet Status Sidebar (300px Desktop / Sheet Mobile) -->
+    <div class="inet-backdrop" id="inetBackdrop"></div>
+    <aside class="inet-sidebar" id="internetSidebar" aria-label="互联网与 Tailscale 状态侧栏">
+      <div class="inet-head">
+        <div class="inet-head-title">
+          <span class="dot dot-ok" id="inetGlobalDot"></span>
+          <span>Internet</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px">
+          <button class="icon-btn" id="inetMaskBtn" title="隐藏 / 显示 IP 隐私" aria-label="切换 IP 隐私遮挡">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <button class="icon-btn" id="inetRefreshBtn" title="刷新互联网状态" aria-label="刷新互联网状态">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+          <button class="icon-btn" id="inetCloseBtn" title="收起侧栏" aria-label="收起互联网侧栏">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="inet-body">
+        <!-- 1. Site Switcher (UniFi WAN1/WAN2 style) -->
+        <div class="inet-site-switch" id="inetSiteSwitch" role="tablist" aria-label="切换宽带站点"></div>
+
+        <!-- 2. ISP & Live Throughput -->
+        <div class="inet-sec">
+          <div class="inet-isp-head" id="inetIspHead"></div>
+          <div class="inet-rates">
+            <div class="inet-rate-col">
+              <div class="inet-rate-lbl"><span class="rate-dot down"></span>下载</div>
+              <div class="inet-rate-val mono" id="inetDownVal">—</div>
+            </div>
+            <div class="inet-rate-col">
+              <div class="inet-rate-lbl"><span class="rate-dot up"></span>上传</div>
+              <div class="inet-rate-val mono" id="inetUpVal">—</div>
+            </div>
+          </div>
+          <div class="inet-traffic-chart" id="inetTrafficChart"></div>
+          <div class="inet-source-note" id="inetTrafficSource">正在采集服务器网卡速率...</div>
+        </div>
+
+        <!-- 3. IP & Gateway -->
+        <div class="inet-sec">
+          <div class="inet-sec-head">
+            <span>IP 与网关</span>
+            <span class="inet-sec-meta" id="inetNodeTag">本地节点</span>
+          </div>
+          <div class="kv-table" id="inetIpKv"></div>
+        </div>
+
+        <!-- 4. Internet Latency Targets -->
+        <div class="inet-sec">
+          <div class="inet-sec-head">
+            <span>互联网延迟</span>
+            <button type="button" class="inet-link-btn" id="inetEditTargetsBtn">自定义</button>
+          </div>
+          <div class="inet-targets" id="inetTargetsList"></div>
+        </div>
+
+        <!-- 5. Internet Health 24h -->
+        <div class="inet-sec">
+          <div class="inet-sec-head">
+            <span>Internet Health</span>
+            <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
+          </div>
+          <div class="inet-health-wrap" style="position:relative">
+            <div class="inet-health-bar" id="inetHealthBar"></div>
+            <div class="chart-tooltip" id="inetHealthTip" hidden></div>
+          </div>
+          <div class="inet-health-foot">
+            <span>24h 前</span>
+            <span id="inetHealthMeta">真实采样</span>
+            <span>现在</span>
+          </div>
+        </div>
+
+        <!-- 6. Speed Test -->
+        <div class="inet-sec">
+          <div class="inet-sec-head">
+            <span>Speed Test</span>
+            <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:26px;padding:0 9px;font-size:12px">Run Now</button>
+          </div>
+          <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
+            <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
+            <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
+          </div>
+          <div class="inet-speed-res" id="inetSpeedRes"></div>
+          <div class="inet-speed-hist" id="inetSpeedHist"></div>
+        </div>
+
+        <!-- 7. Tailscale Module -->
+        <div class="inet-sec" style="border-bottom:none">
+          <div class="inet-sec-head">
+            <span>Tailscale 状态</span>
+            <span class="inet-sec-meta" id="inetTsChecked">—</span>
+          </div>
+          <div class="kv-table" id="inetTsKv"></div>
+        </div>
+      </div>
+    </aside>
+
     <!-- Right Device Detail Drawer (368px Desktop / Bottom Sheet Mobile) -->
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
     <aside class="detail-drawer" id="detailDrawer" aria-label="设备详情抽屉" aria-hidden="true">
@@ -547,6 +652,24 @@
       <span>设置</span>
     </button>
   </nav>
+
+  <!-- Custom Internet Latency Targets Modal -->
+  <div class="modal-mask" id="inetTargetsModal" role="dialog" aria-modal="true" aria-labelledby="inetTargetsTitle">
+    <div class="modal-box">
+      <h3 id="inetTargetsTitle">自定义互联网延迟检测目标</h3>
+      <p class="setting-desc" style="margin-bottom:10px">支持中国大陆直连目标（百度 / 阿里 DNS / 腾讯 DNS）及海外目标（Microsoft / Google / Cloudflare）。非关键目标失败不会将整个宽带判为断网。</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px" id="inetPresetBtns">
+        <button type="button" class="btn btn-secondary" data-preset="cn">大陆默认（百度/阿里/腾讯）</button>
+        <button type="button" class="btn btn-secondary" data-preset="global">混合（百度/Cloudflare/Google）</button>
+      </div>
+      <div id="inetTargetsEditor"></div>
+      <button type="button" class="btn btn-secondary" id="inetAddTargetBtn" style="margin-top:4px">+ 添加目标</button>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="inetTargetsCancelBtn">取消</button>
+        <button class="btn btn-primary" id="inetTargetsSaveBtn">保存目标</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Spotlight / Raycast Global Quick Search Palette (Ctrl+K / Cmd+K) -->
   <div class="cmd-mask" id="cmdPalette" role="dialog" aria-modal="true" aria-label="全局快捷搜索">
