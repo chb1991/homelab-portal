@@ -31,7 +31,7 @@
   --r-btn: 6px;
   --topbar-h: 52px;
   --rail-w: 64px;
-  --rail-exp: 204px;
+  --rail-exp: 256px;
   --drawer-w: 368px;
   --tabbar-h: 58px;
 
@@ -357,6 +357,13 @@ a {
 }
 
 .nav-rail {
+  display: contents;
+}
+
+.rail-items,
+.rail-divider,
+.rail-inet-mini,
+.rail-collapse-btn {
   display: none;
 }
 
@@ -371,6 +378,8 @@ a {
   .topbar-site { display: inline-flex; }
   .topbar-center { display: block; }
   #mobileSearchToggle { display: none; }
+  .inet-mobile-trigger { display: none !important; }
+  .inet-mobile-close { display: none !important; }
 
   .nav-rail {
     position: fixed;
@@ -378,35 +387,36 @@ a {
     left: 0;
     bottom: 0;
     z-index: 70;
-    width: var(--rail-w);
+    width: var(--rail-exp);
     background: var(--panel);
     border-right: 1px solid var(--border);
-    padding: 10px 10px 12px;
+    padding: 8px 0 0;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    transition: width var(--dur) var(--ease);
+    transition: width 200ms var(--ease);
     overflow: hidden;
   }
 
-  body.rail-expanded .nav-rail {
-    width: var(--rail-exp);
+  body.rail-collapsed .nav-rail {
+    width: var(--rail-w);
   }
 
   .rail-items {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
+    padding: 0 8px 8px;
+    flex-shrink: 0;
   }
 
   .rail-btn {
-    height: 40px;
+    height: 36px;
     width: 100%;
     padding: 0 11px;
     border-radius: var(--r-btn);
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 11px;
     color: var(--text-secondary);
     font-size: 13px;
     font-weight: 600;
@@ -415,8 +425,8 @@ a {
   }
 
   .rail-btn svg {
-    width: 20px;
-    height: 20px;
+    width: 19px;
+    height: 19px;
     flex-shrink: 0;
   }
 
@@ -431,22 +441,89 @@ a {
   }
 
   .rail-label {
-    opacity: 0;
+    opacity: 1;
     transition: opacity var(--dur) var(--ease);
   }
 
-  body.rail-expanded .rail-label {
-    opacity: 1;
+  body.rail-collapsed .rail-label {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .rail-divider {
+    display: block;
+    height: 1px;
+    background: var(--border);
+    margin: 0 10px;
+    flex-shrink: 0;
+  }
+
+  .rail-inet-mini {
+    display: none;
+    margin: 8px 8px auto;
+    width: calc(100% - 16px);
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  body.rail-collapsed .rail-inet-mini {
+    display: flex;
+  }
+
+  .rail-mini-icon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .rail-mini-dot {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+
+  .rail-collapse-btn {
+    display: flex;
+    flex-shrink: 0;
+    height: 40px;
+    border-radius: 0;
+    border-top: 1px solid var(--border);
+    padding: 0 18px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    margin-top: auto;
+  }
+
+  body.rail-collapsed .rail-collapse-btn {
+    padding: 0;
+    justify-content: center;
+  }
+
+  body.rail-collapsed .rail-collapse-btn .rail-label {
+    display: none;
+  }
+
+  .rail-collapse-btn svg {
+    transition: transform 200ms var(--ease);
+  }
+
+  body.rail-collapsed .rail-collapse-btn svg {
+    transform: rotate(180deg);
   }
 
   .main-content {
-    margin-left: var(--rail-w);
+    margin-left: var(--rail-exp);
     padding: 20px 24px 32px;
-    transition: margin-left var(--dur) var(--ease), margin-right var(--dur) var(--ease);
+    transition: margin-left 200ms var(--ease), margin-right var(--dur) var(--ease);
   }
 
-  body.rail-expanded .main-content {
-    margin-left: var(--rail-exp);
+  body.rail-collapsed .main-content {
+    margin-left: var(--rail-w);
   }
 
   body.drawer-open .main-content {
@@ -2205,10 +2282,9 @@ a {
 }
 
 /* ==========================================================================
-   v2.5.0 UniFi-Style Right Internet Status Sidebar (300px Desktop / Sheet Mobile)
+   v2.6.0 UniFi-Style Left-Docked Internet Status Panel (Desktop) / Sheet (Mobile)
    ========================================================================== */
 :root {
-  --inet-w: 300px;
   --inet-down: #20B9D5;
   --inet-up: #9365D8;
 }
@@ -2216,81 +2292,69 @@ a {
 .inet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 64;
-  background: rgba(15, 23, 42, 0.32);
+  z-index: 84;
+  background: rgba(15, 23, 42, 0.36);
   display: none;
 }
 
 .inet-backdrop.open { display: block; }
 
-@media (min-width: 1280px) {
-  .inet-backdrop.open { display: none; }
-}
-
-.inet-sidebar {
-  position: fixed;
-  z-index: 66;
-  background: var(--panel);
-  display: flex;
-  flex-direction: column;
-  visibility: hidden;
-  pointer-events: none;
-  transition: transform 220ms var(--ease), visibility 220ms var(--ease);
-}
-
-.inet-sidebar.open {
-  visibility: visible;
-  pointer-events: auto;
-}
-
 @media (min-width: 960px) {
-  .inet-sidebar {
-    top: var(--topbar-h);
-    right: 0;
-    bottom: 0;
-    width: var(--inet-w);
-    border-left: 1px solid var(--border);
-    transform: translateX(100%);
+  .inet-backdrop,
+  .inet-backdrop.open {
+    display: none !important;
   }
-  .inet-sidebar.open {
-    transform: translateX(0);
-  }
-}
 
-@media (min-width: 1280px) {
-  body.inet-open .main-content {
-    margin-right: var(--inet-w);
+  .inet-sidebar {
+    position: static;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
   }
-  body.drawer-open .main-content {
-    margin-right: var(--drawer-w);
+
+  body.rail-collapsed .inet-sidebar {
+    display: none;
   }
 }
 
 @media (max-width: 959px) {
-  .inet-backdrop {
-    z-index: 84;
-  }
   .inet-sidebar {
+    position: fixed;
     z-index: 86;
     left: 0;
     right: 0;
     bottom: 0;
     max-height: 86dvh;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
     border-top: 1px solid var(--border);
     border-radius: 14px 14px 0 0;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
     box-shadow: var(--shadow-pop);
+    visibility: hidden;
+    pointer-events: none;
     transform: translateY(100%);
+    transition: transform 220ms var(--ease), visibility 220ms var(--ease);
   }
   .inet-sidebar.open {
+    visibility: visible;
+    pointer-events: auto;
     transform: translateY(0);
   }
 }
 
 .inet-head {
-  height: 46px;
-  padding: 0 12px 0 14px;
-  border-bottom: 1px solid var(--border);
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2300,35 +2364,63 @@ a {
 .inet-head-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
+  gap: 7px;
+  font-size: 12.5px;
   font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.inet-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.inet-head-actions .icon-btn {
+  width: 26px;
+  height: 26px;
 }
 
 .inet-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 14px 20px;
+  overflow-x: hidden;
+  padding: 10px 12px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.inet-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.inet-body::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
 }
 
 /* Site Switcher (UniFi WAN1 / WAN2 Segmented Pill) */
 .inet-site-switch {
   display: flex;
-  padding: 3px;
-  border-radius: 7px;
+  padding: 2px;
+  border-radius: 6px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   gap: 2px;
 }
 
 .inet-site-btn {
   flex: 1;
-  height: 28px;
-  border-radius: 5px;
-  font-size: 12px;
+  height: 25px;
+  border-radius: 4px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background-color 180ms var(--ease), color 180ms var(--ease), box-shadow 180ms var(--ease);
 }
 
@@ -2339,7 +2431,7 @@ a {
 }
 
 .inet-sec {
-  padding: 12px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -2351,13 +2443,13 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
+  gap: 6px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .inet-sec-meta {
@@ -2365,10 +2457,11 @@ a {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .inet-link-btn {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--brand);
   text-transform: none;
@@ -2376,32 +2469,52 @@ a {
 
 .inet-link-btn:hover { text-decoration: underline; }
 
+/* Compact Flat KV inside Left Internet Panel */
+.inet-body .kv-row {
+  padding: 4px 0;
+  font-size: 11.5px;
+  gap: 8px;
+}
+
+.inet-body .kv-k {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.inet-body .kv-v {
+  font-size: 11.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ISP Header */
 .inet-isp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .inet-isp-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .isp-badge {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
 }
 
@@ -2413,22 +2526,19 @@ a {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .inet-rate-col {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
+  padding: 4px 0;
 }
 
 .inet-rate-lbl {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .rate-dot {
@@ -2440,71 +2550,78 @@ a {
 .rate-dot.up   { background: var(--inet-up); }
 
 .inet-rate-val {
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
-  margin-top: 2px;
+  margin-top: 1px;
+  transition: color 180ms var(--ease);
 }
 
 .inet-traffic-chart {
-  height: 54px;
-  border-radius: 6px;
+  height: 46px;
+  border-radius: 5px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
-  padding: 4px;
-  margin-bottom: 5px;
+  padding: 3px;
+  margin-bottom: 4px;
 }
 
 .inet-source-note {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
+  line-height: 1.35;
 }
 
-/* Latency Targets */
+/* Latency Targets (Flat UniFi rows) */
 .inet-targets {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .inet-target-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inet-target-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 
 .inet-target-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .inet-brand-ico {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  background: var(--panel);
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .inet-target-name {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .inet-target-metric {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-muted);
 }
 
@@ -2512,13 +2629,13 @@ a {
 .inet-health-bar {
   display: grid;
   grid-template-columns: repeat(48, 1fr);
-  gap: 2px;
-  height: 22px;
+  gap: 1.5px;
+  height: 18px;
   align-items: stretch;
 }
 
 .health-slot {
-  border-radius: 2px;
+  border-radius: 1.5px;
   background: var(--border);
   cursor: pointer;
   transition: transform 120ms var(--ease), opacity 120ms var(--ease);
@@ -2536,18 +2653,85 @@ a {
 .inet-health-foot {
   display: flex;
   justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+/* Collapsible Subnet Routes (One CIDR per line) */
+.inet-routes-details {
+  margin-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+}
+
+.inet-routes-details summary {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.inet-routes-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.inet-routes-details summary::after {
+  content: "▸";
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: transform 160ms var(--ease);
+}
+
+.inet-routes-details[open] summary::after {
+  transform: rotate(90deg);
+}
+
+.inet-routes-list {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inet-route-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+}
+
+.inet-route-cidr {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.inet-route-peer {
   font-size: 10.5px;
   color: var(--text-muted);
-  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 90px;
 }
 
 /* Speed Test */
 .inet-speed-progress {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .inet-speed-bar {
-  height: 5px;
+  height: 4px;
   border-radius: 3px;
   background: var(--bg-subtle);
   overflow: hidden;
@@ -2562,21 +2746,27 @@ a {
 }
 
 .inet-speed-res {
-  font-size: 12.5px;
+  font-size: 11.5px;
   color: var(--text-secondary);
 }
 
 .inet-speed-hist {
-  margin-top: 6px;
+  margin-top: 5px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .inet-ip-copy {
   cursor: pointer;
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  display: inline-block;
+  max-width: 138px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
 

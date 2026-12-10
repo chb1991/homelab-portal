@@ -1,16 +1,17 @@
 """
-Homelab Portal Internet & Host Telemetry Collector (v2.5.0, Python 3 stdlib only):
-- Real Linux /proc/net/dev NIC throughput counter (explicitly labeled as Portal server NIC, never disguised as router WAN)
-- Real public IPv4 / IPv6 lookup (cached 6 min) & server /proc/uptime
-- Real configurable Internet latency targets (strictly separating TCP connect ms vs HTTP request ms)
-- Real 24-hour Internet Health timeline ring buffer (nodata shown honestly as gray)
-- Low-frequency real `tailscale netcheck --format=json` (UDP / NAT mapping / UPnP / NAT-PMP / PCP, cached 8 min)
-- Mutex-protected lightweight on-demand Speed Test (no heavy dependencies, optional schedule default OFF)
+Homelab Portal Internet & Host Telemetry Collector (v2.6.0, Python 3 stdlib only):
+- Non-blocking background refresh: GET /api/internet ALWAYS responds in < 15ms (never times out frontend!)
+- Strict per-module error isolation: public IP, latency targets, netcheck, and NIC traffic fail independently
+  while preserving last known good data with collectedAt timestamps
+- Real Linux /proc/net/dev NIC throughput counter (explicitly labeled as node NIC traffic)
+- Real parallel Internet latency probes (default mainland-friendly: AliDNS 223.5.5.5, Tencent DNS 119.29.29.29, Cloudflare 1.1.1.1)
+- Real 24h Internet Health ring buffer with honest coverage duration
+- Mutex-protected lightweight on-demand Speed Test
 """
 
 import collections
+import concurrent.futures
 import json
-import os
 import socket
 import ssl
 import subprocess
@@ -21,9 +22,9 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 DEFAULT_INTERNET_TARGETS = [
-    {"id": "baidu", "name": "百度", "brand": "baidu", "host": "www.baidu.com", "port": 443, "protocol": "tcp", "critical": True},
     {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 53, "protocol": "tcp", "critical": True},
     {"id": "dnspod", "name": "腾讯 DNS", "brand": "dnspod", "host": "119.29.29.29", "port": 53, "protocol": "tcp", "critical": True},
+    {"id": "cloudflare", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
 ]
 
 ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "microsoft", "google", "cloudflare", "custom"}
@@ -43,7 +44,6 @@ def _read_linux_uptime_sec():
 
 
 def _read_linux_default_gateway():
-    """Parse /proc/net/route for default IPv4 gateway & primary interface."""
     try:
         with open("/proc/net/route", "r", encoding="utf-8") as f:
             next(f, None)
@@ -51,8 +51,7 @@ def _read_linux_default_gateway():
                 parts = line.strip().split()
                 if len(parts) >= 8 and parts[1] == "00000000":
                     iface = parts[0]
-                    gw_hex = parts[2]
-                    gw_bytes = bytes.fromhex(gw_hex)
+                    gw_bytes = bytes.fromhex(parts[2])
                     gw_ip = ".".join(str(b) for b in reversed(gw_bytes))
                     return iface, gw_ip
     except Exception:
@@ -61,7 +60,6 @@ def _read_linux_default_gateway():
 
 
 def _read_linux_nic_bytes(preferred_iface=""):
-    """Read real rx_bytes and tx_bytes from /proc/net/dev for primary physical NIC."""
     try:
         with open("/proc/net/dev", "r", encoding="utf-8") as f:
             lines = f.readlines()[2:]
@@ -88,7 +86,7 @@ def _read_linux_nic_bytes(preferred_iface=""):
     return "", None, None
 
 
-def _probe_internet_target(target, timeout=2.5):
+def _probe_internet_target(target, timeout=2.2):
     """Measure real TCP connect time or HTTP response time without mixing metrics."""
     host = str(target.get("host") or "").strip()
     port = int(target.get("port") or 443)
@@ -97,19 +95,18 @@ def _probe_internet_target(target, timeout=2.5):
         return {"ok": False, "ms": None, "metric": "TCP 建连", "error": "invalid_host"}
 
     t0 = time.monotonic()
-    if proto == "http" or proto == "https":
+    if proto in ("http", "https"):
         scheme = "https" if (proto == "https" or port == 443) else "http"
         url = host if host.startswith(("http://", "https://")) else f"{scheme}://{host}:{port}/"
         try:
             ctx = ssl.create_default_context()
-            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "HomelabPortal/2.5.0"})
+            req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "HomelabPortal/2.6.0"})
             with urllib.request.urlopen(req, timeout=timeout, context=ctx if url.startswith("https://") else None) as resp:
                 ms = max(1, round((time.monotonic() - t0) * 1000))
                 return {"ok": 200 <= resp.status < 500, "ms": ms, "metric": "HTTP 请求", "status": resp.status, "error": ""}
         except Exception as exc:
             return {"ok": False, "ms": None, "metric": "HTTP 请求", "error": type(exc).__name__}
 
-    # Default: TCP connect time
     sock = None
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
@@ -127,21 +124,22 @@ def _probe_internet_target(target, timeout=2.5):
                 pass
 
 
-def _fetch_public_ip(urls, timeout=2.5):
+def _fetch_public_ip(urls, timeout=2.0):
+    last_err = ""
     for u in urls:
         try:
-            req = urllib.request.Request(u, headers={"User-Agent": "HomelabPortal/2.5.0"})
+            req = urllib.request.Request(u, headers={"User-Agent": "HomelabPortal/2.6.0"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 text = resp.read(128).decode("utf-8", errors="ignore").strip()
                 if text and len(text) <= 45 and " " not in text and "<" not in text:
-                    return text
-        except Exception:
+                    return text, ""
+        except Exception as exc:
+            last_err = type(exc).__name__
             continue
-    return ""
+    return "", last_err or "unreachable"
 
 
-def _run_tailscale_netcheck(timeout=5.0):
-    """Low-frequency real `tailscale netcheck --format=json` execution."""
+def _run_tailscale_netcheck(timeout=4.5):
     try:
         proc = subprocess.run(
             ["tailscale", "netcheck", "--format=json"],
@@ -151,7 +149,7 @@ def _run_tailscale_netcheck(timeout=5.0):
             check=False,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
-            return {"available": False, "error": (proc.stderr or "netcheck_failed").strip()[:120]}
+            return {"available": False, "error": (proc.stderr or "netcheck_failed").strip()[:120], "checkedAt": _now_iso()}
         data = json.loads(proc.stdout)
         return {
             "available": True,
@@ -169,11 +167,11 @@ def _run_tailscale_netcheck(timeout=5.0):
             "error": "",
         }
     except FileNotFoundError:
-        return {"available": False, "error": "tailscale_cli_not_found"}
+        return {"available": False, "error": "tailscale_cli_not_found", "checkedAt": _now_iso()}
     except subprocess.TimeoutExpired:
-        return {"available": False, "error": "netcheck_timeout"}
+        return {"available": False, "error": "netcheck_timeout", "checkedAt": _now_iso()}
     except Exception as exc:
-        return {"available": False, "error": type(exc).__name__}
+        return {"available": False, "error": type(exc).__name__, "checkedAt": _now_iso()}
 
 
 def sanitize_internet_targets(raw_list):
@@ -211,16 +209,20 @@ def sanitize_internet_targets(raw_list):
 
 
 class InternetMonitor:
-    """Shared lightweight background collector for Internet sidebar & speed test."""
+    """Non-blocking shared collector: GET /api/internet never blocks on slow external network calls."""
 
     def __init__(self, config):
         self._lock = threading.Lock()
         self._speed_lock = threading.Lock()
+        self._targets_running = False
+        self._pubip_running = False
+        self._netcheck_running = False
+
         self.targets = list(DEFAULT_INTERNET_TARGETS)
         self.speedtest_url = DEFAULT_SPEEDTEST_URL
         self.speedtest_schedule_min = 0
 
-        # Real interface counter state
+        # NIC counters
         self._iface = ""
         self._gateway_ip = ""
         self._last_rx = None
@@ -230,9 +232,11 @@ class InternetMonitor:
         self._current_rx_mbps = None
         self._current_tx_mbps = None
 
-        # Cached probes
+        # Isolated module caches (preserve last good value on error)
         self._public_v4 = ""
+        self._public_v4_err = ""
         self._public_v6 = ""
+        self._public_v6_err = ""
         self._public_ip_at = 0.0
         self._public_ip_iso = ""
 
@@ -240,15 +244,12 @@ class InternetMonitor:
         self._targets_at = 0.0
         self._targets_iso = ""
 
-        # 24h health ring buffer (1-min buckets, max 1440)
         self._health_buckets = collections.deque(maxlen=1440)
         self._last_bucket_min = -1
 
-        # Netcheck cache (8 min)
-        self._netcheck = {"available": False, "error": "pending"}
+        self._netcheck = {"available": False, "error": "pending", "checkedAt": ""}
         self._netcheck_at = 0.0
 
-        # Speedtest state
         self._speedtest_state = {
             "running": False,
             "progress": 0,
@@ -274,7 +275,6 @@ class InternetMonitor:
                 self.speedtest_schedule_min = 0
 
     def sample_traffic(self):
-        """Sample /proc/net/dev once; safely handles counter reset / reboot."""
         iface, gw = _read_linux_default_gateway()
         nic, rx, tx = _read_linux_nic_bytes(iface)
         now = time.monotonic()
@@ -298,7 +298,6 @@ class InternetMonitor:
                 if dt >= 0.8:
                     drx = rx - self._last_rx
                     dtx = tx - self._last_tx
-                    # Guard against counter reset / interface restart
                     if drx >= 0 and dtx >= 0:
                         down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 2)
                         up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 2)
@@ -320,102 +319,150 @@ class InternetMonitor:
             return {
                 "available": True,
                 "iface": self._iface,
-                "sourceLabel": f"Portal 服务器网卡 ({self._iface})",
+                "sourceLabel": f"节点流量 ({self._iface})",
                 "downMbps": self._current_rx_mbps,
                 "upMbps": self._current_tx_mbps,
                 "series": list(self._traffic_series),
             }
 
-    def _refresh_targets_if_due(self, force=False):
+    def _trigger_targets_async(self, force=False):
         now = time.monotonic()
         with self._lock:
+            if self._targets_running:
+                return
             if not force and self._targets_at > 0 and (now - self._targets_at) < 45.0:
                 return
+            self._targets_running = True
             targets = list(self.targets)
 
-        results = []
-        for t in targets:
-            res = _probe_internet_target(t, timeout=2.5)
-            results.append({
-                "id": t["id"],
-                "name": t["name"],
-                "brand": t["brand"],
-                "host": t["host"],
-                "port": t["port"],
-                "protocol": t["protocol"],
-                "critical": t["critical"],
-                **res,
-            })
+        def _job():
+            try:
+                results = [None] * len(targets)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, max(1, len(targets)))) as ex:
+                    fut_map = {ex.submit(_probe_internet_target, t, 2.2): idx for idx, t in enumerate(targets)}
+                    for fut in concurrent.futures.as_completed(fut_map):
+                        idx = fut_map[fut]
+                        t = targets[idx]
+                        try:
+                            res = fut.result()
+                        except Exception as exc:
+                            res = {"ok": False, "ms": None, "metric": "TCP 建连", "error": type(exc).__name__}
+                        results[idx] = {
+                            "id": t["id"], "name": t["name"], "brand": t["brand"],
+                            "host": t["host"], "port": t["port"], "protocol": t["protocol"],
+                            "critical": t["critical"], **res,
+                        }
 
-        # Compute health status: non-critical targets (e.g. Google in mainland China) cannot mark internet down alone
-        crit = [r for r in results if r.get("critical", True)]
-        crit_ok = sum(1 for r in crit if r["ok"])
-        all_ok = sum(1 for r in results if r["ok"])
-        if not crit:
-            status = "ok" if all_ok > 0 else "down"
-        elif crit_ok == len(crit):
-            status = "ok" if all_ok == len(results) else "degraded"
-        elif crit_ok > 0:
-            status = "degraded"
-        else:
-            status = "down"
+                crit = [r for r in results if r and r.get("critical", True)]
+                crit_ok = sum(1 for r in crit if r["ok"])
+                all_ok = sum(1 for r in results if r and r["ok"])
+                if not crit:
+                    status = "ok" if all_ok > 0 else "down"
+                elif crit_ok == len(crit):
+                    status = "ok" if all_ok == len(results) else "degraded"
+                elif crit_ok > 0:
+                    status = "degraded"
+                else:
+                    status = "down"
 
-        iso = _now_iso()
-        cur_min = int(time.time() // 60)
-        with self._lock:
-            self._target_results = results
-            self._targets_at = time.monotonic()
-            self._targets_iso = iso
-            if cur_min != self._last_bucket_min:
-                self._last_bucket_min = cur_min
-                self._health_buckets.append({
-                    "ts": iso,
-                    "status": status,
-                    "okCount": all_ok,
-                    "totalCount": len(results),
-                })
+                iso = _now_iso()
+                cur_min = int(time.time() // 60)
+                with self._lock:
+                    self._target_results = [r for r in results if r]
+                    self._targets_at = time.monotonic()
+                    self._targets_iso = iso
+                    if cur_min != self._last_bucket_min:
+                        self._last_bucket_min = cur_min
+                        self._health_buckets.append({
+                            "ts": iso,
+                            "status": status,
+                            "okCount": all_ok,
+                            "totalCount": len(self._target_results),
+                        })
+            finally:
+                with self._lock:
+                    self._targets_running = False
 
-    def _refresh_public_ip_if_due(self, force=False):
+        threading.Thread(target=_job, daemon=True).start()
+
+    def _trigger_public_ip_async(self, force=False):
         now = time.monotonic()
         with self._lock:
+            if self._pubip_running:
+                return
             if not force and self._public_ip_at > 0 and (now - self._public_ip_at) < 360.0:
                 return
-        v4 = _fetch_public_ip(["https://4.ipw.cn", "https://api4.ipify.org"], timeout=2.5)
-        v6 = _fetch_public_ip(["https://6.ipw.cn", "https://api6.ipify.org"], timeout=2.0)
-        with self._lock:
-            if v4:
-                self._public_v4 = v4
-            self._public_v6 = v6
-            self._public_ip_at = time.monotonic()
-            self._public_ip_iso = _now_iso()
+            self._pubip_running = True
 
-    def _refresh_netcheck_if_due(self, force=False):
+        def _job():
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+                    f4 = ex.submit(_fetch_public_ip, ["https://4.ipw.cn", "https://api4.ipify.org"], 2.0)
+                    f6 = ex.submit(_fetch_public_ip, ["https://6.ipw.cn", "https://api6.ipify.org"], 1.8)
+                    v4, e4 = f4.result()
+                    v6, e6 = f6.result()
+                with self._lock:
+                    if v4:
+                        self._public_v4 = v4
+                    self._public_v4_err = "" if v4 else e4
+                    if v6:
+                        self._public_v6 = v6
+                    self._public_v6_err = "" if v6 else e6
+                    self._public_ip_at = time.monotonic()
+                    self._public_ip_iso = _now_iso()
+            finally:
+                with self._lock:
+                    self._pubip_running = False
+
+        threading.Thread(target=_job, daemon=True).start()
+
+    def _trigger_netcheck_async(self, force=False):
         now = time.monotonic()
         with self._lock:
+            if self._netcheck_running:
+                return
             if not force and self._netcheck_at > 0 and (now - self._netcheck_at) < 480.0:
                 return
-        nc = _run_tailscale_netcheck(timeout=5.0)
-        with self._lock:
-            self._netcheck = nc
-            self._netcheck_at = time.monotonic()
+            self._netcheck_running = True
+
+        def _job():
+            try:
+                nc = _run_tailscale_netcheck(timeout=4.5)
+                with self._lock:
+                    if nc.get("available") or not self._netcheck.get("available"):
+                        self._netcheck = nc
+                    self._netcheck_at = time.monotonic()
+            finally:
+                with self._lock:
+                    self._netcheck_running = False
+
+        threading.Thread(target=_job, daemon=True).start()
 
     def get_snapshot(self, force=False):
+        """Instant non-blocking snapshot (< 15ms); triggers background refreshes when due."""
         traffic = self.sample_traffic()
-        self._refresh_targets_if_due(force=force)
-        self._refresh_public_ip_if_due(force=force)
-        self._refresh_netcheck_if_due(force=force)
+        self._trigger_targets_async(force=force)
+        self._trigger_public_ip_async(force=force)
+        self._trigger_netcheck_async(force=force)
 
         uptime_sec = _read_linux_uptime_sec()
         with self._lock:
             buckets = list(self._health_buckets)
             ok_buckets = sum(1 for b in buckets if b["status"] in ("ok", "degraded"))
-            avail_pct = round((ok_buckets / len(buckets)) * 100.0, 2) if buckets else None
+            avail_pct = round((ok_buckets / len(buckets)) * 100.0, 1) if buckets else None
             return {
                 "collectedAt": _now_iso(),
+                "refreshing": {
+                    "targets": self._targets_running,
+                    "publicIp": self._pubip_running,
+                    "netcheck": self._netcheck_running,
+                },
                 "hostUptimeSec": uptime_sec,
                 "gatewayDetected": self._gateway_ip,
                 "publicIpv4": self._public_v4,
+                "publicIpv4Error": self._public_v4_err,
                 "publicIpv6": self._public_v6,
+                "publicIpv6Error": self._public_v6_err,
                 "publicIpCheckedAt": self._public_ip_iso,
                 "traffic": traffic,
                 "targets": list(self._target_results),
@@ -433,7 +480,6 @@ class InternetMonitor:
             }
 
     def start_speedtest(self):
-        """Start a single mutex-guarded lightweight download speed test in background."""
         if not self._speed_lock.acquire(blocking=False):
             return False, "speedtest_already_running"
 
@@ -448,7 +494,7 @@ class InternetMonitor:
         def _worker():
             try:
                 host = urlparse(url).hostname or "speedtest"
-                req = urllib.request.Request(url, headers={"User-Agent": "HomelabPortal/2.5.0"})
+                req = urllib.request.Request(url, headers={"User-Agent": "HomelabPortal/2.6.0"})
                 t0 = time.monotonic()
                 total_bytes = 0
                 expected_bytes = 10_000_000

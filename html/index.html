@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.5.0" />
+  <link rel="stylesheet" href="app.css?v=2.6.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -52,7 +52,7 @@
       <button class="icon-btn" id="globalRefreshBtn" title="重新检测（R）" aria-label="重新检测">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
-      <button class="icon-btn" id="inetToggleBtn" title="展开 / 收起互联网状态侧栏" aria-label="互联网状态侧栏">
+      <button class="icon-btn inet-mobile-trigger" id="inetToggleBtn" title="互联网状态" aria-label="互联网状态">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
       </button>
       <button class="icon-btn" id="quickThemeBtn" title="切换浅色 / 深色主题" aria-label="切换主题">
@@ -66,8 +66,8 @@
   </header>
 
   <div class="workspace-shell">
-    <!-- 64px Expandable Left Icon Rail (Ordered by usage frequency) -->
-    <aside class="nav-rail" aria-label="主导航">
+    <!-- Left Navigation + Permanent Docked Internet Status Panel (256px expanded / 64px collapsed) -->
+    <aside class="nav-rail" aria-label="主导航与互联网状态">
       <div class="rail-items">
         <button class="rail-btn active" data-tab="devices" title="设备（1）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
@@ -91,8 +91,120 @@
         </button>
       </div>
 
-      <button class="rail-btn" id="railToggleBtn" title="展开 / 收起导航栏">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
+      <div class="rail-divider" aria-hidden="true"></div>
+
+      <!-- Collapsed Rail Mini Internet Indicator -->
+      <button type="button" class="rail-btn rail-inet-mini" id="railInetMiniBtn" title="展开互联网状态面板">
+        <span class="rail-mini-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span class="dot dot-ok rail-mini-dot" id="inetMiniDot"></span>
+        </span>
+      </button>
+
+      <!-- Docked UniFi-Style Internet Status Panel (Desktop Left Sidebar / Mobile Bottom Sheet) -->
+      <section class="inet-sidebar" id="internetSidebar" aria-label="互联网与 Tailscale 状态">
+        <div class="inet-head">
+          <div class="inet-head-title">
+            <span class="dot dot-ok" id="inetGlobalDot"></span>
+            <span>Internet</span>
+          </div>
+          <div class="inet-head-actions">
+            <button type="button" class="icon-btn" id="inetMaskBtn" title="隐藏 / 显示 IP 隐私" aria-label="切换 IP 隐私遮挡">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="inetRefreshBtn" title="刷新互联网状态" aria-label="刷新互联网状态">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            </button>
+            <button type="button" class="icon-btn inet-mobile-close" id="inetCloseBtn" title="关闭" aria-label="关闭互联网状态">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="inet-body">
+          <!-- 1. Site Switcher -->
+          <div class="inet-site-switch" id="inetSiteSwitch" role="tablist" aria-label="切换宽带站点"></div>
+
+          <!-- 2. ISP & Live Throughput -->
+          <div class="inet-sec">
+            <div class="inet-isp-head" id="inetIspHead"></div>
+            <div class="inet-rates">
+              <div class="inet-rate-col">
+                <div class="inet-rate-lbl"><span class="rate-dot down"></span>下载</div>
+                <div class="inet-rate-val mono" id="inetDownVal">—</div>
+              </div>
+              <div class="inet-rate-col">
+                <div class="inet-rate-lbl"><span class="rate-dot up"></span>上传</div>
+                <div class="inet-rate-val mono" id="inetUpVal">—</div>
+              </div>
+            </div>
+            <div class="inet-traffic-chart" id="inetTrafficChart"></div>
+            <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
+          </div>
+
+          <!-- 3. IP & Gateway -->
+          <div class="inet-sec">
+            <div class="inet-sec-head">
+              <span>IP 与网关</span>
+              <span class="inet-sec-meta" id="inetNodeTag">本地节点</span>
+            </div>
+            <div class="kv-table" id="inetIpKv"></div>
+          </div>
+
+          <!-- 4. Internet Latency Targets -->
+          <div class="inet-sec">
+            <div class="inet-sec-head">
+              <span>互联网响应</span>
+              <button type="button" class="inet-link-btn" id="inetEditTargetsBtn">自定义</button>
+            </div>
+            <div class="inet-targets" id="inetTargetsList"></div>
+          </div>
+
+          <!-- 5. Internet Health 24h -->
+          <div class="inet-sec">
+            <div class="inet-sec-head">
+              <span>Internet Health</span>
+              <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
+            </div>
+            <div class="inet-health-wrap" style="position:relative">
+              <div class="inet-health-bar" id="inetHealthBar"></div>
+              <div class="chart-tooltip" id="inetHealthTip" hidden></div>
+            </div>
+            <div class="inet-health-foot">
+              <span>24h 前</span>
+              <span id="inetHealthMeta">采集中</span>
+              <span>现在</span>
+            </div>
+          </div>
+
+          <!-- 6. Tailscale Module -->
+          <div class="inet-sec">
+            <div class="inet-sec-head">
+              <span>Tailscale 状态</span>
+              <span class="inet-sec-meta" id="inetTsChecked">—</span>
+            </div>
+            <div class="kv-table" id="inetTsKv"></div>
+            <div id="inetTsRoutesWrap"></div>
+          </div>
+
+          <!-- 7. Speed Test -->
+          <div class="inet-sec" style="border-bottom:none">
+            <div class="inet-sec-head">
+              <span>Speed Test</span>
+              <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:24px;padding:0 8px;font-size:11px">Run Now</button>
+            </div>
+            <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
+              <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
+              <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
+            </div>
+            <div class="inet-speed-res" id="inetSpeedRes"></div>
+            <div class="inet-speed-hist" id="inetSpeedHist"></div>
+          </div>
+        </div>
+      </section>
+
+      <button class="rail-btn rail-collapse-btn" id="railToggleBtn" title="收起 / 展开导航栏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
         <span class="rail-label">收起导航</span>
       </button>
     </aside>
@@ -513,107 +625,8 @@
       </section>
     </main>
 
-    <!-- UniFi-Style Right Internet Status Sidebar (300px Desktop / Sheet Mobile) -->
+    <!-- Mobile-only Internet Sheet Backdrop -->
     <div class="inet-backdrop" id="inetBackdrop"></div>
-    <aside class="inet-sidebar" id="internetSidebar" aria-label="互联网与 Tailscale 状态侧栏">
-      <div class="inet-head">
-        <div class="inet-head-title">
-          <span class="dot dot-ok" id="inetGlobalDot"></span>
-          <span>Internet</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:2px">
-          <button class="icon-btn" id="inetMaskBtn" title="隐藏 / 显示 IP 隐私" aria-label="切换 IP 隐私遮挡">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-          <button class="icon-btn" id="inetRefreshBtn" title="刷新互联网状态" aria-label="刷新互联网状态">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          </button>
-          <button class="icon-btn" id="inetCloseBtn" title="收起侧栏" aria-label="收起互联网侧栏">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="inet-body">
-        <!-- 1. Site Switcher (UniFi WAN1/WAN2 style) -->
-        <div class="inet-site-switch" id="inetSiteSwitch" role="tablist" aria-label="切换宽带站点"></div>
-
-        <!-- 2. ISP & Live Throughput -->
-        <div class="inet-sec">
-          <div class="inet-isp-head" id="inetIspHead"></div>
-          <div class="inet-rates">
-            <div class="inet-rate-col">
-              <div class="inet-rate-lbl"><span class="rate-dot down"></span>下载</div>
-              <div class="inet-rate-val mono" id="inetDownVal">—</div>
-            </div>
-            <div class="inet-rate-col">
-              <div class="inet-rate-lbl"><span class="rate-dot up"></span>上传</div>
-              <div class="inet-rate-val mono" id="inetUpVal">—</div>
-            </div>
-          </div>
-          <div class="inet-traffic-chart" id="inetTrafficChart"></div>
-          <div class="inet-source-note" id="inetTrafficSource">正在采集服务器网卡速率...</div>
-        </div>
-
-        <!-- 3. IP & Gateway -->
-        <div class="inet-sec">
-          <div class="inet-sec-head">
-            <span>IP 与网关</span>
-            <span class="inet-sec-meta" id="inetNodeTag">本地节点</span>
-          </div>
-          <div class="kv-table" id="inetIpKv"></div>
-        </div>
-
-        <!-- 4. Internet Latency Targets -->
-        <div class="inet-sec">
-          <div class="inet-sec-head">
-            <span>互联网延迟</span>
-            <button type="button" class="inet-link-btn" id="inetEditTargetsBtn">自定义</button>
-          </div>
-          <div class="inet-targets" id="inetTargetsList"></div>
-        </div>
-
-        <!-- 5. Internet Health 24h -->
-        <div class="inet-sec">
-          <div class="inet-sec-head">
-            <span>Internet Health</span>
-            <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
-          </div>
-          <div class="inet-health-wrap" style="position:relative">
-            <div class="inet-health-bar" id="inetHealthBar"></div>
-            <div class="chart-tooltip" id="inetHealthTip" hidden></div>
-          </div>
-          <div class="inet-health-foot">
-            <span>24h 前</span>
-            <span id="inetHealthMeta">真实采样</span>
-            <span>现在</span>
-          </div>
-        </div>
-
-        <!-- 6. Speed Test -->
-        <div class="inet-sec">
-          <div class="inet-sec-head">
-            <span>Speed Test</span>
-            <button type="button" class="btn btn-secondary" id="inetRunSpeedBtn" style="height:26px;padding:0 9px;font-size:12px">Run Now</button>
-          </div>
-          <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
-            <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
-            <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
-          </div>
-          <div class="inet-speed-res" id="inetSpeedRes"></div>
-          <div class="inet-speed-hist" id="inetSpeedHist"></div>
-        </div>
-
-        <!-- 7. Tailscale Module -->
-        <div class="inet-sec" style="border-bottom:none">
-          <div class="inet-sec-head">
-            <span>Tailscale 状态</span>
-            <span class="inet-sec-meta" id="inetTsChecked">—</span>
-          </div>
-          <div class="kv-table" id="inetTsKv"></div>
-        </div>
-      </div>
-    </aside>
 
     <!-- Right Device Detail Drawer (368px Desktop / Bottom Sheet Mobile) -->
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
@@ -814,6 +827,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.5.0" defer></script>
+  <script src="app.js?v=2.6.0" defer></script>
 </body>
 </html>
