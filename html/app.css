@@ -2506,16 +2506,15 @@ a {
 }
 
 .isp-badge {
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 800;
+  color: var(--text-secondary);
 }
 
 .isp-cmcc { color: #0085D0; }

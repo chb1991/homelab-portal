@@ -231,8 +231,8 @@ class TailscaleCollector:
         backend_state = (raw.get("BackendState") or "") if raw else ""
 
         sites_cfg = config.get("sites") or []
-        local_site_id = config.get("local_site") or ""
-        local_site_name = self._local_site_name(sites_cfg, local_site_id)
+        local_site_cfg = config.get("local_site") or ""
+        local_site_name, local_site_id = self._resolve_local_site(sites_cfg, local_site_cfg, self_node)
 
         site_links = {}
         site_peers = {}
@@ -242,7 +242,11 @@ class TailscaleCollector:
                 continue
             cidrs = site.get("cidrs") or []
             hint = site.get("router_hostname_hint") or ""
-            is_local = (site.get("id") == local_site_id or sname == local_site_id)
+            is_local = (
+                (local_site_id and site.get("id") == local_site_id)
+                or (local_site_name and sname == local_site_name)
+                or (local_site_cfg and (site.get("id") == local_site_cfg or sname == local_site_cfg))
+            )
             peer = find_peer_for_cidrs(peers, cidrs, hint)
             site_peers[sname] = peer
 
@@ -337,14 +341,62 @@ class TailscaleCollector:
             "locationSource": location_source,
             "isTailscaleClient": ts_client,
             "localSite": local_site_name,
+            "localSiteId": local_site_id,
             "siteLinks": site_links,
             "clientToServer": client_link,
             "subnetRouters": subnet_routers,
         }
 
     @staticmethod
-    def _local_site_name(sites_cfg, local_site_id):
-        for site in sites_cfg:
-            if site.get("id") == local_site_id or site.get("name") == local_site_id:
-                return site.get("name") or site.get("id") or ""
-        return local_site_id or ""
+    def _detect_host_lan_ips():
+        ips = []
+        for target in ("223.5.5.5", "8.8.8.8"):
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.settimeout(0.2)
+                s.connect((target, 80))
+                ip = normalize_ip(s.getsockname()[0])
+                s.close()
+                if ip and not ip.startswith("127.") and not is_tailscale_ip(ip) and ip not in ips:
+                    ips.append(ip)
+            except Exception:
+                pass
+        return ips
+
+    @classmethod
+    def _resolve_local_site(cls, sites_cfg, local_site_cfg, self_node):
+        cfg_low = (local_site_cfg or "").strip().lower()
+        # 1. Exact match by site id or name (case-insensitive)
+        if cfg_low:
+            for site in sites_cfg:
+                sid = (site.get("id") or "").strip()
+                sname = (site.get("name") or sid).strip()
+                if sid.lower() == cfg_low or sname.lower() == cfg_low:
+                    return sname, sid
+
+        # 2. Auto-detect by Portal host's actual LAN IP against site CIDRs (longest prefix match)
+        host_ips = cls._detect_host_lan_ips()
+        best_len = -1
+        best_site = None
+        for ip in host_ips:
+            for site in sites_cfg:
+                for net in parse_networks(site.get("cidrs") or []):
+                    if ip_in_networks(ip, [net]) and net.prefixlen > best_len:
+                        best_len = net.prefixlen
+                        best_site = site
+        if best_site is not None:
+            sid = (best_site.get("id") or "").strip()
+            sname = (best_site.get("name") or sid).strip()
+            return sname, sid
+
+        # 3. Fallback: match self Tailscale hostname against router_hostname_hint
+        self_host = (self_node.get("HostName") or "").strip().lower()
+        if self_host:
+            for site in sites_cfg:
+                hint = (site.get("router_hostname_hint") or "").strip().lower()
+                if hint and (hint == self_host or hint in self_host or self_host in hint):
+                    sid = (site.get("id") or "").strip()
+                    sname = (site.get("name") or sid).strip()
+                    return sname, sid
+
+        return (local_site_cfg or ""), (local_site_cfg or "")

@@ -2278,6 +2278,7 @@
   function buildSiteRow(site) {
     const wrap = document.createElement("div");
     wrap.className = "site-edit-row";
+    wrap.dataset.siteId = site.id || "";
     const row1 = document.createElement("div");
     row1.className = "field-grid";
 
@@ -2304,12 +2305,12 @@
     const row2 = document.createElement("div");
     row2.className = "field-grid";
     const fIsp = document.createElement("div"); fIsp.className = "field";
-    const lIsp = document.createElement("label"); lIsp.textContent = "宽带运营商 / 带宽（可选）";
-    const iIsp = document.createElement("input"); iIsp.type = "text"; iIsp.className = "se-isp"; iIsp.value = inet.isp ? `${inet.isp}${inet.plan ? " " + inet.plan : ""}` : ""; iIsp.placeholder = "例如：中国移动 600M";
+    const lIsp = document.createElement("label"); lIsp.textContent = "运营商关键词 / 带宽（自动匹配 Logo）";
+    const iIsp = document.createElement("input"); iIsp.type = "text"; iIsp.className = "se-isp"; iIsp.value = inet.isp ? `${inet.isp}${inet.plan ? " " + inet.plan : ""}` : ""; iIsp.placeholder = "例如：移动 600M / 联通 300M / 电信 1000M";
     fIsp.append(lIsp, iIsp);
 
     const fGw = document.createElement("div"); fGw.className = "field";
-    const lGw = document.createElement("label"); lGw.textContent = "主路由型号 / 网关（可选）";
+    const lGw = document.createElement("label"); lGw.textContent = "主路由型号 / 网关（可选，留空自动关联）";
     const iGw = document.createElement("input"); iGw.type = "text"; iGw.className = "se-gw"; iGw.value = inet.gateway ? `${inet.routerModel ? inet.routerModel + " " : ""}${inet.gateway}` : (inet.routerModel || ""); iGw.placeholder = "例如：主路由器 192.168.31.1";
     fGw.append(lGw, iGw);
     row2.append(fIsp, fGw);
@@ -2320,6 +2321,41 @@
 
     wrap.append(row1, fCidr, row2, rmBtn);
     return wrap;
+  }
+
+  function detectIspBrand(ispText, explicitCode = "") {
+    const raw = `${explicitCode || ""} ${ispText || ""}`.toLowerCase();
+    if (raw.includes("移动") || raw.includes("cmcc") || raw.includes("mobile")) return { code: "cmcc", title: "中国移动" };
+    if (raw.includes("联通") || raw.includes("cucc") || raw.includes("unicom")) return { code: "cucc", title: "中国联通" };
+    if (raw.includes("电信") || raw.includes("ctcc") || raw.includes("telecom")) return { code: "ctcc", title: "中国电信" };
+    if (raw.includes("广电") || raw.includes("cbn")) return { code: "cbn", title: "中国广电" };
+    return { code: "", title: "" };
+  }
+
+  function makeIspLogoSvg(code) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "18");
+    svg.setAttribute("height", "18");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    if (code === "cmcc") {
+      // China Mobile stylized dual-wave + green accent dot
+      svg.innerHTML = `<path d="M4 13.5C5.8 9.2 9.2 7 12.2 7c3 0 4.8 1.9 7.8 5.2" stroke="#0085D0" stroke-width="2.2" stroke-linecap="round"/><path d="M4 16.5C7 13.2 8.8 11.3 11.8 11.3c3 0 6.4 2.2 8.2 6.5" stroke="#0085D0" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/><circle cx="17.8" cy="7.2" r="2.2" fill="#8DC63F"/>`;
+    } else if (code === "cucc") {
+      // China Unicom classic red knot mark
+      svg.innerHTML = `<rect x="5.2" y="5.2" width="13.6" height="13.6" rx="3.2" transform="rotate(45 12 12)" stroke="#E60012" stroke-width="2.1"/><circle cx="12" cy="12" r="3.1" stroke="#E60012" stroke-width="2"/><path d="M8.5 8.5L15.5 15.5M15.5 8.5L8.5 15.5" stroke="#E60012" stroke-width="1.6" stroke-linecap="round"/>`;
+    } else if (code === "ctcc") {
+      // China Telecom stylized dual-arc C-wings
+      svg.innerHTML = `<path d="M18.2 7.8A7.5 7.5 0 1 0 18.2 16.2" stroke="#005BAC" stroke-width="2.3" stroke-linecap="round"/><path d="M15.2 10.2A4 4 0 1 0 15.2 13.8" stroke="#0088CE" stroke-width="2.1" stroke-linecap="round"/><circle cx="17.5" cy="12" r="1.8" fill="#F39800"/>`;
+    } else if (code === "cbn") {
+      // China Broadnet red/blue broadcast arcs
+      svg.innerHTML = `<circle cx="12" cy="15.5" r="2.2" fill="#D9232E"/><path d="M7.5 12.2a6.4 6.4 0 0 1 9 0" stroke="#D9232E" stroke-width="2" stroke-linecap="round"/><path d="M4.5 9a10.6 10.6 0 0 1 15 0" stroke="#0066B3" stroke-width="2" stroke-linecap="round"/>`;
+    } else {
+      svg.innerHTML = `<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><line x1="3.5" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5a12 12 0 0 1 3.4 8.5 12 12 0 0 1-3.4 8.5 12 12 0 0 1-3.4-8.5A12 12 0 0 1 12 3.5z" stroke="currentColor" stroke-width="1.6"/>`;
+    }
+    return svg;
   }
 
   async function saveSitesConfig() {
@@ -2334,13 +2370,14 @@
       const ispParts = ispRaw.split(/\s+/).filter(Boolean);
       const isp = ispParts[0] || "";
       const plan = ispParts.slice(1).join(" ");
-      const ispCode = isp.includes("移动") ? "cmcc" : (isp.includes("联通") ? "cucc" : (isp.includes("电信") ? "ctcc" : ""));
+      const ispCode = detectIspBrand(isp).code;
       const gwMatch = gwRaw.match(/(\d+\.\d+\.\d+\.\d+)/);
       const gateway = gwMatch ? gwMatch[1] : "";
       const routerModel = gwRaw.replace(gateway, "").trim();
+      const existingId = (r.dataset.siteId || "").trim();
       if (name) {
         sites.push({
-          id: `site_${idx + 1}`,
+          id: existingId || `site_${idx + 1}`,
           name,
           cidrs,
           router_hostname_hint: router,
@@ -3220,9 +3257,21 @@
     return getOrderedSites().map((name, i) => ({ id: `site_${i + 1}`, name, cidrs: [], internet: {} }));
   }
 
+  function isLocalSite(site, ts) {
+    if (!site) return false;
+    if (!ts || !ts.localSite) return true;
+    const link = ts.siteLinks && ts.siteLinks[site.name];
+    if (link && link.isLocal) return true;
+    if (site.name === ts.localSite || site.id === ts.localSite) return true;
+    if (ts.localSiteId && site.id === ts.localSiteId) return true;
+    return false;
+  }
+
   function renderInternetTrafficOnly() {
+    const sites = getInternetSites();
+    const curSite = sites.find((s) => s.name === inetSelectedSite) || { name: inetSelectedSite, id: "" };
     const ts = (statusPayload && statusPayload.tailscale) || {};
-    const isLocalSelected = !ts.localSite || inetSelectedSite === ts.localSite;
+    const isLocalSelected = isLocalSite(curSite, ts);
     const traffic = internetPayload && internetPayload.traffic;
     const downEl = document.getElementById("inetDownVal");
     const upEl = document.getElementById("inetUpVal");
@@ -3282,7 +3331,7 @@
       inetSelectedSite = ts.localSite && sites.some((s) => s.name === ts.localSite) ? ts.localSite : (sites[0] ? sites[0].name : "");
     }
     const curSite = sites.find((s) => s.name === inetSelectedSite) || { name: inetSelectedSite, cidrs: [], internet: {} };
-    const isLocal = !ts.localSite || curSite.name === ts.localSite;
+    const isLocal = isLocalSite(curSite, ts);
     const inetCfg = curSite.internet || {};
 
     // 1. Site Switcher
@@ -3301,23 +3350,22 @@
       sw.appendChild(btn);
     }
 
-    // 2. ISP Header & Live Traffic
+    // 2. ISP Header & Live Traffic (keyword -> crisp SVG carrier logo)
     const ispHead = document.getElementById("inetIspHead");
     ispHead.textContent = "";
-    const ispCode = inetCfg.ispCode || (String(inetCfg.isp || "").includes("移动") ? "cmcc" : (String(inetCfg.isp || "").includes("联通") ? "cucc" : (String(inetCfg.isp || "").includes("电信") ? "ctcc" : "")));
-    const ispMark = ispCode === "cmcc" ? "移动" : (ispCode === "cucc" ? "联通" : (ispCode === "ctcc" ? "电信" : "ISP"));
+    const ispBrand = detectIspBrand(inetCfg.isp, inetCfg.ispCode);
     const brandWrap = document.createElement("div");
     brandWrap.className = "inet-isp-brand";
     const badge = document.createElement("div");
-    badge.className = `isp-badge ${ispCode ? "isp-" + ispCode : ""}`;
-    badge.textContent = ispMark;
+    badge.className = `isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
+    badge.appendChild(makeIspLogoSvg(ispBrand.code));
     const txts = document.createElement("div");
     const t1 = document.createElement("div");
     t1.style.fontWeight = "700"; t1.style.fontSize = "13px";
-    t1.textContent = inetCfg.isp || `${curSite.name} 宽带`;
+    t1.textContent = inetCfg.isp || ispBrand.title || `${curSite.name} 宽带`;
     const t2 = document.createElement("div");
     t2.className = "inet-source-note";
-    t2.textContent = inetCfg.plan ? `签约带宽 ${inetCfg.plan}` : "可在设置中配置运营商与带宽";
+    t2.textContent = inetCfg.plan ? `签约带宽 ${inetCfg.plan}` : "可在设置中填关键词（移动/联通/电信）";
     txts.append(t1, t2);
     brandWrap.append(badge, txts);
 
