@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.12.1 (2026-12-10)
+
+### 网页升级状态锁与版本拉取修复
+- **修复「正在升级中」残留误报**：`portal/updater.py` 在检测到 `update_status.json` 为 `running` 时，实时核查 `systemctl is-active homelab-portal-update.service`，若升级服务已结束则自动解除陈旧状态锁。
+- **修复版本列表截断**：GitHub Tags 检查由 `per_page=8` 扩大至 `per_page=100`，确保仓库标签增多后始终准确识别最新版本。
+- **升级按钮交互反馈**：点击「立即升级」后按钮即时切换为「正在升级中...」并在异常/超时后自动恢复。
+
 ## v2.12.0 (2026-12-10)
 
 ### iPhone / Safari / iOS PWA 移动端专项精修（桌面端保持不变）

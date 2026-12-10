@@ -4793,7 +4793,9 @@
     const stepTxt = document.getElementById("updateStepText");
     const logPre = document.getElementById("updateLogPre");
 
+    const origBtnText = applyBtn.textContent;
     applyBtn.disabled = true;
+    applyBtn.textContent = "正在升级中...";
     progWrap.hidden = false;
     fill.style.width = "18%";
     stepTxt.textContent = `正在启动升级任务（目标 ${updateInfo.latestTag}）...`;
@@ -4811,6 +4813,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         applyBtn.disabled = false;
+        applyBtn.textContent = origBtnText;
         stepTxt.textContent = `启动升级失败：${data.error || res.status}`;
         showToast(res.status === 401 ? "请先在设置中填写管理员口令" : `升级启动失败：${data.error || res.status}`);
         return;
@@ -4851,6 +4854,7 @@
               clearInterval(updatePollTimer);
               updatePollTimer = null;
               applyBtn.disabled = false;
+              applyBtn.textContent = origBtnText;
               fill.style.width = "100%";
               stepTxt.textContent = `升级失败：${sData.error || "已自动回滚"}`;
               showToast("升级失败，已自动回滚至原版本");
@@ -4864,6 +4868,7 @@
           clearInterval(updatePollTimer);
           updatePollTimer = null;
           applyBtn.disabled = false;
+          applyBtn.textContent = origBtnText;
           stepTxt.textContent = "等待超时，请手动刷新页面确认当前版本。";
         }
       };
@@ -4872,6 +4877,7 @@
       pollOnce();
     } catch {
       applyBtn.disabled = false;
+      applyBtn.textContent = origBtnText;
       stepTxt.textContent = "升级请求失败，请检查网络连接。";
     }
   }

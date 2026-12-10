@@ -136,7 +136,7 @@ class PortalUpdater:
 
         # Strategy 1: GitHub Releases/Tags API (direct, fast when accessible)
         try:
-            raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/tags?per_page=8", timeout=3.0)
+            raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/tags?per_page=100", timeout=3.5)
             tags = json.loads(raw)
             if isinstance(tags, list):
                 best_ver = None
@@ -267,14 +267,23 @@ class PortalUpdater:
         with self._update_lock:
             cur = self.get_status()
             if cur.get("state") == "running":
-                # Guard against stale lock (> 10 min)
-                started = cur.get("startedAt") or ""
-                try:
-                    dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
-                    if (datetime.now(timezone.utc) - dt).total_seconds() < 600:
+                # Verify whether the systemd update unit is actually active; if not, treat status file as stale
+                unit_active = False
+                if os.name == "posix":
+                    sc_bin = "/usr/bin/systemctl" if os.path.exists("/usr/bin/systemctl") else "/bin/systemctl"
+                    try:
+                        chk = subprocess.run([sc_bin, "is-active", "--quiet", "homelab-portal-update.service"], timeout=3)
+                        unit_active = chk.returncode == 0
+                    except Exception:
+                        unit_active = False
+                if unit_active:
+                    started = cur.get("startedAt") or ""
+                    try:
+                        dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                        if (datetime.now(timezone.utc) - dt).total_seconds() < 600:
+                            raise RuntimeError("update_already_running")
+                    except ValueError:
                         raise RuntimeError("update_already_running")
-                except ValueError:
-                    pass
 
             self.data_dir.mkdir(parents=True, exist_ok=True)
             req_payload = {
