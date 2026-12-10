@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.11.1}"
+REF="${REF:-v2.11.2}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -202,57 +202,51 @@ FILES=(
   "docker-compose.yml"
 )
 
-TAR_OK=0
-if command -v tar >/dev/null 2>&1; then
-  TAR_FILE="${ROLLBACK_META}/release.tar.gz"
-  TAR_EXTRACT="${ROLLBACK_META}/extract"
-  mkdir -p "$TAR_EXTRACT"
-  TAR_SRC="https://github.com/${REPO}/archive/refs/tags/${REF}.tar.gz"
-  CANDIDATES=()
+download_one() {
+  local rel="$1"
+  local dst="${STAGING_DIR}/${rel}"
+  local raw_url="https://raw.githubusercontent.com/${REPO}/${REF}/${rel}"
+  mkdir -p "$(dirname "$dst")"
   if [ -n "$GH_PROXY" ]; then
-    CANDIDATES+=("${GH_PROXY}${TAR_SRC}")
+    if curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 "${GH_PROXY}${raw_url}" -o "$dst" && [ -s "$dst" ]; then
+      return 0
+    fi
     if [ "$GH_PROXY" != "https://ghfast.top/" ]; then
-      CANDIDATES+=("https://ghfast.top/${TAR_SRC}")
-    fi
-  fi
-  CANDIDATES+=("$TAR_SRC")
-
-  for u in "${CANDIDATES[@]}"; do
-    info "正在下载源码归档包..."
-    if curl -fsSL --retry 1 --connect-timeout 10 --max-time 45 "$u" -o "$TAR_FILE" && [ -s "$TAR_FILE" ]; then
-      if tar -xzf "$TAR_FILE" -C "$TAR_EXTRACT" --strip-components=1 2>/dev/null && [ -s "${TAR_EXTRACT}/VERSION" ]; then
-        TAR_OK=1
-        break
+      if curl -fsSL --retry 1 --connect-timeout 8 --max-time 20 "https://ghfast.top/${raw_url}" -o "$dst" && [ -s "$dst" ]; then
+        return 0
       fi
     fi
-    rm -f "$TAR_FILE"
-  done
-
-  if [ "$TAR_OK" -eq 1 ]; then
-    info "源码归档包下载并解压完成，正在校验文件..."
-    for rel in "${FILES[@]}"; do
-      src="${TAR_EXTRACT}/${rel}"
-      dst="${STAGING_DIR}/${rel}"
-      if [ ! -s "$src" ]; then
-        warn "归档包缺少文件 ${rel}，回退至逐文件下载"
-        TAR_OK=0
-        break
-      fi
-      mkdir -p "$(dirname "$dst")"
-      cp -f "$src" "$dst"
-    done
   fi
-fi
+  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 "$raw_url" -o "$dst" && [ -s "$dst" ]; then
+    return 0
+  fi
+  return 1
+}
 
-if [ "$TAR_OK" -eq 0 ]; then
-  info "使用逐文件方式下载 (${#FILES[@]} 个文件)..."
-  for rel in "${FILES[@]}"; do
-    dst="${STAGING_DIR}/${rel}"
-    mkdir -p "$(dirname "$dst")"
-    curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "${RAW_BASE}/${rel}" -o "$dst" || err "下载失败: ${RAW_BASE}/${rel}"
-    [ -s "$dst" ] || err "下载文件为空: ${rel}"
-  done
-fi
+info "正在并发下载源码与静态资源 (${#FILES[@]} 个文件，6 并发)..."
+DL_PIDS=()
+DL_FAIL=0
+MAX_JOBS=6
+for rel in "${FILES[@]}"; do
+  download_one "$rel" &
+  DL_PIDS+=("$!")
+  if [ "${#DL_PIDS[@]}" -ge "$MAX_JOBS" ]; then
+    if ! wait "${DL_PIDS[0]}"; then
+      DL_FAIL=1
+    fi
+    DL_PIDS=("${DL_PIDS[@]:1}")
+  fi
+done
+for pid in "${DL_PIDS[@]}"; do
+  if ! wait "$pid"; then
+    DL_FAIL=1
+  fi
+done
+[ "$DL_FAIL" -eq 0 ] || err "部分文件下载失败，请检查网络或代理后重试"
+for rel in "${FILES[@]}"; do
+  [ -s "${STAGING_DIR}/${rel}" ] || err "下载文件为空: ${rel}"
+done
+info "全部 ${#FILES[@]} 个文件下载完成"
 
 EXPECTED_VER="$(tr -d ' \r\n' < "${STAGING_DIR}/VERSION")"
 [ -n "$EXPECTED_VER" ] || err "VERSION 文件无效"

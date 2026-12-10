@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.11.2 (2026-12-10)
+
+### 升级下载链路优化（6 并发直下）
+- 移除容易在 `gh-proxy.com` 上触发 `codeload.github.com` 45 秒超时的 `.tar.gz` 归档包下载尝试，改为直接通过 `raw.githubusercontent.com` **6 并发下载**全部源码与静态资源（支持 `gh-proxy.com` → `ghfast.top` → 直连逐文件自动回退），实测数秒即可完成升级。
+
 ## v2.11.1 (2026-12-10)
 
 ### 移动端 UI 修复与网页一键升级提速加固
