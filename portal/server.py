@@ -175,6 +175,8 @@ def make_handler(app: PortalApp):
             self.send_header("X-Frame-Options", "SAMEORIGIN")
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("Content-Security-Policy", CSP_POLICY)
+            if self.path.split("?", 1)[0].endswith(("/", ".html", ".css", ".js")):
+                self.send_header("Cache-Control", "no-cache")
             super().end_headers()
 
         def send_json(self, status_code, payload):
