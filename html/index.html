@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.8.0" />
+  <link rel="stylesheet" href="app.css?v=2.9.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -190,7 +190,10 @@
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>Tailscale 状态</span>
-              <span class="inet-sec-meta" id="inetTsChecked">—</span>
+              <span style="display:inline-flex;align-items:center;gap:8px">
+                <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">后台 ↗</a>
+                <span class="inet-sec-meta" id="inetTsChecked">—</span>
+              </span>
             </div>
             <div class="kv-table" id="inetTsKv"></div>
             <div id="inetTsRoutesWrap"></div>
@@ -618,6 +621,30 @@
               </div>
               <div class="setting-row" style="display:block">
                 <div class="setting-info" style="margin-bottom:8px">
+                  <div class="setting-label">设备离线 / 恢复推送通知（可选）</div>
+                  <div class="setting-desc">支持 iPhone Bark 或飞书 / 企业微信 / 通用 Webhook，仅在设备连续失败确认离线或恢复时推送（默认关闭）</div>
+                </div>
+                <label class="check-row" style="margin-bottom:10px">
+                  <input type="checkbox" id="notifyEnabledCheck" />
+                  <span>启用离线 / 恢复通知</span>
+                </label>
+                <div class="field-grid">
+                  <div class="field" style="margin-bottom:8px">
+                    <label for="notifyBarkInput">Bark 推送地址（可选）</label>
+                    <input type="url" id="notifyBarkInput" placeholder="https://api.day.app/你的Key/" autocomplete="off" />
+                  </div>
+                  <div class="field" style="margin-bottom:8px">
+                    <label for="notifyWebhookInput">Webhook 地址（可选）</label>
+                    <input type="url" id="notifyWebhookInput" placeholder="https://open.feishu.cn/open-apis/bot/..." autocomplete="off" />
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary" id="saveNotifyBtn">保存通知设置</button>
+                  <button type="button" class="btn btn-secondary" id="testNotifyBtn">发送测试推送</button>
+                </div>
+              </div>
+              <div class="setting-row" style="display:block">
+                <div class="setting-info" style="margin-bottom:8px">
                   <div class="setting-label">服务端历史快照（最近 10 份）</div>
                   <div class="setting-desc">带版本锁安全恢复，恢复前自动备份当前数据</div>
                 </div>
@@ -634,9 +661,10 @@
                   <div class="setting-label">Homelab Portal</div>
                   <div class="setting-desc" id="aboutVersionText">v2.2.0</div>
                 </div>
-                <div style="display:flex;gap:6px">
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
                   <button class="btn btn-secondary" id="checkUpdateBtn">检查更新</button>
                   <button class="btn btn-secondary" id="openChangelogBtn">更新日志</button>
+                  <a class="btn btn-secondary" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer">Tailscale 后台</a>
                   <a class="btn btn-secondary" href="https://github.com/chb1991/homelab-portal" target="_blank" rel="noopener noreferrer">GitHub</a>
                 </div>
               </div>
@@ -870,6 +898,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.8.0" defer></script>
+  <script src="app.js?v=2.9.0" defer></script>
 </body>
 </html>

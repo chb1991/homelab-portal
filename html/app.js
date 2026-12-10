@@ -2242,6 +2242,10 @@
       document.getElementById("cfgTitleInput").value = publicConfig.title || "Homelab";
       document.getElementById("cfgLocalSiteInput").value = publicConfig.localSite || "";
       renderSitesEditor(publicConfig.sites || []);
+      const nc = publicConfig.notifications || {};
+      document.getElementById("notifyEnabledCheck").checked = Boolean(nc.enabled);
+      document.getElementById("notifyBarkInput").value = nc.barkUrl || "";
+      document.getElementById("notifyWebhookInput").value = nc.webhookUrl || "";
     }
     loadBackupsList();
   }
@@ -2293,11 +2297,17 @@
     fGw.append(lGw, iGw);
     row2.append(fIsp, fGw);
 
+    const fAgent = document.createElement("div");
+    fAgent.className = "field"; fAgent.style.marginBottom = "8px";
+    const lAgent = document.createElement("label"); lAgent.textContent = "远端采集节点地址（可选，部署 scripts/remote-agent.py 后填写）";
+    const iAgent = document.createElement("input"); iAgent.type = "url"; iAgent.className = "se-agent"; iAgent.value = inet.agentUrl || ""; iAgent.placeholder = "例如：http://100.x.x.x:5006/api/agent/internet";
+    fAgent.append(lAgent, iAgent);
+
     const rmBtn = document.createElement("button");
     rmBtn.type = "button"; rmBtn.className = "btn btn-danger"; rmBtn.textContent = "移除此站点";
     rmBtn.addEventListener("click", () => wrap.remove());
 
-    wrap.append(row1, fCidr, row2, rmBtn);
+    wrap.append(row1, fCidr, row2, fAgent, rmBtn);
     return wrap;
   }
 
@@ -2351,13 +2361,14 @@
       const gateway = gwMatch ? gwMatch[1] : "";
       const routerModel = gwRaw.replace(gateway, "").trim();
       const existingId = (r.dataset.siteId || "").trim();
+      const agentUrl = (r.querySelector(".se-agent") ? r.querySelector(".se-agent").value : "").trim();
       if (name) {
         sites.push({
           id: existingId || `site_${idx + 1}`,
           name,
           cidrs,
           router_hostname_hint: router,
-          internet: { isp, ispCode, plan, gateway, routerModel }
+          internet: { isp, ispCode, plan, gateway, routerModel, agentUrl }
         });
       }
     });
@@ -2902,6 +2913,47 @@
       showToast("口令已更新");
       if (hasLocalDraft()) enqueueSave();
     });
+    document.getElementById("saveNotifyBtn").addEventListener("click", async () => {
+      try {
+        const res = await fetchWithTimeout("/api/config", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({
+            notifications: {
+              enabled: document.getElementById("notifyEnabledCheck").checked,
+              bark_url: document.getElementById("notifyBarkInput").value.trim(),
+              webhook_url: document.getElementById("notifyWebhookInput").value.trim()
+            }
+          })
+        }, 6000);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          publicConfig = data.config;
+          showToast("通知设置已保存");
+        } else {
+          showToast(`保存失败：${data.error || res.status}`);
+        }
+      } catch {
+        showToast("无法连接到服务端");
+      }
+    });
+    document.getElementById("testNotifyBtn").addEventListener("click", async () => {
+      try {
+        const res = await fetchWithTimeout("/api/notify/test", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({
+            barkUrl: document.getElementById("notifyBarkInput").value.trim(),
+            webhookUrl: document.getElementById("notifyWebhookInput").value.trim()
+          })
+        }, 8000);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) showToast("测试推送已发送，请查收通知");
+        else showToast(`推送失败：${data.message || data.error || res.status}`);
+      } catch {
+        showToast("测试推送请求失败");
+      }
+    });
 
     // Export / Import
     document.getElementById("exportBtn").addEventListener("click", () => {
@@ -3080,14 +3132,14 @@
       b.addEventListener("click", () => {
         const presets = b.dataset.preset === "global"
           ? [
-              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 53, protocol: "tcp", critical: true },
+              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
               { id: "cf", name: "Cloudflare", brand: "cloudflare", host: "1.1.1.1", port: 443, protocol: "tcp", critical: false },
               { id: "google", name: "Google", brand: "google", host: "www.google.com", port: 443, protocol: "tcp", critical: false }
             ]
           : [
-              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 53, protocol: "tcp", critical: true },
-              { id: "dnspod", name: "腾讯 DNS", brand: "dnspod", host: "119.29.29.29", port: 53, protocol: "tcp", critical: true },
-              { id: "cf", name: "Cloudflare", brand: "cloudflare", host: "1.1.1.1", port: 443, protocol: "tcp", critical: false }
+              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
+              { id: "dnspod", name: "腾讯 DNS", brand: "dnspod", host: "1.12.12.12", port: 443, protocol: "tcp", critical: true },
+              { id: "baidu", name: "百度", brand: "baidu", host: "www.baidu.com", port: 443, protocol: "tcp", critical: true }
             ];
         const ed = document.getElementById("inetTargetsEditor");
         ed.textContent = "";
@@ -3271,9 +3323,16 @@
     chartHost.textContent = "";
 
     if (!isLocalSelected) {
+      const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[curSite.name];
+      if (rem && rem.ok && rem.traffic && rem.traffic.available) {
+        downEl.textContent = formatRate(rem.traffic.downMbps);
+        upEl.textContent = formatRate(rem.traffic.upMbps);
+        srcEl.textContent = rem.traffic.sourceLabel || "远端节点流量";
+        return;
+      }
       downEl.textContent = "—";
       upEl.textContent = "—";
-      srcEl.textContent = "远端站点：仅在本地采集节点可获取网卡速率";
+      srcEl.textContent = "远端站点：部署 remote-agent.py 后可采集远端流量";
       return;
     }
 
@@ -3510,6 +3569,9 @@
       ? (nc.mappingVariesByDestIP === false ? "锥形 NAT" : (nc.mappingVariesByDestIP === true ? "对称 NAT" : "未知"))
       : (internetPayload && internetPayload.refreshing && internetPayload.refreshing.netcheck ? "检测中..." : "待检测");
 
+    const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
+    const hasRemote = Boolean(remoteData && remoteData.ok);
+
     if (isLocal) {
       const pubV4Node = (internetPayload && internetPayload.publicIpv4)
         ? makeCopyIpNode(internetPayload.publicIpv4)
@@ -3527,9 +3589,18 @@
         makeKvRow("NAT 特征", natLabel),
         makeKvRow(`${ts.selfHost || "Portal"} 运行`, formatUptime(internetPayload && internetPayload.hostUptimeSec))
       );
+    } else if (hasRemote) {
+      ipKv.append(
+        makeKvRow("公网 IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
+        makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
+        makeKvRow("网关 IP", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
+        makeKvRow("主路由器", effRouter || "未配置"),
+        makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
+        makeKvRow(`${remoteData.hostname || curSite.name} 运行`, formatUptime(remoteData.hostUptimeSec))
+      );
     } else {
       ipKv.append(
-        makeKvRow("公网 IPv4", "需远端节点采集"),
+        makeKvRow("公网 IPv4", "需配置远端采集节点"),
         makeKvRow("网关 IP", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
         makeKvRow("主路由器", effRouter || "未配置"),
         makeKvRow("站点网段", (curSite.cidrs || []).join(", ") || "未配置"),
@@ -3541,18 +3612,19 @@
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
     const tList = document.getElementById("inetTargetsList");
     tList.textContent = "";
-    if (!isLocal) {
+    const activeTargets = isLocal ? targets : (hasRemote ? (remoteData.targets || []) : []);
+    if (!isLocal && !hasRemote) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
-      note.textContent = "互联网延迟由 Portal 本地节点发起，请切回本地站点查看。";
+      note.textContent = "在设置中配置远端节点的 remote-agent.py 地址后，即可显示该站点真实出口延迟。";
       tList.appendChild(note);
-    } else if (!targets.length) {
+    } else if (!activeTargets.length) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
       note.textContent = "正在探测互联网目标...";
       tList.appendChild(note);
     } else {
-      for (const t of targets) {
+      for (const t of activeTargets) {
         const row = document.createElement("div");
         row.className = "inet-target-row";
         const left = document.createElement("div");

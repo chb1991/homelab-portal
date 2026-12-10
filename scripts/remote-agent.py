@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""
+Homelab Portal Ultra-Lightweight Remote Site Agent (Python 3 stdlib only, zero dependencies).
+Run on a remote site node (e.g. Synology NAS / OpenWrt / Linux) bound to its Tailscale IP:
+  python3 remote-agent.py --host 100.x.x.x --port 5006 [--token YOUR_TOKEN]
+Exposes read-only GET /api/agent/internet for Homelab Portal to pull real remote ISP telemetry.
+"""
+
+import argparse
+import concurrent.futures
+import http.server
+import ipaddress
+import json
+import socket
+import threading
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+TARGETS = [
+    {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "dnspod", "name": "腾讯 DNS", "brand": "dnspod", "host": "1.12.12.12", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "baidu", "name": "百度", "brand": "baidu", "host": "www.baidu.com", "port": 443, "protocol": "tcp", "critical": True},
+]
+
+V4_URLS = ["https://4.ipw.cn", "http://members.3322.org/dyndns/getip", "https://api-ipv4.ip.sb/ip"]
+V6_URLS = ["https://6.ipw.cn", "https://api-ipv6.ip.sb/ip"]
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _read_uptime():
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as f:
+            return int(float(f.read().split()[0]))
+    except Exception:
+        return None
+
+
+def _read_gateway():
+    try:
+        with open("/proc/net/route", "r", encoding="utf-8") as f:
+            next(f, None)
+            for line in f:
+                p = line.strip().split()
+                if len(p) >= 8 and p[1] == "00000000":
+                    return p[0], ".".join(str(b) for b in reversed(bytes.fromhex(p[2])))
+    except Exception:
+        pass
+    return "", ""
+
+
+def _read_nic(preferred=""):
+    try:
+        with open("/proc/net/dev", "r", encoding="utf-8") as f:
+            lines = f.readlines()[2:]
+        best = None
+        for line in lines:
+            if ":" not in line:
+                continue
+            name, rest = line.split(":", 1)
+            name = name.strip()
+            if name == "lo" or name.startswith(("docker", "br-", "veth", "tailscale", "virbr")):
+                continue
+            cols = rest.split()
+            if len(cols) >= 10:
+                rx, tx = int(cols[0]), int(cols[8])
+                if preferred and name == preferred:
+                    return name, rx, tx
+                if best is None or (rx + tx) > (best[1] + best[2]):
+                    best = (name, rx, tx)
+        if best:
+            return best
+    except Exception:
+        pass
+    return "", None, None
+
+
+def _fetch_ip(urls, expected_ver, timeout=3.0):
+    for u in urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "curl/8.0.1"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                tok = resp.read(128).decode("utf-8", errors="ignore").strip().split()[0]
+                ip = ipaddress.ip_address(tok)
+                if ip.version == expected_ver:
+                    return str(ip)
+        except Exception:
+            continue
+    return ""
+
+
+def _probe_tcp(t):
+    t0 = time.monotonic()
+    try:
+        with socket.create_connection((t["host"], t["port"]), timeout=2.5):
+            ms = max(1, round((time.monotonic() - t0) * 1000))
+            return {**t, "ok": True, "ms": ms, "metric": "TCP 建连", "error": ""}
+    except Exception as exc:
+        return {**t, "ok": False, "ms": None, "metric": "TCP 建连", "error": type(exc).__name__}
+
+
+class Collector:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._last_rx = None
+        self._last_tx = None
+        self._last_ts = 0.0
+        self._down_mbps = None
+        self._up_mbps = None
+        self._iface = ""
+        self._v4 = ""
+        self._v6 = ""
+        self._ip_at = 0.0
+        self._targets = []
+        self._tgt_at = 0.0
+
+    def snapshot(self):
+        iface, gw = _read_gateway()
+        nic, rx, tx = _read_nic(iface)
+        now = time.monotonic()
+        with self._lock:
+            if nic and rx is not None:
+                self._iface = nic
+                if self._last_rx is not None and (now - self._last_ts) >= 0.5:
+                    dt = now - self._last_ts
+                    if rx >= self._last_rx and tx >= self._last_tx:
+                        self._down_mbps = round(((rx - self._last_rx) * 8) / dt / 1_000_000, 2)
+                        self._up_mbps = round(((tx - self._last_tx) * 8) / dt / 1_000_000, 2)
+                self._last_rx, self._last_tx, self._last_ts = rx, tx, now
+            need_ip = (now - self._ip_at) > 300
+            need_tgt = (now - self._tgt_at) > 30
+
+        if need_ip:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+                v4 = ex.submit(_fetch_ip, V4_URLS, 4).result()
+                v6 = ex.submit(_fetch_ip, V6_URLS, 6).result()
+            with self._lock:
+                if v4:
+                    self._v4 = v4
+                if v6:
+                    self._v6 = v6
+                self._ip_at = time.monotonic()
+
+        if need_tgt:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+                res = list(ex.map(_probe_tcp, TARGETS))
+            with self._lock:
+                self._targets = res
+                self._tgt_at = time.monotonic()
+
+        with self._lock:
+            return {
+                "ok": True,
+                "collectedAt": _now_iso(),
+                "hostname": socket.gethostname(),
+                "hostUptimeSec": _read_uptime(),
+                "gatewayDetected": gw,
+                "publicIpv4": self._v4,
+                "publicIpv6": self._v6,
+                "traffic": {
+                    "available": bool(self._iface),
+                    "iface": self._iface,
+                    "sourceLabel": f"远端节点流量 ({self._iface})" if self._iface else "不可用",
+                    "downMbps": self._down_mbps,
+                    "upMbps": self._up_mbps,
+                },
+                "targets": list(self._targets),
+            }
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Homelab Portal Remote Read-Only Site Agent")
+    ap.add_argument("--host", default="127.0.0.1", help="Bind address (recommend Tailscale IP, e.g. 100.x.x.x)")
+    ap.add_argument("--port", type=int, default=5006, help="Listen port (default 5006)")
+    ap.add_argument("--token", default="", help="Optional Bearer token")
+    args = ap.parse_args()
+
+    col = Collector()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if args.token:
+                auth = (self.headers.get("Authorization") or "").strip()
+                if auth != f"Bearer {args.token}":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+            if self.path.split("?")[0] != "/api/agent/internet":
+                self.send_response(404)
+                self.end_headers()
+                return
+            raw = json.dumps(col.snapshot(), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, fmt, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Homelab Remote Agent listening on http://{args.host}:{args.port}/api/agent/internet", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

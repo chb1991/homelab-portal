@@ -12,6 +12,8 @@ Server-side dual-layer probe engine (v2.0.1):
 import collections
 import concurrent.futures
 import http.client
+import json
+import os
 import socket
 import ssl
 import threading
@@ -221,7 +223,7 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
 class ProbeEngine:
     """Cached, revision-aware, single-flight, bounded-concurrency probe engine."""
 
-    def __init__(self, config):
+    def __init__(self, config, data_dir=None, notifier=None):
         self._lock = threading.Lock()
         self._inflight_event = None
         self._cached_at = 0.0
@@ -231,7 +233,48 @@ class ProbeEngine:
         self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState}
         self._events = []
         self._trend = collections.deque(maxlen=48)
+        self._data_dir = str(data_dir) if data_dir else ""
+        self._last_trend_save = 0.0
+        self._notifier = notifier
         self.update_config(config)
+        self._load_persisted_trend()
+
+    def _trend_file(self):
+        return os.path.join(self._data_dir, "probe_trend.json") if self._data_dir else ""
+
+    def _load_persisted_trend(self):
+        fpath = self._trend_file()
+        if not fpath or not os.path.isfile(fpath):
+            return
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                with self._lock:
+                    self._trend.clear()
+                    for pt in data[-48:]:
+                        if isinstance(pt, dict) and pt.get("ts"):
+                            self._trend.append(pt)
+        except Exception:
+            pass
+
+    def _save_persisted_trend_locked(self, force=False):
+        fpath = self._trend_file()
+        if not fpath:
+            return
+        now = time.monotonic()
+        if not force and (now - self._last_trend_save) < 120.0:
+            return
+        self._last_trend_save = now
+        snapshot = list(self._trend)
+        try:
+            os.makedirs(self._data_dir, exist_ok=True)
+            tmp = f"{fpath}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f, ensure_ascii=False)
+            os.replace(tmp, fpath)
+        except Exception:
+            pass
 
     def get_trend(self):
         with self._lock:
@@ -355,6 +398,8 @@ class ProbeEngine:
                     state = "reachable"
                     if prev_state == "service_unreachable":
                         self._record_event(dev["name"], "recovered", probed_iso)
+                        if self._notifier:
+                            self._notifier.notify_event("recovered", dev["name"], dev.get("site", ""), "服务已恢复正常")
                 elif res.get("serviceState") == "policy_blocked":
                     state = "policy_blocked"
                 else:
@@ -363,6 +408,8 @@ class ProbeEngine:
                         state = "service_unreachable"
                         if hist["lastState"] in ("reachable", "checking_retry"):
                             self._record_event(dev["name"], "unreachable", probed_iso)
+                            if self._notifier:
+                                self._notifier.notify_event("offline", dev["name"], dev.get("site", ""), res.get("error") or "连续探测失败")
                     else:
                         # First transient failure: do NOT immediately declare unreachable!
                         state = "checking_retry"
@@ -414,6 +461,7 @@ class ProbeEngine:
                 "avgTcpMs": round(sum(tcp_vals) / len(tcp_vals), 1) if tcp_vals else None,
                 "avgHttpMs": round(sum(http_vals) / len(http_vals), 1) if http_vals else None,
             })
+            self._save_persisted_trend_locked(force=(len(self._trend) <= 2))
         return final, probed_iso
 
     def _record_event(self, device_name, kind, ts):

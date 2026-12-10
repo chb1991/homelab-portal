@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .internet import InternetMonitor
+from .notify import Notifier
 from .probe import ProbeEngine
 from .security import (
     check_admin_token,
@@ -65,12 +66,14 @@ class PortalApp:
             _sec_log("config_corrupted_fail_closed", self.config["_meta"].get("error", "parse_error"))
         self.store = DeviceStore(data_file, example_file=example_devices_file)
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
-        self.probe = ProbeEngine(self.config)
-        self.internet = InternetMonitor(self.config)
+        data_dir = os.path.dirname(os.path.abspath(data_file))
+        self.notifier = Notifier(self.config)
+        self.probe = ProbeEngine(self.config, data_dir=data_dir, notifier=self.notifier)
+        self.internet = InternetMonitor(self.config, data_dir=data_dir)
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
-            data_dir=os.path.dirname(os.path.abspath(data_file)),
+            data_dir=data_dir,
             current_version=__version__,
         )
         self._config_lock = threading.Lock()
@@ -96,10 +99,14 @@ class PortalApp:
                         "name": s.get("name", ""),
                         "cidrs": list(s.get("cidrs") or []),
                         "router_hostname_hint": s.get("router_hostname_hint", ""),
-                        "internet": dict(s.get("internet") or {}),
+                        "internet": {
+                            **{k: v for k, v in (s.get("internet") or {}).items() if k != "agentToken"},
+                            "agentTokenConfigured": bool((s.get("internet") or {}).get("agentToken")),
+                        },
                     }
                     for s in (cfg.get("sites") or [])
                 ],
+                "notifications": self.notifier.public_settings(),
                 "probe": {
                     "timeoutSec": float(probe.get("timeout_sec", 2.0)),
                     "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
@@ -119,6 +126,7 @@ class PortalApp:
             self.config = new_cfg
             self.probe.update_config(new_cfg)
             self.internet.update_config(new_cfg)
+            self.notifier.update_config(new_cfg)
         return self.public_config()
 
     def allow_force_refresh(self):
@@ -424,6 +432,18 @@ def make_handler(app: PortalApp):
                     self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
                 except Exception as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/notify/test":
+                payload, err = self._read_json_body()
+                if err:
+                    self.send_json(400, {"ok": False, "error": err})
+                    return
+                ok, msg = app.notifier.send_test(
+                    bark_url=payload.get("barkUrl") if "barkUrl" in payload else None,
+                    webhook_url=payload.get("webhookUrl") if "webhookUrl" in payload else None,
+                )
+                self.send_json(200 if ok else 400, {"ok": ok, "message": msg})
                 return
 
             if path == "/api/update/apply":

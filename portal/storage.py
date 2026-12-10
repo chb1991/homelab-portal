@@ -171,6 +171,18 @@ def save_config_updates(config_path, current_config, updates):
         if "speedtest_schedule_min" in uim:
             im["speedtest_schedule_min"] = max(0, min(1440, int(uim["speedtest_schedule_min"])))
         new_cfg["internet_monitor"] = im
+    if isinstance(updates.get("notifications"), dict):
+        nc = dict(new_cfg.get("notifications") or {})
+        unc = updates["notifications"]
+        if "enabled" in unc:
+            nc["enabled"] = bool(unc["enabled"])
+        if "bark_url" in unc:
+            nc["bark_url"] = sanitize_text(unc["bark_url"], 256)
+        if "webhook_url" in unc:
+            nc["webhook_url"] = sanitize_text(unc["webhook_url"], 256)
+        if "cooldown_sec" in unc:
+            nc["cooldown_sec"] = max(10, min(3600, int(unc["cooldown_sec"])))
+        new_cfg["notifications"] = nc
 
     _atomic_write_json(config_path, new_cfg)
     new_cfg["_meta"] = {"corrupted": False, "error": ""}

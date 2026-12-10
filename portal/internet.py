@@ -26,9 +26,9 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 DEFAULT_INTERNET_TARGETS = [
-    {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 53, "protocol": "tcp", "critical": True},
-    {"id": "dnspod", "name": "腾讯 DNS", "brand": "dnspod", "host": "119.29.29.29", "port": 53, "protocol": "tcp", "critical": True},
-    {"id": "cloudflare", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
+    {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "dnspod", "name": "腾讯 DNS", "brand": "dnspod", "host": "1.12.12.12", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "baidu", "name": "百度", "brand": "baidu", "host": "www.baidu.com", "port": 443, "protocol": "tcp", "critical": True},
 ]
 
 ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "microsoft", "google", "cloudflare", "custom"}
@@ -299,16 +299,22 @@ def sanitize_internet_targets(raw_list):
 class InternetMonitor:
     """Non-blocking shared collector: GET /api/internet never blocks on slow external network calls."""
 
-    def __init__(self, config):
+    def __init__(self, config, data_dir=None):
         self._lock = threading.Lock()
         self._speed_lock = threading.Lock()
         self._targets_running = False
         self._pubip_running = False
         self._netcheck_running = False
+        self._remote_running = False
+        self._data_dir = str(data_dir) if data_dir else ""
+        self._last_health_save = 0.0
 
         self.targets = list(DEFAULT_INTERNET_TARGETS)
         self.speedtest_url = DEFAULT_SPEEDTEST_URL
         self.speedtest_schedule_min = 0
+        self._remote_sites_cfg = []
+        self._remote_cache = {}
+        self._remote_at = 0.0
 
         # NIC counters
         self._iface = ""
@@ -349,9 +355,71 @@ class InternetMonitor:
         }
 
         self.update_config(config)
+        self._load_persisted_health()
+
+    def _health_file(self):
+        return os.path.join(self._data_dir, "internet_health.json") if self._data_dir else ""
+
+    def _load_persisted_health(self):
+        fpath = self._health_file()
+        if not fpath or not os.path.isfile(fpath):
+            return
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, list):
+                return
+            cutoff = time.time() - 86400
+            kept = []
+            for b in data[-1440:]:
+                if not isinstance(b, dict) or not b.get("ts"):
+                    continue
+                try:
+                    dt = datetime.fromisoformat(str(b["ts"]).replace("Z", "+00:00"))
+                    if dt.timestamp() >= cutoff:
+                        kept.append(b)
+                except Exception:
+                    continue
+            with self._lock:
+                self._health_buckets.clear()
+                for b in kept:
+                    self._health_buckets.append(b)
+        except Exception:
+            pass
+
+    def _save_persisted_health_locked(self, force=False):
+        fpath = self._health_file()
+        if not fpath:
+            return
+        now = time.monotonic()
+        if not force and (now - self._last_health_save) < 120.0:
+            return
+        self._last_health_save = now
+        snapshot = list(self._health_buckets)
+        try:
+            os.makedirs(self._data_dir, exist_ok=True)
+            tmp = f"{fpath}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f, ensure_ascii=False)
+            os.replace(tmp, fpath)
+        except Exception:
+            pass
 
     def update_config(self, config):
         im = (config or {}).get("internet_monitor") or {}
+        sites = (config or {}).get("sites") or []
+        remote_cfgs = []
+        for s in sites:
+            if not isinstance(s, dict):
+                continue
+            inet = s.get("internet") or {}
+            aurl = str(inet.get("agentUrl") or "").strip()
+            if aurl and s.get("name"):
+                remote_cfgs.append({
+                    "name": str(s.get("name")),
+                    "url": aurl,
+                    "token": str(inet.get("agentToken") or "").strip(),
+                })
         with self._lock:
             self.targets = sanitize_internet_targets(im.get("targets") or DEFAULT_INTERNET_TARGETS)
             url = str(im.get("speedtest_url") or DEFAULT_SPEEDTEST_URL).strip()
@@ -361,6 +429,8 @@ class InternetMonitor:
                 self.speedtest_schedule_min = max(0, int(im.get("speedtest_schedule_min", 0)))
             except Exception:
                 self.speedtest_schedule_min = 0
+            self._remote_sites_cfg = remote_cfgs
+            self._targets_at = 0.0
 
     def sample_traffic(self):
         iface, gw = _read_linux_default_gateway()
@@ -467,6 +537,7 @@ class InternetMonitor:
                             "okCount": all_ok,
                             "totalCount": len(self._target_results),
                         })
+                        self._save_persisted_health_locked(force=(len(self._health_buckets) <= 2))
             finally:
                 with self._lock:
                     self._targets_running = False
@@ -549,12 +620,69 @@ class InternetMonitor:
 
         threading.Thread(target=_job, daemon=True).start()
 
+    @staticmethod
+    def _is_private_agent_url(url):
+        try:
+            p = urlparse(url)
+            if p.scheme not in ("http", "https") or not p.hostname:
+                return False
+            ip = ipaddress.ip_address(p.hostname)
+            cgnat = ipaddress.ip_network("100.64.0.0/10")
+            return ip.is_private or ip.is_loopback or (ip.version == 4 and ip in cgnat)
+        except Exception:
+            return False
+
+    def _trigger_remote_agents_async(self, force=False):
+        now = time.monotonic()
+        with self._lock:
+            cfgs = list(self._remote_sites_cfg)
+            if not cfgs or self._remote_running:
+                return
+            if not force and self._remote_at > 0 and (now - self._remote_at) < 25.0:
+                return
+            self._remote_running = True
+
+        def _job():
+            try:
+                updated = {}
+                for item in cfgs:
+                    sname = item["name"]
+                    url = item["url"]
+                    if not self._is_private_agent_url(url):
+                        updated[sname] = {"ok": False, "error": "agent_url_must_be_private_or_tailscale_ip"}
+                        continue
+                    try:
+                        hdrs = {"User-Agent": "HomelabPortal/2.9"}
+                        if item["token"]:
+                            hdrs["Authorization"] = f"Bearer {item['token']}"
+                        req = urllib.request.Request(url, headers=hdrs)
+                        with urllib.request.urlopen(req, timeout=3.0) as resp:
+                            if resp.status == 200:
+                                payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
+                                if isinstance(payload, dict) and payload.get("ok"):
+                                    updated[sname] = payload
+                                    continue
+                            updated[sname] = {"ok": False, "error": f"http_{resp.status}"}
+                    except Exception as exc:
+                        updated[sname] = {"ok": False, "error": type(exc).__name__}
+                with self._lock:
+                    for k, v in updated.items():
+                        if v.get("ok") or k not in self._remote_cache:
+                            self._remote_cache[k] = v
+                    self._remote_at = time.monotonic()
+            finally:
+                with self._lock:
+                    self._remote_running = False
+
+        threading.Thread(target=_job, daemon=True).start()
+
     def get_snapshot(self, force=False):
         """Instant non-blocking snapshot (< 15ms); triggers background refreshes when due."""
         traffic = self.sample_traffic()
         self._trigger_targets_async(force=force)
         self._trigger_public_ip_async(force=force)
         self._trigger_netcheck_async(force=force)
+        self._trigger_remote_agents_async(force=force)
 
         uptime_sec = _read_linux_uptime_sec()
         with self._lock:
@@ -584,6 +712,7 @@ class InternetMonitor:
                     "buckets": buckets[-48:],
                 },
                 "netcheck": dict(self._netcheck),
+                "remoteSites": {k: dict(v) for k, v in self._remote_cache.items()},
                 "speedtest": {
                     **self._speedtest_state,
                     "history": list(self._speedtest_state["history"]),

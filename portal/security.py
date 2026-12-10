@@ -376,6 +376,8 @@ def validate_sites_list(sites):
             "plan": sanitize_text(raw_inet.get("plan"), 24),
             "gateway": sanitize_text(raw_inet.get("gateway"), 64),
             "routerModel": sanitize_text(raw_inet.get("routerModel"), 48),
+            "agentUrl": sanitize_text(raw_inet.get("agentUrl"), 200),
+            "agentToken": sanitize_text(raw_inet.get("agentToken"), 128),
         }
         cleaned.append({
             "id": sid,

@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.9.0 (2026-12-10)
+
+### 五项核心实用升级（全零第三方依赖）
+- **国内 TCP 443 默认延迟目标**：默认目标切换为更稳定的国内 TCP 443 节点（阿里 DNS `223.5.5.5:443`、腾讯 DNS `1.12.12.12:443`、百度 `www.baidu.com:443`），消除国内宽带屏蔽外部 TCP 53 / 海外丢包导致的假性「部分异常」。
+- **24h 健康与趋势重启持久化**：`InternetMonitor` 与 `ProbeEngine` 新增 24 小时滚动落盘（`data/internet_health.json`、`data/probe_trend.json`），网页一键升级或重启服务后健康时间轴与响应曲线无缝衔接不归零。
+- **设备离线 / 恢复推送通知（Bark / Webhook）**：新增 `portal/notify.py` 与设置页配置，支持 iPhone Bark 与飞书/企业微信/通用 Webhook（默认关闭、带防抖冷却、支持一键发送测试推送）。
+- **全端 Tailscale 后台快捷入口**：在左侧/手机端 Internet 抽屉的「Tailscale 状态」标题旁及「设置 → 关于」同步新增 `后台 ↗` 快捷入口。
+- **远端站点轻量只读采集器**：新增 `scripts/remote-agent.py`（纯 Python 标准库，仅监听 Tailscale IP）与 Portal 后台拉取机制；在设置中填入远端节点采集地址后，金叶等远端站点也可展示真实公网 IP、出口延迟与节点流量。
+
 ## v2.8.0 (2026-12-10)
 
 ### 概览完整内嵌至设备首页，精简为 4 个一级导航
