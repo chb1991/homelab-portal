@@ -1575,7 +1575,7 @@
       },
       {
         label: "查看完整互联网与 Tailscale 状态",
-        action: () => openMobileInternetSheet()
+        action: () => setInetMobileOpen(true)
       },
       {
         label: "配置同步与备份",
@@ -4071,6 +4071,7 @@
     document.getElementById("inetToggleBtn").classList.toggle("active", inetMobileOpen);
     if (inetMobileOpen) {
       renderInternetSidebar();
+      requestAnimationFrame(() => renderInternetTrafficOnly());
       if (!internetPayload) fetchInternetSnapshot(false, false);
       startInetPolling();
     } else if (!isInternetVisible()) {
@@ -4255,14 +4256,19 @@
 
     const series = traffic.series || [];
     const ns = "http://www.w3.org/2000/svg";
+    const vw = Math.max(240, Math.round((chartHost.clientWidth || 260) - 6));
+    const vh = 46;
     if (series.length >= 2) {
-      const maxV = Math.max(1, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+      const maxV = Math.max(0.25, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+      const padL = 3;
+      const padR = 6;
+      const spanX = Math.max(40, vw - padL - padR);
       const mkPts = (k) => series.map((p, i) => {
-        const x = 2 + (i / (series.length - 1)) * 252;
-        const y = 42 - ((p[k] || 0) / maxV) * 35;
+        const x = padL + (i / (series.length - 1)) * spanX;
+        const y = (vh - 4) - ((p[k] || 0) / maxV) * (vh - 10);
         return [x, y];
       });
-      const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} 44 ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} 44 Z`;
+      const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z`;
       const upPts = mkPts("upMbps");
       const dnPts = mkPts("downMbps");
       const upStr = upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
@@ -4275,7 +4281,8 @@
         chartHost.textContent = "";
         svg = document.createElementNS(ns, "svg");
         svg.setAttribute("data-inet-svg", "1");
-        svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
+        svg.setAttribute("width", "100%"); svg.setAttribute("height", String(vh));
+        svg.style.display = "block";
         const grp = document.createElementNS(ns, "g");
         grp.setAttribute("data-role", "series-group");
         grp.setAttribute("class", "inet-series-slide");
@@ -4288,13 +4295,14 @@
         const pDn = document.createElementNS(ns, "polyline");
         pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.7");
         const dUp = document.createElementNS(ns, "circle");
-        dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.3"); dUp.setAttribute("fill", "var(--inet-up)");
+        dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.4"); dUp.setAttribute("fill", "var(--inet-up)");
         const dDn = document.createElementNS(ns, "circle");
-        dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.6"); dDn.setAttribute("fill", "var(--inet-down)");
+        dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.7"); dDn.setAttribute("fill", "var(--inet-down)");
         grp.append(aUp, aDn, pUp, pDn, dUp, dDn);
         svg.appendChild(grp);
         chartHost.appendChild(svg);
       }
+      svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
       svg.querySelector("[data-role='up-area']").setAttribute("d", mkArea(upPts));
       svg.querySelector("[data-role='dn-area']").setAttribute("d", mkArea(dnPts));
       svg.querySelector("[data-role='up-line']").setAttribute("points", upStr);
@@ -4319,9 +4327,10 @@
       chartHost.textContent = "";
       const svg = document.createElementNS(ns, "svg");
       svg.setAttribute("data-inet-svg", "empty");
-      svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
+      svg.setAttribute("width", "100%"); svg.setAttribute("height", String(vh)); svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+      svg.style.display = "block";
       const l = document.createElementNS(ns, "line");
-      l.setAttribute("x1", "4"); l.setAttribute("y1", "23"); l.setAttribute("x2", "256"); l.setAttribute("y2", "23");
+      l.setAttribute("x1", "4"); l.setAttribute("y1", "23"); l.setAttribute("x2", String(vw - 4)); l.setAttribute("y2", "23");
       l.setAttribute("stroke", "var(--border)"); l.setAttribute("stroke-dasharray", "3 3");
       svg.appendChild(l);
       chartHost.appendChild(svg);
@@ -4649,7 +4658,7 @@
       slot.className = "health-slot " + (b ? b.status : "nodata");
       slot.title = "点击查看详细网络诊断";
       slot.addEventListener("click", () => {
-        closeMobileInternetSheet();
+        setInetMobileOpen(false);
         switchTab("diagnostics");
       });
       slot.addEventListener("pointerenter", () => {
