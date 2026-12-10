@@ -154,7 +154,8 @@
 
   // Internet Panel & Left Rail state
   let internetPayload = null;
-  let inetSelectedSite = localStorage.getItem(INET_SITE_KEY) || "";
+  let inetSelectedSite = "";
+  let inetManualOverride = false;
   let inetMasked = localStorage.getItem(INET_MASK_KEY) === "1";
   let railCollapsed = localStorage.getItem(RAIL_KEY) === "1";
   let inetMobileOpen = false;
@@ -3343,30 +3344,118 @@
     chartHost.appendChild(svg);
   }
 
+  function detectCurrentNetworkContext(sites, ts) {
+    const loc = (ts && ts.location) || "";
+    const matchedSite = sites.find((s) => s.name === loc || s.id === loc);
+    if (matchedSite) {
+      const srcLabel = ts.locationSource === "subnet_router_snat"
+        ? "子网路由接入"
+        : (ts.locationSource === "loopback" ? "本机回环" : "局域网接入");
+      return {
+        kind: "site",
+        site: matchedSite,
+        title: matchedSite.name,
+        sub: srcLabel,
+        tone: ts.locationSource === "subnet_router_snat" ? "ts" : "ok"
+      };
+    }
+
+    // External network: Mobile 5G/4G or other Wi-Fi
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const cType = conn && typeof conn.type === "string" ? conn.type.toLowerCase() : "";
+    const eff = conn && typeof conn.effectiveType === "string" ? conn.effectiveType.toUpperCase() : "";
+    let title = "移动 5G / 外部 Wi-Fi";
+    let kind = "external";
+    if (cType === "cellular") {
+      title = eff ? `手机蜂窝网络 (${eff})` : "手机 5G / 蜂窝网络";
+      kind = "cellular";
+    } else if (cType === "wifi") {
+      title = "外部 Wi-Fi 网络";
+      kind = "ext_wifi";
+    }
+
+    const c2s = ts && ts.clientToServer ? formatLink(ts.clientToServer) : null;
+    const sub = ts && ts.isTailscaleClient
+      ? `Tailscale 远程${c2s && c2s.label !== "未知" ? " · " + c2s.label : ""}`
+      : (ts && ts.clientIp ? `来源 ${ts.clientIp}` : "外部网络接入");
+    const tone = c2s && c2s.tone !== "unk" ? c2s.tone : "ts";
+    const localSiteObj = sites.find((s) => isLocalSite(s, ts)) || sites[0] || { name: "", cidrs: [], internet: {} };
+    return { kind, site: localSiteObj, title, sub, tone };
+  }
+
+  function makeNetworkContextIcon(kind) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "13");
+    svg.setAttribute("height", "13");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    if (kind === "site") {
+      svg.innerHTML = `<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>`;
+    } else if (kind === "cellular") {
+      svg.innerHTML = `<path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/>`;
+    } else {
+      svg.innerHTML = `<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.8" r="1" fill="currentColor"/>`;
+    }
+    return svg;
+  }
+
   function renderInternetSidebar() {
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
-    if (!inetSelectedSite || !sites.some((s) => s.name === inetSelectedSite)) {
-      inetSelectedSite = ts.localSite && sites.some((s) => s.name === ts.localSite) ? ts.localSite : (sites[0] ? sites[0].name : "");
+    const ctx = detectCurrentNetworkContext(sites, ts);
+
+    if (!inetManualOverride || !sites.some((s) => s.name === inetSelectedSite)) {
+      inetSelectedSite = ctx.site ? ctx.site.name : (sites[0] ? sites[0].name : "");
     }
     const curSite = sites.find((s) => s.name === inetSelectedSite) || { name: inetSelectedSite, cidrs: [], internet: {} };
     const isLocal = isLocalSite(curSite, ts);
     const inetCfg = curSite.internet || {};
 
-    // 1. Site Switcher
+    // 1. Auto-Matched Network Environment Header (only shows current matched site or 5G/External Wi-Fi; optional manual switch button)
     const sw = document.getElementById("inetSiteSwitch");
     sw.textContent = "";
-    for (const s of sites) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "inet-site-btn" + (s.name === inetSelectedSite ? " active" : "");
-      btn.textContent = s.name;
-      btn.addEventListener("click", () => {
-        inetSelectedSite = s.name;
-        localStorage.setItem(INET_SITE_KEY, s.name);
+    const mainWrap = document.createElement("div");
+    mainWrap.className = "inet-ctx-main";
+    const ico = document.createElement("div");
+    ico.className = "inet-ctx-icon";
+    ico.appendChild(makeNetworkContextIcon(inetManualOverride ? "site" : ctx.kind));
+    const txtWrap = document.createElement("div");
+    txtWrap.style.minWidth = "0";
+    const titleEl = document.createElement("div");
+    titleEl.className = "inet-ctx-title";
+    titleEl.textContent = inetManualOverride ? `${curSite.name}（手动查看）` : ctx.title;
+    const subEl = document.createElement("div");
+    subEl.className = "inet-ctx-sub";
+    subEl.textContent = inetManualOverride
+      ? (ctx.kind === "site" ? `当前实际位于 ${ctx.title}` : `当前处于 ${ctx.title}`)
+      : ctx.sub;
+    txtWrap.append(titleEl, subEl);
+    mainWrap.append(ico, txtWrap);
+    sw.appendChild(mainWrap);
+
+    if (sites.length > 1) {
+      const cycBtn = document.createElement("button");
+      cycBtn.type = "button";
+      cycBtn.className = "inet-ctx-switch-btn";
+      cycBtn.title = inetManualOverride ? "切回自动匹配当前网络" : "临时切换查看其他站点";
+      cycBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
+      cycBtn.addEventListener("click", () => {
+        const idx = sites.findIndex((s) => s.name === curSite.name);
+        const nextSite = sites[(idx + 1) % sites.length];
+        if (nextSite.name === ctx.site.name) {
+          inetManualOverride = false;
+        } else {
+          inetManualOverride = true;
+          inetSelectedSite = nextSite.name;
+        }
         renderInternetSidebar();
       });
-      sw.appendChild(btn);
+      sw.appendChild(cycBtn);
     }
 
     // 2. ISP Header & Live Traffic (keyword -> crisp SVG carrier logo)
