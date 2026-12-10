@@ -1461,6 +1461,9 @@ a {
 }
 
 .setting-row:last-child { border-bottom: none; }
+.setting-row.setting-row-stack { display: block; }
+.setting-row-stack .setting-info { margin-bottom: 10px; }
+.setting-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .setting-info { flex: 1; min-width: 180px; }
 .setting-label { font-size: 13.5px; font-weight: 600; }
 .setting-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }

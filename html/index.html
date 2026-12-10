@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.9.0" />
+  <link rel="stylesheet" href="app.css?v=2.9.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -619,8 +619,8 @@
                   <span class="setting-desc">在本机持久记住口令</span>
                 </label>
               </div>
-              <div class="setting-row" style="display:block">
-                <div class="setting-info" style="margin-bottom:8px">
+              <div class="setting-row setting-row-stack">
+                <div class="setting-info">
                   <div class="setting-label">设备离线 / 恢复推送通知（可选）</div>
                   <div class="setting-desc">支持 iPhone Bark 或飞书 / 企业微信 / 通用 Webhook，仅在设备连续失败确认离线或恢复时推送（默认关闭）</div>
                 </div>
@@ -629,22 +629,22 @@
                   <span>启用离线 / 恢复通知</span>
                 </label>
                 <div class="field-grid">
-                  <div class="field" style="margin-bottom:8px">
+                  <div class="field">
                     <label for="notifyBarkInput">Bark 推送地址（可选）</label>
                     <input type="url" id="notifyBarkInput" placeholder="https://api.day.app/你的Key/" autocomplete="off" />
                   </div>
-                  <div class="field" style="margin-bottom:8px">
+                  <div class="field">
                     <label for="notifyWebhookInput">Webhook 地址（可选）</label>
                     <input type="url" id="notifyWebhookInput" placeholder="https://open.feishu.cn/open-apis/bot/..." autocomplete="off" />
                   </div>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <div class="setting-actions-row">
                   <button type="button" class="btn btn-primary" id="saveNotifyBtn">保存通知设置</button>
                   <button type="button" class="btn btn-secondary" id="testNotifyBtn">发送测试推送</button>
                 </div>
               </div>
-              <div class="setting-row" style="display:block">
-                <div class="setting-info" style="margin-bottom:8px">
+              <div class="setting-row setting-row-stack">
+                <div class="setting-info">
                   <div class="setting-label">服务端历史快照（最近 10 份）</div>
                   <div class="setting-desc">带版本锁安全恢复，恢复前自动备份当前数据</div>
                 </div>
@@ -898,6 +898,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.9.0" defer></script>
+  <script src="app.js?v=2.9.1" defer></script>
 </body>
 </html>
