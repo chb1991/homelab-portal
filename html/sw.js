@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "homelab-portal-";
-const CACHE_VERSION = "homelab-portal-v2.9.2";
+const CACHE_VERSION = "homelab-portal-v2.10.0";
 const STATIC_ASSETS = [
   "/",
   "/index.html",

@@ -687,8 +687,11 @@ class InternetMonitor:
         uptime_sec = _read_linux_uptime_sec()
         with self._lock:
             buckets = list(self._health_buckets)
-            ok_buckets = sum(1 for b in buckets if b["status"] in ("ok", "degraded"))
-            avail_pct = round((ok_buckets / len(buckets)) * 100.0, 1) if buckets else None
+            ok_full = sum(1 for b in buckets if b["status"] == "ok")
+            degraded_cnt = sum(1 for b in buckets if b["status"] == "degraded")
+            down_cnt = sum(1 for b in buckets if b["status"] == "down")
+            # Honest availability: degraded (partial target failure) is NOT counted as 100% healthy
+            avail_pct = round(((ok_full + degraded_cnt * 0.5) / len(buckets)) * 100.0, 1) if buckets else None
             return {
                 "collectedAt": _now_iso(),
                 "refreshing": {
@@ -708,7 +711,11 @@ class InternetMonitor:
                 "targetsCheckedAt": self._targets_iso,
                 "health": {
                     "availabilityPct": avail_pct,
+                    "okCount": ok_full,
+                    "degradedCount": degraded_cnt,
+                    "downCount": down_cnt,
                     "sampleCount": len(buckets),
+                    "coverageComplete24h": len(buckets) >= 1440,
                     "buckets": buckets[-48:],
                 },
                 "netcheck": dict(self._netcheck),

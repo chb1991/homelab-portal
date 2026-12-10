@@ -18,6 +18,20 @@
   const TOKEN_LOCAL_KEY = "homelab_portal_admin_token_persist";
   const INET_SITE_KEY = "homelab_portal_inet_site";
   const INET_MASK_KEY = "homelab_portal_inet_mask";
+  const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
+  const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
+
+  const DEFAULT_HOME_MODULES = [
+    { id: "pinned", label: "常用设备", visible: true },
+    { id: "devices", label: "全部设备", visible: true },
+    { id: "internet", label: "Internet 状态面板", visible: true },
+    { id: "kpi", label: "核心统计指标", visible: true },
+    { id: "donut", label: "服务健康环形图", visible: true },
+    { id: "trend", label: "响应趋势折线图", visible: true },
+    { id: "bar", label: "响应耗时柱状图", visible: true },
+    { id: "context", label: "当前访问与站点子网", visible: true },
+    { id: "abnormal", label: "异常与不可达设备", visible: true }
+  ];
 
   const BRAND_BADGES = {
     baidu: { label: "度", color: "#2932E1" },
@@ -149,8 +163,158 @@
   let cmdItemsCache = [];
   let showSeriesTcp = true;
   let showSeriesHttp = true;
+  let trendRange = "all";
+  let barSortMode = "default";
   let overviewChartAnimated = false;
   let clientProbesRunning = false;
+  let prevAbnormalIds = new Set();
+  let reduceMotion = localStorage.getItem(REDUCE_MOTION_KEY) === "1";
+  let homeLayout = loadHomeLayout();
+
+  function loadHomeLayout() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HOME_LAYOUT_KEY) || "null");
+      if (Array.isArray(saved) && saved.length) {
+        const byId = new Map(saved.map((x) => [x.id, x]));
+        const out = [];
+        for (const item of saved) {
+          const def = DEFAULT_HOME_MODULES.find((d) => d.id === item.id);
+          if (def) out.push({ id: def.id, label: def.label, visible: item.visible !== false });
+        }
+        for (const def of DEFAULT_HOME_MODULES) {
+          if (!byId.has(def.id)) out.push({ ...def });
+        }
+        return out;
+      }
+    } catch {}
+    return DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
+  }
+
+  function applyReduceMotion(on) {
+    reduceMotion = Boolean(on);
+    localStorage.setItem(REDUCE_MOTION_KEY, reduceMotion ? "1" : "0");
+    document.body.classList.toggle("reduce-motion", reduceMotion);
+  }
+
+  function applyHomeLayout() {
+    const map = new Map(homeLayout.map((m, idx) => [m.id, { ...m, order: idx }]));
+    const showInet = map.get("internet") ? map.get("internet").visible : true;
+    document.body.classList.toggle("hide-inet-module", !showInet);
+
+    const modNodes = {
+      pinned: document.getElementById("pinnedSection"),
+      devices: document.getElementById("allDevicesSection"),
+      kpi: document.getElementById("modKpi"),
+      donut: document.getElementById("modDonut"),
+      trend: document.getElementById("modTrend"),
+      bar: document.getElementById("modBar"),
+      context: document.getElementById("modContext"),
+      abnormal: document.getElementById("ovAbnormalPanel")
+    };
+    for (const [id, el] of Object.entries(modNodes)) {
+      if (!el) continue;
+      const cfg = map.get(id);
+      if (!cfg) continue;
+      if (id === "pinned") {
+        el.dataset.layoutHidden = cfg.visible ? "0" : "1";
+        if (!cfg.visible) el.hidden = true;
+      } else {
+        el.hidden = !cfg.visible;
+      }
+    }
+    const chartsGrid = document.getElementById("ovChartsGrid");
+    if (chartsGrid) {
+      const visCharts = [modNodes.donut, modNodes.trend].filter((el) => el && !el.hidden);
+      chartsGrid.hidden = visCharts.length === 0;
+      chartsGrid.classList.toggle("cols-2", visCharts.length === 2);
+    }
+    const bottomGrid = document.getElementById("ovBottomGrid");
+    if (bottomGrid) {
+      const visBot = [modNodes.context, modNodes.abnormal].filter((el) => el && !el.hidden);
+      bottomGrid.hidden = visBot.length === 0;
+    }
+    const ovSec = document.getElementById("homeOverviewSection");
+    if (ovSec) {
+      const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
+      ovSec.hidden = !anyOv;
+    }
+    // Reorder overview top-level blocks according to user order
+    if (ovSec) {
+      const blockOrder = [
+        { el: document.getElementById("modKpi"), ord: map.get("kpi") ? map.get("kpi").order : 3 },
+        { el: document.getElementById("ovChartsGrid"), ord: Math.min(map.get("donut") ? map.get("donut").order : 4, map.get("trend") ? map.get("trend").order : 5) },
+        { el: document.getElementById("modBar"), ord: map.get("bar") ? map.get("bar").order : 6 },
+        { el: document.getElementById("ovBottomGrid"), ord: Math.min(map.get("context") ? map.get("context").order : 7, map.get("abnormal") ? map.get("abnormal").order : 8) }
+      ].sort((a, b) => a.ord - b.ord);
+      for (const b of blockOrder) {
+        if (b.el) ovSec.appendChild(b.el);
+      }
+    }
+  }
+
+  function closeContextMenu() {
+    const m = document.getElementById("devContextMenu");
+    if (m) m.hidden = true;
+  }
+
+  function openDeviceContextMenu(e, dev) {
+    e.preventDefault();
+    e.stopPropagation();
+    const menu = document.getElementById("devContextMenu");
+    if (!menu) return;
+    const launch = resolveLaunchUrl(dev);
+    const displayAddr = dev.desc || launch.url.replace(/^https?:\/\//, "");
+    menu.textContent = "";
+
+    const addItem = (label, onClick) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        closeContextMenu();
+        onClick();
+      });
+      menu.appendChild(btn);
+    };
+    const addSep = () => {
+      const d = document.createElement("div");
+      d.className = "ctx-sep";
+      menu.appendChild(d);
+    };
+
+    addItem("↗ 打开管理后台", () => {
+      recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+      window.open(launch.url, "_blank", "noopener,noreferrer");
+    });
+    addItem("ⓘ 查看设备详情", () => openDeviceDrawer(dev));
+    addSep();
+    addItem(`⎘ 复制地址 (${displayAddr})`, () => {
+      copyText(displayAddr);
+      showToast(`已复制 ${displayAddr}`);
+    });
+    if (dev.ssh) {
+      addItem("⌘ 复制 SSH 命令", () => {
+        copyText(dev.ssh);
+        showToast("已复制 SSH 命令");
+      });
+    }
+    addSep();
+    addItem(dev.pinned ? "☆ 取消置顶" : "★ 置顶到常用设备", () => {
+      dev.pinned = !dev.pinned;
+      refreshActiveViews();
+      enqueueSave();
+      showToast(dev.pinned ? `已置顶 ${dev.name}` : `已取消置顶 ${dev.name}`);
+    });
+    addItem("✎ 编辑设备配置", () => openDeviceModal(dev));
+
+    menu.hidden = false;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mw = menu.offsetWidth || 184;
+    const mh = menu.offsetHeight || 210;
+    menu.style.left = `${Math.min(e.clientX, vw - mw - 10)}px`;
+    menu.style.top = `${Math.min(e.clientY, vh - mh - 10)}px`;
+  }
 
   // Internet Panel & Left Rail state
   let internetPayload = null;
@@ -974,25 +1138,31 @@
         dot.className = `dot dot-${svc.tone}`;
         cell.appendChild(dot);
       }
-      const thumb = buildThumbNode(dev, "dev-thumb", 19);
+      const thumb = buildThumbNode(dev, "dev-thumb-box", 24);
       const nameWrap = document.createElement("div");
+      nameWrap.style.minWidth = "0";
+      const launch = resolveLaunchUrl(dev);
       const link = document.createElement("a");
       link.className = "dev-name-link";
-      link.href = resolved.url;
+      link.href = launch.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
       link.addEventListener("click", (e) => {
         e.stopPropagation();
-        recordVisit(dev.name, resolved.url);
+        recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
       });
       nameWrap.appendChild(link);
-      if (dev.note) {
-        const sub = document.createElement("div");
-        sub.className = "dev-sub-line";
-        sub.textContent = dev.note;
-        nameWrap.appendChild(sub);
-      }
+      const subIpBtn = document.createElement("button");
+      subIpBtn.type = "button";
+      subIpBtn.className = "dev-sub-ip mono";
+      subIpBtn.title = "点击复制管理 IP 与端口";
+      subIpBtn.textContent = displayAddr;
+      subIpBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        flashCopyBtn(subIpBtn, displayAddr, displayAddr);
+      });
+      nameWrap.appendChild(subIpBtn);
       cell.append(thumb, nameWrap);
       tdName.appendChild(cell);
       tr.appendChild(tdName);
@@ -1061,17 +1231,20 @@
         acts.append(up, dn);
       } else {
         const openA = document.createElement("a");
-        openA.className = "icon-btn";
-        openA.href = resolved.url;
+        openA.className = "row-launch-btn";
+        openA.href = launch.url;
         openA.target = "_blank";
         openA.rel = "noopener noreferrer";
         openA.title = "打开管理后台";
-        openA.appendChild(makeSvg(`<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>`, 15));
-        openA.addEventListener("click", (e) => e.stopPropagation());
+        openA.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 15));
+        openA.addEventListener("click", (e) => {
+          e.stopPropagation();
+          recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+        });
 
         const infoBtn = document.createElement("button");
         infoBtn.className = "icon-btn";
-        infoBtn.title = "设备详情";
+        infoBtn.title = "设备详情与操作";
         infoBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 16));
         infoBtn.addEventListener("click", (e) => { e.stopPropagation(); openDeviceDrawer(dev); });
         acts.append(openA, infoBtn);
@@ -1080,7 +1253,13 @@
       tdAct.appendChild(acts);
       tr.appendChild(tdAct);
 
-      tr.addEventListener("click", () => openDeviceDrawer(dev));
+      // Whole row click opens default management backend directly (zero extra clicks!)
+      tr.addEventListener("click", () => {
+        if (sortMode) return;
+        recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
+        window.open(launch.url, "_blank", "noopener,noreferrer");
+      });
+      tr.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
       bindDragEvents(tr, dev.id);
       tbody.appendChild(tr);
     }
@@ -1161,6 +1340,7 @@
       if (sortMode) { e.preventDefault(); return; }
       recordVisit(launch.serviceName ? `${dev.name} · ${launch.serviceName}` : dev.name, launch.url);
     });
+    card.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
 
     const head = document.createElement("div");
     head.className = "u-card-head";
@@ -1695,15 +1875,24 @@
     donutWrap.appendChild(legend);
     donutHost.appendChild(donutWrap);
 
-    // 2. Interactive TCP / HTTP Trend Line SVG (real time axis + crosshair + hover tooltip + legend toggles)
+    // 2. Interactive TCP / HTTP Trend Line SVG (real time range + area fill + crosshair + tooltip)
     const trendHost = document.getElementById("ovTrendHost");
     trendHost.textContent = "";
     const history = (statusPayload && statusPayload.history) || [];
-    const validHist = history.filter((h) => h.avgTcpMs != null || h.avgHttpMs != null);
+    const nowMs = Date.now();
+    const rangeMin = trendRange === "all" ? 0 : parseInt(trendRange, 10);
+    const validHist = history.filter((h) => {
+      if (h.avgTcpMs == null && h.avgHttpMs == null) return false;
+      if (rangeMin > 0 && h.ts) {
+        const t = new Date(h.ts).getTime();
+        if (!Number.isNaN(t) && (nowMs - t) > rangeMin * 60000) return false;
+      }
+      return true;
+    });
     if (validHist.length < 2) {
       const hint = document.createElement("div");
       hint.className = "setting-desc";
-      hint.textContent = `已采集 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制时间轴响应趋势图。`;
+      hint.textContent = `当前时间范围内共有 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制响应趋势图。`;
       trendHost.appendChild(hint);
     } else {
       const ns = "http://www.w3.org/2000/svg";
@@ -1748,22 +1937,42 @@
         svg.appendChild(tx);
       }
 
-      const mkPts = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? `${xAt(i).toFixed(1)},${yAt(h[key]).toFixed(1)}` : null)).filter(Boolean).join(" ");
+      const mkCoords = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? [xAt(i), yAt(h[key])] : null)).filter(Boolean);
+      const mkAreaPath = (coords) => {
+        if (coords.length < 2) return "";
+        const baseY = padT + plotH;
+        const first = coords[0], last = coords[coords.length - 1];
+        return `M ${first[0].toFixed(1)} ${baseY} ` + coords.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${last[0].toFixed(1)} ${baseY} Z`;
+      };
       const animCls = overviewChartAnimated ? "" : "chart-line-anim";
 
       if (showSeriesHttp) {
-        const pHttp = document.createElementNS(ns, "polyline");
-        pHttp.setAttribute("class", animCls);
-        pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
-        pHttp.setAttribute("points", mkPts("avgHttpMs"));
-        svg.appendChild(pHttp);
+        const coords = mkCoords("avgHttpMs");
+        if (coords.length >= 2) {
+          const area = document.createElementNS(ns, "path");
+          area.setAttribute("d", mkAreaPath(coords));
+          area.setAttribute("fill", "var(--st-ok)"); area.setAttribute("fill-opacity", "0.10");
+          svg.appendChild(area);
+          const pHttp = document.createElementNS(ns, "polyline");
+          pHttp.setAttribute("class", animCls);
+          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
+          pHttp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
+          svg.appendChild(pHttp);
+        }
       }
       if (showSeriesTcp) {
-        const pTcp = document.createElementNS(ns, "polyline");
-        pTcp.setAttribute("class", animCls);
-        pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
-        pTcp.setAttribute("points", mkPts("avgTcpMs"));
-        svg.appendChild(pTcp);
+        const coords = mkCoords("avgTcpMs");
+        if (coords.length >= 2) {
+          const area = document.createElementNS(ns, "path");
+          area.setAttribute("d", mkAreaPath(coords));
+          area.setAttribute("fill", "var(--brand)"); area.setAttribute("fill-opacity", "0.12");
+          svg.appendChild(area);
+          const pTcp = document.createElementNS(ns, "polyline");
+          pTcp.setAttribute("class", animCls);
+          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
+          pTcp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
+          svg.appendChild(pTcp);
+        }
       }
 
       // Crosshair & Hover Tooltip
@@ -1831,7 +2040,15 @@
       return Math.max(p.tcpMs || 0, p.httpMs || 0);
     }));
     const barAnim = overviewChartAnimated ? "" : " bar-grow-anim";
-    for (const d of devices) {
+    const sortedDevs = [...devices];
+    if (barSortMode !== "default") {
+      const score = (d) => {
+        const p = probes[d.id] || {};
+        return typeof p.httpMs === "number" ? p.httpMs : (typeof p.tcpMs === "number" ? p.tcpMs : -1);
+      };
+      sortedDevs.sort((a, b) => barSortMode === "desc" ? (score(b) - score(a)) : (score(a) - score(b)));
+    }
+    for (const d of sortedDevs) {
       const p = probes[d.id] || {};
       const item = document.createElement("div");
       item.className = "bar-item";
@@ -2246,6 +2463,8 @@
   function loadSettingsView() {
     applyThemeMode(getThemeMode());
     document.getElementById("prioritizeLocalCheck").checked = prioritizeLocal;
+    const rmChk = document.getElementById("reduceMotionCheck");
+    if (rmChk) rmChk.checked = reduceMotion;
     document.getElementById("addrPrefSelect").value = addrPref;
     document.getElementById("defaultIconSelect").value = defaultIcon;
     document.getElementById("adminTokenInput").value = getAdminToken();
@@ -2840,7 +3059,7 @@
       else { mSearch.value = ""; searchQuery = ""; renderDevices(); }
     });
 
-    // Overview Chart Legend Toggles
+    // Overview Chart Legend, Time Range & Bar Sort Toggles
     document.getElementById("toggleSeriesTcp").addEventListener("click", (e) => {
       showSeriesTcp = !showSeriesTcp;
       e.currentTarget.classList.toggle("active", showSeriesTcp);
@@ -2851,6 +3070,106 @@
       e.currentTarget.classList.toggle("active", showSeriesHttp);
       renderOverview();
     });
+    document.querySelectorAll("#trendRangeSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        trendRange = b.dataset.range || "all";
+        document.querySelectorAll("#trendRangeSeg button").forEach((x) => x.classList.toggle("active", x === b));
+        renderOverview();
+      });
+    });
+    document.querySelectorAll("#barSortSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        barSortMode = b.dataset.sort || "default";
+        document.querySelectorAll("#barSortSeg button").forEach((x) => x.classList.toggle("active", x === b));
+        renderOverview();
+      });
+    });
+
+    // Mobile on-demand Overview expand/collapse
+    const mobOvBtn = document.getElementById("mobOvToggleBtn");
+    if (mobOvBtn) {
+      mobOvBtn.addEventListener("click", () => {
+        const sec = document.getElementById("homeOverviewSection");
+        const collapsed = sec.classList.toggle("mob-collapsed");
+        mobOvBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        document.getElementById("mobOvToggleArrow").textContent = collapsed ? "展开 ▾" : "收起 ▴";
+        if (!collapsed) renderOverview();
+      });
+    }
+
+    // Custom Home Layout Modal
+    let draftLayout = [];
+    const renderLayoutEditor = () => {
+      const box = document.getElementById("layoutEditorList");
+      box.textContent = "";
+      draftLayout.forEach((m, idx) => {
+        const row = document.createElement("div");
+        row.className = "layout-row";
+        const lbl = document.createElement("label");
+        lbl.className = "check-row";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = m.visible;
+        cb.addEventListener("change", () => { m.visible = cb.checked; });
+        const sp = document.createElement("span");
+        sp.textContent = m.label;
+        lbl.append(cb, sp);
+
+        const ctrls = document.createElement("div");
+        ctrls.className = "layout-row-ctrls";
+        const up = document.createElement("button");
+        up.type = "button"; up.className = "layout-move-btn"; up.textContent = "↑"; up.title = "上移";
+        up.disabled = idx === 0;
+        up.addEventListener("click", () => {
+          if (idx > 0) {
+            [draftLayout[idx - 1], draftLayout[idx]] = [draftLayout[idx], draftLayout[idx - 1]];
+            renderLayoutEditor();
+          }
+        });
+        const dn = document.createElement("button");
+        dn.type = "button"; dn.className = "layout-move-btn"; dn.textContent = "↓"; dn.title = "下移";
+        dn.disabled = idx === draftLayout.length - 1;
+        dn.addEventListener("click", () => {
+          if (idx < draftLayout.length - 1) {
+            [draftLayout[idx + 1], draftLayout[idx]] = [draftLayout[idx], draftLayout[idx + 1]];
+            renderLayoutEditor();
+          }
+        });
+        ctrls.append(up, dn);
+        row.append(lbl, ctrls);
+        box.appendChild(row);
+      });
+    };
+    const openLayoutModal = () => {
+      draftLayout = homeLayout.map((x) => ({ ...x }));
+      renderLayoutEditor();
+      document.getElementById("layoutModal").classList.add("open");
+    };
+    document.getElementById("openLayoutModalBtn").addEventListener("click", openLayoutModal);
+    document.getElementById("settingsLayoutBtn").addEventListener("click", openLayoutModal);
+    document.getElementById("layoutCancelBtn").addEventListener("click", () => document.getElementById("layoutModal").classList.remove("open"));
+    document.getElementById("layoutResetBtn").addEventListener("click", () => {
+      draftLayout = DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
+      renderLayoutEditor();
+    });
+    document.getElementById("layoutSaveBtn").addEventListener("click", () => {
+      homeLayout = draftLayout.map((x) => ({ ...x }));
+      localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
+      applyHomeLayout();
+      renderPinnedSection();
+      document.getElementById("layoutModal").classList.remove("open");
+      showToast("首页布局已保存");
+    });
+
+    // Reduce motion toggle
+    document.getElementById("reduceMotionCheck").addEventListener("change", (e) => {
+      applyReduceMotion(e.target.checked);
+      showToast(e.target.checked ? "已关闭页面微动效" : "已开启页面微动效");
+    });
+
+    // Close right-click menu on outside click / scroll
+    document.addEventListener("click", closeContextMenu);
+    window.addEventListener("scroll", closeContextMenu, true);
 
     // Toolbar controls
     document.getElementById("modeTableBtn").addEventListener("click", () => applyLayoutMode("table"));
@@ -3044,7 +3363,7 @@
       document.getElementById("svcEditorList").appendChild(buildSvcEditRow({}));
     });
 
-    for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal", "updateModal"]) {
+    for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal", "updateModal", "layoutModal"]) {
       const el = document.getElementById(id);
       el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("open"); });
     }
@@ -3081,6 +3400,7 @@
       else if (e.key === "3") switchTab("diagnostics");
       else if (e.key === "4") switchTab("settings");
       else if (e.key === "Escape") {
+        closeContextMenu();
         closeCmdPalette();
         document.querySelectorAll(".modal-mask.open").forEach((m) => m.classList.remove("open"));
         closeDrawer();
@@ -3369,18 +3689,29 @@
     svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
     if (series.length >= 2) {
       const maxV = Math.max(1, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
-      const mk = (k) => series.map((p, i) => {
+      const mkPts = (k) => series.map((p, i) => {
         const x = 2 + (i / (series.length - 1)) * 256;
-        const y = 42 - ((p[k] || 0) / maxV) * 38;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).join(" ");
+        const y = 42 - ((p[k] || 0) / maxV) * 36;
+        return [x, y];
+      });
+      const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} 44 ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} 44 Z`;
+      const upPts = mkPts("upMbps");
+      const dnPts = mkPts("downMbps");
+
+      const aUp = document.createElementNS(ns, "path");
+      aUp.setAttribute("d", mkArea(upPts));
+      aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.14");
+      const aDn = document.createElementNS(ns, "path");
+      aDn.setAttribute("d", mkArea(dnPts));
+      aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.16");
+
       const pUp = document.createElementNS(ns, "polyline");
       pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.6");
-      pUp.setAttribute("points", mk("upMbps"));
+      pUp.setAttribute("points", upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
       const pDn = document.createElementNS(ns, "polyline");
       pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.8");
-      pDn.setAttribute("points", mk("downMbps"));
-      svg.append(pUp, pDn);
+      pDn.setAttribute("points", dnPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
+      svg.append(aUp, aDn, pUp, pDn);
     } else {
       const l = document.createElementNS(ns, "line");
       l.setAttribute("x1", "4"); l.setAttribute("y1", "23"); l.setAttribute("x2", "256"); l.setAttribute("y2", "23");
@@ -3462,47 +3793,46 @@
     const isLocal = isLocalSite(curSite, ts);
     const inetCfg = curSite.internet || {};
 
-    // 1. Auto-Matched Network Environment Header (only shows current matched site or 5G/External Wi-Fi; optional manual switch button)
+    // 1. Sliding Dual-Site Segmented Switcher (200ms slider) + Active Network Context Pill
     const sw = document.getElementById("inetSiteSwitch");
+    sw.className = "";
     sw.textContent = "";
-    const mainWrap = document.createElement("div");
-    mainWrap.className = "inet-ctx-main";
-    const ico = document.createElement("div");
-    ico.className = "inet-ctx-icon";
-    ico.appendChild(makeNetworkContextIcon(inetManualOverride ? "site" : ctx.kind));
-    const txtWrap = document.createElement("div");
-    txtWrap.style.minWidth = "0";
-    const titleEl = document.createElement("div");
-    titleEl.className = "inet-ctx-title";
-    titleEl.textContent = inetManualOverride ? `${curSite.name}（手动查看）` : ctx.title;
-    const subEl = document.createElement("div");
-    subEl.className = "inet-ctx-sub";
-    subEl.textContent = inetManualOverride
-      ? (ctx.kind === "site" ? `当前实际位于 ${ctx.title}` : `当前处于 ${ctx.title}`)
-      : ctx.sub;
-    txtWrap.append(titleEl, subEl);
-    mainWrap.append(ico, txtWrap);
-    sw.appendChild(mainWrap);
-
     if (sites.length > 1) {
-      const cycBtn = document.createElement("button");
-      cycBtn.type = "button";
-      cycBtn.className = "inet-ctx-switch-btn";
-      cycBtn.title = inetManualOverride ? "切回自动匹配当前网络" : "临时切换查看其他站点";
-      cycBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-      cycBtn.addEventListener("click", () => {
-        const idx = sites.findIndex((s) => s.name === curSite.name);
-        const nextSite = sites[(idx + 1) % sites.length];
-        if (nextSite.name === ctx.site.name) {
-          inetManualOverride = false;
-        } else {
-          inetManualOverride = true;
-          inetSelectedSite = nextSite.name;
-        }
-        renderInternetSidebar();
+      const seg = document.createElement("div");
+      seg.className = "inet-seg-wrap";
+      const activeIdx = Math.max(0, sites.findIndex((s) => s.name === curSite.name));
+      const slider = document.createElement("div");
+      slider.className = "inet-seg-slider";
+      const pctW = 100 / sites.length;
+      slider.style.width = `calc(${pctW}% - 4px)`;
+      slider.style.transform = `translateX(${activeIdx * 100}%)`;
+      seg.appendChild(slider);
+
+      sites.forEach((s) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "inet-seg-tab" + (s.name === curSite.name ? " active" : "");
+        btn.textContent = s.name;
+        btn.addEventListener("click", () => {
+          inetManualOverride = (s.name !== (ctx.site && ctx.site.name));
+          inetSelectedSite = s.name;
+          renderInternetSidebar();
+        });
+        seg.appendChild(btn);
       });
-      sw.appendChild(cycBtn);
+      sw.appendChild(seg);
     }
+
+    const netPill = document.createElement("div");
+    netPill.className = "inet-net-pill";
+    const npLeft = document.createElement("span");
+    npLeft.style.display = "inline-flex"; npLeft.style.alignItems = "center"; npLeft.style.gap = "5px"; npLeft.style.minWidth = "0";
+    npLeft.append(makeNetworkContextIcon(ctx.kind), document.createTextNode(ctx.title));
+    const npRight = document.createElement("span");
+    npRight.style.color = "var(--text-muted)"; npRight.style.flexShrink = "0";
+    npRight.textContent = ctx.sub;
+    netPill.append(npLeft, npRight);
+    sw.appendChild(netPill);
 
     // 2. ISP Header & Live Traffic (keyword -> crisp SVG carrier logo)
     const ispHead = document.getElementById("inetIspHead");
@@ -3584,6 +3914,9 @@
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
     const hasRemote = Boolean(remoteData && remoteData.ok);
 
+    const ipMoreWrap = document.getElementById("inetIpMoreWrap");
+    if (ipMoreWrap) ipMoreWrap.textContent = "";
+
     if (isLocal) {
       const pubV4Node = (internetPayload && internetPayload.publicIpv4)
         ? makeCopyIpNode(internetPayload.publicIpv4)
@@ -3595,21 +3928,47 @@
         : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "采集中..." : "未分配");
       ipKv.append(
         makeKvRow("公网 IPv4", pubV4Node),
-        makeKvRow("公网 IPv6", pubV6Node),
         makeKvRow("网关 IP", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置"),
-        makeKvRow("NAT 特征", natLabel),
-        makeKvRow(`${ts.selfHost || "Portal"} 运行`, formatUptime(internetPayload && internetPayload.hostUptimeSec))
+        makeKvRow("主路由器", effRouter || "未配置")
       );
+      if (ipMoreWrap) {
+        const det = document.createElement("details");
+        det.className = "inet-routes-details";
+        const sum = document.createElement("summary");
+        sum.textContent = "IPv6 / NAT / 运行时间";
+        const moreKv = document.createElement("div");
+        moreKv.className = "kv-table";
+        moreKv.style.marginTop = "4px";
+        moreKv.append(
+          makeKvRow("公网 IPv6", pubV6Node),
+          makeKvRow("NAT 特征", natLabel),
+          makeKvRow(`${ts.selfHost || "Portal"} 运行`, formatUptime(internetPayload && internetPayload.hostUptimeSec))
+        );
+        det.append(sum, moreKv);
+        ipMoreWrap.appendChild(det);
+      }
     } else if (hasRemote) {
       ipKv.append(
         makeKvRow("公网 IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
-        makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
         makeKvRow("网关 IP", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置"),
-        makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
-        makeKvRow(`${remoteData.hostname || curSite.name} 运行`, formatUptime(remoteData.hostUptimeSec))
+        makeKvRow("主路由器", effRouter || "未配置")
       );
+      if (ipMoreWrap) {
+        const det = document.createElement("details");
+        det.className = "inet-routes-details";
+        const sum = document.createElement("summary");
+        sum.textContent = "IPv6 / 子网路由 / 运行时间";
+        const moreKv = document.createElement("div");
+        moreKv.className = "kv-table";
+        moreKv.style.marginTop = "4px";
+        moreKv.append(
+          makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
+          makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
+          makeKvRow(`${remoteData.hostname || curSite.name} 运行`, formatUptime(remoteData.hostUptimeSec))
+        );
+        det.append(sum, moreKv);
+        ipMoreWrap.appendChild(det);
+      }
     } else {
       ipKv.append(
         makeKvRow("公网 IPv4", "需配置远端采集节点"),
@@ -3661,9 +4020,11 @@
       }
     }
 
-    // 5. Internet Health 24h Bar (48 slots, honest coverage duration)
-    const health = (internetPayload && internetPayload.health) || { buckets: [], availabilityPct: null, sampleCount: 0 };
-    document.getElementById("inetAvailPct").textContent = health.availabilityPct != null ? `${health.availabilityPct}%` : "待采集";
+    // 5. Internet Health 24h Bar (48 slots, honest coverage — never imply 24h when < 1440 min!)
+    const health = (internetPayload && internetPayload.health) || { buckets: [], availabilityPct: null, sampleCount: 0, coverageComplete24h: false };
+    document.getElementById("inetAvailPct").textContent = health.availabilityPct != null
+      ? (health.coverageComplete24h ? `24h ${health.availabilityPct}%` : `采样期 ${health.availabilityPct}%`)
+      : "待采集";
     document.getElementById("inetHealthMeta").textContent = formatCoverageDuration(health.sampleCount);
     const hBar = document.getElementById("inetHealthBar");
     const hTip = document.getElementById("inetHealthTip");
@@ -4062,7 +4423,9 @@
     }
   } catch {}
   applyThemeMode(getThemeMode());
+  applyReduceMotion(reduceMotion);
   applyLayoutMode(layoutMode);
+  applyHomeLayout();
   renderColumnPicker();
   bindEvents();
   registerServiceWorker();
