@@ -821,9 +821,8 @@
     renderPinnedSection();
     renderRecentSection();
     renderDevices();
-    renderHomeSummaryStrip();
     if (isInternetVisible()) renderInternetSidebar();
-    if (activeTab === "overview") renderOverview();
+    if (activeTab === "devices") renderOverview();
     if (activeTab === "topology") renderTopology();
     if (activeTab === "diagnostics") renderDiagnostics();
     if (selectedDeviceId) {
@@ -1374,36 +1373,6 @@
     poly.setAttribute("points", coords);
     svg.appendChild(poly);
     return svg;
-  }
-
-  function renderHomeSummaryStrip() {
-    const ts = (statusPayload && statusPayload.tailscale) || {};
-    const probes = (statusPayload && statusPayload.probes) || {};
-    const history = (statusPayload && statusPayload.history) || [];
-    const total = devices.length;
-    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
-
-    const donutHost = document.getElementById("homeMiniDonut");
-    donutHost.textContent = "";
-    donutHost.appendChild(makeMiniDonutSvg(healthy, total, 36));
-
-    const sparkHost = document.getElementById("homeMiniSpark");
-    sparkHost.textContent = "";
-    sparkHost.appendChild(makeMiniSparklineSvg(history));
-
-    document.getElementById("homeNetTitle").textContent = statusPayload ? `服务可达 ${healthy} / ${total}` : `设备总数 ${total} · 检测中`;
-    const loc = ts.location && ts.location !== "unknown" ? ts.location : "位置未知";
-    const tsStr = ts.available ? `Tailscale ${ts.backendState || "Running"}` : "Tailscale 未接入";
-    document.getElementById("homeNetSub").textContent = `${loc} · ${tsStr} · 最近检测 ${lastProbedClock}`;
-
-    const lastPt = history.length ? history[history.length - 1] : null;
-    if (lastPt && lastPt.avgHttpMs != null) {
-      document.getElementById("homeAvgMs").textContent = `均值 HTTP ${lastPt.avgHttpMs} ms`;
-    } else if (lastPt && lastPt.avgTcpMs != null) {
-      document.getElementById("homeAvgMs").textContent = `均值 TCP ${lastPt.avgTcpMs} ms`;
-    } else {
-      document.getElementById("homeAvgMs").textContent = "均值 — ms";
-    }
   }
 
   function bindDragEvents(el, id) {
@@ -3007,7 +2976,6 @@
       document.getElementById("changelogModal").classList.add("open");
     });
 
-    document.getElementById("homeToOverviewBtn").addEventListener("click", () => switchTab("overview"));
     document.getElementById("addSvcRowBtn").addEventListener("click", () => {
       document.getElementById("svcEditorList").appendChild(buildSvcEditRow({}));
     });
@@ -3045,10 +3013,9 @@
       if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
       else if (e.key === "1") switchTab("devices");
-      else if (e.key === "2") switchTab("overview");
-      else if (e.key === "3") switchTab("topology");
-      else if (e.key === "4") switchTab("diagnostics");
-      else if (e.key === "5") switchTab("settings");
+      else if (e.key === "2") switchTab("topology");
+      else if (e.key === "3") switchTab("diagnostics");
+      else if (e.key === "4") switchTab("settings");
       else if (e.key === "Escape") {
         closeCmdPalette();
         document.querySelectorAll(".modal-mask.open").forEach((m) => m.classList.remove("open"));

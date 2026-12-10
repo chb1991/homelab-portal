@@ -567,7 +567,7 @@ a {
   background: var(--panel);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .mob-tab {
@@ -2981,6 +2981,12 @@ a {
 .inet-ip-copy.copied {
   color: var(--st-ok) !important;
   font-weight: 600;
+}
+
+.home-overview-section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
 }
 
 #inetToggleBtn.active {
