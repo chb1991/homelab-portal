@@ -1301,46 +1301,58 @@
     }
   }
 
-  function makeMiniDonutSvg(healthy, total, size = 36, showCenterLabel = false) {
+  function makeMiniDonutSvg(healthy, total, size = 120, showCenterLabel = false) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
-    svg.setAttribute("viewBox", "0 0 36 36");
-    const r = 13;
+    svg.setAttribute("viewBox", "0 0 120 120");
+    const r = 48;
     const circ = 2 * Math.PI * r;
     const pct = total > 0 ? Math.max(0, Math.min(1, healthy / total)) : 0;
 
     const bg = document.createElementNS(ns, "circle");
-    bg.setAttribute("cx", "18"); bg.setAttribute("cy", "18"); bg.setAttribute("r", String(r));
-    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "3.6");
+    bg.setAttribute("cx", "60"); bg.setAttribute("cy", "60"); bg.setAttribute("r", String(r));
+    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "8.5");
     svg.appendChild(bg);
 
     const fg = document.createElementNS(ns, "circle");
     fg.setAttribute("class", "donut-anim");
-    fg.setAttribute("cx", "18"); fg.setAttribute("cy", "18"); fg.setAttribute("r", String(r));
+    fg.setAttribute("cx", "60"); fg.setAttribute("cy", "60"); fg.setAttribute("r", String(r));
     fg.setAttribute("fill", "none");
     fg.setAttribute("stroke", healthy === total && total > 0 ? "var(--st-ok)" : (healthy > 0 ? "var(--st-relay)" : "var(--st-err)"));
-    fg.setAttribute("stroke-width", "3.6");
+    fg.setAttribute("stroke-width", "8.5");
     fg.setAttribute("stroke-linecap", "round");
     fg.setAttribute("stroke-dasharray", `${(circ * pct).toFixed(1)} ${circ.toFixed(1)}`);
-    fg.setAttribute("transform", "rotate(-90 18 18)");
+    fg.setAttribute("transform", "rotate(-90 60 60)");
     svg.appendChild(fg);
 
     if (showCenterLabel) {
       const pctText = document.createElementNS(ns, "text");
-      pctText.setAttribute("x", "18"); pctText.setAttribute("y", "17.5");
+      pctText.setAttribute("x", "60"); pctText.setAttribute("y", "58");
       pctText.setAttribute("text-anchor", "middle");
       pctText.setAttribute("fill", "var(--text)");
-      pctText.setAttribute("font-size", "7.4");
+      pctText.setAttribute("font-family", "var(--font-sans)");
+      pctText.setAttribute("font-size", "22");
       pctText.setAttribute("font-weight", "700");
-      pctText.textContent = `${Math.round(pct * 100)}%`;
+      pctText.setAttribute("letter-spacing", "-0.5");
+      pctText.textContent = String(Math.round(pct * 100));
+      const pctSym = document.createElementNS(ns, "tspan");
+      pctSym.setAttribute("font-size", "11.5");
+      pctSym.setAttribute("font-weight", "600");
+      pctSym.setAttribute("fill", "var(--text-muted)");
+      pctSym.setAttribute("dx", "1.5");
+      pctSym.textContent = "%";
+      pctText.appendChild(pctSym);
+
       const subText = document.createElementNS(ns, "text");
-      subText.setAttribute("x", "18"); subText.setAttribute("y", "23.2");
+      subText.setAttribute("x", "60"); subText.setAttribute("y", "76");
       subText.setAttribute("text-anchor", "middle");
       subText.setAttribute("fill", "var(--text-muted)");
-      subText.setAttribute("font-size", "4.3");
-      subText.textContent = `${healthy}/${total}`;
+      subText.setAttribute("font-family", "var(--font-sans)");
+      subText.setAttribute("font-size", "11");
+      subText.setAttribute("font-weight", "500");
+      subText.textContent = `${healthy} / ${total}`;
       svg.append(pctText, subText);
     }
     return svg;
