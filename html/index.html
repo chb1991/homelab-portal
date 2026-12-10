@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.12.1" />
+  <link rel="stylesheet" href="app.css?v=2.13.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -454,6 +454,7 @@
             <div class="view-sub">实线为已确认链路，流动虚线为活跃 Tailscale 链路，静态虚线为逻辑配置或未确认路径</div>
           </div>
           <div class="view-actions">
+            <button type="button" class="btn btn-secondary" id="topoAnimToggleBtn" aria-pressed="true" title="播放或暂停拓扑链路动效">暂停动效</button>
             <button class="btn btn-secondary" id="topoRefreshBtn">刷新拓扑</button>
           </div>
         </div>
@@ -461,10 +462,11 @@
         <div class="topo-stage" id="topoStage">
           <div class="topo-toolbar">
             <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ok)"></span>局域网（已确认）</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ts)"></span>TS 活跃直连</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-relay)"></span>TS 中继</span>
-            <span class="legend-chip"><span class="legend-bar" style="border-top:2px dashed var(--st-unk);height:0"></span>逻辑拓扑 / 路径未知</span>
-            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-err)"></span>离线 / 不可达</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-ts)"></span>TS 直连（光点）</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-socks)"></span>SOCKS5</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-relay)"></span>DERP / Peer 中继</span>
+            <span class="legend-chip"><span class="legend-bar" style="border-top:2px dashed var(--st-unk);height:0"></span>逻辑 / 路径未知</span>
+            <span class="legend-chip"><span class="legend-bar" style="background:var(--st-err)"></span>异常 / 离线</span>
           </div>
           <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
           <div class="topo-zoom-ctrls">
@@ -579,12 +581,17 @@
                 </div>
                 <label class="check-row"><input type="checkbox" id="prioritizeLocalCheck" /></label>
               </div>
-              <div class="setting-row">
+              <div class="setting-row stack-mobile">
                 <div class="setting-info">
-                  <div class="setting-label">关闭页面微动效</div>
-                  <div class="setting-desc">关闭过渡与图表动效（同时自动尊重系统 prefers-reduced-motion）</div>
+                  <div class="setting-label">界面动画等级</div>
+                  <div class="setting-desc" id="motionLevelDesc">增强：完整动态拓扑、实时流量平滑与图表过渡（按终端独立保存，尊重系统减弱动效）</div>
                 </div>
-                <label class="check-row"><input type="checkbox" id="reduceMotionCheck" /></label>
+                <div class="seg-group" id="motionLevelSeg" role="group" aria-label="界面动画等级">
+                  <button type="button" data-motion-val="off">关闭</button>
+                  <button type="button" data-motion-val="light">轻量</button>
+                  <button type="button" data-motion-val="standard">标准</button>
+                  <button type="button" data-motion-val="enhanced">增强</button>
+                </div>
               </div>
               <div class="setting-row">
                 <div class="setting-info">
@@ -1003,6 +1010,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.12.1" defer></script>
+  <script src="app.js?v=2.13.0" defer></script>
 </body>
 </html>

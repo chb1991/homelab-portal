@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.12.1")
+                self.assertTrue(app.public_config()["version"] == "2.13.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -50,6 +50,18 @@ class TestV211Stability(unittest.TestCase):
             (td_path / "update.log").write_text("\x1b[1;34m[INFO]\x1b[0m 正在下载源码归档包...\n", encoding="utf-8")
             st = u.get_status()
             self.assertEqual(st["logLines"], ["[INFO] 正在下载源码归档包..."])
+
+    def test_v213_unifi_motion_and_topology_controls(self):
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        css_text = (repo / "html" / "app.css").read_text(encoding="utf-8")
+        html_text = (repo / "html" / "index.html").read_text(encoding="utf-8")
+        js_text = (repo / "html" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("cubic-bezier(0.2, 0, 0, 1)", css_text)
+        self.assertIn("topoDotFlow", css_text)
+        self.assertIn("offscreen-paused", css_text)
+        self.assertIn('id="motionLevelSeg"', html_text)
+        self.assertIn('id="topoAnimToggleBtn"', html_text)
+        self.assertIn("IntersectionObserver", js_text)
 
 
 if __name__ == "__main__":

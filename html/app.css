@@ -37,7 +37,18 @@
 
   --shadow-pop: 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
   --dur: 150ms;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-press: 90ms;
+  --dur-hover: 120ms;
+  --dur-nav: 150ms;
+  --dur-view: 180ms;
+  --dur-status: 200ms;
+  --dur-site: 200ms;
+  --dur-drawer: 240ms;
+  --dur-num: 300ms;
+  --dur-chart: 550ms;
+  --dur-topo: 2400ms;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -139,9 +150,99 @@ a {
 
 body.reduce-motion *,
 body.reduce-motion *::before,
-body.reduce-motion *::after {
+body.reduce-motion *::after,
+body[data-motion="off"] *,
+body[data-motion="off"] *::before,
+body[data-motion="off"] *::after {
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+.offscreen-paused *,
+.topo-paused .topo-dot-flow,
+.topo-paused .topo-relay-flow,
+.topo-paused .topo-link-active {
+  animation-play-state: paused !important;
+}
+
+/* Tier 2 (light): keep click/menu/drawer/nav; disable chart draw & continuous topology/traffic motion */
+body[data-motion="light"] .donut-anim,
+body[data-motion="light"] .bar-fill-tcp,
+body[data-motion="light"] .bar-fill-http,
+body[data-motion="light"] .topo-dot-flow,
+body[data-motion="light"] .topo-relay-flow,
+body[data-motion="light"] .topo-link-active,
+body[data-motion="light"] .inet-series-slide {
+  transition-duration: 0.01ms !important;
+  animation: none !important;
+}
+
+/* Tier 3 (standard): keep charts/numbers/status; pause continuous topology loop & traffic slide */
+body[data-motion="standard"] .topo-dot-flow,
+body[data-motion="standard"] .topo-relay-flow,
+body[data-motion="standard"] .topo-link-active {
+  animation: none !important;
+}
+
+body[data-motion="standard"] .topo-dot-flow {
+  opacity: 0 !important;
+}
+
+/* UniFi Animated Topology Flows (2400ms-3000ms restrained commercial loop) */
+@keyframes topoDotFlow {
+  from { stroke-dashoffset: 52; }
+  to   { stroke-dashoffset: 0; }
+}
+
+@keyframes topoRelayFlow {
+  from { stroke-dashoffset: 24; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.topo-dot-flow {
+  stroke-dasharray: 4 22;
+  stroke-linecap: round;
+  animation: topoDotFlow var(--dur-topo) linear infinite;
+  pointer-events: none;
+}
+
+.topo-relay-flow {
+  stroke-dasharray: 6 6;
+  animation: topoRelayFlow 3000ms linear infinite;
+}
+
+.topo-edge,
+.topo-node {
+  transition: opacity 150ms var(--ease);
+}
+
+.topo-edge.topo-highlighted path {
+  stroke-width: 2.35;
+}
+
+.dot {
+  transition: background-color var(--dur-status) var(--ease);
+}
+
+/* Fixed-width tabular rates to prevent Kbps/Mbps jitter */
+.inet-rate-val {
+  min-width: 96px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.inet-series-slide {
+  transition: transform 220ms var(--ease);
+}
+
+/* Restrained UniFi grounded card hover (no bouncy upward float) */
+.u-card {
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.u-card:active {
+  transform: scale(0.985);
 }
 
 /* ==========================================================================

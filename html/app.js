@@ -171,7 +171,27 @@
   let overviewChartAnimated = false;
   let clientProbesRunning = false;
   let prevAbnormalIds = new Set();
-  let reduceMotion = localStorage.getItem(REDUCE_MOTION_KEY) === "1";
+  const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
+  const TOPO_ANIM_PAUSED_KEY = "homelab_topo_anim_paused_v1";
+  const MOTION_LEVEL_DESCS = {
+    off: "关闭：即时显示真实状态，不播放任何过渡与循环动效",
+    light: "轻量：仅保留点击、菜单、抽屉与导航反馈（低功耗）",
+    standard: "标准：增加图表过渡、速率平滑与状态色变化（移动端默认）",
+    enhanced: "增强：增加动态网络拓扑、流量曲线滚动与完整布局过渡（桌面默认）"
+  };
+
+  function resolveInitialMotionLevel() {
+    const saved = localStorage.getItem(MOTION_LEVEL_KEY);
+    if (saved && ["off", "light", "standard", "enhanced"].includes(saved)) return saved;
+    if (localStorage.getItem(REDUCE_MOTION_KEY) === "1") return "off";
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "off";
+    return window.innerWidth < 960 ? "standard" : "enhanced";
+  }
+
+  let motionLevel = resolveInitialMotionLevel();
+  let topoAnimPaused = localStorage.getItem(TOPO_ANIM_PAUSED_KEY) === "1";
+  let lastTrafficSampleCount = 0;
+  const rateAnimState = new WeakMap();
   let homeLayout = loadHomeLayout();
 
   function loadHomeLayout() {
@@ -193,10 +213,65 @@
     return DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
   }
 
-  function applyReduceMotion(on) {
-    reduceMotion = Boolean(on);
-    localStorage.setItem(REDUCE_MOTION_KEY, reduceMotion ? "1" : "0");
-    document.body.classList.toggle("reduce-motion", reduceMotion);
+  function applyMotionLevel(level) {
+    const valid = ["off", "light", "standard", "enhanced"].includes(level) ? level : "standard";
+    motionLevel = valid;
+    localStorage.setItem(MOTION_LEVEL_KEY, valid);
+    document.body.dataset.motion = valid;
+    document.body.classList.toggle("reduce-motion", valid === "off");
+    document.querySelectorAll("#motionLevelSeg button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.motionVal === valid);
+    });
+    const desc = document.getElementById("motionLevelDesc");
+    if (desc) desc.textContent = MOTION_LEVEL_DESCS[valid] || "";
+  }
+
+  function applyTopoAnimPaused(paused) {
+    topoAnimPaused = Boolean(paused);
+    localStorage.setItem(TOPO_ANIM_PAUSED_KEY, topoAnimPaused ? "1" : "0");
+    const stage = document.getElementById("topoStage");
+    if (stage) stage.classList.toggle("topo-paused", topoAnimPaused);
+    const btn = document.getElementById("topoAnimToggleBtn");
+    if (btn) {
+      btn.textContent = topoAnimPaused ? "播放动效" : "暂停动效";
+      btn.setAttribute("aria-pressed", topoAnimPaused ? "false" : "true");
+    }
+  }
+
+  function animateRateValue(el, nextMbps) {
+    if (!el) return;
+    const prev = rateAnimState.get(el);
+    if (prev && prev.raf) cancelAnimationFrame(prev.raf);
+    const target = Number(nextMbps);
+    if (!Number.isFinite(target)) {
+      el.textContent = "—";
+      rateAnimState.set(el, { val: null, raf: 0 });
+      return;
+    }
+    const allowAnim = (motionLevel === "standard" || motionLevel === "enhanced") && !document.hidden;
+    if (!allowAnim || !prev || prev.val === null || Math.abs(target - prev.val) < 0.001) {
+      el.textContent = formatRate(target);
+      rateAnimState.set(el, { val: target, raf: 0 });
+      return;
+    }
+    const startVal = prev.val;
+    const startTs = performance.now();
+    const dur = 300;
+    const step = (now) => {
+      const t = Math.min(1, (now - startTs) / dur);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const cur = startVal + (target - startVal) * eased;
+      el.textContent = formatRate(cur);
+      if (t < 1 && !document.hidden) {
+        const raf = requestAnimationFrame(step);
+        rateAnimState.set(el, { val: cur, raf });
+      } else {
+        el.textContent = formatRate(target);
+        rateAnimState.set(el, { val: target, raf: 0 });
+      }
+    };
+    const raf = requestAnimationFrame(step);
+    rateAnimState.set(el, { val: startVal, raf });
   }
 
   function applyHomeLayout() {
@@ -2478,10 +2553,24 @@
       p.setAttribute("d", dPath);
       p.setAttribute("fill", "none");
       p.setAttribute("stroke", stroke);
-      p.setAttribute("stroke-width", "1.8");
-      if (opts.activeFlow) p.setAttribute("class", "topo-link-active");
-      else if (opts.dashed) p.setAttribute("stroke-dasharray", "5 4");
+      p.setAttribute("stroke-width", "1.65");
+      if (opts.flowKind === "relay") {
+        p.setAttribute("class", "topo-relay-flow");
+      } else if (opts.dashed) {
+        p.setAttribute("stroke-dasharray", "4 4");
+      }
       g.appendChild(p);
+
+      // UniFi Animated Topology: fine moving light dot for confirmed Tailscale Direct / SOCKS5
+      if (opts.flowKind === "direct" || opts.flowKind === "socks5") {
+        const dotPath = document.createElementNS(ns, "path");
+        dotPath.setAttribute("d", dPath);
+        dotPath.setAttribute("fill", "none");
+        dotPath.setAttribute("stroke", opts.flowKind === "socks5" ? "#A78BFA" : "#60A5FA");
+        dotPath.setAttribute("stroke-width", "2.6");
+        dotPath.setAttribute("class", "topo-dot-flow");
+        g.appendChild(dotPath);
+      }
 
       if (opts.label) {
         const pw = Math.max(58, opts.label.length * 9 + 14);
@@ -2515,13 +2604,14 @@
       for (const e of topoEdges) {
         const hit = e.dataset.from === nodeId || e.dataset.to === nodeId;
         e.classList.toggle("topo-dimmed", !hit);
+        e.classList.toggle("topo-highlighted", hit);
         if (hit) { related.add(e.dataset.from); related.add(e.dataset.to); }
       }
       for (const n of topoNodes) n.classList.toggle("topo-dimmed", !related.has(n.dataset.nid));
     };
 
     const clearHighlight = () => {
-      for (const e of topoEdges) e.classList.remove("topo-dimmed");
+      for (const e of topoEdges) { e.classList.remove("topo-dimmed"); e.classList.remove("topo-highlighted"); }
       for (const n of topoNodes) n.classList.remove("topo-dimmed");
     };
 
@@ -2579,18 +2669,25 @@
 
     const cx = width / 2;
 
+    const resolveFlowKind = (state) => {
+      if (state === "ts_direct") return "direct";
+      if (state === "ts_derp_relay" || state === "ts_peer_relay") return "relay";
+      if (state === "socks5") return "socks5";
+      return "none";
+    };
+
     // Client -> Portal Link (honest: 100.64.0.0/10 is never labeled physical LAN)
-    let c2s = { tone: "unk", label: "路径未知", dashed: true, activeFlow: false };
+    let c2s = { tone: "unk", label: "路径未知", dashed: true, flowKind: "none" };
     if (ts.locationSource === "cidr" || ts.locationSource === "loopback") {
-      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, activeFlow: false };
+      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "none" };
     } else if (ts.clientToServer && ts.clientToServer.state !== "link_unknown") {
       const f = formatLink(ts.clientToServer);
-      const activeTs = ["ts_direct", "ts_derp_relay", "ts_peer_relay"].includes(ts.clientToServer.state);
-      c2s = { tone: f.tone, label: f.label, dashed: !activeTs, activeFlow: activeTs };
+      const fk = resolveFlowKind(ts.clientToServer.state);
+      c2s = { tone: f.tone, label: f.label, dashed: fk === "none" && ts.clientToServer.state !== "lan", flowKind: fk };
     }
 
     addEdge("client", "portal", `M ${cx} 122 L ${cx} 174`, toneStroke(c2s.tone), {
-      dashed: c2s.dashed, activeFlow: c2s.activeFlow, label: c2s.label, lx: cx, ly: 148
+      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: cx, ly: 148
     });
 
     addNode("client", cx - 120, 70, 240, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
@@ -2619,11 +2716,11 @@
       const scx = sx + 124;
       const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
       const slFmt = formatLink(sl);
-      const activeTs = Boolean(sl && ["ts_direct", "ts_derp_relay", "ts_peer_relay"].includes(sl.state));
+      const slFlow = resolveFlowKind(sl && sl.state);
       const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
 
       addEdge("portal", siteId, `M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), {
-        dashed: isLogical, activeFlow: activeTs, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
+        dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
       });
 
       const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
@@ -2814,8 +2911,9 @@
   function loadSettingsView() {
     applyThemeMode(getThemeMode());
     document.getElementById("prioritizeLocalCheck").checked = prioritizeLocal;
-    const rmChk = document.getElementById("reduceMotionCheck");
-    if (rmChk) rmChk.checked = reduceMotion;
+    document.querySelectorAll("#motionLevelSeg button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.motionVal === motionLevel);
+    });
     document.getElementById("addrPrefSelect").value = addrPref;
     document.getElementById("defaultIconSelect").value = defaultIcon;
     document.getElementById("adminTokenInput").value = getAdminToken();
@@ -3597,10 +3695,34 @@
     });
 
     // Reduce motion toggle
-    document.getElementById("reduceMotionCheck").addEventListener("change", (e) => {
-      applyReduceMotion(e.target.checked);
-      showToast(e.target.checked ? "已关闭页面微动效" : "已开启页面微动效");
+    document.querySelectorAll("#motionLevelSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        applyMotionLevel(b.dataset.motionVal);
+        showToast(`动画等级已切换为：${b.textContent}`);
+      });
     });
+
+    const topoAnimBtn = document.getElementById("topoAnimToggleBtn");
+    if (topoAnimBtn) {
+      applyTopoAnimPaused(topoAnimPaused);
+      topoAnimBtn.addEventListener("click", () => {
+        applyTopoAnimPaused(!topoAnimPaused);
+        showToast(topoAnimPaused ? "已暂停拓扑动效" : "已恢复拓扑动效");
+      });
+    }
+
+    // Pause continuous SVG animations when offscreen (IntersectionObserver)
+    if ("IntersectionObserver" in window) {
+      const offObs = new IntersectionObserver((entries) => {
+        for (const ent of entries) {
+          ent.target.classList.toggle("offscreen-paused", !ent.isIntersecting);
+        }
+      }, { threshold: 0.02 });
+      const topoSt = document.getElementById("topoStage");
+      const inetCh = document.getElementById("inetTrafficChart");
+      if (topoSt) offObs.observe(topoSt);
+      if (inetCh) offObs.observe(inetCh);
+    }
 
     // Close right-click menu on outside click / scroll
     document.addEventListener("click", closeContextMenu);
@@ -4123,12 +4245,12 @@
       return;
     }
 
-    downEl.textContent = formatRate(traffic.downMbps);
-    upEl.textContent = formatRate(traffic.upMbps);
+    animateRateValue(downEl, traffic.downMbps);
+    animateRateValue(upEl, traffic.upMbps);
     const mobDn = document.getElementById("mobInetDown");
     const mobUp = document.getElementById("mobInetUp");
-    if (mobDn) mobDn.textContent = formatRate(traffic.downMbps);
-    if (mobUp) mobUp.textContent = formatRate(traffic.upMbps);
+    if (mobDn) animateRateValue(mobDn, traffic.downMbps);
+    if (mobUp) animateRateValue(mobUp, traffic.upMbps);
     srcEl.textContent = `${traffic.sourceLabel}（非整屋主路由总带宽）`;
 
     const series = traffic.series || [];
@@ -4136,8 +4258,8 @@
     if (series.length >= 2) {
       const maxV = Math.max(1, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const mkPts = (k) => series.map((p, i) => {
-        const x = 2 + (i / (series.length - 1)) * 256;
-        const y = 42 - ((p[k] || 0) / maxV) * 36;
+        const x = 2 + (i / (series.length - 1)) * 252;
+        const y = 42 - ((p[k] || 0) / maxV) * 35;
         return [x, y];
       });
       const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} 44 ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} 44 Z`;
@@ -4145,6 +4267,8 @@
       const dnPts = mkPts("downMbps");
       const upStr = upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
       const dnStr = dnPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
+      const lastUp = upPts[upPts.length - 1];
+      const lastDn = dnPts[dnPts.length - 1];
 
       let svg = chartHost.querySelector("svg[data-inet-svg='1']");
       if (!svg) {
@@ -4152,21 +4276,45 @@
         svg = document.createElementNS(ns, "svg");
         svg.setAttribute("data-inet-svg", "1");
         svg.setAttribute("width", "100%"); svg.setAttribute("height", "46"); svg.setAttribute("viewBox", "0 0 260 46");
+        const grp = document.createElementNS(ns, "g");
+        grp.setAttribute("data-role", "series-group");
+        grp.setAttribute("class", "inet-series-slide");
         const aUp = document.createElementNS(ns, "path");
         aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.14");
         const aDn = document.createElementNS(ns, "path");
         aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.16");
         const pUp = document.createElementNS(ns, "polyline");
-        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.6");
+        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.5");
         const pDn = document.createElementNS(ns, "polyline");
-        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.8");
-        svg.append(aUp, aDn, pUp, pDn);
+        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.7");
+        const dUp = document.createElementNS(ns, "circle");
+        dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.3"); dUp.setAttribute("fill", "var(--inet-up)");
+        const dDn = document.createElementNS(ns, "circle");
+        dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.6"); dDn.setAttribute("fill", "var(--inet-down)");
+        grp.append(aUp, aDn, pUp, pDn, dUp, dDn);
+        svg.appendChild(grp);
         chartHost.appendChild(svg);
       }
       svg.querySelector("[data-role='up-area']").setAttribute("d", mkArea(upPts));
       svg.querySelector("[data-role='dn-area']").setAttribute("d", mkArea(dnPts));
       svg.querySelector("[data-role='up-line']").setAttribute("points", upStr);
       svg.querySelector("[data-role='dn-line']").setAttribute("points", dnStr);
+      const uDot = svg.querySelector("[data-role='up-dot']");
+      const dDot = svg.querySelector("[data-role='dn-dot']");
+      if (uDot) { uDot.setAttribute("cx", lastUp[0].toFixed(1)); uDot.setAttribute("cy", lastUp[1].toFixed(1)); }
+      if (dDot) { dDot.setAttribute("cx", lastDn[0].toFixed(1)); dDot.setAttribute("cy", lastDn[1].toFixed(1)); }
+
+      // Subtle right-edge entry shift in enhanced mode only (visual interpolation, zero extra polling)
+      if (motionLevel === "enhanced" && lastTrafficSampleCount > 0 && series.length >= lastTrafficSampleCount) {
+        const grp = svg.querySelector("[data-role='series-group']");
+        if (grp && typeof grp.animate === "function") {
+          grp.animate(
+            [{ transform: "translateX(5px)" }, { transform: "translateX(0px)" }],
+            { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" }
+          );
+        }
+      }
+      lastTrafficSampleCount = series.length;
     } else if (!chartHost.querySelector("svg[data-inet-svg='empty']")) {
       chartHost.textContent = "";
       const svg = document.createElementNS(ns, "svg");
@@ -4499,6 +4647,11 @@
       const b = i < padCount ? null : buckets[i - padCount];
       const slot = document.createElement("div");
       slot.className = "health-slot " + (b ? b.status : "nodata");
+      slot.title = "点击查看详细网络诊断";
+      slot.addEventListener("click", () => {
+        closeMobileInternetSheet();
+        switchTab("diagnostics");
+      });
       slot.addEventListener("pointerenter", () => {
         hTip.hidden = false;
         if (!b) {
@@ -4903,7 +5056,7 @@
     }
   } catch {}
   applyThemeMode(getThemeMode());
-  applyReduceMotion(reduceMotion);
+  applyMotionLevel(motionLevel);
   applyLayoutMode(layoutMode);
   applyHomeLayout();
   renderColumnPicker();
