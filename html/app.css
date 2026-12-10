@@ -1465,12 +1465,24 @@ a {
 
 .extra-box[open] summary { margin-bottom: 10px; }
 
-.check-row {
-  display: flex;
+.check-row,
+.field label.check-row {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: 0;
   cursor: pointer;
+}
+
+.field input[type="checkbox"],
+.check-row input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  flex-shrink: 0;
+  margin: 0;
 }
 
 .avatar-upload-row {

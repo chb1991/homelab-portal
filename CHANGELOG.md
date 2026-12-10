@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.2 (2026-12-10)
+
+### 细节修复
+- 修复更新弹窗及表单内复选框（`.field label.check-row`）被 `.field input { width: 100% }` 覆盖导致的勾选框居中错位问题。
+
 ## v2.7.1 (2026-12-10)
 
 ### 公网 IP 与 Tailscale Netcheck 大陆网络采集修复
