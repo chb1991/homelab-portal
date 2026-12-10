@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.17.0}"
+REF="${REF:-v2.17.1}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -203,31 +203,89 @@ FILES=(
   "docker-compose.yml"
 )
 
+build_file_url() {
+  local mirror="$1"
+  local rel="$2"
+  case "$mirror" in
+    jsdelivr)
+      printf 'https://cdn.jsdelivr.net/gh/%s@%s/%s' "$REPO" "$REF" "$rel"
+      ;;
+    fastly-jsdelivr)
+      printf 'https://fastly.jsdelivr.net/gh/%s@%s/%s' "$REPO" "$REF" "$rel"
+      ;;
+    direct)
+      printf 'https://raw.githubusercontent.com/%s/%s/%s' "$REPO" "$REF" "$rel"
+      ;;
+    *)
+      printf '%shttps://raw.githubusercontent.com/%s/%s/%s' "$mirror" "$REPO" "$REF" "$rel"
+      ;;
+  esac
+}
+
+# 构建多源镜像列表：优先测速筛选可用且版本号一致的源（兼顾国内移动/联通与直连环境）
+CANDIDATE_MIRRORS=()
+if [ -n "$GH_PROXY" ]; then
+  CANDIDATE_MIRRORS+=("jsdelivr" "fastly-jsdelivr" "$GH_PROXY" "https://gh-proxy.org/" "https://gh-proxy.com/" "https://ghfast.top/" "direct")
+else
+  CANDIDATE_MIRRORS+=("direct" "jsdelivr" "fastly-jsdelivr" "https://gh-proxy.org/" "https://gh-proxy.com/")
+fi
+
+# 去重
+MIRRORS=()
+for m in "${CANDIDATE_MIRRORS[@]}"; do
+  if [ -z "$m" ]; then continue; fi
+  dup=0
+  if [ "${#MIRRORS[@]}" -gt 0 ]; then
+    for ex in "${MIRRORS[@]}"; do
+      if [ "$ex" = "$m" ]; then dup=1; break; fi
+    done
+  fi
+  if [ "$dup" -eq 0 ]; then
+    MIRRORS+=("$m")
+  fi
+done
+
+# 预探测镜像：验证 VERSION 可达且与目标 tag 一致，将首个最快可用源置顶
+EXPECTED_VER="${REF#v}"
+PRIMARY_MIRROR=""
+for m in "${MIRRORS[@]}"; do
+  probe_url="$(build_file_url "$m" "VERSION")"
+  got_ver="$(curl -fsSL --http1.1 --connect-timeout 5 --max-time 8 "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
+  if [ -n "$got_ver" ] && { [ "$got_ver" = "$EXPECTED_VER" ] || ! printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; }; then
+    PRIMARY_MIRROR="$m"
+    info "已选定下载镜像源: ${m}"
+    break
+  fi
+done
+
+ORDERED_MIRRORS=()
+if [ -n "$PRIMARY_MIRROR" ]; then
+  ORDERED_MIRRORS+=("$PRIMARY_MIRROR")
+fi
+for m in "${MIRRORS[@]}"; do
+  if [ "$m" = "$PRIMARY_MIRROR" ]; then continue; fi
+  ORDERED_MIRRORS+=("$m")
+done
+
 download_one() {
   local rel="$1"
   local dst="${STAGING_DIR}/${rel}"
-  local raw_url="https://raw.githubusercontent.com/${REPO}/${REF}/${rel}"
   mkdir -p "$(dirname "$dst")"
-  if [ -n "$GH_PROXY" ]; then
-    if curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 "${GH_PROXY}${raw_url}" -o "$dst" && [ -s "$dst" ]; then
+  for m in "${ORDERED_MIRRORS[@]}"; do
+    local url
+    url="$(build_file_url "$m" "$rel")"
+    if curl -fsSL --http1.1 --retry 2 --retry-delay 1 --connect-timeout 6 --max-time 25 "$url" -o "$dst" 2>/dev/null && [ -s "$dst" ]; then
       return 0
     fi
-    if [ "$GH_PROXY" != "https://ghfast.top/" ]; then
-      if curl -fsSL --retry 1 --connect-timeout 8 --max-time 20 "https://ghfast.top/${raw_url}" -o "$dst" && [ -s "$dst" ]; then
-        return 0
-      fi
-    fi
-  fi
-  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 20 "$raw_url" -o "$dst" && [ -s "$dst" ]; then
-    return 0
-  fi
+  done
+  warn "文件下载失败: ${rel}"
   return 1
 }
 
-info "正在并发下载源码与静态资源 (${#FILES[@]} 个文件，6 并发)..."
+info "正在并发下载源码与静态资源 (${#FILES[@]} 个文件，3 并发多源容灾)..."
 DL_PIDS=()
 DL_FAIL=0
-MAX_JOBS=6
+MAX_JOBS=3
 for rel in "${FILES[@]}"; do
   download_one "$rel" &
   DL_PIDS+=("$!")

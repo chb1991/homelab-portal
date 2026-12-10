@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.17.1 (2026-12-10)
+
+### 升级下载多源容灾与国内网络可靠性修复
+- **多源预探测与 jsDelivr CDN 容灾**：`install.sh` 与 `scripts/self-update.sh` 新增 `cdn.jsdelivr.net`、`fastly.jsdelivr.net`、`gh-proxy.org`、`gh-proxy.com`、`ghfast.top` 与直连多源自动预探测，先校验 `VERSION` 与目标版本号一致再选定最快可用镜像，彻底解决单代理超时或连接被重置导致的升级回滚问题。
+- **降低并发防限流与 HTTP/1.1 稳定性**：下载并发数由 6 调整为 3，并统一启用 `--http1.1 --retry 2 --retry-delay 1`，避免公共加速节点触发连接限流（`curl (35)` / `curl (28)`）；同步为 `portal/updater.py` 版本检查增加 jsDelivr 兜底。
+
 ## v2.17.0 (2026-12-10)
 
 ### 5G 与 Loon 原生 Tailscale 远程访问兼容升级

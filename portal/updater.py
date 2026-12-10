@@ -149,9 +149,12 @@ class PortalUpdater:
         except Exception as exc:
             err = type(exc).__name__
 
-        # Strategy 2: Fallback to raw VERSION file via GH_PROXY (reliable in mainland China)
+        # Strategy 2: Fallback to raw VERSION file via jsDelivr / GH_PROXY (reliable in mainland China)
         if not latest_tag:
-            raw_urls = []
+            raw_urls = [
+                f"https://cdn.jsdelivr.net/gh/{self.repo}@main/VERSION",
+                f"https://fastly.jsdelivr.net/gh/{self.repo}@main/VERSION",
+            ]
             if proxy:
                 raw_urls.append(f"{proxy}https://raw.githubusercontent.com/{self.repo}/main/VERSION")
             raw_urls.append(f"https://raw.githubusercontent.com/{self.repo}/main/VERSION")
@@ -168,7 +171,10 @@ class PortalUpdater:
 
         # Fetch brief release notes from CHANGELOG.md if a newer version exists
         if latest_tag and is_newer_version(latest_tag, self.current_version):
-            cl_urls = []
+            cl_urls = [
+                f"https://cdn.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
+                f"https://fastly.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
+            ]
             if proxy:
                 cl_urls.append(f"{proxy}https://raw.githubusercontent.com/{self.repo}/{latest_tag}/CHANGELOG.md")
             cl_urls.append(f"https://raw.githubusercontent.com/{self.repo}/{latest_tag}/CHANGELOG.md")

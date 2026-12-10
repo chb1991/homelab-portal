@@ -78,20 +78,30 @@ trap 'rm -f "$TMP_INSTALL"' EXIT
 
 DOWNLOADED=0
 RAW_SCRIPT_URL="https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh"
+SCRIPT_URLS=()
 if [ -n "$GH_PROXY" ]; then
-  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "${GH_PROXY}${RAW_SCRIPT_URL}" -o "$TMP_INSTALL"; then
-    DOWNLOADED=1
-  elif curl -fsSL --retry 1 --connect-timeout 8 --max-time 25 "https://ghfast.top/${RAW_SCRIPT_URL}" -o "$TMP_INSTALL"; then
-    GH_PROXY="https://ghfast.top/"
-    DOWNLOADED=1
-  fi
+  SCRIPT_URLS+=(
+    "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+    "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+    "${GH_PROXY}${RAW_SCRIPT_URL}"
+    "https://gh-proxy.org/${RAW_SCRIPT_URL}"
+    "https://ghfast.top/${RAW_SCRIPT_URL}"
+    "$RAW_SCRIPT_URL"
+  )
+else
+  SCRIPT_URLS+=(
+    "$RAW_SCRIPT_URL"
+    "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+    "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+    "https://gh-proxy.org/${RAW_SCRIPT_URL}"
+  )
 fi
-if [ "$DOWNLOADED" -eq 0 ]; then
-  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 25 "$RAW_SCRIPT_URL" -o "$TMP_INSTALL"; then
-    GH_PROXY=""
+for su in "${SCRIPT_URLS[@]}"; do
+  if curl -fsSL --http1.1 --retry 2 --retry-delay 1 --connect-timeout 6 --max-time 25 "$su" -o "$TMP_INSTALL" 2>/dev/null && grep -q "Homelab Portal" "$TMP_INSTALL" 2>/dev/null; then
     DOWNLOADED=1
+    break
   fi
-fi
+done
 
 if [ "$DOWNLOADED" -eq 0 ] || [ ! -s "$TMP_INSTALL" ]; then
   write_status "error" "$TARGET_VER" "下载安装脚本失败" "download_install_sh_failed"
