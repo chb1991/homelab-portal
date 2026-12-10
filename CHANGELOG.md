@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.3 (2026-12-10)
+
+### 严格区分公网 IPv4 / IPv6
+- `portal/internet.py` 使用 `ipaddress` 严格校验协议族（`version == 4` / `version == 6`），并移除双栈域名 `myip.ipip.net`，全部使用纯 IPv4 / 纯 IPv6 查询源，杜绝在双栈宽带环境下把 IPv6 地址填进公网 IPv4。
+
 ## v2.7.2 (2026-12-10)
 
 ### 细节修复

@@ -11,6 +11,7 @@ Homelab Portal Internet & Host Telemetry Collector (v2.6.0, Python 3 stdlib only
 
 import collections
 import concurrent.futures
+import ipaddress
 import json
 import os
 import re
@@ -127,18 +128,19 @@ def _probe_internet_target(target, timeout=2.2):
                 pass
 
 
-def _fetch_public_ip(urls, timeout=3.5):
+def _fetch_public_ip(urls, timeout=3.5, expected_version=None):
     last_err = ""
     for u in urls:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "curl/8.0.1", "Accept": "text/plain, */*"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 text = resp.read(128).decode("utf-8", errors="ignore").strip()
-                # Extract first clean IPv4 or IPv6 token
                 if text and len(text) <= 64 and "<" not in text:
                     token = text.split()[0].strip()
-                    if token and len(token) <= 45:
-                        return token, ""
+                    ip_obj = ipaddress.ip_address(token)
+                    if expected_version is None or ip_obj.version == expected_version:
+                        return str(ip_obj), ""
+                    last_err = f"wrong_ip_v{ip_obj.version}"
         except Exception as exc:
             last_err = type(exc).__name__
             continue
@@ -483,11 +485,11 @@ class InternetMonitor:
         def _job():
             try:
                 v4_urls = [
-                    "https://myip.ipip.net/s",
-                    "http://members.3322.org/dyndns/getip",
                     "https://4.ipw.cn",
+                    "http://members.3322.org/dyndns/getip",
                     "https://api-ipv4.ip.sb/ip",
                     "https://api4.ipify.org",
+                    "https://ipv4.icanhazip.com",
                 ]
                 v6_urls = [
                     "https://6.ipw.cn",
@@ -495,8 +497,8 @@ class InternetMonitor:
                     "https://api6.ipify.org",
                 ]
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
-                    f4 = ex.submit(_fetch_public_ip, v4_urls, 3.5)
-                    f6 = ex.submit(_fetch_public_ip, v6_urls, 2.5)
+                    f4 = ex.submit(_fetch_public_ip, v4_urls, 3.5, 4)
+                    f6 = ex.submit(_fetch_public_ip, v6_urls, 2.5, 6)
                     v4, e4 = f4.result()
                     v6, e6 = f6.result()
                 with self._lock:
