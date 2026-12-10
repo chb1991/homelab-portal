@@ -12,6 +12,9 @@ Homelab Portal Internet & Host Telemetry Collector (v2.6.0, Python 3 stdlib only
 import collections
 import concurrent.futures
 import json
+import os
+import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -124,48 +127,131 @@ def _probe_internet_target(target, timeout=2.2):
                 pass
 
 
-def _fetch_public_ip(urls, timeout=2.0):
+def _fetch_public_ip(urls, timeout=3.5):
     last_err = ""
     for u in urls:
         try:
-            req = urllib.request.Request(u, headers={"User-Agent": "HomelabPortal/2.6.0"})
+            req = urllib.request.Request(u, headers={"User-Agent": "curl/8.0.1", "Accept": "text/plain, */*"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 text = resp.read(128).decode("utf-8", errors="ignore").strip()
-                if text and len(text) <= 45 and " " not in text and "<" not in text:
-                    return text, ""
+                # Extract first clean IPv4 or IPv6 token
+                if text and len(text) <= 64 and "<" not in text:
+                    token = text.split()[0].strip()
+                    if token and len(token) <= 45:
+                        return token, ""
         except Exception as exc:
             last_err = type(exc).__name__
             continue
     return "", last_err or "unreachable"
 
 
-def _run_tailscale_netcheck(timeout=4.5):
+def _strip_host_port(addr):
+    s = (addr or "").strip()
+    if not s:
+        return ""
+    if s.startswith("["):
+        m = re.match(r"^\[([^\]]+)\]", s)
+        return m.group(1) if m else s
+    if s.count(":") == 1:
+        return s.split(":", 1)[0]
+    return s
+
+
+def _parse_netcheck_text(txt):
+    """Fallback parser for older Tailscale CLIs without --format=json."""
+    out = {
+        "available": False,
+        "udp": None,
+        "ipv4": None,
+        "ipv6": None,
+        "mappingVariesByDestIP": None,
+        "upnp": None,
+        "pmp": None,
+        "pcp": None,
+        "preferredDerp": None,
+        "globalV4": "",
+        "globalV6": "",
+        "checkedAt": _now_iso(),
+        "error": "",
+    }
+    for line in (txt or "").splitlines():
+        s = line.strip()
+        if s.startswith("* UDP:"):
+            out["udp"] = "true" in s.lower()
+            out["available"] = True
+        elif s.startswith("* IPv4:"):
+            out["ipv4"] = "yes" in s.lower()
+            m = re.search(r"(\d+\.\d+\.\d+\.\d+:\d+)", s)
+            if m:
+                out["globalV4"] = m.group(1)
+            out["available"] = True
+        elif s.startswith("* IPv6:"):
+            out["ipv6"] = "yes" in s.lower()
+        elif s.startswith("* MappingVariesByDestIP:"):
+            low = s.lower()
+            if "false" in low:
+                out["mappingVariesByDestIP"] = False
+            elif "true" in low:
+                out["mappingVariesByDestIP"] = True
+        elif s.startswith("* PortMapping:"):
+            low = s.lower()
+            out["upnp"] = "upnp" in low
+            out["pmp"] = "nat-pmp" in low or "pmp" in low
+            out["pcp"] = "pcp" in low
+    return out
+
+
+def _run_tailscale_netcheck(timeout=12.0):
+    ts_bin = shutil.which("tailscale") or (
+        "/usr/bin/tailscale" if os.path.exists("/usr/bin/tailscale") else (
+            "/usr/local/bin/tailscale" if os.path.exists("/usr/local/bin/tailscale") else "tailscale"
+        )
+    )
+    env = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": "/tmp",
+    }
     try:
         proc = subprocess.run(
-            ["tailscale", "netcheck", "--format=json"],
+            [ts_bin, "netcheck", "--format=json"],
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
+            env=env,
         )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return {"available": False, "error": (proc.stderr or "netcheck_failed").strip()[:120], "checkedAt": _now_iso()}
-        data = json.loads(proc.stdout)
-        return {
-            "available": True,
-            "udp": data.get("UDP"),
-            "ipv4": data.get("IPv4"),
-            "ipv6": data.get("IPv6"),
-            "mappingVariesByDestIP": data.get("MappingVariesByDestIP"),
-            "upnp": data.get("UPnP"),
-            "pmp": data.get("PMP"),
-            "pcp": data.get("PCP"),
-            "preferredDerp": data.get("PreferredDERP"),
-            "globalV4": data.get("GlobalV4") or "",
-            "globalV6": data.get("GlobalV6") or "",
-            "checkedAt": _now_iso(),
-            "error": "",
-        }
+        if proc.returncode == 0 and proc.stdout.strip().startswith("{"):
+            data = json.loads(proc.stdout)
+            return {
+                "available": True,
+                "udp": data.get("UDP"),
+                "ipv4": data.get("IPv4"),
+                "ipv6": data.get("IPv6"),
+                "mappingVariesByDestIP": data.get("MappingVariesByDestIP"),
+                "upnp": data.get("UPnP"),
+                "pmp": data.get("PMP"),
+                "pcp": data.get("PCP"),
+                "preferredDerp": data.get("PreferredDERP"),
+                "globalV4": data.get("GlobalV4") or "",
+                "globalV6": data.get("GlobalV6") or "",
+                "checkedAt": _now_iso(),
+                "error": "",
+            }
+        # Fallback: plain text `tailscale netcheck` for older Tailscale versions
+        proc2 = subprocess.run(
+            [ts_bin, "netcheck"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+        )
+        if proc2.returncode == 0 and proc2.stdout.strip():
+            parsed = _parse_netcheck_text(proc2.stdout)
+            if parsed["available"]:
+                return parsed
+        err = (proc.stderr or proc2.stderr or "netcheck_failed").strip()[:120]
+        return {"available": False, "error": err, "checkedAt": _now_iso()}
     except FileNotFoundError:
         return {"available": False, "error": "tailscale_cli_not_found", "checkedAt": _now_iso()}
     except subprocess.TimeoutExpired:
@@ -396,12 +482,28 @@ class InternetMonitor:
 
         def _job():
             try:
+                v4_urls = [
+                    "https://myip.ipip.net/s",
+                    "http://members.3322.org/dyndns/getip",
+                    "https://4.ipw.cn",
+                    "https://api-ipv4.ip.sb/ip",
+                    "https://api4.ipify.org",
+                ]
+                v6_urls = [
+                    "https://6.ipw.cn",
+                    "https://api-ipv6.ip.sb/ip",
+                    "https://api6.ipify.org",
+                ]
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
-                    f4 = ex.submit(_fetch_public_ip, ["https://4.ipw.cn", "https://api4.ipify.org"], 2.0)
-                    f6 = ex.submit(_fetch_public_ip, ["https://6.ipw.cn", "https://api6.ipify.org"], 1.8)
+                    f4 = ex.submit(_fetch_public_ip, v4_urls, 3.5)
+                    f6 = ex.submit(_fetch_public_ip, v6_urls, 2.5)
                     v4, e4 = f4.result()
                     v6, e6 = f6.result()
                 with self._lock:
+                    if not v4 and self._netcheck.get("globalV4"):
+                        v4 = _strip_host_port(self._netcheck.get("globalV4"))
+                    if not v6 and self._netcheck.get("globalV6"):
+                        v6 = _strip_host_port(self._netcheck.get("globalV6"))
                     if v4:
                         self._public_v4 = v4
                     self._public_v4_err = "" if v4 else e4
@@ -421,16 +523,23 @@ class InternetMonitor:
         with self._lock:
             if self._netcheck_running:
                 return
-            if not force and self._netcheck_at > 0 and (now - self._netcheck_at) < 480.0:
+            ttl = 480.0 if self._netcheck.get("available") else 60.0
+            if not force and self._netcheck_at > 0 and (now - self._netcheck_at) < ttl:
                 return
             self._netcheck_running = True
 
         def _job():
             try:
-                nc = _run_tailscale_netcheck(timeout=4.5)
+                nc = _run_tailscale_netcheck(timeout=12.0)
                 with self._lock:
                     if nc.get("available") or not self._netcheck.get("available"):
                         self._netcheck = nc
+                    if nc.get("globalV4") and not self._public_v4:
+                        self._public_v4 = _strip_host_port(nc.get("globalV4"))
+                        self._public_v4_err = ""
+                    if nc.get("globalV6") and not self._public_v6:
+                        self._public_v6 = _strip_host_port(nc.get("globalV6"))
+                        self._public_v6_err = ""
                     self._netcheck_at = time.monotonic()
             finally:
                 with self._lock:

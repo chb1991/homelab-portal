@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.7.1 (2026-12-10)
+
+### 公网 IP 与 Tailscale Netcheck 大陆网络采集修复
+- **修复国内网络公网 IPv4 报错 `URLError`**：优先接入国内高可用公网 IP 接口（`myip.ipip.net`、`members.3322.org`、`4.ipw.cn`、`api-ipv4.ip.sb`），并在全部 HTTP 接口失败时自动回退至 `tailscale netcheck` 返回的 `GlobalV4` / `GlobalV6`。
+- **修复 NAT 特征 / UDP / UPnP/PMP/PCP 长期显示「待检测」**：将 `tailscale netcheck` 超时从 `4.5s` 放宽至 `12s` 以适配大陆 DERP 探测，注入完整 `PATH` 与可写 `HOME=/tmp`（兼容 `ProtectHome=yes`），支持旧版 Tailscale 文本输出回退解析，失败后 60 秒自动重试。
+
 ## v2.7.0 (2026-12-10)
 
 ### 首页更新提示与页面内一键安全升级
