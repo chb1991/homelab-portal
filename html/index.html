@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.15.2" />
+  <link rel="stylesheet" href="app.css?v=2.16.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -435,28 +435,29 @@
             </div>
             <div class="panel" id="modTrend" data-module="trend">
               <div class="panel-head">
-                <div class="panel-title">TCP / HTTP 平均响应趋势</div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <div class="ov-mini-seg" id="trendRangeSeg" role="group" aria-label="时间范围">
-                    <button type="button" class="active" data-range="all">全部</button>
-                    <button type="button" data-range="15">15m</button>
-                    <button type="button" data-range="60">1h</button>
-                  </div>
-                  <div class="chart-legend-btns">
-                    <button type="button" class="legend-toggle active" id="toggleSeriesTcp"><span class="dot dot-ts"></span>TCP</button>
-                    <button type="button" class="legend-toggle active" id="toggleSeriesHttp"><span class="dot dot-ok"></span>HTTP</button>
-                  </div>
+                <div class="panel-title">平均响应趋势</div>
+                <div class="ov-mini-seg" id="trendRangeSeg" role="group" aria-label="时间范围">
+                  <button type="button" class="active" data-range="all">全部</button>
+                  <button type="button" data-range="15">15m</button>
+                  <button type="button" data-range="60">1h</button>
                 </div>
+              </div>
+              <div class="trend-sub-bar">
+                <div class="chart-legend-btns">
+                  <button type="button" class="legend-toggle active" id="toggleSeriesTcp"><span class="dot dot-ts"></span>TCP</button>
+                  <button type="button" class="legend-toggle active" id="toggleSeriesHttp"><span class="dot dot-ok"></span>HTTP</button>
+                </div>
+                <span class="trend-cur-val mono tabular" id="trendCurrentVal">—</span>
               </div>
               <div class="panel-body chart-box" id="ovTrendHost" style="position:relative"></div>
             </div>
           </div>
 
           <div class="panel" id="modBar" data-module="bar" style="margin-bottom:16px">
-            <div class="panel-head">
+            <div class="panel-head bar-panel-head">
               <div>
                 <div class="panel-title">设备响应耗时对比</div>
-                <span class="setting-desc">蓝条：TCP 建连耗时 · 绿条：HTTP 请求耗时 (ms)</span>
+                <span class="setting-desc" id="barSortHint">蓝条：TCP 建连 · 绿条：HTTP 请求 (ms)</span>
               </div>
               <div class="ov-mini-seg" id="barSortSeg" role="group" aria-label="耗时排序">
                 <button type="button" class="active" data-sort="default">默认</button>
@@ -504,10 +505,11 @@
           </div>
           <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
           <div class="topo-zoom-ctrls">
-            <button id="topoZoomOut" title="缩小">−</button>
-            <button id="topoZoomIn" title="放大">+</button>
-            <button id="topoFitBtn" title="适应画布">适应</button>
-            <button id="topoZoomReset" title="一键居中">居中</button>
+            <button type="button" id="topoZoomOut" title="缩小">−</button>
+            <button type="button" id="topoZoomIn" title="放大">+</button>
+            <button type="button" id="topoFitBtn" title="适应画布">适应</button>
+            <button type="button" id="topoZoomReset" title="一键居中">居中</button>
+            <button type="button" id="topoFsBtn" title="全屏查看拓扑">全屏</button>
           </div>
         </div>
       </section>
@@ -527,9 +529,10 @@
 
         <div class="panel" style="margin-bottom:16px">
           <div class="panel-head">
-            <div class="panel-title">实时检测步骤</div>
+            <div class="panel-title">诊断结论与检测步骤</div>
             <span class="setting-desc" id="diagStepsSummary">就绪</span>
           </div>
+          <div class="diag-summary-strip" id="diagSummaryStrip"></div>
           <div class="panel-body">
             <div class="diag-steps" id="diagStepsList"></div>
           </div>
@@ -551,7 +554,7 @@
             <div class="panel-title">设备双层探测明细</div>
             <span class="tabular" style="font-size:12px;color:var(--text-muted)" id="diagTimeLabel"></span>
           </div>
-          <div class="table-scroll">
+          <div class="table-scroll diag-desk-table">
             <table class="unifi-table">
               <thead>
                 <tr>
@@ -566,6 +569,7 @@
               <tbody id="diagProbeTbody"></tbody>
             </table>
           </div>
+          <div class="diag-mob-list" id="diagMobileList"></div>
         </div>
 
         <div class="panel">
@@ -868,19 +872,19 @@
   <!-- Mobile Bottom Navigation (4 Tabs) -->
   <nav class="mobile-tabbar" aria-label="移动端底部导航">
     <button class="mob-tab active" data-tab="devices">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg></span>
       <span>设备</span>
     </button>
     <button class="mob-tab" data-tab="topology">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg></span>
       <span>拓扑</span>
     </button>
     <button class="mob-tab" data-tab="diagnostics">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
       <span>诊断</span>
     </button>
     <button class="mob-tab" data-tab="settings">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
       <span>设置</span>
     </button>
   </nav>
@@ -1101,6 +1105,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.15.2" defer></script>
+  <script src="app.js?v=2.16.0" defer></script>
 </body>
 </html>

@@ -1864,7 +1864,8 @@
     }
     sec.hidden = false;
     host.textContent = "";
-    for (const r of recentVisits.slice(0, 5)) {
+    const maxRecent = window.innerWidth < 960 ? 3 : 5;
+    for (const r of recentVisits.slice(0, maxRecent)) {
       const a = document.createElement("a");
       a.className = "recent-pill";
       a.href = r.url;
@@ -2213,7 +2214,17 @@
     document.getElementById("kpiPinned").textContent = `置顶设备：${devices.filter((d) => d.pinned).length}`;
     document.getElementById("kpiHealthy").textContent = `${healthy.length} / ${devices.length}`;
     document.getElementById("kpiUnhealthy").textContent = `异常设备：${abnormal.length}`;
-    document.getElementById("kpiTs").textContent = ts.available ? (ts.backendState || "Running") : "未接入";
+    const kpiTsEl = document.getElementById("kpiTs");
+    kpiTsEl.textContent = "";
+    const tsRunning = Boolean(ts.available && (!ts.backendState || ts.backendState === "Running"));
+    const tsWrap = document.createElement("span");
+    tsWrap.className = "kpi-ts-inline";
+    const tsDot = document.createElement("span");
+    tsDot.className = `dot dot-${tsRunning ? "ok" : (ts.available ? "relay" : "unk")}`;
+    const tsLbl = document.createElement("span");
+    tsLbl.textContent = tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入");
+    tsWrap.append(tsDot, tsLbl);
+    kpiTsEl.appendChild(tsWrap);
     document.getElementById("kpiProbedTime").textContent = `最近检测 ${lastProbedClock}`;
 
     // Context & Subnets
@@ -2273,7 +2284,6 @@
       if (leg) {
         leg.textContent = "";
         leg.append(
-          makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
           makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
           makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
           makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
@@ -2283,7 +2293,7 @@
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(healthy.length, devices.length, 118, true);
+      const svgEl = makeMiniDonutSvg(healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) texts[0].setAttribute("data-role", "pct-num");
@@ -2292,7 +2302,6 @@
       const legend = document.createElement("div");
       legend.className = "donut-legend";
       legend.append(
-        makeKvRow("服务健康率", `${pct}% (${healthy.length}/${devices.length})`),
         makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
         makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
         makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
@@ -2457,6 +2466,20 @@
     }
 
     // 3. Per-Device Horizontal Bar Chart (with first-render smooth grow)
+    const trendCur = document.getElementById("trendCurrentVal");
+    if (trendCur) {
+      const lastPt = validHist.length ? validHist[validHist.length - 1] : null;
+      trendCur.textContent = lastPt
+        ? `最新 TCP ${lastPt.avgTcpMs ?? "—"} ms · HTTP ${lastPt.avgHttpMs ?? "—"} ms`
+        : "等待采样...";
+    }
+    const barHint = document.getElementById("barSortHint");
+    if (barHint) {
+      barHint.textContent = barSortMode === "desc"
+        ? "蓝条：TCP · 绿条：HTTP (ms) · 按响应耗时降序"
+        : (barSortMode === "asc" ? "蓝条：TCP · 绿条：HTTP (ms) · 按响应耗时升序" : "蓝条：TCP 建连 · 绿条：HTTP 请求 (ms)");
+    }
+
     const barHost = document.getElementById("ovBarHost");
     barHost.textContent = "";
     const barWrap = document.createElement("div");
@@ -2474,6 +2497,7 @@
       };
       sortedDevs.sort((a, b) => barSortMode === "desc" ? (score(b) - score(a)) : (score(a) - score(b)));
     }
+    const isMobBar = window.innerWidth < 960;
     for (const d of sortedDevs) {
       const p = probes[d.id] || {};
       const item = document.createElement("div");
@@ -2499,11 +2523,18 @@
       tracks.append(t1, t2);
 
       const val = document.createElement("div");
-      val.className = "mono";
-      val.style.textAlign = "right"; val.style.fontSize = "11.5px"; val.style.color = "var(--text-secondary)";
-      val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"}`;
+      val.className = "mono bar-val-txt";
+      val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
 
-      item.append(nm, tracks, val);
+      if (isMobBar) {
+        const head = document.createElement("div");
+        head.className = "bar-mob-head";
+        head.append(nm, val);
+        item.append(head, tracks);
+      } else {
+        val.style.textAlign = "right"; val.style.fontSize = "11.5px"; val.style.color = "var(--text-secondary)";
+        item.append(nm, tracks, val);
+      }
       barWrap.appendChild(item);
     }
     barHost.appendChild(barWrap);
@@ -2515,9 +2546,35 @@
     return ({ ok: "var(--st-ok)", ts: "var(--st-ts)", socks: "var(--st-socks)", relay: "var(--st-relay)", err: "var(--st-err)" })[tone] || "var(--st-unk)";
   }
 
-  function applyTopoTransform() {
+  function applyTopoTransform(smooth = false) {
     const g = document.getElementById("topoViewport");
-    if (g) g.setAttribute("transform", `translate(${topoPanX}, ${topoPanY}) scale(${topoScale})`);
+    if (!g) return;
+    g.classList.toggle("topo-vp-smooth", Boolean(smooth) && !topoDragging);
+    g.setAttribute("transform", `translate(${topoPanX.toFixed(1)}, ${topoPanY.toFixed(1)}) scale(${topoScale.toFixed(3)})`);
+  }
+
+  function fitTopoToView(smooth = false) {
+    const svg = document.getElementById("topoSvg");
+    const vp = document.getElementById("topoViewport");
+    if (!svg || !vp) return;
+    try {
+      const bb = vp.getBBox();
+      if (!bb || bb.width <= 0 || bb.height <= 0) return;
+      const vb = svg.viewBox && svg.viewBox.baseVal;
+      const cw = (vb && vb.width) || svg.clientWidth || 360;
+      const ch = (vb && vb.height) || svg.clientHeight || 520;
+      const padX = window.innerWidth < 960 ? 14 : 32;
+      const padTop = window.innerWidth < 960 ? 44 : 52;
+      const padBot = 46;
+      const sx = (cw - padX * 2) / bb.width;
+      const sy = (ch - padTop - padBot) / bb.height;
+      const isMob = window.innerWidth < 960;
+      // On mobile prioritize readable width (fill ~90% of viewport width) and allow vertical pan
+      topoScale = Math.max(0.55, Math.min(1.6, isMob ? Math.min(sx, 1.15) : Math.min(sx, sy, 1.1)));
+      topoPanX = (cw - bb.width * topoScale) / 2 - bb.x * topoScale;
+      topoPanY = isMob ? (padTop - bb.y * topoScale) : ((ch - bb.height * topoScale) / 2 - bb.y * topoScale);
+      applyTopoTransform(smooth);
+    } catch {}
   }
 
   function renderTopology() {
@@ -2529,11 +2586,17 @@
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
     const siteList = sites.length ? sites : ["默认站点"];
+    const isMob = window.innerWidth < 960;
 
     const colW = 300;
-    const width = Math.max(920, siteList.length * colW + 140);
+    let width = Math.max(920, siteList.length * colW + 140);
     const maxDevs = Math.max(1, ...siteList.map((s) => devices.filter((d) => d.site === s).length));
-    const height = 380 + maxDevs * 64;
+    let height = 380 + maxDevs * 64;
+
+    if (isMob) {
+      width = Math.max(320, Math.round(svg.clientWidth || window.innerWidth - 26));
+      height = Math.max(460, Math.round(svg.clientHeight || 520));
+    }
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
     const vp = document.createElementNS(ns, "g");
@@ -2668,6 +2731,8 @@
     };
 
     const cx = width / 2;
+    const topNodeW = isMob ? Math.min(312, width - 28) : 240;
+    const topNodeX = cx - topNodeW / 2;
 
     const resolveFlowKind = (state) => {
       if (state === "ts_direct") return "direct";
@@ -2686,11 +2751,13 @@
       c2s = { tone: f.tone, label: f.label, dashed: fk === "none" && ts.clientToServer.state !== "lan", flowKind: fk };
     }
 
-    addEdge("client", "portal", `M ${cx} 122 L ${cx} 174`, toneStroke(c2s.tone), {
-      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: cx, ly: 148
+    const clientY = isMob ? 12 : 70;
+    const portalY = isMob ? 106 : 174;
+    addEdge("client", "portal", `M ${cx} ${clientY + 52} L ${cx} ${portalY}`, toneStroke(c2s.tone), {
+      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: cx, ly: (clientY + 52 + portalY) / 2
     });
 
-    addNode("client", cx - 120, 70, 240, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
+    addNode("client", topNodeX, clientY, topNodeW, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
       openGenericNodeDrawer("当前访问客户端", "客户端访问来源与已确认路径", [
         ["来源 IP", ts.clientIp || "未知"],
         ["位置判定依据", ts.locationSource || "unmatched"],
@@ -2699,7 +2766,7 @@
     });
 
     const selfName = ts.selfHost || "Homelab Portal";
-    addNode("portal", cx - 120, 174, 240, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
+    addNode("portal", topNodeX, portalY, topNodeW, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
       openGenericNodeDrawer("Portal 服务端", "当前运行 Homelab Portal 的主机", [
         ["主机名", selfName],
         ["所在站点", ts.localSite || "未配置"],
@@ -2708,52 +2775,114 @@
       ]);
     });
 
-    // Sites & Hub-and-Spoke Bus Branches (devices NEVER chained in series!)
-    const startX = (width - siteList.length * colW) / 2 + 20;
-    siteList.forEach((siteName, idx) => {
-      const siteId = `site_${idx}`;
-      const sx = startX + idx * colW;
-      const scx = sx + 124;
-      const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
-      const slFmt = formatLink(sl);
-      const slFlow = resolveFlowKind(sl && sl.state);
-      const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
+    // Helper: detect secondary subnet (e.g. OpenWrt 192.168.10.0/24) within a site
+    const getDeviceSubnetLabel = (dev, cfgSite) => {
+      const cidrs = (cfgSite && cfgSite.cidrs) || [];
+      if (cidrs.length < 2) return "";
+      const m = String(dev.url || dev.desc || "").match(/\b(\d+\.\d+\.\d+)\.\d+\b/);
+      if (!m) return "";
+      const prefix = `${m[1]}.0/24`;
+      if (cidrs[0] && !cidrs[0].startsWith(m[1] + ".") && cidrs.includes(prefix)) return prefix;
+      return "";
+    };
 
-      addEdge("portal", siteId, `M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), {
-        dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
-      });
+    if (isMob) {
+      // Dedicated Mobile Single-Column Vertical Topology (fills ~90% viewport width, readable labels)
+      let curY = portalY + 94;
+      const sx = topNodeX;
+      const busX = sx + 14;
+      const devW = topNodeW - 26;
+      siteList.forEach((siteName, idx) => {
+        const siteId = `site_${idx}`;
+        const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
+        const slFmt = formatLink(sl);
+        const slFlow = resolveFlowKind(sl && sl.state);
+        const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
 
-      const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
-      const firstCidr = (cfgSite && cfgSite.cidrs && cfgSite.cidrs[0]) || "";
-      const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (firstCidr || "站点网络");
-
-      addNode(siteId, sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
-        openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
-          ["Portal 到站点链路", slFmt.label],
-          ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
-          ["DERP 区域", (sl && sl.relay) || "—"],
-          ["配置网段", cfgSite ? (cfgSite.cidrs || []).join(", ") : "—"]
-        ]);
-      });
-
-      // Hub-and-spoke bus spine on left side of devices so EVERY device connects directly to its site!
-      const siteDevs = devices.filter((d) => d.site === siteName);
-      const busX = sx + 12;
-      siteDevs.forEach((dev, dIdx) => {
-        const devId = `dev_${dev.id}`;
-        const dy = 348 + dIdx * 62;
-        const midY = dy + 24;
-        const svc = getServiceStatus(dev);
-        const p = probes[dev.id] || {};
-        // Orthogonal branch directly from site bottom (busX, 326) -> (busX, midY) -> device left edge (sx + 28, midY)
-        addEdge(siteId, devId, `M ${busX} 326 L ${busX} ${midY} L ${sx + 28} ${midY}`, toneStroke(svc.tone), {
-          dashed: !p.healthy, activeFlow: false
+        const siteTopY = curY;
+        addEdge("portal", siteId, `M ${cx} ${portalY + 52} L ${cx} ${siteTopY - 22} L ${cx} ${siteTopY}`, toneStroke(slFmt.tone), {
+          dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: cx, ly: siteTopY - 20
         });
-        addNode(devId, sx + 28, dy, 224, 48, dev.name, `${svc.label} · ${getLatencyText(dev)}`, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
-      });
-    });
 
-    applyTopoTransform();
+        const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
+        const allCidrs = (cfgSite && cfgSite.cidrs) || [];
+        const siteSub = allCidrs.length ? allCidrs.join(" · ") : "站点网络";
+        addNode(siteId, sx, siteTopY, topNodeW, 48, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
+          openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
+            ["Portal 到站点链路", slFmt.label],
+            ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
+            ["DERP 区域", (sl && sl.relay) || "—"],
+            ["配置网段", allCidrs.join(", ") || "—"]
+          ]);
+        });
+
+        curY = siteTopY + 62;
+        const siteDevs = devices.filter((d) => d.site === siteName);
+        siteDevs.forEach((dev) => {
+          const devId = `dev_${dev.id}`;
+          const dy = curY;
+          const midY = dy + 24;
+          const svc = getServiceStatus(dev);
+          const p = probes[dev.id] || {};
+          const subNet = getDeviceSubnetLabel(dev, cfgSite);
+          const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${getLatencyText(dev)}` : `${svc.label} · ${getLatencyText(dev)}`;
+          addEdge(siteId, devId, `M ${busX} ${siteTopY + 48} L ${busX} ${midY} L ${sx + 26} ${midY}`, toneStroke(svc.tone), {
+            dashed: !p.healthy || Boolean(subNet), flowKind: "none"
+          });
+          addNode(devId, sx + 26, dy, devW, 48, dev.name, subTxt, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
+          curY += 58;
+        });
+        curY += 34;
+      });
+      fitTopoToView(false);
+    } else {
+      // Desktop Multi-Column Hub-and-Spoke Layout (unchanged!)
+      const startX = (width - siteList.length * colW) / 2 + 20;
+      siteList.forEach((siteName, idx) => {
+        const siteId = `site_${idx}`;
+        const sx = startX + idx * colW;
+        const scx = sx + 124;
+        const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
+        const slFmt = formatLink(sl);
+        const slFlow = resolveFlowKind(sl && sl.state);
+        const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
+
+        addEdge("portal", siteId, `M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), {
+          dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
+        });
+
+        const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
+        const allCidrs = (cfgSite && cfgSite.cidrs) || [];
+        const firstCidr = allCidrs[0] || "";
+        const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (allCidrs.join(" · ") || "站点网络");
+
+        addNode(siteId, sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
+          openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
+            ["Portal 到站点链路", slFmt.label],
+            ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
+            ["DERP 区域", (sl && sl.relay) || "—"],
+            ["配置网段", allCidrs.join(", ") || "—"]
+          ]);
+        });
+
+        const siteDevs = devices.filter((d) => d.site === siteName);
+        const busX = sx + 12;
+        siteDevs.forEach((dev, dIdx) => {
+          const devId = `dev_${dev.id}`;
+          const dy = 348 + dIdx * 62;
+          const midY = dy + 24;
+          const svc = getServiceStatus(dev);
+          const p = probes[dev.id] || {};
+          const subNet = getDeviceSubnetLabel(dev, cfgSite);
+          const subTxt = subNet ? `子网 ${subNet} · ${svc.label}` : `${svc.label} · ${getLatencyText(dev)}`;
+          addEdge(siteId, devId, `M ${busX} 326 L ${busX} ${midY} L ${sx + 28} ${midY}`, toneStroke(svc.tone), {
+            dashed: !p.healthy || Boolean(subNet), flowKind: "none"
+          });
+          addNode(devId, sx + 28, dy, 224, 48, dev.name, subTxt, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
+        });
+      });
+      applyTopoTransform(false);
+    }
   }
 
   /* ==================== Diagnostics View (Real Steps + Chinese Error Reasons) ==================== */
@@ -2789,8 +2918,8 @@
       {
         title: "4. 浏览器客户端可达性",
         running: clientProbesRunning,
-        tone: clientProbesRunning ? "unk" : (cliOk > 0 ? "ok" : "unk"),
-        detail: clientProbesRunning ? "并发探测中..." : `${cliOk}/${devices.length} 台本机可达`
+        tone: clientProbesRunning ? "ts" : (devices.length > 0 && cliOk === devices.length ? "ok" : (cliOk > 0 ? "relay" : "unk")),
+        detail: clientProbesRunning ? "并发探测中..." : (cliOk < devices.length ? `${cliOk}/${devices.length} 台确认可达（其余受浏览器策略限制或未知）` : `${cliOk}/${devices.length} 台确认可达`)
       }
     ];
 
@@ -2820,11 +2949,51 @@
     }
   }
 
+  function formatServiceStateZh(state, httpStatus) {
+    const map = {
+      http_ok: "服务正常",
+      auth_required: "需认证",
+      tcp_ok_http_err: "HTTP 异常",
+      tcp_only_ok: "仅端口可达",
+      tls_error: "TLS 异常",
+      timeout: "连接超时",
+      unreachable: "服务不可达",
+      checking_retry: "重试中",
+      policy_blocked: "策略受限"
+    };
+    const base = map[state] || state || "未知";
+    return httpStatus ? `${base} (HTTP ${httpStatus})` : base;
+  }
+
   function renderDiagnostics() {
     renderDiagSteps();
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
+    const srvOk = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+    const cliOk = devices.filter((d) => clientProbes[d.id] === "reachable").length;
+    const total = devices.length;
+
+    // Unified honest diagnostic summary strip (distinguishes task completion vs partial client confirmation)
+    const sumStrip = document.getElementById("diagSummaryStrip");
+    if (sumStrip) {
+      sumStrip.textContent = "";
+      const metrics = document.createElement("div");
+      metrics.className = "diag-sum-metrics";
+      metrics.textContent = `服务端可达 ${srvOk}/${total} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
+      let vTone = "unk";
+      let vText = "等待检测";
+      if (isChecking || clientProbesRunning) {
+        vTone = "ts";
+        vText = "检测进行中";
+      } else if (total > 0) {
+        if (srvOk === total && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
+        else if (srvOk === total && cliOk < total) { vTone = "relay"; vText = `检测完成 · 客户端部分确认 (${cliOk}/${total})`; }
+        else if (srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${total - srvOk} 台)`; }
+        else { vTone = "err"; vText = "服务端全部不可达"; }
+      }
+      sumStrip.append(metrics, makeStatusInline(vTone, vText));
+    }
 
     const cKv = document.getElementById("diagClientKv");
     cKv.textContent = "";
@@ -2832,7 +3001,7 @@
       makeKvRow("客户端来源 IP", ts.clientIp || "未知"),
       makeKvRow("识别网络位置", ts.location || "未知"),
       makeKvRow("Portal 所在站点", ts.localSite || "未配置"),
-      makeKvRow("Tailscale 状态", ts.available ? (ts.backendState || "Running") : (ts.error || "未接入")),
+      makeKvRow("Tailscale 状态", ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : (ts.error || "未接入")),
       makeKvRow("最近探测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "—")
     );
 
@@ -2854,19 +3023,26 @@
 
     const tbody = document.getElementById("diagProbeTbody");
     tbody.textContent = "";
+    const mobList = document.getElementById("diagMobileList");
+    if (mobList) mobList.textContent = "";
+
     for (const d of devices) {
       const p = probes[d.id] || {};
       const svc = getServiceStatus(d);
       const cli = getClientReachStatus(d);
+      const zhState = formatServiceStateZh(p.serviceState, p.httpStatus);
+      const errZh = explainErrorZh(p.error);
+
+      // Desktop table row (unchanged structure, clearer Chinese label)
       const tr = document.createElement("tr");
       tr.addEventListener("click", () => openDeviceDrawer(d));
       const cells = [
         d.name,
         d.site,
-        makeStatusInline(svc.tone, `${p.serviceState || svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`),
+        makeStatusInline(svc.tone, zhState),
         getLatencyText(d),
         makeStatusInline(cli.tone, cli.label),
-        explainErrorZh(p.error)
+        errZh
       ];
       cells.forEach((c, idx) => {
         const td = document.createElement("td");
@@ -2876,6 +3052,45 @@
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
+
+      // Mobile expandable diagnostic card (zero horizontal table truncation)
+      if (mobList) {
+        const det = document.createElement("details");
+        det.className = "diag-mob-item";
+        const sum = document.createElement("summary");
+        const left = document.createElement("div");
+        left.className = "diag-mob-left";
+        const nm = document.createElement("div");
+        nm.className = "diag-mob-name";
+        nm.textContent = d.name;
+        const sub = document.createElement("div");
+        sub.className = "diag-mob-sub";
+        sub.append(document.createTextNode(`${d.site} · `), makeStatusInline(svc.tone, zhState));
+        left.append(nm, sub);
+
+        const right = document.createElement("div");
+        right.className = "diag-mob-right";
+        const lat = document.createElement("span");
+        lat.className = "diag-mob-lat mono tabular";
+        lat.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
+        right.appendChild(lat);
+        sum.append(left, right);
+
+        const body = document.createElement("div");
+        body.className = "diag-mob-body";
+        const kv = document.createElement("div");
+        kv.className = "kv-table";
+        const launch = resolveLaunchUrl(d);
+        kv.append(
+          makeKvRow("客户端探测", makeStatusInline(cli.tone, cli.label)),
+          makeKvRow("访问地址", launch.url.replace(/^https?:\/\//, "")),
+          makeKvRow("异常说明", errZh),
+          makeKvRow("检测时间", lastProbedClock)
+        );
+        body.appendChild(kv);
+        det.append(sum, body);
+        mobList.appendChild(det);
+      }
     }
 
     const evKv = document.getElementById("diagEventsKv");
@@ -3773,10 +3988,54 @@
 
     // Topology zoom, pan, fit & center
     const stage = document.getElementById("topoStage");
-    document.getElementById("topoZoomIn").addEventListener("click", () => { topoScale = Math.min(2, +(topoScale + 0.15).toFixed(2)); applyTopoTransform(); });
-    document.getElementById("topoZoomOut").addEventListener("click", () => { topoScale = Math.max(0.5, +(topoScale - 0.15).toFixed(2)); applyTopoTransform(); });
-    document.getElementById("topoFitBtn").addEventListener("click", () => { topoScale = 0.92; topoPanX = 0; topoPanY = 0; applyTopoTransform(); });
-    document.getElementById("topoZoomReset").addEventListener("click", () => { topoScale = 1; topoPanX = 0; topoPanY = 0; applyTopoTransform(); });
+    document.getElementById("topoZoomIn").addEventListener("click", () => { topoScale = Math.min(2.2, +(topoScale + 0.18).toFixed(2)); applyTopoTransform(true); });
+    document.getElementById("topoZoomOut").addEventListener("click", () => { topoScale = Math.max(0.45, +(topoScale - 0.18).toFixed(2)); applyTopoTransform(true); });
+    document.getElementById("topoFitBtn").addEventListener("click", () => fitTopoToView(true));
+    document.getElementById("topoZoomReset").addEventListener("click", () => fitTopoToView(true));
+    const topoFsBtn = document.getElementById("topoFsBtn");
+    if (topoFsBtn) {
+      topoFsBtn.addEventListener("click", () => {
+        const fs = stage.classList.toggle("topo-fullscreen");
+        topoFsBtn.textContent = fs ? "退出" : "全屏";
+        document.body.classList.toggle("drawer-lock", fs);
+        requestAnimationFrame(() => renderTopology());
+      });
+    }
+    // Mobile two-finger pinch zoom & double-tap focus/reset
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let lastTopoTapMs = 0;
+    stage.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        topoDragging = false;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartScale = topoScale;
+      } else if (e.touches.length === 1 && !e.target.closest(".topo-node") && !e.target.closest("button")) {
+        const now = Date.now();
+        if (now - lastTopoTapMs < 300) {
+          if (topoScale > 1.15) fitTopoToView(true);
+          else { topoScale = Math.min(1.6, +(topoScale * 1.35).toFixed(2)); applyTopoTransform(true); }
+          lastTopoTapMs = 0;
+        } else {
+          lastTopoTapMs = now;
+        }
+      }
+    }, { passive: true });
+    stage.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        topoScale = Math.max(0.45, Math.min(2.2, +(pinchStartScale * (d / pinchStartDist)).toFixed(3)));
+        applyTopoTransform(false);
+      }
+    }, { passive: false });
+    stage.addEventListener("touchend", () => { pinchStartDist = 0; }, { passive: true });
     stage.addEventListener("wheel", (e) => {
       e.preventDefault();
       topoScale = Math.max(0.5, Math.min(2, +(topoScale + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));

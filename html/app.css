@@ -4354,3 +4354,387 @@ body.hide-inet-module .mob-inet-card {
   color: var(--st-ok);
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   v2.16.0 Final Mobile Specialization Polish (Desktop >=960px Untouched)
+   ========================================================================== */
+.trend-sub-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px 0;
+  flex-wrap: wrap;
+}
+
+.trend-cur-val {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ov-mini-seg {
+  flex-shrink: 0;
+}
+
+.ov-mini-seg button {
+  white-space: nowrap;
+}
+
+.topo-stage {
+  background-color: var(--bg-subtle);
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.topo-stage.topo-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 260 !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  border-radius: 0 !important;
+  border: none !important;
+  margin: 0 !important;
+}
+
+.topo-vp-smooth {
+  transition: transform 200ms var(--ease);
+}
+
+.diag-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+}
+
+.diag-sum-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.diag-mob-list {
+  display: none;
+}
+
+.kpi-ts-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+@media (max-width: 959px) {
+  :root {
+    --bg: #F5F6F8;
+    --r-panel: 12px;
+    --tabbar-h: 52px;
+  }
+
+  .main-content {
+    padding: 10px 12px calc(var(--tabbar-h) + 20px + env(safe-area-inset-bottom));
+  }
+
+  .view-title {
+    font-size: 20px;
+  }
+
+  .panel-title {
+    font-size: 15px;
+  }
+
+  .panel {
+    border-radius: 12px;
+  }
+
+  .panel-head {
+    padding: 12px 14px;
+  }
+
+  .panel-body {
+    padding: 12px 14px;
+  }
+
+  .ov-grid {
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  /* 1. Device Home: subtle thumbnail bg, softer dividers, subdued last-probed label */
+  #lastProbedLabel {
+    font-size: 11px !important;
+    opacity: 0.72;
+  }
+
+  .mob-dev-row {
+    min-height: 62px;
+    border-bottom-color: rgba(229, 231, 235, 0.65);
+  }
+
+  [data-theme="dark"] .mob-dev-row {
+    border-bottom-color: rgba(48, 52, 59, 0.7);
+  }
+
+  .mob-dev-row .dev-thumb {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  /* 2. Mobile Topology: generous height, compact legend strip, crisp zoom bar */
+  .topo-stage {
+    height: calc(100dvh - 186px - env(safe-area-inset-bottom));
+    min-height: 420px;
+    border-radius: 12px;
+  }
+
+  .topo-toolbar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+
+  .topo-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topo-toolbar .legend-chip {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    padding: 3px 7px;
+  }
+
+  .topo-zoom-ctrls {
+    right: 8px;
+    bottom: 8px;
+  }
+
+  .topo-zoom-ctrls button {
+    min-width: 34px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  /* 3. Mobile Diagnostics: unified vertical steps & expandable device list */
+  .diag-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .diag-step {
+    padding: 9px 0;
+    border-radius: 0;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .diag-step:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+
+  .diag-summary-strip {
+    padding: 10px 14px;
+  }
+
+  .diag-desk-table {
+    display: none;
+  }
+
+  .diag-mob-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .diag-mob-item {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .diag-mob-item:last-child {
+    border-bottom: none;
+  }
+
+  .diag-mob-item summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 11px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    user-select: none;
+  }
+
+  .diag-mob-item summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .diag-mob-left {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .diag-mob-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .diag-mob-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .diag-mob-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .diag-mob-lat {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .diag-mob-body {
+    padding: 0 14px 12px;
+    background: var(--bg-subtle);
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* 4. Mobile Overview: compact unified 2x2 KPI panel & tighter Donut */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+
+  .kpi-box {
+    border: none;
+    border-radius: 0;
+    padding: 12px 13px;
+    background: var(--panel);
+  }
+
+  .kpi-val {
+    font-size: 22px;
+    margin-top: 4px;
+  }
+
+  .kpi-ts-inline {
+    font-size: 15px;
+  }
+
+  .donut-layout {
+    gap: 14px;
+  }
+
+  /* 5. Mobile Latency Bars: 2-row stacked layout, zero button text wrapping */
+  .bar-panel-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .bar-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .bar-item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .bar-mob-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .bar-item .bar-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .bar-item .bar-val-txt {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .bar-item .bar-tracks {
+    width: 100%;
+  }
+
+  /* 6. Refined Mobile Bottom Tabbar: compact icon-only pill highlight */
+  .mobile-tabbar {
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 3px 6px calc(3px + env(safe-area-inset-bottom));
+  }
+
+  .mob-tab {
+    min-height: 46px;
+    gap: 2px;
+    font-size: 11.5px;
+    background: transparent !important;
+    border-radius: 0;
+  }
+
+  .mob-tab-ico {
+    width: 46px;
+    height: 28px;
+    border-radius: 99px;
+    display: inline-grid;
+    place-items: center;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
+  }
+
+  .mob-tab svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .mob-tab.active .mob-tab-ico {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+}
