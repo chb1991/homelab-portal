@@ -2798,3 +2798,55 @@ a {
   background: var(--brand-soft);
   color: var(--brand);
 }
+
+/* v2.7.0 In-App Update Badge & Modal */
+.update-badge {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--brand-soft);
+  border: 1px solid rgba(0, 111, 255, 0.28);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), transform 150ms var(--ease);
+}
+
+.update-badge:hover {
+  background: var(--brand);
+  color: #FFFFFF;
+}
+
+.update-notes-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-btn);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.update-log-pre {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-btn);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

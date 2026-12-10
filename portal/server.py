@@ -34,6 +34,7 @@ from .storage import (
     save_config_updates,
 )
 from .tailscale import TailscaleCollector
+from .updater import PortalUpdater
 
 CSP_POLICY = (
     "default-src 'self'; "
@@ -66,6 +67,12 @@ class PortalApp:
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         self.probe = ProbeEngine(self.config)
         self.internet = InternetMonitor(self.config)
+        app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.updater = PortalUpdater(
+            app_dir=app_root,
+            data_dir=os.path.dirname(os.path.abspath(data_file)),
+            current_version=__version__,
+        )
         self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
         self._last_force_at = 0.0
@@ -262,6 +269,16 @@ def make_handler(app: PortalApp):
                 self.send_json(200, {"ok": True, "backups": app.store.list_backups()})
                 return
 
+            if path == "/api/update/check":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                self.send_json(200, app.updater.check_update(force=want_force))
+                return
+
+            if path == "/api/update/status":
+                self.send_json(200, app.updater.get_status())
+                return
+
             if path == "/api/internet/traffic":
                 self.send_json(200, {"ok": True, "traffic": app.internet.sample_traffic()})
                 return
@@ -407,6 +424,25 @@ def make_handler(app: PortalApp):
                     self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
                 except Exception as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/update/apply":
+                payload, err = self._read_json_body()
+                if err:
+                    self.send_json(400, {"ok": False, "error": err})
+                    return
+                try:
+                    ver = payload.get("version") or ""
+                    proxy = payload.get("ghProxy") if "ghProxy" in payload else app.updater.default_proxy
+                    st = app.updater.start_update(ver, gh_proxy=proxy)
+                    self.send_json(202, {"ok": True, **st})
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except RuntimeError as exc:
+                    code = 409 if str(exc) == "update_already_running" else 400
+                    self.send_json(code, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(500, {"ok": False, "error": type(exc).__name__})
                 return
 
             self.send_json(404, {"ok": False, "error": "not_found"})

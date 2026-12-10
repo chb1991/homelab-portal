@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.6.2" />
+  <link rel="stylesheet" href="app.css?v=2.7.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -42,6 +42,10 @@
     </div>
 
     <div class="topbar-right">
+      <button type="button" class="update-badge" id="updateBadgeBtn" title="发现新版本，点击查看并升级" hidden>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+        <span id="updateBadgeText">新版本</span>
+      </button>
       <button class="sync-indicator" id="syncBtn" title="配置同步状态">
         <span class="dot dot-unk" id="syncDot"></span>
         <span id="syncText">同步中</span>
@@ -615,6 +619,7 @@
                   <div class="setting-desc" id="aboutVersionText">v2.2.0</div>
                 </div>
                 <div style="display:flex;gap:6px">
+                  <button class="btn btn-secondary" id="checkUpdateBtn">检查更新</button>
                   <button class="btn btn-secondary" id="openChangelogBtn">更新日志</button>
                   <a class="btn btn-secondary" href="https://github.com/chb1991/homelab-portal" target="_blank" rel="noopener noreferrer">GitHub</a>
                 </div>
@@ -827,6 +832,32 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.6.2" defer></script>
+  <!-- In-App Update Modal -->
+  <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-box">
+      <h3 id="updateModalTitle">软件更新</h3>
+      <div class="kv-table" id="updateSummaryKv"></div>
+      <div class="update-notes-box" id="updateNotesBox" hidden></div>
+      <div class="field" id="updateProxyField" style="margin-top:10px">
+        <label class="check-row">
+          <input type="checkbox" id="updateUseProxyCheck" checked />
+          <span>使用国内加速代理下载（gh-proxy.com）</span>
+        </label>
+      </div>
+      <div id="updateProgressWrap" hidden style="margin-top:12px">
+        <div class="inet-speed-bar"><div class="inet-speed-fill" id="updateProgressFill"></div></div>
+        <div class="setting-desc mono" id="updateStepText" style="margin-top:4px">准备升级...</div>
+        <pre class="update-log-pre" id="updateLogPre" hidden></pre>
+      </div>
+      <div class="setting-desc" id="updateModeHint" style="margin-top:8px" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="updateCloseBtn">关闭</button>
+        <button type="button" class="btn btn-secondary" id="updateCopyCmdBtn" hidden>复制升级命令</button>
+        <button type="button" class="btn btn-primary" id="updateApplyBtn" hidden>立即升级</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=2.7.0" defer></script>
 </body>
 </html>

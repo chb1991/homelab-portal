@@ -163,6 +163,11 @@
   let inetSpeedPollTimer = null;
   let inetFollowupTimer = null;
 
+  // In-App Update state
+  let updateInfo = null;
+  let updatePollTimer = null;
+  let updateCheckFollowup = null;
+
   function isInternetVisible() {
     if (window.innerWidth >= 960) return !railCollapsed;
     return inetMobileOpen;
@@ -2988,11 +2993,11 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
-        ["v2.6.0", "桌面端 Internet 互联网状态面板固定迁入左侧导航栏（开箱即见、零遮罩、不干扰设备访问）；后端非阻塞并发采集彻底修复“互联网状态获取失败”；站点路由器/网关自动关联、子网路由独立折叠列表、IPv6 悬停完整展示。"],
-        ["v2.5.0", "新增 UniFi 风格互联网与 Tailscale 状态侧栏、24h 健康时间轴与实时网卡速率。"],
-        ["v2.4.0", "Spotlight 全局快捷搜索（⌘K）、Hub-and-Spoke 拓扑重构、微动效系统与同连接 TCP/HTTP 采样口径修正。"],
-        ["v2.3.0", "产品定位升级为「专业设备启动台 + 轻量网络监控」：首屏常用设备置顶、单设备多服务入口与 SVG 真实图表。"],
-        ["v2.2.0", "商业级 UniFi Network 风格重构与本地真实硬件产品图。"]
+        ["v2.7.0", "新增首页自动更新提示与页面内一键安全升级：顶栏自动检测 GitHub 最新版本并展示升级徽章；通过独立 oneshot systemd 服务与最小权限 sudoers 授权，在网页即可一键完成原子更新、健康检查、失败自动回滚与自动刷新。"],
+        ["v2.6.2", "新增中国移动、中国联通、中国电信本地化透明 PNG 高清 Logo，支持关键词自动匹配。"],
+        ["v2.6.1", "修复本地站点识别与实时上传/下载网卡速率展示。"],
+        ["v2.6.0", "桌面端 Internet 互联网状态面板固定迁入左侧导航栏，后端非阻塞并发采集彻底修复“互联网状态获取失败”。"],
+        ["v2.5.0", "新增 UniFi 风格互联网与 Tailscale 状态侧栏、24h 健康时间轴与实时网卡速率。"]
       ];
       for (const [v, t] of notes) box.appendChild(makeKvRow(v, t));
       document.getElementById("changelogModal").classList.add("open");
@@ -3003,10 +3008,26 @@
       document.getElementById("svcEditorList").appendChild(buildSvcEditRow({}));
     });
 
-    for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal"]) {
+    for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal", "updateModal"]) {
       const el = document.getElementById(id);
       el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("open"); });
     }
+
+    // In-App Update bindings
+    document.getElementById("updateBadgeBtn").addEventListener("click", () => openUpdateModal());
+    document.getElementById("checkUpdateBtn").addEventListener("click", () => checkForUpdates(true, false));
+    document.getElementById("updateCloseBtn").addEventListener("click", () => document.getElementById("updateModal").classList.remove("open"));
+    document.getElementById("updateApplyBtn").addEventListener("click", () => startWebUpgrade());
+    document.getElementById("updateCopyCmdBtn").addEventListener("click", () => {
+      const tag = (updateInfo && updateInfo.latestTag) || "main";
+      const useProxy = document.getElementById("updateUseProxyCheck").checked;
+      const p = useProxy ? "https://gh-proxy.com/" : "";
+      const cmd = useProxy
+        ? `GH_PROXY="${p}" curl -fsSL ${p}https://raw.githubusercontent.com/chb1991/homelab-portal/${tag}/install.sh | sudo GH_PROXY="${p}" bash -s -- --mode=native --version=${tag}`
+        : `curl -fsSL https://raw.githubusercontent.com/chb1991/homelab-portal/${tag}/install.sh | sudo bash -s -- --mode=native --version=${tag}`;
+      copyText(cmd);
+      showToast("升级命令已复制");
+    });
 
     // Keyboard shortcuts (Ctrl+K / Cmd+K Spotlight, 1-5 tabs, R refresh, Esc close)
     document.addEventListener("keydown", (e) => {
@@ -3679,6 +3700,167 @@
     }
   }
 
+  /* ==================== In-App Update Check & Controlled Web Upgrade ==================== */
+  async function checkForUpdates(force = false, silent = true) {
+    try {
+      const res = await fetchWithTimeout(force ? "/api/update/check?force=1" : "/api/update/check", { cache: "no-store" }, 6000);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.ok) return;
+      updateInfo = data;
+      const badge = document.getElementById("updateBadgeBtn");
+      const badgeTxt = document.getElementById("updateBadgeText");
+      if (data.hasUpdate) {
+        badge.hidden = false;
+        badgeTxt.textContent = data.latestTag || `v${data.latestVersion}`;
+      } else {
+        badge.hidden = true;
+      }
+      if (data.checking) {
+        clearTimeout(updateCheckFollowup);
+        updateCheckFollowup = setTimeout(() => checkForUpdates(false, silent), 2500);
+      } else if (!silent) {
+        if (data.hasUpdate) openUpdateModal();
+        else if (data.error) showToast(`检查更新失败：${data.error}`);
+        else showToast(`当前已是最新版本 v${data.currentVersion}`);
+      }
+    } catch {
+      if (!silent) showToast("无法连接更新检查接口");
+    }
+  }
+
+  function openUpdateModal() {
+    if (!updateInfo) {
+      checkForUpdates(true, false);
+      return;
+    }
+    const kv = document.getElementById("updateSummaryKv");
+    kv.textContent = "";
+    kv.append(
+      makeKvRow("当前版本", `v${updateInfo.currentVersion}`),
+      makeKvRow("最新版本", updateInfo.latestTag || `v${updateInfo.latestVersion}`),
+      makeKvRow("部署模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd（支持网页一键升级）" : "原生模式（需先执行一次 SSH 升级授权）"))
+    );
+
+    const notesBox = document.getElementById("updateNotesBox");
+    if (updateInfo.releaseNotes) {
+      notesBox.hidden = false;
+      notesBox.textContent = updateInfo.releaseNotes;
+    } else {
+      notesBox.hidden = true;
+    }
+
+    const applyBtn = document.getElementById("updateApplyBtn");
+    const copyBtn = document.getElementById("updateCopyCmdBtn");
+    const hint = document.getElementById("updateModeHint");
+    document.getElementById("updateProgressWrap").hidden = true;
+    applyBtn.disabled = false;
+
+    if (updateInfo.hasUpdate && updateInfo.canSelfUpdate) {
+      applyBtn.hidden = false;
+      applyBtn.textContent = `立即升级至 ${updateInfo.latestTag}`;
+      copyBtn.hidden = false;
+      hint.hidden = false;
+      hint.textContent = "升级过程自动校验源码并执行健康检查，失败将自动回滚，不会丢失设备与网络配置。";
+    } else if (updateInfo.hasUpdate) {
+      applyBtn.hidden = true;
+      copyBtn.hidden = false;
+      hint.hidden = false;
+      hint.textContent = updateInfo.deployMode === "docker"
+        ? "检测到 Docker 部署模式，请复制命令在宿主机执行更新。"
+        : "尚未启用网页一键升级授权，复制下方命令通过 SSH 升级一次后即可支持网页内一键升级。";
+    } else {
+      applyBtn.hidden = true;
+      copyBtn.hidden = true;
+      hint.hidden = false;
+      hint.textContent = "当前已经是最新版本。";
+    }
+
+    document.getElementById("updateModal").classList.add("open");
+  }
+
+  async function startWebUpgrade() {
+    if (!updateInfo || !updateInfo.latestTag) return;
+    const applyBtn = document.getElementById("updateApplyBtn");
+    const progWrap = document.getElementById("updateProgressWrap");
+    const fill = document.getElementById("updateProgressFill");
+    const stepTxt = document.getElementById("updateStepText");
+    const logPre = document.getElementById("updateLogPre");
+
+    applyBtn.disabled = true;
+    progWrap.hidden = false;
+    fill.style.width = "18%";
+    stepTxt.textContent = `正在启动升级任务（目标 ${updateInfo.latestTag}）...`;
+    logPre.hidden = true;
+
+    const useProxy = document.getElementById("updateUseProxyCheck").checked;
+    const ghProxy = useProxy ? (updateInfo.defaultProxy || "https://gh-proxy.com/") : "";
+
+    try {
+      const res = await fetchWithTimeout("/api/update/apply", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ version: updateInfo.latestTag, ghProxy })
+      }, 10000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        applyBtn.disabled = false;
+        stepTxt.textContent = `启动升级失败：${data.error || res.status}`;
+        showToast(res.status === 401 ? "请先在设置中填写管理员口令" : `升级启动失败：${data.error || res.status}`);
+        return;
+      }
+
+      const targetNum = updateInfo.latestVersion;
+      let ticks = 0;
+      clearInterval(updatePollTimer);
+      updatePollTimer = setInterval(async () => {
+        ticks += 1;
+        fill.style.width = `${Math.min(92, 22 + ticks * 5)}%`;
+        try {
+          const hRes = await fetchWithTimeout("/api/health", { cache: "no-store" }, 2500);
+          if (hRes.ok) {
+            const hData = await hRes.json().catch(() => ({}));
+            if (hData.version === targetNum) {
+              clearInterval(updatePollTimer);
+              fill.style.width = "100%";
+              stepTxt.textContent = `升级成功（v${targetNum}），正在刷新页面...`;
+              showToast(`已成功升级至 v${targetNum}`);
+              setTimeout(() => window.location.reload(), 1200);
+              return;
+            }
+          }
+          const sRes = await fetchWithTimeout("/api/update/status", { cache: "no-store" }, 2500);
+          if (sRes.ok) {
+            const sData = await sRes.json().catch(() => ({}));
+            if (sData.step) stepTxt.textContent = sData.step;
+            if (Array.isArray(sData.logLines) && sData.logLines.length) {
+              logPre.hidden = false;
+              logPre.textContent = sData.logLines.join("\n");
+              logPre.scrollTop = logPre.scrollHeight;
+            }
+            if (sData.state === "error") {
+              clearInterval(updatePollTimer);
+              applyBtn.disabled = false;
+              fill.style.width = "100%";
+              stepTxt.textContent = `升级失败：${sData.error || "已自动回滚"}`;
+              showToast("升级失败，已自动回滚至原版本");
+            }
+          }
+        } catch {
+          stepTxt.textContent = "服务正在切换并重启，等待自动重连...";
+        }
+        if (ticks >= 60) {
+          clearInterval(updatePollTimer);
+          applyBtn.disabled = false;
+          stepTxt.textContent = "等待超时，请手动刷新页面确认当前版本。";
+        }
+      }, 1800);
+    } catch {
+      applyBtn.disabled = false;
+      stepTxt.textContent = "升级请求失败，请检查网络连接。";
+    }
+  }
+
   function startPolling(ms = 30000) {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
@@ -3713,5 +3895,6 @@
   loadDevicesFromServer().then(() => {
     refreshStatus(false, false);
     startPolling(30000);
+    setTimeout(() => checkForUpdates(false, true), 3500);
   });
 })();

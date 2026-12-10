@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.6.2}"
+REF="${REF:-v2.7.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -121,7 +121,8 @@ if [ "$MODE" = "uninstall" ]; then
   info "正在卸载 Homelab Portal..."
   if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^homelab-portal.service"; then
     systemctl disable --now homelab-portal.service || true
-    rm -f /etc/systemd/system/homelab-portal.service
+    rm -f /etc/systemd/system/homelab-portal.service /etc/systemd/system/homelab-portal-update.service
+    rm -f /etc/sudoers.d/homelab-portal-update
     systemctl daemon-reload
   fi
   for cdir in "${INSTALL_DIR}/current" "${INSTALL_DIR}"; do
@@ -168,7 +169,9 @@ FILES=(
   "portal/tailscale.py"
   "portal/probe.py"
   "portal/internet.py"
+  "portal/updater.py"
   "portal/server.py"
+  "scripts/self-update.sh"
   "html/index.html"
   "html/app.css"
   "html/app.js"
@@ -181,6 +184,9 @@ FILES=(
   "html/devices/router-be6500.png"
   "html/devices/router-ax3000.png"
   "html/devices/gateway-openwrt.png"
+  "html/isp/cmcc.png"
+  "html/isp/cucc.png"
+  "html/isp/ctcc.png"
   "config.example.json"
   "devices.example.json"
   "docker-compose.yml"
@@ -227,7 +233,9 @@ RELEASE_DIR="${INSTALL_DIR}/releases/${RELEASE_ID}"
 cp -a "$STAGING_DIR" "$RELEASE_DIR"
 chmod 755 "${INSTALL_DIR}" "${INSTALL_DIR}/releases" "$RELEASE_DIR"
 chmod -R a+rX "$RELEASE_DIR"
-chmod +x "${RELEASE_DIR}/server.py"
+chmod +x "${RELEASE_DIR}/server.py" "${RELEASE_DIR}/scripts/self-update.sh"
+chown root:root "${RELEASE_DIR}/scripts/self-update.sh"
+chmod 755 "${RELEASE_DIR}/scripts/self-update.sh"
 
 SWITCH_STARTED=1
 ln -sfn "$RELEASE_DIR" "${INSTALL_DIR}/current.next"
@@ -286,7 +294,6 @@ Environment="TS_SOCK=/var/run/tailscale/tailscaled.sock"
 ExecStart=/usr/bin/python3 ${INSTALL_DIR}/current/server.py
 Restart=always
 RestartSec=3
-NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -295,6 +302,37 @@ ReadWritePaths=${INSTALL_DIR}/data
 [Install]
 WantedBy=multi-user.target
 EOF
+
+  # Controlled oneshot update unit (runs outside Web service sandbox & cgroup)
+  cat > /etc/systemd/system/homelab-portal-update.service <<EOF
+[Unit]
+Description=Homelab Portal Controlled Self-Updater
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Environment="INSTALL_DIR=${INSTALL_DIR}"
+Environment="SERVICE_USER=${SERVICE_USER}"
+Environment="REPO=${REPO}"
+ExecStart=${INSTALL_DIR}/current/scripts/self-update.sh
+EOF
+
+  # Least-privilege sudoers rule: ONLY allows triggering the dedicated update unit (zero arbitrary args)
+  if [ -d /etc/sudoers.d ]; then
+    SYSTEMCTL_BIN="$(command -v systemctl || echo /usr/bin/systemctl)"
+    SUDOERS_TMP="$(mktemp /tmp/homelab-portal-sudoers.XXXXXX)"
+    printf '%s ALL=(root) NOPASSWD: %s start --no-block homelab-portal-update.service\n' "$SERVICE_USER" "$SYSTEMCTL_BIN" > "$SUDOERS_TMP"
+    chmod 0440 "$SUDOERS_TMP"
+    if ! command -v visudo >/dev/null 2>&1 || visudo -cf "$SUDOERS_TMP" >/dev/null 2>&1; then
+      mv -f "$SUDOERS_TMP" /etc/sudoers.d/homelab-portal-update
+      chown root:root /etc/sudoers.d/homelab-portal-update
+      chmod 0440 /etc/sudoers.d/homelab-portal-update
+    else
+      rm -f "$SUDOERS_TMP"
+      warn "sudoers 规则校验未通过，跳过网页一键升级授权"
+    fi
+  fi
 
   systemctl daemon-reload
   systemctl enable homelab-portal.service
