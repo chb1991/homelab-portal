@@ -1,83 +1,134 @@
 /* ==========================================================================
-   Homelab Portal v2.2.0 — Commercial Network Console Design System
-   90% UniFi Network Console · 10% Apple System Interaction
-   Zero external fonts · Zero CDN · Crisp 1px borders · No cheap gradients
+   Homelab Portal — Commercial UI Design System
+   70% UniFi Network Console · 20% Apple Native · 10% Linear Precision
+   Zero external fonts · Zero CDN · Pure CSS Design Tokens · Crisp 1px hairlines
    ========================================================================== */
 
 :root {
+  /* Surface & Canvas Tokens (Light) */
   --bg: #F5F6F8;
-  --bg-subtle: #F1F3F6;
+  --bg-subtle: #EEF1F5;
   --panel: #FFFFFF;
-  --hover: #F0F5FF;
-  --border: #E5E7EB;
-  --border-subtle: #EEF0F3;
+  --panel-translucent: rgba(255, 255, 255, 0.86);
+  --hover: rgba(0, 111, 255, 0.045);
+  --hover-neutral: rgba(32, 36, 42, 0.04);
+  --border: #E2E6EB;
+  --border-subtle: #EDF0F4;
+  --border-strong: #CFD6DF;
 
+  /* Typography Ink Tokens (Light) */
   --text: #20242A;
-  --text-secondary: #525866;
+  --text-secondary: #525965;
   --text-muted: #7B818C;
 
+  /* Brand & Accent */
   --brand: #006FFF;
   --brand-hover: #005CE0;
-  --brand-soft: rgba(0, 111, 255, 0.08);
+  --brand-soft: rgba(0, 111, 255, 0.085);
+  --brand-ring: rgba(0, 111, 255, 0.16);
 
+  /* Semantic Status & Telemetry Palette */
   --st-ok: #19A66A;
+  --st-ok-soft: rgba(25, 166, 106, 0.10);
   --st-ts: #006FFF;
-  --st-socks: #7C3AED;
+  --st-socks: #9365D8;
   --st-relay: #E9A23B;
+  --st-relay-soft: rgba(233, 162, 59, 0.12);
   --st-err: #EF4444;
+  --st-err-soft: rgba(239, 68, 68, 0.10);
   --st-unk: #7B818C;
+  --inet-down: #0DA9C5;
+  --inet-up: #9365D8;
 
+  /* Geometry & Layout Rhythm */
   --r-panel: 8px;
   --r-btn: 6px;
+  --r-pill: 999px;
+  --space-page: 24px;
+  --space-gap: 16px;
   --topbar-h: 52px;
   --rail-w: 64px;
   --rail-exp: 248px;
   --drawer-w: 368px;
-  --tabbar-h: 58px;
+  --tabbar-h: 52px;
 
-  --shadow-pop: 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  /* Linear-inspired Subtle Elevation */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.035), 0 1px 1px rgba(15, 23, 42, 0.02);
+  --shadow-card-hover: 0 6px 18px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(0, 111, 255, 0.08);
+  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --inset-specular: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+  /* Topology Canvas Dot Grid */
+  --topo-bg: #F6F8FA;
+  --topo-dot: #D3DBE5;
+
+  /* Restrained Motion System */
   --dur: 150ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-press: 90ms;
-  --dur-hover: 120ms;
+  --dur-press: 100ms;
+  --dur-hover: 150ms;
   --dur-nav: 150ms;
   --dur-view: 180ms;
-  --dur-status: 200ms;
+  --dur-status: 180ms;
   --dur-site: 200ms;
   --dur-drawer: 240ms;
   --dur-num: 300ms;
-  --dur-chart: 550ms;
+  --dur-chart: 520ms;
   --dur-topo: 2400ms;
 
+  /* Native System Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  --bg: #15171A;
-  --bg-subtle: #25282D;
-  --panel: #1E2024;
-  --hover: #282C33;
-  --border: #30343B;
-  --border-subtle: #262A30;
+  /* Surface & Canvas Tokens (Dark — Linear / UniFi Obsidian) */
+  --bg: #121417;
+  --bg-subtle: #262A31;
+  --panel: #1B1E23;
+  --panel-translucent: rgba(27, 30, 35, 0.84);
+  --hover: rgba(43, 133, 255, 0.095);
+  --hover-neutral: rgba(255, 255, 255, 0.045);
+  --border: #373D46;
+  --border-subtle: #282D35;
+  --border-strong: #474F5B;
 
+  /* Typography Ink Tokens (Dark) */
   --text: #F2F4F7;
   --text-secondary: #C5CBD4;
   --text-muted: #949BA6;
 
+  /* Brand & Accent */
   --brand: #2B85FF;
   --brand-hover: #4796FF;
-  --brand-soft: rgba(43, 133, 255, 0.14);
+  --brand-soft: rgba(43, 133, 255, 0.15);
+  --brand-ring: rgba(43, 133, 255, 0.28);
 
-  --st-ok: #22C57E;
+  /* Semantic Status & Telemetry Palette */
+  --st-ok: #19A66A;
+  --st-ok-soft: rgba(25, 166, 106, 0.16);
   --st-ts: #3B8FFF;
   --st-socks: #A78BFA;
-  --st-relay: #F59E0B;
-  --st-err: #F87171;
-  --st-unk: #8B92A0;
+  --st-relay: #E9A23B;
+  --st-relay-soft: rgba(233, 162, 59, 0.16);
+  --st-err: #EF4444;
+  --st-err-soft: rgba(239, 68, 68, 0.16);
+  --st-unk: #949BA6;
+  --inet-down: #0DA9C5;
+  --inet-up: #9365D8;
 
-  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.55);
+  /* Machined Dark Elevation */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(43, 133, 255, 0.32);
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --inset-specular: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+
+  /* Topology Canvas Dot Grid */
+  --topo-bg: #14171B;
+  --topo-dot: #2A303A;
 }
 
 *, *::before, *::after {
@@ -2205,13 +2256,13 @@ body[data-motion="standard"] .topo-dot-flow {
     background: var(--brand);
   }
 
-  body:not(.rail-expanded) .rail-btn[data-tooltip]:hover::after {
+  body.rail-collapsed .rail-btn[data-tooltip]:hover::after {
     content: attr(data-tooltip);
     position: absolute;
     left: calc(100% + 10px);
     top: 50%;
     transform: translateY(-50%);
-    padding: 4px 9px;
+    padding: 5px 10px;
     border-radius: 6px;
     background: #20242A;
     color: #FFFFFF;
@@ -2223,9 +2274,9 @@ body[data-motion="standard"] .topo-dot-flow {
     pointer-events: none;
   }
 
-  [data-theme="dark"] body:not(.rail-expanded) .rail-btn[data-tooltip]:hover::after {
-    background: #ECEEF2;
-    color: #15171A;
+  [data-theme="dark"] body.rail-collapsed .rail-btn[data-tooltip]:hover::after {
+    background: #F2F4F7;
+    color: #121417;
   }
 }
 
@@ -3746,7 +3797,6 @@ body.hide-inet-module .mob-inet-card {
 
 @media (max-width: 959px) {
   :root {
-    --bg: #F4F5F7;
     --r-panel: 12px;
   }
 
@@ -4461,7 +4511,6 @@ body.hide-inet-module .mob-inet-card {
 
 @media (max-width: 959px) {
   :root {
-    --bg: #F5F6F8;
     --r-panel: 12px;
     --tabbar-h: 52px;
   }
@@ -4761,6 +4810,967 @@ body.hide-inet-module .mob-inet-card {
   .mob-tab.active .mob-tab-ico {
     background: var(--brand-soft);
     color: var(--brand);
+  }
+}
+
+/* ==========================================================================
+   Commercial UI Design System Layer (70% UniFi · 20% Apple · 10% Linear)
+   Unified Visual Hierarchy, Tactile Controls, Charts, Topology & Mobile Polish
+   ========================================================================== */
+
+/* 1. Global Typography, Focus, Scrollbars & Surface Precision */
+html {
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html, body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+  transition: background-color 180ms var(--ease), color 180ms var(--ease);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--brand-ring);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--brand);
+}
+
+/* 2. Global Topbar (52px Translucent Commercial Shell) */
+.topbar {
+  background: var(--panel-translucent);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition: background-color 180ms var(--ease), border-color 180ms var(--ease);
+}
+
+.brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--brand);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 3px rgba(0, 111, 255, 0.28);
+  transition: transform var(--dur-press) var(--ease);
+}
+
+.brand-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.brand-product {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: -0.005em;
+}
+
+.topbar-site {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-btn);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  box-shadow: var(--inset-specular);
+}
+
+.topbar-ts-link {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-btn);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-xs);
+  transition: border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.topbar-ts-link:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.topbar-ts-link:active {
+  transform: scale(0.97);
+}
+
+.global-search {
+  height: 33px;
+  padding: 0 10px 0 11px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+}
+
+.global-search:hover {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+
+.global-search:focus-within {
+  background: var(--panel);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+.kbd {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-muted);
+  box-shadow: 0 1px 0 var(--border);
+}
+
+/* 3. Buttons & Tactile Micro-Interactions (100ms press / 150ms hover) */
+.btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-btn);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.btn:active,
+.icon-btn:active,
+.site-tab:active,
+.seg-group button:active,
+.ov-mini-seg button:active,
+.rail-btn:active {
+  transform: scale(0.975);
+}
+
+.btn-primary {
+  background: var(--brand);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 111, 255, 0.24);
+}
+
+.btn-primary:hover {
+  background: var(--brand-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 10px rgba(0, 111, 255, 0.26);
+}
+
+.btn-secondary {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-xs), var(--inset-specular);
+}
+
+.btn-secondary:hover {
+  background: var(--hover-neutral);
+  border-color: var(--border-strong);
+}
+
+.btn-ghost:hover,
+.icon-btn:hover {
+  background: var(--hover-neutral);
+  color: var(--text);
+}
+
+.icon-btn {
+  transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+/* 4. Desktop Shell, Left Navigation Rail & Fixed Internet Panel */
+@media (min-width: 960px) {
+  .nav-rail {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    box-shadow: 1px 0 0 rgba(15, 23, 42, 0.02);
+    transition: width 200ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
+  }
+
+  .rail-items {
+    padding: 4px 10px 10px;
+    gap: 3px;
+  }
+
+  .rail-btn {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--text-secondary);
+    transition: background-color var(--dur-nav) var(--ease), color var(--dur-nav) var(--ease), transform var(--dur-press) var(--ease);
+  }
+
+  .rail-btn:hover {
+    background: var(--hover-neutral);
+    color: var(--text);
+  }
+
+  .rail-btn.active {
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .rail-btn.active::before {
+    left: -10px;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--brand);
+  }
+
+  .rail-collapse-btn {
+    height: 42px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease);
+  }
+
+  .rail-collapse-btn:hover {
+    background: var(--hover-neutral);
+    color: var(--text);
+  }
+
+  .main-content {
+    padding: var(--space-page) var(--space-page) 36px;
+    background: var(--bg);
+    transition: margin-left 200ms var(--ease), margin-right var(--dur-drawer) var(--ease), background-color 180ms var(--ease);
+  }
+}
+
+/* Left Internet Status Panel — Refined Commercial Telemetry Rhythm */
+.inet-head {
+  height: 38px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inet-head-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.inet-body {
+  padding: 10px 14px 16px;
+}
+
+.inet-seg-wrap {
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.inet-seg-slider {
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 5px;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+  transition: transform var(--dur-site) var(--ease), width var(--dur-site) var(--ease);
+}
+
+[data-theme="dark"] .inet-seg-slider {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.inet-seg-tab {
+  height: 25px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.inet-seg-tab.active {
+  color: var(--text);
+}
+
+.inet-sec {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inet-sec-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 7px;
+}
+
+.inet-rate-val {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.inet-traffic-chart {
+  height: 48px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  padding: 3px 4px;
+}
+
+.inet-health-bar {
+  height: 18px;
+  gap: 2px;
+}
+
+.health-slot {
+  border-radius: 2px;
+  transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease);
+}
+
+.health-slot:hover {
+  transform: scaleY(1.18);
+  opacity: 0.92;
+}
+
+.ipe-hero-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 10px 11px 9px;
+}
+
+.ipe-hero-ip {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+[data-theme="dark"] .isp-badge:has(svg) {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+/* 5. View Headers & Universal Commercial Panels */
+.view-pane.active {
+  animation: paneFade var(--dur-view) var(--ease);
+}
+
+.view-head {
+  margin-bottom: var(--space-gap);
+}
+
+.view-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  color: var(--text);
+}
+
+.view-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow-panel);
+  transition: border-color var(--dur-hover) var(--ease), background-color 180ms var(--ease);
+}
+
+.panel-head {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.panel-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.panel-body {
+  padding: 16px;
+}
+
+/* 6. Device Console — Hero Priority (Table, Cards & Quick Launch) */
+.filter-bar {
+  margin-bottom: 12px;
+}
+
+.site-tab {
+  height: 31px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.site-tab:hover {
+  background: var(--hover-neutral);
+  color: var(--text);
+}
+
+.site-tab.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.seg-group {
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg-group button {
+  height: 27px;
+  padding: 0 10px;
+  border-right: none;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.seg-group button.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] .seg-group button.active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Desktop UniFi Device Table */
+.unifi-table thead th {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.unifi-table tbody tr {
+  height: 60px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.unifi-table td {
+  padding: 8px 14px;
+}
+
+.unifi-table .dev-thumb-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
+}
+
+[data-theme="dark"] .unifi-table .dev-thumb-box {
+  background: #23272E;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.unifi-table tbody tr:hover .dev-thumb-box {
+  border-color: var(--border);
+}
+
+.unifi-table .dev-name-link {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  transition: color var(--dur-hover) var(--ease);
+}
+
+.unifi-table .dev-name-link:hover {
+  text-decoration: none;
+}
+
+.dev-sub-ip {
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: -0.01em;
+}
+
+.row-actions .icon-btn {
+  opacity: 0.62;
+}
+
+.unifi-table tbody tr:hover .row-actions .icon-btn,
+.row-actions .icon-btn:focus-visible {
+  opacity: 1;
+}
+
+.row-launch-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  transition: color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-hover) var(--ease);
+}
+
+/* Device Cards & Pinned Cards */
+.card-grid {
+  gap: 12px;
+}
+
+.u-card {
+  border-radius: var(--r-panel);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 14px;
+  box-shadow: var(--shadow-panel);
+  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.u-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--brand);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.u-card:active {
+  transform: scale(0.985);
+}
+
+.u-card-thumb {
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+[data-theme="dark"] .u-card-thumb {
+  background: #23272E;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.u-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.u-card-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.u-card .u-card-actions .icon-btn {
+  opacity: 0.58;
+}
+
+.u-card:hover .u-card-actions .icon-btn {
+  opacity: 1;
+}
+
+.recent-pill {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+  font-size: 12px;
+  font-weight: 550;
+  transition: border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.recent-pill:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.recent-pill:active {
+  transform: scale(0.97);
+}
+
+/* 7. Right Detail Drawer & Spotlight Palette */
+.detail-drawer {
+  transition: transform var(--dur-drawer) var(--ease-enter), visibility var(--dur-drawer) var(--ease);
+}
+
+.drawer-head {
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-hero-img {
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.cmd-mask {
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+[data-theme="dark"] .cmd-mask {
+  background: rgba(0, 0, 0, 0.58);
+}
+
+.cmd-box {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+}
+
+/* 8. Overview KPI & Charts Visual Refinement */
+.kpi-grid {
+  gap: var(--space-gap);
+  margin-bottom: var(--space-gap);
+}
+
+.kpi-box {
+  border-radius: var(--r-panel);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 15px 17px;
+  box-shadow: var(--shadow-panel);
+  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+}
+
+.kpi-box:hover {
+  border-color: var(--border-strong);
+}
+
+.kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  color: var(--text-muted);
+}
+
+.kpi-val {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.ov-grid {
+  gap: var(--space-gap);
+  margin-bottom: var(--space-gap);
+}
+
+.ov-mini-seg {
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  padding: 2px;
+}
+
+.ov-mini-seg button {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.legend-toggle {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  transition: opacity var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
+}
+
+.legend-toggle.active {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+
+.bar-track {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+}
+
+.bar-fill-tcp,
+.bar-fill-http {
+  border-radius: 99px;
+  transition: width 460ms var(--ease);
+}
+
+.donut-anim {
+  transition: stroke-dasharray 560ms var(--ease);
+}
+
+.chart-tooltip {
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: rgba(24, 27, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #F2F4F7;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-pop);
+}
+
+[data-theme="dark"] .chart-tooltip {
+  background: rgba(38, 42, 49, 0.96);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* 9. Network Topology — UniFi Commercial Dot-Grid Canvas & Floating Controls */
+.topo-stage {
+  background-color: var(--topo-bg);
+  background-image: radial-gradient(circle, var(--topo-dot) 1.05px, transparent 1.05px);
+  background-size: 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.topo-toolbar {
+  background: var(--panel-translucent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 11px;
+  box-shadow: var(--shadow-xs);
+}
+
+.topo-zoom-ctrls {
+  background: var(--panel-translucent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-xs);
+}
+
+.topo-node .node-box {
+  transition: stroke var(--dur-hover) var(--ease), stroke-width var(--dur-hover) var(--ease), filter var(--dur-hover) var(--ease);
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.05));
+}
+
+[data-theme="dark"] .topo-node .node-box {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.36));
+}
+
+.topo-node:hover .node-box {
+  stroke: var(--brand);
+  stroke-width: 1.65;
+  filter: drop-shadow(0 4px 12px rgba(0, 111, 255, 0.16));
+}
+
+/* 10. Network Diagnostics — Crisp Technical Console */
+.diag-summary-strip {
+  padding: 12px 16px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.diag-step {
+  padding: 11px 13px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  transition: border-color var(--dur-hover) var(--ease);
+}
+
+/* 11. Settings — Apple System Settings Grouped Visual Language */
+.settings-wrap {
+  max-width: 820px;
+}
+
+.settings-section {
+  margin-bottom: 22px;
+}
+
+.settings-heading {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  color: var(--text-muted);
+  padding-left: 4px;
+  margin-bottom: 8px;
+}
+
+.settings-section > .panel {
+  border-radius: 10px;
+}
+
+.setting-row {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.setting-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.setting-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.u-select,
+.field input[type="text"],
+.field input[type="url"],
+.field input[type="password"],
+.field select,
+.token-input {
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+}
+
+.field input:focus,
+.field select:focus,
+.u-select:focus,
+.token-input:focus {
+  outline: none;
+  border-color: var(--brand);
+  background: var(--panel);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+.modal-mask {
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+[data-theme="dark"] .modal-mask {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.modal-box {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  padding: 20px 22px;
+  animation: cmdSlide 180ms var(--ease-enter);
+}
+
+/* 12. Mobile Apple Native Experience (< 960px) */
+@media (max-width: 959px) {
+  .topbar {
+    background: var(--panel-translucent);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    box-shadow: none;
+  }
+
+  .mobile-tabbar {
+    background: var(--panel-translucent);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    border-top: 1px solid var(--border);
+  }
+
+  .mob-inet-card {
+    border-radius: var(--r-panel);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-panel);
+    padding: 11px 13px;
+  }
+
+  .mob-dev-list {
+    border-radius: var(--r-panel);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .mob-dev-row {
+    min-height: 62px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .mob-ov-toggle {
+    border-radius: var(--r-panel);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-xs);
+  }
+
+  .settings-section > .panel {
+    border-radius: var(--r-panel);
+  }
+
+  .sheet-backdrop {
+    background: rgba(15, 23, 42, 0.44);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  [data-theme="dark"] .sheet-backdrop {
+    background: rgba(0, 0, 0, 0.62);
+  }
+
+  .ios-sheet,
+  .detail-drawer,
+  .inet-sidebar {
+    border-top: 1px solid var(--border);
+    box-shadow: var(--shadow-pop);
   }
 }
 
