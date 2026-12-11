@@ -1268,7 +1268,7 @@
       }
     }
 
-    document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
+    document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
   }
 
   function refreshActiveViews() {
@@ -1999,6 +1999,8 @@
     meta.textContent = `${dev.site} · ${launch.serviceName || ICON_LABELS[dev.icon] || "设备"}`;
 
     const status = makeStatusInline(svc.tone, svc.label);
+    status.title = svc.label;
+    status.setAttribute("aria-label", `服务状态：${svc.label}`);
 
     card.append(head, title, meta, status);
 
@@ -2131,7 +2133,7 @@
     // Base track represents unknown / unprobed devices (neutral gray)
     const bg = document.createElementNS(ns, "circle");
     bg.setAttribute("cx", "60"); bg.setAttribute("cy", "60"); bg.setAttribute("r", String(r));
-    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "8.5");
+    bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "7");
     svg.appendChild(bg);
 
     // Segment 1: Healthy devices (Green)
@@ -2141,7 +2143,7 @@
     segOk.setAttribute("cx", "60"); segOk.setAttribute("cy", "60"); segOk.setAttribute("r", String(r));
     segOk.setAttribute("fill", "none");
     segOk.setAttribute("stroke", "var(--st-ok)");
-    segOk.setAttribute("stroke-width", "8.5");
+    segOk.setAttribute("stroke-width", "7");
     segOk.setAttribute("stroke-linecap", "butt");
     segOk.setAttribute("transform", "rotate(-90 60 60)");
     svg.appendChild(segOk);
@@ -2153,7 +2155,7 @@
     segErr.setAttribute("cx", "60"); segErr.setAttribute("cy", "60"); segErr.setAttribute("r", String(r));
     segErr.setAttribute("fill", "none");
     segErr.setAttribute("stroke", "var(--st-err)");
-    segErr.setAttribute("stroke-width", "8.5");
+    segErr.setAttribute("stroke-width", "7");
     segErr.setAttribute("stroke-linecap", "butt");
     segErr.setAttribute("transform", "rotate(-90 60 60)");
     svg.appendChild(segErr);
@@ -2162,13 +2164,13 @@
 
     if (showCenterLabel) {
       const pctText = document.createElementNS(ns, "text");
-      pctText.setAttribute("x", "60"); pctText.setAttribute("y", "58");
+      pctText.setAttribute("x", "60"); pctText.setAttribute("y", "59");
       pctText.setAttribute("text-anchor", "middle");
       pctText.setAttribute("fill", "var(--text)");
       pctText.setAttribute("font-family", "var(--font-sans)");
-      pctText.setAttribute("font-size", "22");
-      pctText.setAttribute("font-weight", "700");
-      pctText.setAttribute("letter-spacing", "-0.5");
+      pctText.setAttribute("font-size", "26");
+      pctText.setAttribute("font-weight", "500");
+      pctText.setAttribute("letter-spacing", "-0.6");
       pctText.textContent = String(Math.round(pct * 100));
       const pctSym = document.createElementNS(ns, "tspan");
       pctSym.setAttribute("font-size", "11.5");
@@ -2492,7 +2494,7 @@
     tsLbl.textContent = isStale ? "未连接" : (tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入"));
     tsWrap.append(tsDot, tsLbl);
     kpiTsEl.appendChild(tsWrap);
-    document.getElementById("kpiProbedTime").textContent = isStale ? `缓存于 ${lastProbedClock}` : `最近检测 ${lastProbedClock}`;
+    document.getElementById("kpiProbedTime").textContent = isStale ? `缓存于 ${lastProbedClock}` : `${lastProbedClock} 更新`;
 
     // Context & Subnets (honest Local/Remote/Unknown + Portal origin + Auto address mode)
     const entry = detectPortalEntry();
@@ -2525,7 +2527,7 @@
       abBody.appendChild(makeStatusInline("unk", `服务端未连接，历史探测状态已过期（上次 ${lastProbedClock}）`));
     } else if (!abnormal.length) {
       abPanel.classList.add("ov-abnormal-compact");
-      abBody.appendChild(makeStatusInline("ok", "当前所有设备服务正常，无异常项"));
+      abBody.appendChild(makeStatusInline("ok", "无异常"));
     } else {
       abPanel.classList.remove("ov-abnormal-compact");
       const kv = document.createElement("div");
@@ -2542,17 +2544,30 @@
     const pct = (!isStale && devices.length) ? Math.round((healthy.length / devices.length) * 100) : 0;
     const fillDonutLegend = (legEl) => {
       legEl.textContent = "";
+      const mkStat = (lbl, val, tone) => {
+        const box = document.createElement("div");
+        box.className = "donut-stat-col";
+        const v = document.createElement("div");
+        v.className = `donut-stat-val tabular ${tone || ""}`;
+        v.textContent = val;
+        const k = document.createElement("div");
+        k.className = "donut-stat-lbl";
+        k.textContent = lbl;
+        box.append(v, k);
+        return box;
+      };
       if (isStale) {
         legEl.append(
-          makeKvRow("服务正常", "—"),
-          makeKvRow("服务异常", "—"),
-          makeKvRow("缓存过期", makeStatusInline("unk", `${devices.length} 台`))
+          mkStat("正常", "—", "unk"),
+          mkStat("异常", "—", "unk"),
+          mkStat("过期", String(devices.length), "unk")
         );
       } else {
+        const unkCnt = Math.max(0, devices.length - healthy.length - abnormal.length);
         legEl.append(
-          makeKvRow("服务正常", makeStatusInline("ok", `${healthy.length} 台`)),
-          makeKvRow("服务异常", makeStatusInline(abnormal.length ? "err" : "unk", `${abnormal.length} 台`)),
-          makeKvRow("未探测", `${Math.max(0, devices.length - healthy.length - abnormal.length)} 台`)
+          mkStat("正常", String(healthy.length), "ok"),
+          mkStat("异常", String(abnormal.length), abnormal.length ? "err" : "unk"),
+          mkStat("未探测", String(unkCnt), "unk")
         );
       }
     };
@@ -2569,7 +2584,7 @@
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true, isStale ? 0 : abnormal.length);
+      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 114 : 138, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
@@ -2662,16 +2677,33 @@
       };
       const animCls = overviewChartAnimated ? "" : "chart-line-anim";
 
+      // Subtle vertical transparent area gradients (UniFi 5-12% top -> 0% bottom)
+      const defs = document.createElementNS(ns, "defs");
+      const mkGrad = (gid, colorVar, topOp) => {
+        const lg = document.createElementNS(ns, "linearGradient");
+        lg.setAttribute("id", gid);
+        lg.setAttribute("x1", "0"); lg.setAttribute("y1", "0");
+        lg.setAttribute("x2", "0"); lg.setAttribute("y2", "1");
+        const s1 = document.createElementNS(ns, "stop");
+        s1.setAttribute("offset", "0%"); s1.setAttribute("stop-color", colorVar); s1.setAttribute("stop-opacity", topOp);
+        const s2 = document.createElementNS(ns, "stop");
+        s2.setAttribute("offset", "100%"); s2.setAttribute("stop-color", colorVar); s2.setAttribute("stop-opacity", "0");
+        lg.append(s1, s2);
+        return lg;
+      };
+      defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.11"), mkGrad("trendGradTcp", "var(--brand)", "0.12"));
+      svg.appendChild(defs);
+
       if (showSeriesHttp) {
         const coords = mkCoords("avgHttpMs");
         if (coords.length >= 2) {
           const area = document.createElementNS(ns, "path");
           area.setAttribute("d", mkAreaPath(coords));
-          area.setAttribute("fill", "var(--st-ok)"); area.setAttribute("fill-opacity", "0.10");
+          area.setAttribute("fill", "url(#trendGradHttp)");
           svg.appendChild(area);
           const pHttp = document.createElementNS(ns, "polyline");
           pHttp.setAttribute("class", animCls);
-          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "2");
+          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.5");
           pHttp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
           svg.appendChild(pHttp);
         }
@@ -2681,11 +2713,11 @@
         if (coords.length >= 2) {
           const area = document.createElementNS(ns, "path");
           area.setAttribute("d", mkAreaPath(coords));
-          area.setAttribute("fill", "var(--brand)"); area.setAttribute("fill-opacity", "0.12");
+          area.setAttribute("fill", "url(#trendGradTcp)");
           svg.appendChild(area);
           const pTcp = document.createElementNS(ns, "polyline");
           pTcp.setAttribute("class", animCls);
-          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "2");
+          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.5");
           pTcp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
           svg.appendChild(pTcp);
         }
@@ -2757,8 +2789,8 @@
     const barHint = document.getElementById("barSortHint");
     if (barHint) {
       barHint.textContent = barSortMode === "desc"
-        ? "蓝条：TCP · 绿条：HTTP (ms) · 按响应耗时降序"
-        : (barSortMode === "asc" ? "蓝条：TCP · 绿条：HTTP (ms) · 按响应耗时升序" : "蓝条：TCP 建连 · 绿条：HTTP 请求 (ms)");
+        ? "TCP / HTTP (ms) · 降序"
+        : (barSortMode === "asc" ? "TCP / HTTP (ms) · 升序" : "TCP / HTTP (ms)");
     }
 
     const barHost = document.getElementById("ovBarHost");
@@ -3344,7 +3376,7 @@
       }
     }
 
-    document.getElementById("diagTimeLabel").textContent = lastProbedClock !== "--:--" ? `最近检测 ${lastProbedClock}` : "";
+    document.getElementById("diagTimeLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
 
     const tbody = document.getElementById("diagProbeTbody");
     tbody.textContent = "";
@@ -4900,10 +4932,10 @@
 
   function formatCoverageDuration(mins) {
     if (!mins || mins <= 0) return "暂无采样";
-    if (mins < 60) return `已采集 ${mins} 分钟`;
+    if (mins < 60) return `采样 ${mins}m`;
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    return m ? `已采集 ${h}小时${m}分` : `已采集 ${h} 小时`;
+    return m ? `采样 ${h}h${m}m` : `采样 ${h}h`;
   }
 
   function getInternetSites() {
@@ -5272,7 +5304,7 @@
         ? makeCopyIpNode(internetPayload.publicIpv6)
         : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "采集中..." : "未分配");
       ipKv.append(
-        makeKvRow("IPv4", pubV4Node),
+        makeKvRow("公网IPv4", pubV4Node),
         makeKvRow("IPv6", pubV6Node),
         makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
@@ -5281,7 +5313,7 @@
       );
     } else if (hasRemote) {
       ipKv.append(
-        makeKvRow("IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
+        makeKvRow("公网IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
         makeKvRow("IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
         makeKvRow("网关", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
@@ -5290,7 +5322,7 @@
       );
     } else {
       ipKv.append(
-        makeKvRow("IPv4", "需配置远端节点"),
+        makeKvRow("公网IPv4", "需配置远端节点"),
         makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
         makeKvRow("网段", (curSite.cidrs || []).join(", ") || "未配置"),
