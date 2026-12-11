@@ -6524,17 +6524,29 @@ input[type="checkbox"] {
   }
 
   .main-content {
-    padding: 8px var(--mobile-page-padding) calc(var(--mobile-tabbar-height) + 18px + env(safe-area-inset-bottom));
+    padding: 8px var(--mobile-page-padding) calc(var(--mobile-tabbar-height) + 28px + env(safe-area-inset-bottom));
   }
 
-  /* Solid opaque mobile topbar prevents scrolled blue buttons/tabs bleeding through */
+  /* Solid opaque mobile topbar + top overscroll skirt (prevents icon clipping & bleed-through) */
   .topbar {
     height: calc(var(--mobile-header-height) + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) var(--mobile-page-padding) 0;
     background: var(--panel);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    overflow: hidden;
+    overflow: visible;
+    transform: translateZ(0);
+  }
+
+  .topbar::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 90px;
+    background: var(--panel);
+    pointer-events: none;
   }
 
   .topbar .icon-btn,
@@ -6819,14 +6831,28 @@ input[type="checkbox"] {
     min-height: 44px;
   }
 
-  /* Refined Bottom Tabbar (54px content + separate safe-area-inset-bottom) */
+  /* Refined Bottom Tabbar + Opaque Bottom Skirt (100% seals iOS PWA safe-area & scroll gap) */
   .mobile-tabbar {
-    height: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom));
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+    height: auto;
+    min-height: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom));
+    padding: 4px 6px calc(6px + env(safe-area-inset-bottom));
     background: var(--panel);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     border-top: 1px solid var(--border);
+    overflow: visible;
+    transform: translateZ(0);
+  }
+
+  .mobile-tabbar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 140px;
+    background: var(--panel);
+    pointer-events: none;
   }
 
   .mob-tab {
