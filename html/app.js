@@ -2041,31 +2041,65 @@
     }
   }
 
-  function makeMiniDonutSvg(healthy, total, size = 120, showCenterLabel = false) {
+  function updateDonutArcs(svg, healthy, abnormal, total, stale = false) {
+    const r = 48;
+    const circ = 2 * Math.PI * r;
+    const okFrac = (!stale && total > 0) ? Math.max(0, Math.min(1, healthy / total)) : 0;
+    const errFrac = (!stale && total > 0) ? Math.max(0, Math.min(1 - okFrac, abnormal / total)) : 0;
+    const okLen = circ * okFrac;
+    const errLen = circ * errFrac;
+    const segOk = svg.querySelector("circle[data-seg='ok']");
+    const segErr = svg.querySelector("circle[data-seg='err']");
+    if (segOk) {
+      segOk.setAttribute("stroke-dasharray", `${okLen.toFixed(1)} ${circ.toFixed(1)}`);
+      segOk.setAttribute("stroke-dashoffset", "0");
+    }
+    if (segErr) {
+      segErr.setAttribute("stroke-dasharray", `${errLen.toFixed(1)} ${circ.toFixed(1)}`);
+      segErr.setAttribute("stroke-dashoffset", `${(-okLen).toFixed(1)}`);
+    }
+  }
+
+  function makeMiniDonutSvg(healthy, total, size = 120, showCenterLabel = false, abnormal = 0) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
     svg.setAttribute("viewBox", "0 0 120 120");
     const r = 48;
-    const circ = 2 * Math.PI * r;
     const pct = total > 0 ? Math.max(0, Math.min(1, healthy / total)) : 0;
 
+    // Base track represents unknown / unprobed devices (neutral gray)
     const bg = document.createElementNS(ns, "circle");
     bg.setAttribute("cx", "60"); bg.setAttribute("cy", "60"); bg.setAttribute("r", String(r));
     bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "var(--border)"); bg.setAttribute("stroke-width", "8.5");
     svg.appendChild(bg);
 
-    const fg = document.createElementNS(ns, "circle");
-    fg.setAttribute("class", "donut-anim");
-    fg.setAttribute("cx", "60"); fg.setAttribute("cy", "60"); fg.setAttribute("r", String(r));
-    fg.setAttribute("fill", "none");
-    fg.setAttribute("stroke", healthy === total && total > 0 ? "var(--st-ok)" : (healthy > 0 ? "var(--st-relay)" : "var(--st-err)"));
-    fg.setAttribute("stroke-width", "8.5");
-    fg.setAttribute("stroke-linecap", "round");
-    fg.setAttribute("stroke-dasharray", `${(circ * pct).toFixed(1)} ${circ.toFixed(1)}`);
-    fg.setAttribute("transform", "rotate(-90 60 60)");
-    svg.appendChild(fg);
+    // Segment 1: Healthy devices (Green)
+    const segOk = document.createElementNS(ns, "circle");
+    segOk.setAttribute("class", "donut-anim");
+    segOk.setAttribute("data-seg", "ok");
+    segOk.setAttribute("cx", "60"); segOk.setAttribute("cy", "60"); segOk.setAttribute("r", String(r));
+    segOk.setAttribute("fill", "none");
+    segOk.setAttribute("stroke", "var(--st-ok)");
+    segOk.setAttribute("stroke-width", "8.5");
+    segOk.setAttribute("stroke-linecap", "butt");
+    segOk.setAttribute("transform", "rotate(-90 60 60)");
+    svg.appendChild(segOk);
+
+    // Segment 2: Abnormal devices (Red)
+    const segErr = document.createElementNS(ns, "circle");
+    segErr.setAttribute("class", "donut-anim");
+    segErr.setAttribute("data-seg", "err");
+    segErr.setAttribute("cx", "60"); segErr.setAttribute("cy", "60"); segErr.setAttribute("r", String(r));
+    segErr.setAttribute("fill", "none");
+    segErr.setAttribute("stroke", "var(--st-err)");
+    segErr.setAttribute("stroke-width", "8.5");
+    segErr.setAttribute("stroke-linecap", "butt");
+    segErr.setAttribute("transform", "rotate(-90 60 60)");
+    svg.appendChild(segErr);
+
+    updateDonutArcs(svg, healthy, abnormal, total, false);
 
     if (showCenterLabel) {
       const pctText = document.createElementNS(ns, "text");
@@ -2465,14 +2499,7 @@
     };
     const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
     if (existingSvg) {
-      const r = 48;
-      const circ = 2 * Math.PI * r;
-      const frac = (!isStale && devices.length > 0) ? Math.max(0, Math.min(1, healthy.length / devices.length)) : 0;
-      const fg = existingSvg.querySelector("circle.donut-anim");
-      if (fg) {
-        fg.setAttribute("stroke", isStale ? "var(--border)" : (healthy.length === devices.length && devices.length > 0 ? "var(--st-ok)" : (healthy.length > 0 ? "var(--st-relay)" : "var(--st-err)")));
-        fg.setAttribute("stroke-dasharray", `${(circ * frac).toFixed(1)} ${circ.toFixed(1)}`);
-      }
+      updateDonutArcs(existingSvg, healthy.length, abnormal.length, devices.length, isStale);
       const pNum = existingSvg.querySelector("text[data-role='pct-num']");
       const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
       if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = isStale ? "--" : String(pct);
@@ -2483,7 +2510,7 @@
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true);
+      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 104 : 118, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
@@ -2495,8 +2522,7 @@
         if (isStale) texts[1].textContent = "已过期";
       }
       if (isStale) {
-        const fg = svgEl.querySelector("circle.donut-anim");
-        if (fg) fg.setAttribute("stroke", "var(--border)");
+        updateDonutArcs(svgEl, 0, 0, devices.length, true);
       }
       donutWrap.appendChild(svgEl);
       const legend = document.createElement("div");
