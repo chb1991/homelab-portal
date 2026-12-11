@@ -425,7 +425,6 @@
   // Internet Panel & Left Rail state
   let internetPayload = null;
   let inetSelectedSite = "";
-  let inetManualOverride = false;
   let inetMasked = localStorage.getItem(INET_MASK_KEY) === "1";
   let railCollapsed = localStorage.getItem(RAIL_KEY) === "1";
   let inetMobileOpen = false;
@@ -4956,8 +4955,9 @@
 
   function renderInternetTrafficOnly() {
     const sites = getInternetSites();
-    const curSite = sites.find((s) => s.name === inetSelectedSite) || { name: inetSelectedSite, id: "" };
     const ts = (statusPayload && statusPayload.tailscale) || {};
+    const curSite = resolveAutoInternetSite(sites, ts);
+    inetSelectedSite = curSite.name;
     const isLocalSelected = isLocalSite(curSite, ts);
     const traffic = internetPayload && internetPayload.traffic;
     const downEl = document.getElementById("inetDownVal");
@@ -5141,62 +5141,29 @@
     return svg;
   }
 
+  function resolveAutoInternetSite(sites, ts) {
+    const defaultSite = sites.find((s) => isLocalSite(s, ts)) || sites[0] || { name: "", cidrs: [], internet: {} };
+    // Only switch to a non-default site when direct physical LAN CIDR match is reliably confirmed
+    // (never treat Tailscale CGNAT, subnet-router SNAT, proxy source IP, or unknown IP as physical location)
+    if (ts && ts.locationSource === "cidr" && !ts.isTailscaleClient) {
+      const loc = ts.location || "";
+      const matched = sites.find((s) => s.name === loc || s.id === loc);
+      if (matched) return matched;
+    }
+    return defaultSite;
+  }
+
   function renderInternetSidebar() {
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const ctx = detectCurrentNetworkContext(sites, ts);
 
-    if (!inetManualOverride || !sites.some((s) => s.name === inetSelectedSite)) {
-      inetSelectedSite = ctx.site ? ctx.site.name : (sites[0] ? sites[0].name : "");
-    }
-    const curSite = sites.find((s) => s.name === inetSelectedSite) || { name: inetSelectedSite, cidrs: [], internet: {} };
+    const curSite = resolveAutoInternetSite(sites, ts);
+    inetSelectedSite = curSite.name;
     const isLocal = isLocalSite(curSite, ts);
     const inetCfg = curSite.internet || {};
 
-    // 1. Sliding Dual-Site Segmented Switcher (200ms slider) + Active Network Context Pill
-    const sw = document.getElementById("inetSiteSwitch");
-    sw.className = "";
-    sw.textContent = "";
-    if (sites.length > 1) {
-      const seg = document.createElement("div");
-      seg.className = "inet-seg-wrap";
-      const activeIdx = Math.max(0, sites.findIndex((s) => s.name === curSite.name));
-      const slider = document.createElement("div");
-      slider.className = "inet-seg-slider";
-      const pctW = 100 / sites.length;
-      slider.style.width = `calc(${pctW}% - 4px)`;
-      slider.style.transform = `translateX(${activeIdx * 100}%)`;
-      seg.appendChild(slider);
-
-      sites.forEach((s) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "inet-seg-tab" + (s.name === curSite.name ? " active" : "");
-        btn.textContent = s.name;
-        btn.addEventListener("click", () => {
-          inetManualOverride = (s.name !== (ctx.site && ctx.site.name));
-          inetSelectedSite = s.name;
-          renderInternetSidebar();
-        });
-        seg.appendChild(btn);
-      });
-      sw.appendChild(seg);
-    }
-
-    if (ctx.kind !== "site") {
-      const netPill = document.createElement("div");
-      netPill.className = "inet-net-pill";
-      const npLeft = document.createElement("span");
-      npLeft.style.display = "inline-flex"; npLeft.style.alignItems = "center"; npLeft.style.gap = "5px"; npLeft.style.minWidth = "0";
-      npLeft.append(makeNetworkContextIcon(ctx.kind), document.createTextNode(ctx.title));
-      const npRight = document.createElement("span");
-      npRight.style.color = "var(--text-muted)"; npRight.style.flexShrink = "0";
-      npRight.textContent = ctx.sub;
-      netPill.append(npLeft, npRight);
-      sw.appendChild(netPill);
-    }
-
-    // 2. ISP Header & Live Traffic (Logo + ISP Name + Plan + Status only)
+    // 1. ISP Header & Live Traffic (Site merged into ISP info: "中国移动 / 嘉森 · 600M")
     const ispHead = document.getElementById("inetIspHead");
     ispHead.textContent = "";
     const ispBrand = detectIspBrand(inetCfg.isp, inetCfg.ispCode);
@@ -5208,14 +5175,12 @@
     const txts = document.createElement("div");
     const t1 = document.createElement("div");
     t1.className = "inet-isp-name";
-    t1.textContent = inetCfg.isp || ispBrand.title || `${curSite.name}宽带`;
+    t1.textContent = inetCfg.isp || ispBrand.title || "家庭宽带";
     txts.appendChild(t1);
-    if (inetCfg.plan) {
-      const t2 = document.createElement("div");
-      t2.className = "inet-isp-plan mono";
-      t2.textContent = inetCfg.plan;
-      txts.appendChild(t2);
-    }
+    const t2 = document.createElement("div");
+    t2.className = "inet-isp-plan tabular";
+    t2.textContent = inetCfg.plan ? `${curSite.name} · ${inetCfg.plan}` : curSite.name;
+    txts.appendChild(t2);
     brandWrap.append(badge, txts);
 
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
