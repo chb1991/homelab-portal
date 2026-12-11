@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.25.1")
+                self.assertTrue(app.public_config()["version"] == "2.26.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -314,19 +314,18 @@ class TestV211Stability(unittest.TestCase):
         repo = pathlib.Path(__file__).resolve().parent.parent
         app_css = (repo / "html" / "app.css").read_text(encoding="utf-8")
         app_js = (repo / "html" / "app.js").read_text(encoding="utf-8")
-        # Spec tokens & pure-CSS Light Halo rules
-        for token in ("#0877ED", "#60A5FA", "#A78BFA", "#22D3EE", "#34D399", "@property --halo-angle", "haloBeamSpin", "haloDonutGlow", "haloSpeedOrbit", "haloSyncPulse"):
-            self.assertIn(token, app_css, f"Missing Light Halo token/keyframe: {token}")
-        # Graceful fallback & reduced-motion & touch safety
-        self.assertIn("@supports not ((mask-composite: exclude)", app_css)
-        self.assertIn("@media (hover: none), (pointer: coarse)", app_css)
+        index_html = (repo / "html" / "index.html").read_text(encoding="utf-8")
+        # Light Halo 2.0 GPU-safe iOS-compatible tokens & keyframes (zero @property/mask-composite hard dependency)
+        for token in ("#0877ED", "#438EFF", "#B08BFF", "#41D6E7", "#19A66A", "haloOrbitSpin", "haloCardEnter", "haloDonutOrbit", "haloTrendPulse", "haloBarGrow", "haloSpeedOrbit", "haloSyncPulse"):
+            self.assertIn(token, app_css, f"Missing Light Halo 2.0 token/keyframe: {token}")
         self.assertIn("prefers-reduced-motion: reduce", app_css)
-        # Pure visual hooks in app.js
-        self.assertIn("halo-rate-flash", app_js)
-        self.assertIn("halo-tap-flash", app_js)
-        self.assertIn("halo-sync-ok", app_js)
-        self.assertIn("donut-halo-enter", app_js)
-        self.assertIn("inetGradDn", app_js)
+        self.assertIn("#view-topology:not(.active) .topo-dot-flow", app_css)
+        # Pure display-layer hooks in app.js & index.html
+        for hook in ("halo-rate-flash", "halo-tap-flash", "halo-sync-ok", "donut-halo-enter", "donut-ok-shimmer", "trend-latest-halo", "u-card-enter", "inetGradDn", "dataset.barSig"):
+            self.assertIn(hook, app_js, f"Missing display hook in app.js: {hook}")
+        self.assertIn('id="mobInetDown"', index_html)
+        self.assertIn("inet-rate-val down", index_html)
+        self.assertIn("inet-rate-val up", index_html)
 
 
 if __name__ == "__main__":

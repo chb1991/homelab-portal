@@ -200,12 +200,14 @@
     if (saved && ["off", "light", "standard", "enhanced"].includes(saved)) return saved;
     if (localStorage.getItem(REDUCE_MOTION_KEY) === "1") return "off";
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "off";
-    return window.innerWidth < 960 ? "standard" : "enhanced";
+    return "enhanced";
   }
 
   let motionLevel = resolveInitialMotionLevel();
   let topoAnimPaused = localStorage.getItem(TOPO_ANIM_PAUSED_KEY) === "1";
   let lastTrafficSampleCount = 0;
+  let devicesEntrancePlayed = false;
+  let devicesLeftAt = 0;
   const rateAnimState = new WeakMap();
   let homeLayout = loadHomeLayout();
 
@@ -897,9 +899,15 @@
   function switchTab(tab) {
     if (!["overview", "topology", "devices", "diagnostics", "settings"].includes(tab)) return;
     tabScrollY[activeTab] = window.scrollY || 0;
+    const prevTab = activeTab;
+    if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
     activeTab = tab;
     document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${tab}`));
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    if (tab === "devices" && prevTab !== "devices" && devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
+      devicesEntrancePlayed = false;
+      renderDevices(true);
+    }
     if (tab === "overview") renderOverview();
     if (tab === "topology") renderTopology();
     if (tab === "diagnostics") renderDiagnostics();
@@ -2266,7 +2274,13 @@
   function renderDeviceCards(host, list) {
     const grid = document.createElement("div");
     grid.className = "card-grid";
-    for (const dev of list) grid.appendChild(buildLaunchCard(dev));
+    const animateEntrance = host.id === "devicesHost" && !devicesEntrancePlayed && motionLevel !== "off" && motionLevel !== "light";
+    for (const dev of list) {
+      const card = buildLaunchCard(dev);
+      if (animateEntrance) card.classList.add("u-card-enter");
+      grid.appendChild(card);
+    }
+    if (animateEntrance && list.length) devicesEntrancePlayed = true;
     host.appendChild(grid);
   }
 
@@ -2314,15 +2328,26 @@
     const errLen = circ * errFrac;
     const segOk = svg.querySelector("circle[data-seg='ok']");
     const segErr = svg.querySelector("circle[data-seg='err']");
+    const segOkMask = svg.querySelector("circle[data-seg='ok-mask']");
+    const segShimmer = svg.querySelector("circle[data-seg='ok-shimmer']");
     if (segOk) {
       segOk.setAttribute("stroke-dasharray", `${okLen.toFixed(1)} ${circ.toFixed(1)}`);
       segOk.setAttribute("stroke-dashoffset", "0");
+    }
+    if (segOkMask) {
+      segOkMask.setAttribute("stroke-dasharray", `${okLen.toFixed(1)} ${circ.toFixed(1)}`);
+      segOkMask.setAttribute("stroke-dashoffset", "0");
+    }
+    if (segShimmer) {
+      segShimmer.style.visibility = okLen > 8 ? "visible" : "hidden";
     }
     if (segErr) {
       segErr.setAttribute("stroke-dasharray", `${errLen.toFixed(1)} ${circ.toFixed(1)}`);
       segErr.setAttribute("stroke-dashoffset", `${(-okLen).toFixed(1)}`);
     }
   }
+
+  let donutMaskSeq = 0;
 
   function makeMiniDonutSvg(healthy, total, size = 120, showCenterLabel = false, abnormal = 0) {
     const ns = "http://www.w3.org/2000/svg";
@@ -2332,6 +2357,20 @@
     svg.setAttribute("viewBox", "0 0 120 120");
     const r = 48;
     const pct = total > 0 ? Math.max(0, Math.min(1, healthy / total)) : 0;
+    const maskId = `donutOkMask_${++donutMaskSeq}`;
+
+    // Mask ensures moving green Halo highlight stays strictly within the real healthy green segment
+    const defs = document.createElementNS(ns, "defs");
+    const mask = document.createElementNS(ns, "mask");
+    mask.setAttribute("id", maskId);
+    const maskArc = document.createElementNS(ns, "circle");
+    maskArc.setAttribute("data-seg", "ok-mask");
+    maskArc.setAttribute("cx", "60"); maskArc.setAttribute("cy", "60"); maskArc.setAttribute("r", String(r));
+    maskArc.setAttribute("fill", "none"); maskArc.setAttribute("stroke", "#FFFFFF"); maskArc.setAttribute("stroke-width", "10");
+    maskArc.setAttribute("transform", "rotate(-90 60 60)");
+    mask.appendChild(maskArc);
+    defs.appendChild(mask);
+    svg.appendChild(defs);
 
     // Base track represents unknown / unprobed devices (neutral gray)
     const bg = document.createElementNS(ns, "circle");
@@ -2350,6 +2389,16 @@
     segOk.setAttribute("stroke-linecap", "butt");
     segOk.setAttribute("transform", "rotate(-90 60 60)");
     svg.appendChild(segOk);
+
+    // Moving green Halo highlight strictly clipped to the real healthy green arc
+    const segShimmer = document.createElementNS(ns, "circle");
+    segShimmer.setAttribute("class", "donut-ok-shimmer");
+    segShimmer.setAttribute("data-seg", "ok-shimmer");
+    segShimmer.setAttribute("cx", "60"); segShimmer.setAttribute("cy", "60"); segShimmer.setAttribute("r", String(r));
+    segShimmer.setAttribute("fill", "none");
+    segShimmer.setAttribute("mask", `url(#${maskId})`);
+    segShimmer.setAttribute("transform", "rotate(-90 60 60)");
+    svg.appendChild(segShimmer);
 
     // Segment 2: Abnormal devices (Red)
     const segErr = document.createElementNS(ns, "circle");
@@ -2900,20 +2949,28 @@
         lg.append(s1, s2);
         return lg;
       };
-      defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.11"), mkGrad("trendGradTcp", "var(--brand)", "0.12"));
+      defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.14"), mkGrad("trendGradTcp", "var(--brand)", "0.15"));
       svg.appendChild(defs);
 
       const appendLatestDot = (coords, colorVar) => {
         if (!coords.length) return;
         const last = coords[coords.length - 1];
+        const halo = document.createElementNS(ns, "circle");
+        halo.setAttribute("class", "trend-latest-halo");
+        halo.setAttribute("cx", last[0].toFixed(1));
+        halo.setAttribute("cy", last[1].toFixed(1));
+        halo.setAttribute("r", "4");
+        halo.setAttribute("fill", colorVar);
+        halo.setAttribute("opacity", "0.4");
+        svg.appendChild(halo);
         const c = document.createElementNS(ns, "circle");
         c.setAttribute("class", "trend-latest-dot");
         c.setAttribute("cx", last[0].toFixed(1));
         c.setAttribute("cy", last[1].toFixed(1));
-        c.setAttribute("r", "3.2");
+        c.setAttribute("r", "3.4");
         c.setAttribute("fill", colorVar);
         c.setAttribute("stroke", "var(--panel)");
-        c.setAttribute("stroke-width", "1.5");
+        c.setAttribute("stroke-width", "1.6");
         svg.appendChild(c);
       };
 
@@ -3055,14 +3112,10 @@
     }
 
     const barHost = document.getElementById("ovBarHost");
-    barHost.textContent = "";
-    const barWrap = document.createElement("div");
-    barWrap.className = "bar-chart";
     const maxLat = Math.max(20, ...devices.map((d) => {
       const p = probes[d.id] || {};
       return Math.max(p.tcpMs || 0, p.httpMs || 0);
     }));
-    const barAnim = overviewChartAnimated ? "" : " bar-grow-anim";
     const sortedDevs = [...devices];
     if (barSortMode !== "default") {
       const score = (d) => {
@@ -3072,46 +3125,70 @@
       sortedDevs.sort((a, b) => barSortMode === "desc" ? (score(b) - score(a)) : (score(a) - score(b)));
     }
     const isMobBar = window.innerWidth < 960;
-    for (const d of sortedDevs) {
-      const p = probes[d.id] || {};
-      const item = document.createElement("div");
-      item.className = "bar-item";
-      item.style.cursor = "pointer";
-      item.addEventListener("click", () => openDeviceDrawer(d));
+    const barSig = `${isMobBar ? "m" : "d"}|${sortedDevs.map((d) => `${d.id}:${d.name}`).join(",")}`;
+    const existingBarWrap = barHost.querySelector(".bar-chart");
 
-      const nm = document.createElement("div");
-      nm.className = "bar-name";
-      nm.textContent = d.name;
-
-      const tracks = document.createElement("div");
-      tracks.className = "bar-tracks";
-      const t1 = document.createElement("div"); t1.className = "bar-track";
-      const f1 = document.createElement("div"); f1.className = "bar-fill-tcp" + barAnim;
-      f1.style.width = `${p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0}%`;
-      t1.appendChild(f1);
-
-      const t2 = document.createElement("div"); t2.className = "bar-track";
-      const f2 = document.createElement("div"); f2.className = "bar-fill-http" + barAnim;
-      f2.style.width = `${p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0}%`;
-      t2.appendChild(f2);
-      tracks.append(t1, t2);
-
-      const val = document.createElement("div");
-      val.className = "mono bar-val-txt";
-      val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
-
-      if (isMobBar) {
-        const head = document.createElement("div");
-        head.className = "bar-mob-head";
-        head.append(nm, val);
-        item.append(head, tracks);
-      } else {
-        val.style.textAlign = "right"; val.style.fontSize = "11.5px"; val.style.color = "var(--text-secondary)";
-        item.append(nm, tracks, val);
+    if (existingBarWrap && existingBarWrap.dataset.barSig === barSig) {
+      // Update bar widths & latency values in-place so CSS transitions glide smoothly without resetting to 0
+      for (const d of sortedDevs) {
+        const p = probes[d.id] || {};
+        const row = existingBarWrap.querySelector(`.bar-item[data-dev-id="${CSS.escape(d.id)}"]`);
+        if (!row) continue;
+        const f1 = row.querySelector(".bar-fill-tcp");
+        const f2 = row.querySelector(".bar-fill-http");
+        const val = row.querySelector(".bar-val-txt");
+        if (f1) f1.style.width = `${p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0}%`;
+        if (f2) f2.style.width = `${p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0}%`;
+        if (val) val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
       }
-      barWrap.appendChild(item);
+    } else {
+      barHost.textContent = "";
+      const barWrap = document.createElement("div");
+      barWrap.className = "bar-chart";
+      barWrap.dataset.barSig = barSig;
+      const barAnim = overviewChartAnimated ? "" : " bar-grow-anim";
+      for (const d of sortedDevs) {
+        const p = probes[d.id] || {};
+        const item = document.createElement("div");
+        item.className = "bar-item";
+        item.dataset.devId = d.id;
+        item.style.cursor = "pointer";
+        item.addEventListener("click", () => openDeviceDrawer(d));
+
+        const nm = document.createElement("div");
+        nm.className = "bar-name";
+        nm.textContent = d.name;
+
+        const tracks = document.createElement("div");
+        tracks.className = "bar-tracks";
+        const t1 = document.createElement("div"); t1.className = "bar-track";
+        const f1 = document.createElement("div"); f1.className = "bar-fill-tcp" + barAnim;
+        f1.style.width = `${p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0}%`;
+        t1.appendChild(f1);
+
+        const t2 = document.createElement("div"); t2.className = "bar-track";
+        const f2 = document.createElement("div"); f2.className = "bar-fill-http" + barAnim;
+        f2.style.width = `${p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0}%`;
+        t2.appendChild(f2);
+        tracks.append(t1, t2);
+
+        const val = document.createElement("div");
+        val.className = "mono bar-val-txt";
+        val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
+
+        if (isMobBar) {
+          const head = document.createElement("div");
+          head.className = "bar-mob-head";
+          head.append(nm, val);
+          item.append(head, tracks);
+        } else {
+          val.style.textAlign = "right"; val.style.fontSize = "11.5px"; val.style.color = "var(--text-secondary)";
+          item.append(nm, tracks, val);
+        }
+        barWrap.appendChild(item);
+      }
+      barHost.appendChild(barWrap);
     }
-    barHost.appendChild(barWrap);
     overviewChartAnimated = true;
   }
 
@@ -3207,14 +3284,15 @@
       }
       g.appendChild(p);
 
-      // UniFi Animated Topology: fine moving light dot for confirmed Tailscale Direct / SOCKS5
-      if (opts.flowKind === "direct" || opts.flowKind === "socks5") {
+      // Light Halo 2.0 Topology: luminous moving light bead on confirmed active links only (never unknown/error)
+      if (opts.flowKind === "direct" || opts.flowKind === "socks5" || opts.flowKind === "lan" || opts.flowKind === "relay") {
+        const dotColors = { direct: "#438EFF", socks5: "#B08BFF", lan: "#19A66A", relay: "#F59E0B" };
         const dotPath = document.createElementNS(ns, "path");
         dotPath.setAttribute("d", dPath);
         dotPath.setAttribute("fill", "none");
-        dotPath.setAttribute("stroke", opts.flowKind === "socks5" ? "#A78BFA" : "#60A5FA");
-        dotPath.setAttribute("stroke-width", "2.6");
-        dotPath.setAttribute("class", "topo-dot-flow");
+        dotPath.setAttribute("stroke", dotColors[opts.flowKind] || "#438EFF");
+        dotPath.setAttribute("stroke-width", "3.0");
+        dotPath.setAttribute("class", `topo-dot-flow is-${opts.flowKind}`);
         g.appendChild(dotPath);
       }
 
@@ -3342,6 +3420,7 @@
 
     const resolveFlowKind = (state) => {
       if (state === "ts_direct") return "direct";
+      if (state === "lan") return "lan";
       if (state === "ts_derp_relay" || state === "ts_peer_relay") return "relay";
       if (state === "socks5") return "socks5";
       return "none";
@@ -3350,7 +3429,7 @@
     // Client -> Portal Link (honest: 100.64.0.0/10 is never labeled physical LAN)
     let c2s = { tone: "unk", label: "路径未知", dashed: true, flowKind: "none" };
     if (ts.locationSource === "cidr" || ts.locationSource === "loopback") {
-      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "none" };
+      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "lan" };
     } else if (ts.clientToServer && ts.clientToServer.state !== "link_unknown") {
       const f = formatLink(ts.clientToServer);
       const fk = resolveFlowKind(ts.clientToServer.state);

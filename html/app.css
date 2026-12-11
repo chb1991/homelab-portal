@@ -7231,74 +7231,183 @@ input[type="checkbox"] {
 }
 
 /* ==========================================================================
-   v2.25.0 Light Halo Visual System
-   UniFi Minimal Layout + Apple Light Clarity + Subtle Interactive Halo Motion
-   Zero extra polling · Zero heavy blurs · Strictly interactive & real-state driven
+   v2.26.0 Light Halo 2.0 Visual System
+   UniFi Minimal Layout + Apple Light Clarity + GPU-Accelerated iOS-Safe Halo Motion
+   Zero @property/mask-composite hard dependency · Real-state driven · 4-tier motion
    ========================================================================== */
-@property --halo-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
 :root {
   --brand: #0877ED;
   --brand-hover: #0665CB;
   --brand-soft: rgba(8, 119, 237, 0.085);
   --brand-ring: rgba(8, 119, 237, 0.16);
-  --halo-blue: #60A5FA;
-  --halo-purple: #A78BFA;
-  --halo-cyan: #22D3EE;
-  --halo-green: #34D399;
+  --halo-blue: #438EFF;
+  --halo-purple: #B08BFF;
+  --halo-cyan: #41D6E7;
+  --halo-green: #19A66A;
+  --halo-mint: #34D399;
   --dur-topo: 2800ms;
 }
 
-@keyframes haloBeamSpin {
-  0%   { --halo-angle: 0deg; }
-  100% { --halo-angle: 360deg; }
+@keyframes haloOrbitSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to   { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes haloCardEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes haloThumbPop {
+  from { opacity: 0.72; transform: scale(0.94); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes haloCardEnterSweep {
+  0%   { opacity: 0.95; transform: translate(-50%, -50%) rotate(0deg); }
+  75%  { opacity: 0.85; transform: translate(-50%, -50%) rotate(260deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 @keyframes haloDonutGlow {
-  0%   { filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.30)); }
-  75%  { filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.22)); }
+  0%   { filter: drop-shadow(0 0 7px rgba(25, 166, 106, 0.34)); }
+  75%  { filter: drop-shadow(0 0 5px rgba(67, 142, 255, 0.22)); }
   100% { filter: none; }
 }
 
+@keyframes haloDonutOrbit {
+  from { stroke-dashoffset: 302; }
+  to   { stroke-dashoffset: 0; }
+}
+
+@keyframes haloTrendPulse {
+  0%   { r: 3.4; opacity: 0.52; }
+  70%  { r: 8.6; opacity: 0.06; }
+  100% { r: 9.6; opacity: 0; }
+}
+
+@keyframes haloBarGrow {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
 @keyframes haloRateFlashDown {
-  0%   { text-shadow: 0 0 10px rgba(34, 211, 238, 0.34); }
+  0%   { text-shadow: 0 0 12px rgba(65, 214, 231, 0.52); color: #0891B2; }
   100% { text-shadow: none; }
 }
 
 @keyframes haloRateFlashUp {
-  0%   { text-shadow: 0 0 10px rgba(167, 139, 250, 0.34); }
+  0%   { text-shadow: 0 0 12px rgba(176, 139, 255, 0.52); color: #7C3AED; }
   100% { text-shadow: none; }
 }
 
 @keyframes haloSpeedOrbit {
-  0%   { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
 }
 
 @keyframes haloSpeedSheen {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+  from { background-position: 0% 50%; }
+  to   { background-position: 200% 50%; }
 }
 
 @keyframes haloSyncPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.26), 0 0 10px rgba(52, 211, 153, 0.22); border-color: rgba(52, 211, 153, 0.55); }
-  60%  { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.10), 0 0 8px rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.35); }
+  0%   { box-shadow: 0 0 0 0 rgba(25, 166, 106, 0.28), 0 0 10px rgba(52, 211, 153, 0.24); border-color: rgba(25, 166, 106, 0.55); }
+  60%  { box-shadow: 0 0 0 3px rgba(25, 166, 106, 0.12), 0 0 8px rgba(52, 211, 153, 0.14); border-color: rgba(25, 166, 106, 0.35); }
   100% { box-shadow: none; }
 }
 
-/* 1. Device Cards: Resting = Crisp White + Hairline; Desktop Hover = Subtle Animated Halo Beam */
+@keyframes haloPaneEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* 1. Mobile Top Network Summary Card (.mob-inet-card): Full-Perimeter iOS-Safe GPU Rotating Halo */
+.mob-inet-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--panel);
+  border: 1px solid rgba(67, 142, 255, 0.20);
+  box-shadow:
+    0 3px 14px rgba(8, 119, 237, 0.08),
+    0 0 12px rgba(67, 142, 255, 0.15),
+    0 0 8px rgba(176, 139, 255, 0.10);
+  transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease), transform 100ms var(--ease);
+}
+
+.mob-inet-card::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    rgba(67, 142, 255, 0.12) 0deg,
+    var(--halo-blue) 52deg,
+    var(--halo-purple) 118deg,
+    var(--halo-cyan) 186deg,
+    rgba(67, 142, 255, 0.14) 248deg,
+    rgba(67, 142, 255, 0.08) 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: haloOrbitSpin 5s linear infinite;
+  pointer-events: none;
+  z-index: -2;
+  will-change: transform;
+}
+
+.mob-inet-card::after {
+  content: "";
+  position: absolute;
+  inset: 1.8px;
+  border-radius: 10.5px;
+  background: var(--panel);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.mob-inet-card:active {
+  transform: scale(0.99);
+  box-shadow:
+    0 4px 16px rgba(8, 119, 237, 0.14),
+    0 0 14px rgba(176, 139, 255, 0.18);
+}
+
+[data-theme="dark"] .mob-inet-card {
+  border-color: rgba(67, 142, 255, 0.28);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 12px rgba(67, 142, 255, 0.16);
+}
+
+/* Standard tier: play 1 full 5s orbit on load then settle cleanly */
+body[data-motion="standard"] .mob-inet-card::before {
+  animation: haloOrbitSpin 5s linear 1 forwards;
+}
+
+/* Light / Off / Hidden / Inactive view: stop continuous spin */
+body[data-motion="light"] .mob-inet-card::before,
+body[data-motion="off"] .mob-inet-card::before {
+  animation: none !important;
+  opacity: 0.42;
+}
+
+body.page-hidden .mob-inet-card::before,
+#view-devices:not(.active) .mob-inet-card::before {
+  animation-play-state: paused !important;
+}
+
+/* 2. Device Cards: GPU-Safe Rotating Gradient Border + One-Time Staggered Entrance */
 .u-card,
 #pinnedHost .u-card {
   position: relative;
+  overflow: hidden;
   isolation: isolate;
   transition:
     transform 220ms var(--ease),
-    border-color 300ms var(--ease),
-    box-shadow 300ms var(--ease),
+    border-color 280ms var(--ease),
+    box-shadow 280ms var(--ease),
     background-color 220ms var(--ease);
 }
 
@@ -7306,37 +7415,83 @@ input[type="checkbox"] {
 #pinnedHost .u-card::before {
   content: "";
   position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1.8px;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  aspect-ratio: 1;
   background: conic-gradient(
-    from var(--halo-angle, 135deg),
-    rgba(96, 165, 250, 0.22) 0deg,
-    #0877ED 55deg,
-    var(--halo-blue) 115deg,
-    var(--halo-purple) 195deg,
-    var(--halo-cyan) 275deg,
-    rgba(96, 165, 250, 0.22) 360deg
+    from 0deg,
+    rgba(67, 142, 255, 0.14) 0deg,
+    #0877ED 50deg,
+    var(--halo-blue) 105deg,
+    var(--halo-purple) 180deg,
+    var(--halo-cyan) 255deg,
+    rgba(67, 142, 255, 0.14) 360deg
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
+  transform: translate(-50%, -50%) rotate(0deg);
   opacity: 0;
   pointer-events: none;
-  z-index: 2;
-  transition: opacity 300ms var(--ease);
+  z-index: -2;
+  transition: opacity 280ms var(--ease);
 }
 
-/* Graceful fallback when CSS mask-composite is unsupported */
-@supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  .u-card::before,
-  #pinnedHost .u-card::before {
-    display: none;
+.u-card::after,
+#pinnedHost .u-card::after {
+  content: "";
+  position: absolute;
+  inset: 1.8px;
+  border-radius: calc(var(--r-panel) - 1.5px);
+  background: var(--panel);
+  pointer-events: none;
+  z-index: -1;
+}
+
+@media (max-width: 959px) {
+  .u-card::after,
+  #pinnedHost .u-card::after {
+    border-radius: calc(var(--mobile-card-radius, 10px) - 1.5px);
   }
 }
 
-/* Selected / Focused / Tapped Device Card Light Halo (Desktop & Mobile) */
+/* One-time staggered entrance on devices page (never replayed by polling) */
+.u-card.u-card-enter,
+#pinnedHost .u-card.u-card-enter {
+  animation: haloCardEnter 320ms var(--ease-enter) both;
+}
+
+.u-card.u-card-enter .u-card-thumb img,
+#pinnedHost .u-card.u-card-enter .u-card-thumb img {
+  animation: haloThumbPop 340ms var(--ease-enter) both;
+}
+
+.u-card.u-card-enter::before,
+#pinnedHost .u-card.u-card-enter::before {
+  animation: haloCardEnterSweep 780ms var(--ease-enter) both;
+}
+
+.u-card.u-card-enter:nth-child(1),
+.u-card.u-card-enter:nth-child(1)::before,
+.u-card.u-card-enter:nth-child(1) .u-card-thumb img { animation-delay: 0ms; }
+.u-card.u-card-enter:nth-child(2),
+.u-card.u-card-enter:nth-child(2)::before,
+.u-card.u-card-enter:nth-child(2) .u-card-thumb img { animation-delay: 60ms; }
+.u-card.u-card-enter:nth-child(3),
+.u-card.u-card-enter:nth-child(3)::before,
+.u-card.u-card-enter:nth-child(3) .u-card-thumb img { animation-delay: 120ms; }
+.u-card.u-card-enter:nth-child(4),
+.u-card.u-card-enter:nth-child(4)::before,
+.u-card.u-card-enter:nth-child(4) .u-card-thumb img { animation-delay: 180ms; }
+.u-card.u-card-enter:nth-child(5),
+.u-card.u-card-enter:nth-child(5)::before,
+.u-card.u-card-enter:nth-child(5) .u-card-thumb img { animation-delay: 240ms; }
+.u-card.u-card-enter:nth-child(6),
+.u-card.u-card-enter:nth-child(6)::before,
+.u-card.u-card-enter:nth-child(6) .u-card-thumb img { animation-delay: 300ms; }
+.u-card.u-card-enter:nth-child(n+7),
+.u-card.u-card-enter:nth-child(n+7)::before,
+.u-card.u-card-enter:nth-child(n+7) .u-card-thumb img { animation-delay: 350ms; }
+
+/* Selected / Tapped Device Card Light Halo (Desktop & Mobile) */
 .u-card.selected,
 #pinnedHost .u-card.selected,
 .u-card.halo-tap-flash,
@@ -7344,9 +7499,9 @@ input[type="checkbox"] {
   border-color: transparent;
   background: var(--panel);
   box-shadow:
-    0 6px 16px rgba(8, 119, 237, 0.10),
-    0 0 12px rgba(96, 165, 250, 0.18),
-    0 0 8px rgba(167, 139, 250, 0.14);
+    0 6px 16px rgba(8, 119, 237, 0.12),
+    0 0 14px rgba(67, 142, 255, 0.20),
+    0 0 8px rgba(176, 139, 255, 0.14);
 }
 
 .u-card.selected::before,
@@ -7356,7 +7511,7 @@ input[type="checkbox"] {
 .u-card:active::before,
 #pinnedHost .u-card:active::before {
   opacity: 1;
-  animation: haloBeamSpin 2.8s linear infinite;
+  animation: haloOrbitSpin 3.6s linear infinite;
 }
 
 .u-card.selected .launch-arrow,
@@ -7365,7 +7520,7 @@ input[type="checkbox"] {
 #pinnedHost .u-card.halo-tap-flash .launch-arrow {
   color: var(--brand);
   background: rgba(8, 119, 237, 0.10);
-  box-shadow: 0 0 8px rgba(96, 165, 250, 0.18);
+  box-shadow: 0 0 8px rgba(67, 142, 255, 0.18);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -7374,15 +7529,15 @@ input[type="checkbox"] {
     transform: translateY(-2px);
     border-color: transparent;
     box-shadow:
-      0 6px 16px rgba(8, 119, 237, 0.10),
-      0 0 12px rgba(96, 165, 250, 0.18),
-      0 0 8px rgba(167, 139, 250, 0.14);
+      0 6px 16px rgba(8, 119, 237, 0.11),
+      0 0 12px rgba(67, 142, 255, 0.18),
+      0 0 8px rgba(176, 139, 255, 0.14);
   }
 
   .u-card:hover::before,
   #pinnedHost .u-card:hover::before {
     opacity: 1;
-    animation: haloBeamSpin 3.2s linear infinite;
+    animation: haloOrbitSpin 3.6s linear infinite;
   }
 
   .u-card:hover .u-card-thumb img,
@@ -7399,7 +7554,7 @@ input[type="checkbox"] {
   #pinnedHost .u-card:hover .launch-arrow {
     color: var(--brand);
     background: rgba(8, 119, 237, 0.10);
-    box-shadow: 0 0 8px rgba(96, 165, 250, 0.18);
+    box-shadow: 0 0 8px rgba(67, 142, 255, 0.18);
     transform: translate(2px, -2px);
   }
 
@@ -7408,24 +7563,22 @@ input[type="checkbox"] {
     border-color: transparent;
     box-shadow:
       0 8px 18px rgba(0, 0, 0, 0.34),
-      0 0 12px rgba(96, 165, 250, 0.20),
-      0 0 8px rgba(167, 139, 250, 0.16);
+      0 0 12px rgba(67, 142, 255, 0.22),
+      0 0 8px rgba(176, 139, 255, 0.16);
   }
 }
 
-/* Tactile 100ms press (immediate click, zero blocking) */
 .u-card:active,
 #pinnedHost .u-card:active {
   transform: scale(0.985);
   border-color: transparent;
   box-shadow:
-    0 4px 12px rgba(8, 119, 237, 0.10),
-    0 0 10px rgba(96, 165, 250, 0.18),
-    0 0 6px rgba(167, 139, 250, 0.14);
+    0 4px 12px rgba(8, 119, 237, 0.12),
+    0 0 10px rgba(67, 142, 255, 0.20),
+    0 0 6px rgba(176, 139, 255, 0.14);
   transition-duration: 100ms;
 }
 
-/* Touch devices: prevent sticky plain-blue :hover border on iOS while keeping tap/selected Light Halo */
 @media (hover: none), (pointer: coarse) {
   .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active),
   #pinnedHost .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active) {
@@ -7446,93 +7599,143 @@ input[type="checkbox"] {
   }
 }
 
-/* 1b. Mobile Top Network Card & Active Site Filter Light Halo Accent */
-.mob-inet-card {
-  position: relative;
-  overflow: hidden;
-  border-color: rgba(96, 165, 250, 0.24);
-  box-shadow:
-    0 2px 10px rgba(8, 119, 237, 0.055),
-    0 0 8px rgba(96, 165, 250, 0.08);
-  transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease), transform 100ms var(--ease);
-}
-
-.mob-inet-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 14px;
-  right: 14px;
-  height: 2px;
-  border-radius: 0 0 2px 2px;
-  background: linear-gradient(90deg, transparent 0%, var(--halo-blue) 26%, var(--halo-purple) 56%, var(--halo-cyan) 82%, transparent 100%);
-  opacity: 0.72;
-  pointer-events: none;
-}
-
-.mob-inet-card:active {
-  transform: scale(0.99);
-  border-color: rgba(96, 165, 250, 0.48);
-  box-shadow:
-    0 4px 12px rgba(8, 119, 237, 0.10),
-    0 0 10px rgba(167, 139, 250, 0.14);
-}
-
-[data-theme="dark"] .mob-inet-card {
-  border-color: rgba(96, 165, 250, 0.26);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.26), 0 0 10px rgba(96, 165, 250, 0.10);
-}
-
 .site-tab.active,
 .site-pill.active {
   box-shadow:
-    inset 0 0 0 1px rgba(96, 165, 250, 0.26),
-    0 0 8px rgba(96, 165, 250, 0.14);
+    inset 0 0 0 1px rgba(67, 142, 255, 0.26),
+    0 0 8px rgba(67, 142, 255, 0.14);
 }
 
-/* 2. Internet Real-Time Rate Glow & Sparkline Terminal Light Dots */
+/* 3. Internet Real-Time Rate Glow (Desktop + Mobile) & Terminal Light Dots */
 .inet-rate-val {
   transition: color 220ms var(--ease);
 }
 
 .inet-rate-val.down.halo-rate-flash {
-  animation: haloRateFlashDown 520ms var(--ease);
+  animation: haloRateFlashDown 560ms var(--ease);
 }
 
 .inet-rate-val.up.halo-rate-flash {
-  animation: haloRateFlashUp 520ms var(--ease);
+  animation: haloRateFlashUp 560ms var(--ease);
 }
 
 #inetTrafficChart svg [data-role="dn-dot"] {
-  filter: drop-shadow(0 0 3.5px rgba(34, 211, 238, 0.55));
+  filter: drop-shadow(0 0 4px rgba(65, 214, 231, 0.62));
 }
 
 #inetTrafficChart svg [data-role="up-dot"] {
-  filter: drop-shadow(0 0 3.5px rgba(167, 139, 250, 0.50));
+  filter: drop-shadow(0 0 4px rgba(176, 139, 255, 0.56));
 }
 
-/* 3. Service Health Donut Halo (First-Entrance 720ms Draw Track -> Settles Static) */
+/* 4. Service Health Donut Halo (800ms Draw + Masked Moving Green Highlight on Healthy Arc Only) */
 svg[data-donut-svg="1"] .donut-anim {
-  transition: stroke-dasharray 720ms var(--ease-enter), stroke-dashoffset 720ms var(--ease-enter);
+  transition: stroke-dasharray 800ms var(--ease-enter), stroke-dashoffset 800ms var(--ease-enter);
 }
 
 svg[data-donut-svg="1"].donut-halo-enter {
-  animation: haloDonutGlow 760ms var(--ease-enter) 1 forwards;
+  animation: haloDonutGlow 840ms var(--ease-enter) 1 forwards;
 }
 
-/* 4. Response Trend Chart Halo (Subtle Glow on Latest Sample & Interactive Points) */
+svg[data-donut-svg="1"] .donut-ok-shimmer {
+  stroke: #52E5A8;
+  stroke-width: 7.4;
+  stroke-linecap: round;
+  stroke-dasharray: 38 264;
+  filter: drop-shadow(0 0 4px rgba(25, 166, 106, 0.55));
+  animation: haloDonutOrbit 5s linear infinite;
+}
+
+body[data-motion="standard"] svg[data-donut-svg="1"] .donut-ok-shimmer {
+  animation: haloDonutOrbit 5s linear 1 forwards;
+  opacity: 0.85;
+}
+
+body[data-motion="light"] svg[data-donut-svg="1"] .donut-ok-shimmer,
+body[data-motion="off"] svg[data-donut-svg="1"] .donut-ok-shimmer {
+  display: none;
+}
+
+body.page-hidden svg[data-donut-svg="1"] .donut-ok-shimmer,
+#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer {
+  animation-play-state: paused !important;
+}
+
+/* 5. Response Trend Chart Halo (Breathing Halo Ring on Latest Sample + Smooth Tooltip) */
 #ovTrendHost .trend-latest-dot {
-  filter: drop-shadow(0 0 4px rgba(8, 119, 237, 0.42));
+  filter: drop-shadow(0 0 4px rgba(8, 119, 237, 0.46));
   transition: r 160ms var(--ease), filter 160ms var(--ease);
 }
 
-#ovTrendHost circle[data-tip]:hover {
-  filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.55));
+#ovTrendHost .trend-latest-halo {
+  pointer-events: none;
+  animation: haloTrendPulse 2.8s ease-out infinite;
 }
 
-/* 5. Network Topology Luminous Active Light Rails (2800ms Loop, Active Confirmed Links Only) */
+body[data-motion="standard"] #ovTrendHost .trend-latest-halo {
+  animation: haloTrendPulse 2.8s ease-out 2 forwards;
+}
+
+body[data-motion="light"] #ovTrendHost .trend-latest-halo,
+body[data-motion="off"] #ovTrendHost .trend-latest-halo {
+  display: none;
+}
+
+body.page-hidden #ovTrendHost .trend-latest-halo,
+#view-devices:not(.active) #ovTrendHost .trend-latest-halo {
+  animation-play-state: paused !important;
+}
+
+#ovTrendHost circle[data-tip]:hover {
+  filter: drop-shadow(0 0 5px rgba(67, 142, 255, 0.58));
+}
+
+.chart-tooltip {
+  transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+}
+
+/* 6. Response Latency Bar Chart (Smooth Width Transitions + Same-Hue Gradients + Staggered Growth) */
+.bar-fill-tcp {
+  background: linear-gradient(90deg, var(--halo-blue) 0%, var(--brand) 100%);
+  transform-origin: left center;
+  transition: width 520ms var(--ease-enter);
+}
+
+.bar-fill-http {
+  background: linear-gradient(90deg, var(--halo-mint) 0%, var(--halo-green) 100%);
+  transform-origin: left center;
+  transition: width 520ms var(--ease-enter);
+}
+
+.bar-grow-anim {
+  animation: haloBarGrow 520ms var(--ease-enter) both;
+}
+
+.bar-item:nth-child(1) .bar-grow-anim { animation-delay: 0ms; }
+.bar-item:nth-child(2) .bar-grow-anim { animation-delay: 55ms; }
+.bar-item:nth-child(3) .bar-grow-anim { animation-delay: 110ms; }
+.bar-item:nth-child(4) .bar-grow-anim { animation-delay: 165ms; }
+.bar-item:nth-child(5) .bar-grow-anim { animation-delay: 220ms; }
+.bar-item:nth-child(6) .bar-grow-anim { animation-delay: 275ms; }
+.bar-item:nth-child(n+7) .bar-grow-anim { animation-delay: 320ms; }
+
+/* 7. Network Topology Luminous Active Light Rails (Blue TS Direct / Green LAN / Orange DERP / Purple SOCKS5) */
 .topo-dot-flow {
-  filter: drop-shadow(0 0 3px rgba(96, 165, 250, 0.58));
+  stroke-dasharray: 6 20;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgba(67, 142, 255, 0.72));
+}
+
+.topo-dot-flow.is-lan {
+  filter: drop-shadow(0 0 4px rgba(25, 166, 106, 0.70));
+}
+
+.topo-dot-flow.is-relay {
+  animation-duration: 3400ms;
+  filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.70));
+}
+
+.topo-dot-flow.is-socks5 {
+  filter: drop-shadow(0 0 4px rgba(176, 139, 255, 0.72));
 }
 
 .topo-relay-flow {
@@ -7544,7 +7747,14 @@ svg[data-donut-svg="1"].donut-halo-enter {
   filter: drop-shadow(0 3px 10px rgba(8, 119, 237, 0.14));
 }
 
-/* 6. Global Search & Primary Button Light Halo Feedback */
+#view-topology:not(.active) .topo-dot-flow,
+#view-topology:not(.active) .topo-relay-flow,
+body.page-hidden .topo-dot-flow,
+body.page-hidden .topo-relay-flow {
+  animation-play-state: paused !important;
+}
+
+/* 8. Global Search & Primary Button Light Halo Feedback */
 .global-search,
 .cmd-input-row {
   transition: border-color 220ms var(--ease), box-shadow 260ms var(--ease), background-color 200ms var(--ease);
@@ -7559,23 +7769,23 @@ svg[data-donut-svg="1"].donut-halo-enter {
   background-origin: border-box;
   background-clip: padding-box, border-box;
   box-shadow:
-    0 0 10px rgba(96, 165, 250, 0.16),
-    0 0 6px rgba(167, 139, 250, 0.12);
+    0 0 10px rgba(67, 142, 255, 0.18),
+    0 0 6px rgba(176, 139, 255, 0.14);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .global-search-trigger:hover {
-    border-color: rgba(96, 165, 250, 0.52);
-    box-shadow: 0 0 8px rgba(96, 165, 250, 0.12);
+    border-color: rgba(67, 142, 255, 0.52);
+    box-shadow: 0 0 8px rgba(67, 142, 255, 0.14);
   }
 }
 
 .cmd-box:focus-within {
-  border-color: rgba(96, 165, 250, 0.48);
+  border-color: rgba(67, 142, 255, 0.48);
   box-shadow:
     var(--shadow-pop),
-    0 0 12px rgba(96, 165, 250, 0.15),
-    0 0 8px rgba(167, 139, 250, 0.10);
+    0 0 12px rgba(67, 142, 255, 0.16),
+    0 0 8px rgba(176, 139, 255, 0.12);
 }
 
 .btn-primary {
@@ -7590,17 +7800,21 @@ svg[data-donut-svg="1"].donut-halo-enter {
   .btn-primary:hover {
     background: linear-gradient(135deg, #0877ED 0%, #2488F4 55%, #4A8BF7 100%);
     box-shadow:
-      0 4px 10px rgba(8, 119, 237, 0.20),
-      0 0 8px rgba(96, 165, 250, 0.16);
+      0 4px 10px rgba(8, 119, 237, 0.22),
+      0 0 8px rgba(67, 142, 255, 0.18);
   }
 }
 
 .btn-primary:active {
   transform: scale(0.98);
-  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+  box-shadow: 0 0 0 3px rgba(67, 142, 255, 0.22);
 }
 
-/* 7. Navigation Bar Subtle Blue Halo (Desktop Rail & Mobile Tabbar, Unchanged Height) */
+/* 9. Navigation Bar & Mobile Bottom Tabbar Halo (Zero Height Increase) */
+.view-pane.active {
+  animation: haloPaneEnter 220ms var(--ease-enter);
+}
+
 .rail-btn {
   transition:
     background-color 200ms var(--ease),
@@ -7612,30 +7826,35 @@ svg[data-donut-svg="1"].donut-halo-enter {
 .rail-btn.active {
   background: rgba(8, 119, 237, 0.095);
   box-shadow:
-    inset 0 0 0 1px rgba(96, 165, 250, 0.20),
-    0 0 10px rgba(96, 165, 250, 0.14);
+    inset 0 0 0 1px rgba(67, 142, 255, 0.22),
+    0 0 10px rgba(67, 142, 255, 0.15);
 }
 
 [data-theme="dark"] .rail-btn.active {
   background: rgba(88, 164, 255, 0.14);
   box-shadow:
-    inset 0 0 0 1px rgba(96, 165, 250, 0.24),
-    0 0 10px rgba(96, 165, 250, 0.14);
+    inset 0 0 0 1px rgba(67, 142, 255, 0.26),
+    0 0 10px rgba(67, 142, 255, 0.16);
 }
 
 .tab-item {
-  transition: color 180ms var(--ease), transform 100ms var(--ease);
+  transition: color 200ms var(--ease), transform 120ms var(--ease);
 }
 
 .tab-item svg {
-  transition: color 180ms var(--ease), background-color 200ms var(--ease), box-shadow 220ms var(--ease);
+  transition: color 200ms var(--ease), background-color 220ms var(--ease), box-shadow 220ms var(--ease), transform 200ms var(--ease);
 }
 
 .tab-item.active svg {
-  box-shadow: 0 0 10px rgba(96, 165, 250, 0.18);
+  transform: scale(1.06);
+  box-shadow: 0 0 10px rgba(67, 142, 255, 0.22);
 }
 
-/* 8. Real-State Speed Test Halo Ring, Refresh Glow & Sync Success Flash */
+.tab-item:active svg {
+  transform: scale(0.94);
+}
+
+/* 10. Real-State Speed Test Halo Ring, Refresh Glow & Sync Success Flash */
 .inet-speed-progress:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -7663,24 +7882,30 @@ svg[data-donut-svg="1"].donut-halo-enter {
 .inet-speed-fill {
   background: linear-gradient(90deg, var(--halo-cyan) 0%, var(--brand) 48%, var(--halo-purple) 100%);
   background-size: 200% 100%;
-  box-shadow: 0 0 8px rgba(96, 165, 250, 0.28);
+  box-shadow: 0 0 8px rgba(67, 142, 255, 0.30);
   animation: haloSpeedSheen 1.6s linear infinite;
 }
 
 #globalRefreshBtn.spinning {
-  border-color: rgba(96, 165, 250, 0.45);
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.22);
+  border-color: rgba(67, 142, 255, 0.48);
+  box-shadow: 0 0 10px rgba(65, 214, 231, 0.24);
 }
 
 #syncBtn.halo-sync-ok {
   animation: haloSyncPulse 900ms var(--ease) 1;
 }
 
-/* Motion Safety & Reduced-Motion Compliance */
+/* Motion Tiers & Reduced-Motion Compliance */
 body[data-motion="off"] .u-card::before,
 body[data-motion="off"] #pinnedHost .u-card::before,
+body[data-motion="off"] .u-card.u-card-enter,
+body[data-motion="off"] .u-card.u-card-enter .u-card-thumb img,
+body[data-motion="off"] .bar-grow-anim,
 body[data-motion="light"] .u-card::before,
-body[data-motion="light"] #pinnedHost .u-card::before {
+body[data-motion="light"] #pinnedHost .u-card::before,
+body[data-motion="light"] .u-card.u-card-enter,
+body[data-motion="light"] .u-card.u-card-enter .u-card-thumb img,
+body[data-motion="light"] .bar-grow-anim {
   animation: none !important;
 }
 
@@ -7688,18 +7913,26 @@ body[data-motion="off"] .inet-rate-val.halo-rate-flash,
 body[data-motion="off"] svg[data-donut-svg="1"].donut-halo-enter,
 body[data-motion="off"] #syncBtn.halo-sync-ok,
 body[data-motion="off"] .inet-speed-fill,
-body[data-motion="off"] .inet-speed-progress:not([hidden]) .inet-source-note::before {
+body[data-motion="off"] .inet-speed-progress:not([hidden]) .inet-source-note::before,
+body[data-motion="off"] .view-pane.active {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mob-inet-card::before,
   .u-card::before,
   #pinnedHost .u-card::before,
+  .u-card.u-card-enter,
+  .u-card.u-card-enter .u-card-thumb img,
+  svg[data-donut-svg="1"] .donut-ok-shimmer,
+  #ovTrendHost .trend-latest-halo,
+  .bar-grow-anim,
   .inet-rate-val.halo-rate-flash,
   svg[data-donut-svg="1"].donut-halo-enter,
   #syncBtn.halo-sync-ok,
   .inet-speed-fill,
-  .inet-speed-progress:not([hidden]) .inet-source-note::before {
+  .inet-speed-progress:not([hidden]) .inet-source-note::before,
+  .view-pane.active {
     animation: none !important;
   }
 }
