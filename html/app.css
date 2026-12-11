@@ -6772,6 +6772,29 @@ input[type="checkbox"] {
     margin-top: 12px;
   }
 
+  .mob-isp-badge.is-remote-ts {
+    background: var(--brand-soft);
+    border-color: rgba(0, 111, 255, 0.22);
+    padding: 5px;
+  }
+
+  [data-theme="dark"] .mob-isp-badge.is-remote-ts {
+    background: rgba(88, 164, 255, 0.16);
+    border-color: rgba(88, 164, 255, 0.28);
+  }
+
+  .mob-isp-badge.is-remote-ext {
+    background: var(--bg-subtle);
+    border-color: var(--border);
+    color: var(--text-secondary);
+  }
+
+  .mob-ts-logo {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
   /* Compact Device Header & Site Filter Row */
   #allDevicesSection .view-head {
     margin-bottom: 6px;

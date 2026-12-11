@@ -1333,29 +1333,47 @@
 
     let tone = "unk";
     let locLabel = "位置未知";
+    let mobLocLabel = "位置未知";
+    let mobLocTone = "unk";
     if (!navigator.onLine || isStale) {
       tone = "unk";
       locLabel = !navigator.onLine ? `离线缓存 (${lastProbedClock})` : "服务端未连接";
+      mobLocLabel = locLabel;
+      mobLocTone = "unk";
     } else if (ts.isTailscaleClient || ts.locationSource === "tailscale_client") {
       tone = "ts";
       locLabel = "Tailscale 远程接入";
+      const c2s = ts.clientToServer ? formatLink(ts.clientToServer) : null;
+      if (c2s && c2s.label && c2s.label !== "未知" && c2s.label !== "链路未知") {
+        mobLocLabel = c2s.label.replace(/^TS\s+DERP\s+中继$/, "DERP 中继").replace(/^TS\s+Peer\s+中继$/, "Peer 中继");
+        mobLocTone = c2s.tone !== "unk" ? c2s.tone : "ts";
+      } else {
+        mobLocLabel = "远程";
+        mobLocTone = "ts";
+      }
     } else if (ts.locationSource === "subnet_router_snat" && ts.location) {
       tone = "ts";
       locLabel = `${ts.location} · TS 子网转发`;
+      mobLocLabel = "TS 转发";
+      mobLocTone = "ts";
     } else if (ts.location && ts.location !== "unknown" && ts.location !== "remote") {
       tone = "ok";
       locLabel = `${ts.location} · 局域网`;
+      mobLocLabel = locLabel;
+      mobLocTone = "ok";
     } else if (ts.location === "remote") {
       tone = "ts";
       locLabel = "Tailscale 远程接入";
+      mobLocLabel = "远程";
+      mobLocTone = "ts";
     }
 
     dot.className = `dot dot-${tone}`;
     txt.textContent = locLabel;
 
-    mobLoc.className = `st-inline ${tone}`;
-    mobLoc.firstElementChild.className = `dot dot-${tone}`;
-    mobLoc.lastElementChild.textContent = locLabel;
+    mobLoc.className = `st-inline ${mobLocTone}`;
+    mobLoc.firstElementChild.className = `dot dot-${mobLocTone}`;
+    mobLoc.lastElementChild.textContent = mobLocLabel;
     const okCount = isStale ? 0 : healthy;
     mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${devices.length} 可达 · ${lastProbedClock}`;
     const mob3Val = document.getElementById("mobInetThirdVal");
@@ -5314,13 +5332,14 @@
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     const cType = conn && typeof conn.type === "string" ? conn.type.toLowerCase() : "";
     const eff = conn && typeof conn.effectiveType === "string" ? conn.effectiveType.toUpperCase() : "";
-    let title = "移动 5G / 外部 Wi-Fi";
+    const isTsRemote = Boolean(ts && (ts.isTailscaleClient || ts.locationSource === "tailscale_client" || ts.location === "remote"));
+    let title = isTsRemote ? "远程接入" : "外部网络";
     let kind = "external";
     if (cType === "cellular") {
-      title = eff ? `手机蜂窝网络 (${eff})` : "手机 5G / 蜂窝网络";
+      title = isTsRemote ? (eff ? `蜂窝远程 (${eff})` : "蜂窝远程") : (eff ? `蜂窝网络 (${eff})` : "蜂窝网络");
       kind = "cellular";
     } else if (cType === "wifi") {
-      title = "外部 Wi-Fi 网络";
+      title = "外部 Wi-Fi";
       kind = "ext_wifi";
     }
 
@@ -5410,21 +5429,33 @@
     // Sync Mobile Compact Internet Card (< 960px)
     const mobLogo = document.getElementById("mobInetLogo");
     if (mobLogo) {
+      const isTsRemote = ctx.kind !== "site" && Boolean(ts && (ts.isTailscaleClient || ts.locationSource === "tailscale_client" || ts.location === "remote"));
+      const siteBroadband = `${curSite.name} · ${inetCfg.isp || ispBrand.title || "家庭宽带"}${inetCfg.plan ? " " + inetCfg.plan : ""}`;
       mobLogo.textContent = "";
-      mobLogo.className = `isp-badge mob-isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
       if (ctx.kind === "site" && ispBrand.code) {
+        mobLogo.className = `isp-badge mob-isp-badge isp-${ispBrand.code}`;
         mobLogo.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
+      } else if (isTsRemote) {
+        mobLogo.className = "isp-badge mob-isp-badge is-remote-ts";
+        const tsLight = document.createElement("img");
+        tsLight.className = "mob-ts-logo logo-light";
+        tsLight.src = (ASSET_MAP.brands && ASSET_MAP.brands.Tailscale) || "brands/tailscale.svg";
+        tsLight.alt = "Tailscale";
+        const tsDark = document.createElement("img");
+        tsDark.className = "mob-ts-logo logo-dark";
+        tsDark.src = "brands/tailscale-dark.svg";
+        tsDark.alt = "Tailscale";
+        mobLogo.append(tsLight, tsDark);
       } else {
+        mobLogo.className = "isp-badge mob-isp-badge is-remote-ext";
         mobLogo.appendChild(makeNetworkContextIcon(ctx.kind));
       }
-      document.getElementById("mobInetTitle").textContent = ctx.kind === "site"
-        ? `${curSite.name} · ${inetCfg.isp || ispBrand.title || "家庭宽带"}${inetCfg.plan ? " " + inetCfg.plan : ""}`
-        : ctx.title;
+      document.getElementById("mobInetTitle").textContent = ctx.kind === "site" ? siteBroadband : ctx.title;
       document.getElementById("mobInetSub").textContent = isStale
         ? `服务端未连接 · 缓存于 ${lastProbedClock}`
         : (ctx.kind === "site"
           ? `${ctx.sub}${ts.selfHost ? " · " + ts.selfHost : ""}`
-          : `${ctx.sub} · 家中节点 ${curSite.name}`);
+          : siteBroadband);
       const mobDn = document.getElementById("mobInetDown");
       const mobUp = document.getElementById("mobInetUp");
       const traffic = internetPayload && internetPayload.traffic;
