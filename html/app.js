@@ -2547,16 +2547,24 @@
     document.getElementById("kpiSites").textContent = String(sites.length);
     document.getElementById("kpiLocalSite").textContent = `Portal 位于：${ts.localSite || "未配置"}`;
     document.getElementById("kpiTotal").textContent = String(devices.length);
-    document.getElementById("kpiPinned").textContent = `置顶设备：${devices.filter((d) => d.pinned).length}`;
+    const pinnedCount = devices.filter((d) => d.pinned).length;
+    const kpiPinnedEl = document.getElementById("kpiPinned");
+    if (kpiPinnedEl) {
+      kpiPinnedEl.hidden = pinnedCount === 0;
+      kpiPinnedEl.textContent = pinnedCount > 0 ? `置顶 ${pinnedCount} 台` : "";
+    }
     const kpiH = document.getElementById("kpiHealthy");
+    const kpiUnEl = document.getElementById("kpiUnhealthy");
     if (isStale) {
       kpiH.textContent = "已过期";
       kpiH.classList.remove("kpi-ok");
-      document.getElementById("kpiUnhealthy").textContent = `服务端未连接（缓存于 ${lastProbedClock}）`;
+      kpiUnEl.classList.remove("kpi-sub-err");
+      kpiUnEl.textContent = `服务端未连接（缓存于 ${lastProbedClock}）`;
     } else {
       kpiH.textContent = `${healthy.length} / ${devices.length}`;
       kpiH.classList.toggle("kpi-ok", healthy.length === devices.length && devices.length > 0);
-      document.getElementById("kpiUnhealthy").textContent = `异常设备：${abnormal.length}`;
+      kpiUnEl.classList.toggle("kpi-sub-err", abnormal.length > 0);
+      kpiUnEl.textContent = abnormal.length > 0 ? `${abnormal.length} 台异常` : "无异常";
     }
     const kpiTsEl = document.getElementById("kpiTs");
     kpiTsEl.textContent = "";
@@ -2711,7 +2719,16 @@
       if (showSeriesTcp) vals.push(...validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number"));
       if (showSeriesHttp) vals.push(...validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number"));
       const maxV = Math.max(20, ...vals);
-      const xAt = (i) => padL + (i / (validHist.length - 1)) * plotW;
+
+      // Proportional real-timestamp X-axis (falls back cleanly to sequence spacing if timestamps invalid/equal)
+      const tsMsList = validHist.map((h) => (h.ts ? new Date(h.ts).getTime() : NaN));
+      const hasValidTs = tsMsList.every((t) => Number.isFinite(t));
+      const minT = hasValidTs ? tsMsList[0] : 0;
+      const maxT = hasValidTs ? tsMsList[tsMsList.length - 1] : 0;
+      const useRealTimeX = hasValidTs && maxT > minT;
+      const xAt = (i) => useRealTimeX
+        ? (padL + ((tsMsList[i] - minT) / (maxT - minT)) * plotW)
+        : (padL + (i / (validHist.length - 1)) * plotW);
       const yAt = (v) => padT + plotH - (v / maxV) * plotH;
 
       for (const frac of [0, 0.5, 1]) {
@@ -2727,20 +2744,37 @@
         svg.appendChild(lb);
       }
 
-      // Real time axis labels (start, mid, end)
-      const fmtT = (iso) => {
-        if (!iso) return "";
-        const d = new Date(iso);
+      // Real time axis labels (start, proportional midpoint, end)
+      const fmtT = (msOrIso) => {
+        if (msOrIso == null || msOrIso === "") return "";
+        const d = new Date(msOrIso);
+        if (Number.isNaN(d.getTime())) return "";
         return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
       };
-      const tickIdxs = [...new Set([0, Math.floor((validHist.length - 1) / 2), validHist.length - 1])];
-      for (const ti of tickIdxs) {
-        const tx = document.createElementNS(ns, "text");
-        tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
-        tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === validHist.length - 1 ? "end" : "middle"));
-        tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
-        tx.textContent = fmtT(validHist[ti].ts);
-        svg.appendChild(tx);
+      if (useRealTimeX) {
+        const axisTicks = [
+          { x: padL, anchor: "start", label: fmtT(minT) },
+          { x: padL + plotW / 2, anchor: "middle", label: fmtT(minT + (maxT - minT) / 2) },
+          { x: padL + plotW, anchor: "end", label: fmtT(maxT) }
+        ];
+        for (const tk of axisTicks) {
+          const tx = document.createElementNS(ns, "text");
+          tx.setAttribute("x", String(tk.x)); tx.setAttribute("y", String(H - 6));
+          tx.setAttribute("text-anchor", tk.anchor);
+          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
+          tx.textContent = tk.label;
+          svg.appendChild(tx);
+        }
+      } else {
+        const tickIdxs = [...new Set([0, Math.floor((validHist.length - 1) / 2), validHist.length - 1])];
+        for (const ti of tickIdxs) {
+          const tx = document.createElementNS(ns, "text");
+          tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
+          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === validHist.length - 1 ? "end" : "middle"));
+          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
+          tx.textContent = fmtT(validHist[ti].ts);
+          svg.appendChild(tx);
+        }
       }
 
       const mkCoords = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? [xAt(i), yAt(h[key])] : null)).filter(Boolean);
@@ -2769,6 +2803,20 @@
       defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.11"), mkGrad("trendGradTcp", "var(--brand)", "0.12"));
       svg.appendChild(defs);
 
+      const appendLatestDot = (coords, colorVar) => {
+        if (!coords.length) return;
+        const last = coords[coords.length - 1];
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("class", "trend-latest-dot");
+        c.setAttribute("cx", last[0].toFixed(1));
+        c.setAttribute("cy", last[1].toFixed(1));
+        c.setAttribute("r", "3.2");
+        c.setAttribute("fill", colorVar);
+        c.setAttribute("stroke", "var(--panel)");
+        c.setAttribute("stroke-width", "1.5");
+        svg.appendChild(c);
+      };
+
       if (showSeriesHttp) {
         const coords = mkCoords("avgHttpMs");
         if (coords.length >= 2) {
@@ -2778,9 +2826,10 @@
           svg.appendChild(area);
           const pHttp = document.createElementNS(ns, "polyline");
           pHttp.setAttribute("class", animCls);
-          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.5");
+          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.65");
           pHttp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
           svg.appendChild(pHttp);
+          appendLatestDot(coords, "var(--st-ok)");
         }
       }
       if (showSeriesTcp) {
@@ -2792,13 +2841,14 @@
           svg.appendChild(area);
           const pTcp = document.createElementNS(ns, "polyline");
           pTcp.setAttribute("class", animCls);
-          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.5");
+          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.65");
           pTcp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
           svg.appendChild(pTcp);
+          appendLatestDot(coords, "var(--brand)");
         }
       }
 
-      // Crosshair & Hover Tooltip
+      // Crosshair & Hover Tooltip (matches nearest sample along proportional X-axis)
       const crosshair = document.createElementNS(ns, "line");
       crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
       crosshair.setAttribute("stroke", "var(--text-muted)"); crosshair.setAttribute("stroke-dasharray", "3 3");
@@ -2826,8 +2876,12 @@
       hitRect.addEventListener("pointermove", (e) => {
         const rect = svg.getBoundingClientRect();
         const relX = ((e.clientX - rect.left) / rect.width) * W;
-        const frac = Math.max(0, Math.min(1, (relX - padL) / plotW));
-        const idx = Math.round(frac * (validHist.length - 1));
+        let idx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < validHist.length; i++) {
+          const d = Math.abs(xAt(i) - relX);
+          if (d < bestDist) { bestDist = d; idx = i; }
+        }
         const pt = validHist[idx];
         const cx = xAt(idx);
         crosshair.setAttribute("x1", String(cx)); crosshair.setAttribute("x2", String(cx));
@@ -2853,13 +2907,45 @@
       });
     }
 
-    // 3. Per-Device Horizontal Bar Chart (with first-render smooth grow)
+    // 3. Elevated UniFi Hero Metrics for Trend (28px/500 Value + 11px Unit)
     const trendCur = document.getElementById("trendCurrentVal");
     if (trendCur) {
       const lastPt = validHist.length ? validHist[validHist.length - 1] : null;
-      trendCur.textContent = lastPt
-        ? `最新 TCP ${lastPt.avgTcpMs ?? "—"} ms · HTTP ${lastPt.avgHttpMs ?? "—"} ms`
-        : "等待采样...";
+      trendCur.textContent = "";
+      if (!lastPt) {
+        const waitEl = document.createElement("span");
+        waitEl.className = "setting-desc";
+        waitEl.textContent = "等待采样...";
+        trendCur.appendChild(waitEl);
+      } else {
+        const mkHeroMetric = (lbl, val, toneCls) => {
+          const item = document.createElement("span");
+          item.className = "trend-hero-item";
+          const tag = document.createElement("span");
+          tag.className = "trend-hero-lbl";
+          const dot = document.createElement("span");
+          dot.className = `dot ${toneCls}`;
+          tag.append(dot, document.createTextNode(lbl));
+          const valWrap = document.createElement("span");
+          valWrap.className = `trend-hero-val ${toneCls === "dot-ts" ? "tcp" : "http"} tabular`;
+          const num = document.createElement("span");
+          num.className = "trend-hero-num";
+          num.textContent = typeof val === "number" ? String(val) : "—";
+          valWrap.appendChild(num);
+          if (typeof val === "number") {
+            const unit = document.createElement("span");
+            unit.className = "trend-hero-unit";
+            unit.textContent = "ms";
+            valWrap.appendChild(unit);
+          }
+          item.append(tag, valWrap);
+          return item;
+        };
+        trendCur.append(
+          mkHeroMetric("TCP", lastPt.avgTcpMs, "dot-ts"),
+          mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok")
+        );
+      }
     }
     const barHint = document.getElementById("barSortHint");
     if (barHint) {
