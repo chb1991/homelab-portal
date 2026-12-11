@@ -7248,9 +7248,15 @@ input[type="checkbox"] {
   --dur-topo: 2800ms;
 }
 
-@keyframes haloOrbitSpin {
-  from { transform: translate(-50%, -50%) rotate(0deg); }
-  to   { transform: translate(-50%, -50%) rotate(360deg); }
+@property --halo-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes haloAngleSpin {
+  from { --halo-angle: 0deg; }
+  to   { --halo-angle: 360deg; }
 }
 
 @keyframes haloCardEnter {
@@ -7263,10 +7269,10 @@ input[type="checkbox"] {
   to   { opacity: 1; transform: scale(1); }
 }
 
-@keyframes haloCardEnterSweep {
-  0%   { opacity: 0.95; transform: translate(-50%, -50%) rotate(0deg); }
-  75%  { opacity: 0.85; transform: translate(-50%, -50%) rotate(260deg); }
-  100% { opacity: 0; transform: translate(-50%, -50%) rotate(360deg); }
+@keyframes haloCardEnterBorder {
+  0%   { --halo-angle: 0deg; border-color: transparent; }
+  80%  { --halo-angle: 280deg; border-color: transparent; }
+  100% { --halo-angle: 360deg; border-color: var(--border); }
 }
 
 @keyframes haloDonutGlow {
@@ -7313,8 +7319,8 @@ input[type="checkbox"] {
 }
 
 @keyframes haloSpeedSheen {
-  from { background-position: 0% 50%; }
-  to   { background-position: 200% 50%; }
+  from { background-position: 200% 50%; }
+  to   { background-position: 0% 50%; }
 }
 
 @keyframes haloSyncPulse {
@@ -7328,51 +7334,36 @@ input[type="checkbox"] {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* 1. Mobile Top Network Summary Card (.mob-inet-card): Full-Perimeter iOS-Safe GPU Rotating Halo */
+/* 1. Mobile Top Network Summary Card (.mob-inet-card): Native Rounded Border-Box Rotating Halo (100% Round Corners on iOS) */
 .mob-inet-card {
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--panel);
-  border: 1px solid rgba(67, 142, 255, 0.20);
+  border: 1.8px solid transparent;
+  border-radius: 12px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(var(--panel), var(--panel)),
+    conic-gradient(
+      from var(--halo-angle, 135deg),
+      rgba(67, 142, 255, 0.16) 0deg,
+      var(--halo-blue) 56deg,
+      var(--halo-purple) 124deg,
+      var(--halo-cyan) 192deg,
+      rgba(67, 142, 255, 0.16) 265deg,
+      rgba(67, 142, 255, 0.10) 360deg
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
   box-shadow:
     0 3px 14px rgba(8, 119, 237, 0.08),
     0 0 12px rgba(67, 142, 255, 0.15),
     0 0 8px rgba(176, 139, 255, 0.10);
-  transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease), transform 100ms var(--ease);
+  animation: haloAngleSpin 5s linear infinite;
+  transition: box-shadow 220ms var(--ease), transform 100ms var(--ease);
 }
 
-.mob-inet-card::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 240%;
-  aspect-ratio: 1;
-  background: conic-gradient(
-    from 0deg,
-    rgba(67, 142, 255, 0.12) 0deg,
-    var(--halo-blue) 52deg,
-    var(--halo-purple) 118deg,
-    var(--halo-cyan) 186deg,
-    rgba(67, 142, 255, 0.14) 248deg,
-    rgba(67, 142, 255, 0.08) 360deg
-  );
-  transform: translate(-50%, -50%) rotate(0deg);
-  animation: haloOrbitSpin 5s linear infinite;
-  pointer-events: none;
-  z-index: -2;
-  will-change: transform;
-}
-
+.mob-inet-card::before,
 .mob-inet-card::after {
-  content: "";
-  position: absolute;
-  inset: 1.8px;
-  border-radius: 10.5px;
-  background: var(--panel);
-  pointer-events: none;
-  z-index: -1;
+  display: none !important;
 }
 
 .mob-inet-card:active {
@@ -7383,33 +7374,33 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .mob-inet-card {
-  border-color: rgba(67, 142, 255, 0.28);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 12px rgba(67, 142, 255, 0.16);
 }
 
 /* Standard tier: play 1 full 5s orbit on load then settle cleanly */
-body[data-motion="standard"] .mob-inet-card::before {
-  animation: haloOrbitSpin 5s linear 1 forwards;
+body[data-motion="standard"] .mob-inet-card {
+  animation: haloAngleSpin 5s linear 1 forwards;
 }
 
 /* Light / Off / Hidden / Inactive view: stop continuous spin */
-body[data-motion="light"] .mob-inet-card::before,
-body[data-motion="off"] .mob-inet-card::before {
+body[data-motion="light"] .mob-inet-card,
+body[data-motion="off"] .mob-inet-card {
   animation: none !important;
-  opacity: 0.42;
+  border-color: rgba(67, 142, 255, 0.24);
+  background: var(--panel);
 }
 
-body.page-hidden .mob-inet-card::before,
-#view-devices:not(.active) .mob-inet-card::before {
+body.page-hidden .mob-inet-card,
+#view-devices:not(.active) .mob-inet-card {
   animation-play-state: paused !important;
 }
 
-/* 2. Device Cards: GPU-Safe Rotating Gradient Border + One-Time Staggered Entrance */
+/* 2. Device Cards: Native Rounded Border-Box Rotating Halo (Zero Square Corners on iOS Safari) */
 .u-card,
 #pinnedHost .u-card {
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
+  border: 1.5px solid var(--border);
+  background-color: var(--panel);
   transition:
     transform 220ms var(--ease),
     border-color 280ms var(--ease),
@@ -7418,51 +7409,30 @@ body.page-hidden .mob-inet-card::before,
 }
 
 .u-card::before,
-#pinnedHost .u-card::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 240%;
-  aspect-ratio: 1;
-  background: conic-gradient(
-    from 0deg,
-    rgba(67, 142, 255, 0.14) 0deg,
-    #0877ED 50deg,
-    var(--halo-blue) 105deg,
-    var(--halo-purple) 180deg,
-    var(--halo-cyan) 255deg,
-    rgba(67, 142, 255, 0.14) 360deg
-  );
-  transform: translate(-50%, -50%) rotate(0deg);
-  opacity: 0;
-  pointer-events: none;
-  z-index: -2;
-  transition: opacity 280ms var(--ease);
-}
-
 .u-card::after,
+#pinnedHost .u-card::before,
 #pinnedHost .u-card::after {
-  content: "";
-  position: absolute;
-  inset: 1.8px;
-  border-radius: calc(var(--r-panel) - 1.5px);
-  background: var(--panel);
-  pointer-events: none;
-  z-index: -1;
-}
-
-@media (max-width: 959px) {
-  .u-card::after,
-  #pinnedHost .u-card::after {
-    border-radius: calc(var(--mobile-card-radius, 10px) - 1.5px);
-  }
+  display: none !important;
 }
 
 /* One-time staggered entrance on devices page (never replayed by polling) */
 .u-card.u-card-enter,
 #pinnedHost .u-card.u-card-enter {
-  animation: haloCardEnter 320ms var(--ease-enter) both;
+  background-color: transparent;
+  background-image:
+    linear-gradient(var(--panel), var(--panel)),
+    conic-gradient(
+      from var(--halo-angle, 135deg),
+      rgba(67, 142, 255, 0.14) 0deg,
+      #0877ED 52deg,
+      var(--halo-blue) 108deg,
+      var(--halo-purple) 182deg,
+      var(--halo-cyan) 256deg,
+      rgba(67, 142, 255, 0.14) 360deg
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: haloCardEnter 320ms var(--ease-enter) both, haloCardEnterBorder 760ms var(--ease-enter) both;
 }
 
 .u-card.u-card-enter .u-card-thumb img,
@@ -7470,54 +7440,48 @@ body.page-hidden .mob-inet-card::before,
   animation: haloThumbPop 340ms var(--ease-enter) both;
 }
 
-.u-card.u-card-enter::before,
-#pinnedHost .u-card.u-card-enter::before {
-  animation: haloCardEnterSweep 780ms var(--ease-enter) both;
-}
-
 .u-card.u-card-enter:nth-child(1),
-.u-card.u-card-enter:nth-child(1)::before,
 .u-card.u-card-enter:nth-child(1) .u-card-thumb img { animation-delay: 0ms; }
 .u-card.u-card-enter:nth-child(2),
-.u-card.u-card-enter:nth-child(2)::before,
 .u-card.u-card-enter:nth-child(2) .u-card-thumb img { animation-delay: 60ms; }
 .u-card.u-card-enter:nth-child(3),
-.u-card.u-card-enter:nth-child(3)::before,
 .u-card.u-card-enter:nth-child(3) .u-card-thumb img { animation-delay: 120ms; }
 .u-card.u-card-enter:nth-child(4),
-.u-card.u-card-enter:nth-child(4)::before,
 .u-card.u-card-enter:nth-child(4) .u-card-thumb img { animation-delay: 180ms; }
 .u-card.u-card-enter:nth-child(5),
-.u-card.u-card-enter:nth-child(5)::before,
 .u-card.u-card-enter:nth-child(5) .u-card-thumb img { animation-delay: 240ms; }
 .u-card.u-card-enter:nth-child(6),
-.u-card.u-card-enter:nth-child(6)::before,
 .u-card.u-card-enter:nth-child(6) .u-card-thumb img { animation-delay: 300ms; }
 .u-card.u-card-enter:nth-child(n+7),
-.u-card.u-card-enter:nth-child(n+7)::before,
 .u-card.u-card-enter:nth-child(n+7) .u-card-thumb img { animation-delay: 350ms; }
 
-/* Selected / Tapped Device Card Light Halo (Desktop & Mobile) */
+/* Selected / Tapped Device Card Light Halo (100% Rounded Corners on Desktop & Mobile) */
 .u-card.selected,
 #pinnedHost .u-card.selected,
 .u-card.halo-tap-flash,
-#pinnedHost .u-card.halo-tap-flash {
+#pinnedHost .u-card.halo-tap-flash,
+.u-card:active,
+#pinnedHost .u-card:active {
   border-color: transparent;
-  background: var(--panel);
+  background-color: transparent;
+  background-image:
+    linear-gradient(var(--panel), var(--panel)),
+    conic-gradient(
+      from var(--halo-angle, 135deg),
+      rgba(67, 142, 255, 0.20) 0deg,
+      #0877ED 52deg,
+      var(--halo-blue) 110deg,
+      var(--halo-purple) 186deg,
+      var(--halo-cyan) 262deg,
+      rgba(67, 142, 255, 0.20) 360deg
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
   box-shadow:
     0 6px 16px rgba(8, 119, 237, 0.12),
     0 0 14px rgba(67, 142, 255, 0.20),
     0 0 8px rgba(176, 139, 255, 0.14);
-}
-
-.u-card.selected::before,
-#pinnedHost .u-card.selected::before,
-.u-card.halo-tap-flash::before,
-#pinnedHost .u-card.halo-tap-flash::before,
-.u-card:active::before,
-#pinnedHost .u-card:active::before {
-  opacity: 1;
-  animation: haloOrbitSpin 3.6s linear infinite;
+  animation: haloAngleSpin 3.6s linear infinite;
 }
 
 .u-card.selected .launch-arrow,
@@ -7534,16 +7498,25 @@ body.page-hidden .mob-inet-card::before,
   #pinnedHost .u-card:hover {
     transform: translateY(-2px);
     border-color: transparent;
+    background-color: transparent;
+    background-image:
+      linear-gradient(var(--panel), var(--panel)),
+      conic-gradient(
+        from var(--halo-angle, 135deg),
+        rgba(67, 142, 255, 0.18) 0deg,
+        #0877ED 52deg,
+        var(--halo-blue) 110deg,
+        var(--halo-purple) 186deg,
+        var(--halo-cyan) 262deg,
+        rgba(67, 142, 255, 0.18) 360deg
+      );
+    background-origin: padding-box, border-box;
+    background-clip: padding-box, border-box;
     box-shadow:
       0 6px 16px rgba(8, 119, 237, 0.11),
       0 0 12px rgba(67, 142, 255, 0.18),
       0 0 8px rgba(176, 139, 255, 0.14);
-  }
-
-  .u-card:hover::before,
-  #pinnedHost .u-card:hover::before {
-    opacity: 1;
-    animation: haloOrbitSpin 3.6s linear infinite;
+    animation: haloAngleSpin 3.6s linear infinite;
   }
 
   .u-card:hover .u-card-thumb img,
@@ -7577,11 +7550,6 @@ body.page-hidden .mob-inet-card::before,
 .u-card:active,
 #pinnedHost .u-card:active {
   transform: scale(0.985);
-  border-color: transparent;
-  box-shadow:
-    0 4px 12px rgba(8, 119, 237, 0.12),
-    0 0 10px rgba(67, 142, 255, 0.20),
-    0 0 6px rgba(176, 139, 255, 0.14);
   transition-duration: 100ms;
 }
 
@@ -7589,8 +7557,11 @@ body.page-hidden .mob-inet-card::before,
   .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active),
   #pinnedHost .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active) {
     border-color: var(--border);
+    background-image: none;
+    background-color: var(--panel);
     box-shadow: none;
     transform: none;
+    animation: none;
   }
   .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active) .u-card-title,
   #pinnedHost .u-card:hover:not(.selected):not(.halo-tap-flash):not(:active) .u-card-title {
@@ -7909,14 +7880,12 @@ body.page-hidden .topo-relay-flow {
 }
 
 /* Motion Tiers & Reduced-Motion Compliance */
-body[data-motion="off"] .u-card::before,
-body[data-motion="off"] #pinnedHost .u-card::before,
-body[data-motion="off"] .u-card.u-card-enter,
+body[data-motion="off"] .u-card,
+body[data-motion="off"] #pinnedHost .u-card,
 body[data-motion="off"] .u-card.u-card-enter .u-card-thumb img,
 body[data-motion="off"] .bar-grow-anim,
-body[data-motion="light"] .u-card::before,
-body[data-motion="light"] #pinnedHost .u-card::before,
-body[data-motion="light"] .u-card.u-card-enter,
+body[data-motion="light"] .u-card,
+body[data-motion="light"] #pinnedHost .u-card,
 body[data-motion="light"] .u-card.u-card-enter .u-card-thumb img,
 body[data-motion="light"] .bar-grow-anim {
   animation: none !important;
@@ -7932,10 +7901,9 @@ body[data-motion="off"] .view-pane.active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mob-inet-card::before,
-  .u-card::before,
-  #pinnedHost .u-card::before,
-  .u-card.u-card-enter,
+  .mob-inet-card,
+  .u-card,
+  #pinnedHost .u-card,
   .u-card.u-card-enter .u-card-thumb img,
   svg[data-donut-svg="1"] .donut-ok-shimmer,
   #ovTrendHost .trend-latest-halo,

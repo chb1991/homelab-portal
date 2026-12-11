@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.26.2")
+                self.assertTrue(app.public_config()["version"] == "2.26.3")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -316,7 +316,7 @@ class TestV211Stability(unittest.TestCase):
         app_js = (repo / "html" / "app.js").read_text(encoding="utf-8")
         index_html = (repo / "html" / "index.html").read_text(encoding="utf-8")
         # Light Halo 2.0 GPU-safe iOS-compatible tokens & keyframes (zero @property/mask-composite hard dependency)
-        for token in ("#0877ED", "#438EFF", "#B08BFF", "#41D6E7", "#19A66A", "haloOrbitSpin", "haloCardEnter", "haloDonutOrbit", "haloTrendPulse", "haloBarGrow", "haloSpeedOrbit", "haloSyncPulse"):
+        for token in ("#0877ED", "#438EFF", "#B08BFF", "#41D6E7", "#19A66A", "haloAngleSpin", "haloCardEnter", "haloDonutOrbit", "haloTrendPulse", "haloBarGrow", "haloSpeedOrbit", "haloSyncPulse"):
             self.assertIn(token, app_css, f"Missing Light Halo 2.0 token/keyframe: {token}")
         self.assertIn("prefers-reduced-motion: reduce", app_css)
         self.assertIn("#view-topology:not(.active) .topo-dot-flow", app_css)
