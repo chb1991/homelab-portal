@@ -5,27 +5,28 @@
    ========================================================================== */
 
 :root {
-  /* UniFi Light Surfaces */
+  /* Level 0-3 Light Surfaces (Section V) */
   --bg: #F7F8FA;
   --bg-subtle: #F1F3F6;
-  --rail-bg: #F2F4F7;
+  --rail-bg: #F1F3F6;
   --panel: #FFFFFF;
-  --panel-translucent: rgba(255, 255, 255, 0.92);
-  --hover: rgba(8, 119, 237, 0.05);
-  --hover-neutral: rgba(36, 39, 44, 0.045);
-  --border: #E5E7EB;
+  --panel-translucent: rgba(255, 255, 255, 0.94);
+  --bg-selected: #EAF2FF;
+  --hover: rgba(8, 119, 237, 0.055);
+  --hover-neutral: rgba(32, 36, 42, 0.045);
+  --border: #E4E7EB;
   --border-subtle: #EEF0F3;
-  --border-strong: #D1D5DB;
+  --border-strong: #D0D5DD;
 
-  /* UniFi Light Typography Ink */
-  --text: #24272C;
-  --text-secondary: #525965;
-  --text-muted: #79818D;
+  /* Light Typography Ink (Higher Contrast) */
+  --text: #20242A;
+  --text-secondary: #475467;
+  --text-muted: #667085;
 
   /* Brand & Accent */
   --brand: #0877ED;
   --brand-hover: #0663C7;
-  --brand-soft: rgba(8, 119, 237, 0.09);
+  --brand-soft: #EAF2FF;
   --brand-ring: rgba(8, 119, 237, 0.16);
 
   /* Semantic Status & Telemetry */
@@ -37,16 +38,24 @@
   --st-relay-soft: rgba(233, 162, 59, 0.12);
   --st-err: #EF5555;
   --st-err-soft: rgba(239, 85, 85, 0.10);
-  --st-unk: #79818D;
-  --inet-down: #1AB0CB;
+  --st-unk: #94A3B8;
+  --inet-down: #0DA9C5;
   --inet-up: #9060D5;
+
+  /* Unified 4px Spacing System (Section 14) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
 
   /* UniFi Three-Column Shell & Geometry */
   --r-panel: 8px;
   --r-btn: 6px;
   --r-pill: 999px;
-  --space-page: 24px;
-  --space-gap: 16px;
+  --space-page: var(--space-6);
+  --space-gap: var(--space-4);
   --topbar-h: 50px;
   --rail-w: 52px;
   --inet-w: 248px;
@@ -54,30 +63,37 @@
   --drawer-w: 368px;
   --tabbar-h: 52px;
 
-  /* Flat Commercial Elevation (Borders first, never heavy shadows) */
-  --shadow-xs: 0 1px 1px rgba(15, 23, 42, 0.025);
+  /* Flat Commercial Elevation (Hover/Popovers Only) */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
   --shadow-panel: none;
-  --shadow-card-hover: 0 4px 14px rgba(8, 119, 237, 0.08);
-  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-card-hover: 0 4px 12px rgba(8, 119, 237, 0.08);
+  --shadow-pop: 0 10px 28px rgba(16, 24, 40, 0.12), 0 1px 3px rgba(16, 24, 40, 0.06);
   --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
   --topo-bg: #F7F8FA;
   --topo-dot: #D5DCE4;
 
-  /* Restrained UniFi Motion Timings */
-  --dur: 150ms;
+  /* Unified Motion Design Tokens (Section VI) */
+  --motion-fast: 100ms;
+  --motion-hover: 150ms;
+  --motion-normal: 180ms;
+  --motion-state: 200ms;
+  --motion-drawer: 240ms;
+  --motion-number: 300ms;
+  --motion-chart: 500ms;
+  --dur: var(--motion-hover);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-press: 100ms;
-  --dur-hover: 150ms;
-  --dur-nav: 150ms;
-  --dur-view: 180ms;
-  --dur-status: 180ms;
-  --dur-site: 180ms;
-  --dur-drawer: 240ms;
-  --dur-num: 300ms;
-  --dur-chart: 500ms;
+  --dur-press: var(--motion-fast);
+  --dur-hover: var(--motion-hover);
+  --dur-nav: var(--motion-normal);
+  --dur-view: var(--motion-normal);
+  --dur-status: var(--motion-state);
+  --dur-site: var(--motion-normal);
+  --dur-drawer: var(--motion-drawer);
+  --dur-num: var(--motion-number);
+  --dur-chart: var(--motion-chart);
   --dur-topo: 2400ms;
 
   /* Native System Font Stack */
@@ -86,52 +102,53 @@
 }
 
 [data-theme="dark"] {
-  /* UniFi Dark Surfaces */
-  --bg: #121417;
-  --bg-subtle: #22262D;
-  --rail-bg: #16191D;
-  --panel: #1B1E23;
-  --panel-translucent: rgba(27, 30, 35, 0.92);
-  --hover: rgba(43, 133, 255, 0.09);
+  /* Level 0-3 Dedicated Dark Console Palette (Section 19) */
+  --bg: #111418;
+  --bg-subtle: #252B33;
+  --rail-bg: #161A20;
+  --panel: #1B2026;
+  --panel-translucent: rgba(27, 32, 38, 0.94);
+  --bg-selected: rgba(66, 147, 255, 0.14);
+  --hover: rgba(66, 147, 255, 0.09);
   --hover-neutral: rgba(255, 255, 255, 0.045);
-  --border: #30343B;
-  --border-subtle: #252930;
-  --border-strong: #434954;
+  --border: #303740;
+  --border-subtle: #262C34;
+  --border-strong: #414A56;
 
-  /* UniFi Dark Typography Ink */
-  --text: #E8EBEF;
-  --text-secondary: #B9C0CC;
-  --text-muted: #929BA8;
+  /* Dark Typography Ink */
+  --text: #E8ECF1;
+  --text-secondary: #C2CAD4;
+  --text-muted: #9AA4B2;
 
   /* Brand & Accent */
-  --brand: #2B85FF;
-  --brand-hover: #4796FF;
-  --brand-soft: rgba(43, 133, 255, 0.14);
-  --brand-ring: rgba(43, 133, 255, 0.26);
+  --brand: #4293FF;
+  --brand-hover: #5CA2FF;
+  --brand-soft: rgba(66, 147, 255, 0.14);
+  --brand-ring: rgba(66, 147, 255, 0.26);
 
   /* Semantic Status & Telemetry */
-  --st-ok: #19A66A;
-  --st-ok-soft: rgba(25, 166, 106, 0.15);
-  --st-ts: #3B8FFF;
+  --st-ok: #35BF88;
+  --st-ok-soft: rgba(53, 191, 136, 0.15);
+  --st-ts: #4293FF;
   --st-socks: #A78BFA;
   --st-relay: #E9A23B;
-  --st-relay-soft: rgba(233, 162, 59, 0.15);
+  --st-relay-soft: rgba(233, 162, 59, 0.16);
   --st-err: #EF5555;
-  --st-err-soft: rgba(239, 85, 85, 0.15);
-  --st-unk: #929BA8;
+  --st-err-soft: rgba(239, 85, 85, 0.16);
+  --st-unk: #9AA4B2;
   --inet-down: #1AB0CB;
-  --inet-up: #9060D5;
+  --inet-up: #9E73E0;
 
   /* Flat Dark Elevation */
   --shadow-xs: none;
   --shadow-panel: none;
-  --shadow-card-hover: 0 6px 20px rgba(0, 0, 0, 0.36);
-  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.58);
+  --shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.36);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.60);
   --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
-  --topo-bg: #14171B;
-  --topo-dot: #2A2F38;
+  --topo-bg: #13171C;
+  --topo-dot: #29303A;
 }
 
 *, *::before, *::after {
@@ -6248,6 +6265,434 @@ input[type="checkbox"] {
 
   .chart-box {
     min-height: 196px;
+  }
+}
+
+/* ==========================================================================
+   v2.20.0 20-Item UniFi Commercial Polish Layer ("Less, but better.")
+   ========================================================================== */
+
+/* Task 11: True 3-Zone Centered Desktop Topbar & Reduced Border Clutter */
+@media (min-width: 1080px) and (max-width: 1359px) {
+  .topbar-center {
+    max-width: 280px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr minmax(260px, 380px) 1fr;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .topbar-left { justify-self: start; }
+  .topbar-center {
+    justify-self: center;
+    width: 100%;
+    max-width: 380px;
+  }
+  .topbar-right { justify-self: end; }
+}
+
+.topbar-site {
+  border-color: transparent;
+  background: var(--bg-subtle);
+}
+
+.topbar-ts-link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.topbar-ts-link:hover {
+  border-color: transparent;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.sync-indicator {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sync-indicator:hover {
+  color: var(--text);
+}
+
+/* Task 01 & 12: Compact 184-196px Hardware Showcase Cards + 120x88px Optical Center */
+#devicesHost,
+#pinnedHost {
+  container-type: inline-size;
+}
+
+.card-grid {
+  align-items: stretch;
+  gap: var(--space-4);
+}
+
+@container (max-width: 539px) {
+  .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+}
+
+@container (min-width: 540px) and (max-width: 1379px) {
+  .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+@container (min-width: 1380px) {
+  .card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+.u-card,
+#pinnedHost .u-card {
+  min-height: 180px;
+  padding: 9px var(--space-3) 8px;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: none;
+  transition: border-color var(--motion-hover) var(--ease), box-shadow var(--motion-hover) var(--ease), transform var(--motion-fast) var(--ease);
+}
+
+.u-card:hover {
+  border-color: var(--brand);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.u-card:active {
+  transform: scale(0.98);
+}
+
+.u-card .u-card-thumb,
+#pinnedHost .u-card .u-card-thumb {
+  width: 120px;
+  height: 80px;
+  margin: -4px auto 4px;
+  border: none;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.u-card .u-card-thumb img,
+#pinnedHost .u-card .u-card-thumb img {
+  width: auto;
+  height: auto;
+  max-width: 112px;
+  max-height: 78px;
+  object-fit: contain;
+  transition: transform var(--motion-normal) var(--ease);
+}
+
+.u-card:hover .u-card-thumb img,
+#pinnedHost .u-card:hover .u-card-thumb img {
+  transform: scale(1.04);
+}
+
+.u-card .u-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.28;
+}
+
+.u-card .u-card-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 1px 0 5px;
+}
+
+.u-card .u-card-foot {
+  padding-top: 6px;
+}
+
+.u-card .u-card-foot .addr-btn {
+  font-size: 12px;
+}
+
+.u-card:hover .launch-arrow {
+  transform: translate(2px, -2px);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* Task 02: Quiet Normal Status (Green Dot Only), Clear Abnormal Status */
+.u-card > .st-inline.ok {
+  background: transparent;
+  padding: 2px;
+  gap: 0;
+}
+
+.u-card > .st-inline.ok > span:not(.dot) {
+  display: none;
+}
+
+.u-card > .st-inline.ok .dot {
+  width: 7px;
+  height: 7px;
+}
+
+.u-card > .st-inline.err,
+.u-card > .st-inline.relay {
+  padding: 2px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.u-card > .st-inline.unk {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+/* Task 03: UniFi Bottom-Underline Site Filter Tabs & Unified Toolbar Icons */
+.filter-bar {
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0;
+  align-items: flex-end;
+}
+
+.site-tabs {
+  gap: var(--space-4);
+}
+
+.site-tab {
+  position: relative;
+  height: 34px;
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent !important;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: color var(--motion-hover) var(--ease);
+}
+
+.site-tab:hover {
+  color: var(--text);
+}
+
+.site-tab.active {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.site-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--brand);
+  transform: scaleX(0);
+  transition: transform var(--motion-normal) var(--ease);
+}
+
+.site-tab.active::after {
+  transform: scaleX(1);
+}
+
+.toolbar-right {
+  padding-bottom: 6px;
+}
+
+.toolbar-right .seg-group button {
+  width: 30px;
+  padding: 0;
+}
+
+/* Task 04 & 16: Equal-Width 2-Target Row & Slim 9px Internet Health Bar */
+.inet-targets:has(> .inet-target-chip:nth-child(2):last-child) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.inet-health-bar {
+  height: 9px;
+  gap: 1px;
+}
+
+.health-slot {
+  border-radius: 2px;
+}
+
+.inet-health-foot {
+  font-size: 11px;
+  margin-top: 5px;
+}
+
+/* Task 05: Compact 90-96px Continuous KPI Strip */
+.home-overview-section {
+  margin-top: var(--space-6);
+}
+
+.kpi-box {
+  padding: 13px 18px;
+}
+
+.kpi-val {
+  font-size: 30px;
+  font-weight: 500;
+  margin-top: 4px;
+}
+
+.kpi-sub {
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+/* Task 06 & 07: Prominent Trend Values & 3-Column Bottom Donut Legend */
+.trend-cur-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#ovDonutHost .donut-layout {
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+#ovDonutHost .donut-legend {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.donut-stat-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.donut-stat-val {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.donut-stat-val.ok  { color: var(--st-ok); }
+.donut-stat-val.err { color: var(--st-err); }
+.donut-stat-val.unk { color: var(--text-muted); }
+
+.donut-stat-lbl {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Task 18 & 19: Unified Modals, Menus, Drawers & Dark Scrollbars */
+.modal-box,
+.cmd-box,
+.col-popover,
+.ctx-menu {
+  border-radius: var(--r-panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+}
+
+.ctx-menu button {
+  height: 36px;
+  font-size: 13px;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: #303740;
+  border-radius: 6px;
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+  background: #414A56;
+}
+
+/* Task 20: Mobile & TV Widescreen Refinements */
+@media (max-width: 959px) {
+  .filter-bar {
+    border-bottom: none;
+    align-items: center;
+  }
+  .site-tabs {
+    gap: 6px;
+  }
+  .site-tab {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+  }
+  .site-tab::after {
+    display: none;
+  }
+  .site-tab.active {
+    background: var(--brand-soft) !important;
+  }
+  .toolbar-right {
+    padding-bottom: 0;
+  }
+  .u-card,
+  #pinnedHost .u-card {
+    min-height: 158px;
+    padding: 9px 10px 8px;
+    border-radius: 12px;
+  }
+  .u-card .u-card-thumb,
+  #pinnedHost .u-card .u-card-thumb {
+    width: 96px;
+    height: 68px;
+    margin: 2px auto 4px;
+  }
+  .u-card .u-card-thumb img,
+  #pinnedHost .u-card .u-card-thumb img {
+    max-width: 88px;
+    max-height: 64px;
+  }
+}
+
+@media (min-width: 1680px) {
+  .u-card,
+  #pinnedHost .u-card {
+    min-height: 204px;
+    padding: 12px 14px 10px;
+  }
+  .u-card .u-card-thumb,
+  #pinnedHost .u-card .u-card-thumb {
+    width: 132px;
+    height: 102px;
+    margin: 4px auto 8px;
+  }
+  .u-card .u-card-thumb img,
+  #pinnedHost .u-card .u-card-thumb img {
+    max-width: 122px;
+    max-height: 98px;
+  }
+  .kpi-val {
+    font-size: 34px;
   }
 }
 
