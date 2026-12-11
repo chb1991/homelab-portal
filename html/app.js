@@ -2434,31 +2434,23 @@
 
     if (showCenterLabel) {
       const pctText = document.createElementNS(ns, "text");
-      pctText.setAttribute("x", "60"); pctText.setAttribute("y", "59");
+      pctText.setAttribute("x", "60"); pctText.setAttribute("y", "61");
       pctText.setAttribute("text-anchor", "middle");
+      pctText.setAttribute("dominant-baseline", "central");
       pctText.setAttribute("fill", "var(--text)");
       pctText.setAttribute("font-family", "var(--font-sans)");
-      pctText.setAttribute("font-size", "26");
+      pctText.setAttribute("font-size", "28");
       pctText.setAttribute("font-weight", "500");
       pctText.setAttribute("letter-spacing", "-0.6");
       pctText.textContent = String(Math.round(pct * 100));
       const pctSym = document.createElementNS(ns, "tspan");
-      pctSym.setAttribute("font-size", "11.5");
+      pctSym.setAttribute("font-size", "12");
       pctSym.setAttribute("font-weight", "600");
       pctSym.setAttribute("fill", "var(--text-muted)");
       pctSym.setAttribute("dx", "1.5");
       pctSym.textContent = "%";
       pctText.appendChild(pctSym);
-
-      const subText = document.createElementNS(ns, "text");
-      subText.setAttribute("x", "60"); subText.setAttribute("y", "76");
-      subText.setAttribute("text-anchor", "middle");
-      subText.setAttribute("fill", "var(--text-muted)");
-      subText.setAttribute("font-family", "var(--font-sans)");
-      subText.setAttribute("font-size", "11");
-      subText.setAttribute("font-weight", "500");
-      subText.textContent = `${healthy} / ${total}`;
-      svg.append(pctText, subText);
+      svg.appendChild(pctText);
     }
     return svg;
   }
@@ -2833,7 +2825,7 @@
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 114 : 138, true, isStale ? 0 : abnormal.length);
+      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 92 : 116, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
       if (!isStale && motionLevel !== "off") svgEl.classList.add("donut-halo-enter");
       const texts = svgEl.querySelectorAll("text");
