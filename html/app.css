@@ -6754,38 +6754,22 @@ input[type="checkbox"] {
     min-height: 44px;
   }
 
-  /* First-Screen Space Priority: Devices first, Network summary & Overview below */
-  #view-devices.active {
-    display: flex;
-    flex-direction: column;
-  }
-
+  /* Mobile section spacing (follows user's saved homeLayout DOM order) */
   #pinnedSection {
-    order: 1;
     margin-bottom: 10px;
   }
 
   #recentSection {
-    order: 2;
     margin-bottom: 8px;
   }
 
-  #allDevicesSection {
-    order: 3;
-  }
-
   #mobileInetCard {
-    order: 4;
-    margin-top: 12px;
+    margin-top: 0;
     margin-bottom: 10px;
   }
 
-  #mobOvToggleBtn {
-    order: 5;
-  }
-
-  #homeOverviewSection {
-    order: 6;
+  #allDevicesSection + #mobileInetCard {
+    margin-top: 12px;
   }
 
   /* Compact Device Header & Site Filter Row */
@@ -6936,6 +6920,7 @@ input[type="checkbox"] {
     max-width: 120px;
     height: var(--mobile-device-image-height);
     margin: -10px auto 4px;
+    overflow: hidden;
   }
 
   .u-card .u-card-thumb img,
@@ -6945,6 +6930,16 @@ input[type="checkbox"] {
     max-width: 110px;
     max-height: 64px;
     object-fit: contain;
+  }
+
+  .u-card .u-card-thumb img[src*="brother-dcp-1519"],
+  #pinnedHost .u-card .u-card-thumb img[src*="brother-dcp-1519"] {
+    max-height: 60px;
+  }
+
+  .u-card .u-card-thumb img[src*="zte-ax3000"],
+  #pinnedHost .u-card .u-card-thumb img[src*="zte-ax3000"] {
+    transform: scale(1.04);
   }
 
   .u-card .u-card-title,

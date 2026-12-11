@@ -344,7 +344,43 @@
       const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
       ovSec.hidden = !anyOv;
     }
-    // Reorder overview top-level blocks according to user order
+    // Reorder #view-devices top-level modules according to user's saved layout order
+    const viewDev = document.getElementById("view-devices");
+    if (viewDev) {
+      const ovOrd = Math.min(
+        ...["kpi", "donut", "trend", "bar", "context", "abnormal"].map((k) => (map.get(k) ? map.get(k).order : 99))
+      );
+      const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
+      const devOrd = map.get("devices") ? map.get("devices").order : 1;
+      const inetOrd = map.get("internet") ? map.get("internet").order : 2;
+      const topBlocks = [
+        { els: [document.getElementById("pinnedSection")], ord: pinOrd },
+        { els: [document.getElementById("recentSection")], ord: Math.min(pinOrd, devOrd) + 0.5 },
+        { els: [document.getElementById("allDevicesSection")], ord: devOrd },
+        { els: [document.getElementById("mobileInetCard")], ord: inetOrd },
+        { els: [document.getElementById("mobOvToggleBtn"), ovSec], ord: ovOrd }
+      ].sort((a, b) => a.ord - b.ord);
+      for (const blk of topBlocks) {
+        for (const el of blk.els) {
+          if (el && el.parentElement === viewDev) viewDev.appendChild(el);
+        }
+      }
+    }
+    // Reorder overview top-level & paired grid blocks according to user order
+    if (chartsGrid) {
+      const cPair = [
+        { el: modNodes.donut, ord: map.get("donut") ? map.get("donut").order : 4 },
+        { el: modNodes.trend, ord: map.get("trend") ? map.get("trend").order : 5 }
+      ].sort((a, b) => a.ord - b.ord);
+      for (const c of cPair) { if (c.el) chartsGrid.appendChild(c.el); }
+    }
+    if (bottomGrid) {
+      const bPair = [
+        { el: modNodes.context, ord: map.get("context") ? map.get("context").order : 7 },
+        { el: modNodes.abnormal, ord: map.get("abnormal") ? map.get("abnormal").order : 8 }
+      ].sort((a, b) => a.ord - b.ord);
+      for (const b of bPair) { if (b.el) bottomGrid.appendChild(b.el); }
+    }
     if (ovSec) {
       const blockOrder = [
         { el: document.getElementById("modKpi"), ord: map.get("kpi") ? map.get("kpi").order : 3 },
