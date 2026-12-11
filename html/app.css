@@ -6732,3 +6732,208 @@ input[type="checkbox"] {
 .legend-bar.st-relay { background: var(--st-relay); }
 .legend-bar.st-unk { border-top: 2px dashed var(--st-unk); height: 0; background: transparent; }
 .legend-bar.st-err { background: var(--st-err); }
+
+/* ==========================================================================
+   v2.21.0 Unified Local Static Assets & Strict Brand/Hardware Presentation
+   ========================================================================== */
+.logo-light { display: inline-block; }
+.logo-dark  { display: none; }
+[data-theme="dark"] .logo-light { display: none; }
+[data-theme="dark"] .logo-dark  { display: inline-block; }
+
+.brand-svg-ico {
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.inet-sec-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inet-sec-logo {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+/* Unified crisp ISP logo framing across China Mobile / Unicom / Telecom */
+.isp-badge,
+.isp-badge.isp-cmcc {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  padding: 4px;
+}
+
+[data-theme="dark"] .isp-badge,
+[data-theme="dark"] .isp-badge.isp-cmcc {
+  background: #F4F6F9;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.isp-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Latency Target Brand Logos (AliDNS / Google / Cloudflare / Microsoft) */
+.inet-target-ico.has-logo {
+  background: transparent;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 3px;
+}
+
+.inet-brand-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+}
+
+/* Device Hardware Photos: preserve aspect ratio, zero stretch/crop */
+.u-card-thumb img,
+.dev-thumb-box img,
+.dev-thumb img,
+.drawer-hero-img img,
+.cmd-item-thumb img {
+  object-fit: contain;
+}
+
+/* Light mode: seamlessly blend white studio WebP backgrounds onto white/subtle surfaces */
+.u-card .u-card-thumb.is-product-photo img,
+#pinnedHost .u-card .u-card-thumb.is-product-photo img,
+.unifi-table .dev-thumb-box.is-product-photo img,
+.mob-dev-row .dev-thumb.is-product-photo img,
+.drawer-hero-img.is-product-photo img,
+.cmd-item-thumb.is-product-photo img {
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+/* Dark mode: refined light studio plinth keeps all 6 hardware photos uniform & sharp */
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
+  width: 112px;
+  height: 82px;
+  border-radius: 10px;
+  background: #F4F6F9;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  padding: 6px 10px;
+}
+
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
+  max-width: 92px;
+  max-height: 70px;
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+[data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
+  background: #F4F6F9;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 8px;
+  padding: 4px;
+}
+
+[data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo img {
+  width: 34px;
+  height: 34px;
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+[data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo {
+  background: #F4F6F9;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 8px;
+  padding: 4px;
+}
+
+[data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo img {
+  width: 32px;
+  height: 32px;
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+[data-theme="dark"] .drawer-hero-img.is-product-photo {
+  background: #F4F6F9;
+  border-color: rgba(255, 255, 255, 0.12);
+  padding: 5px;
+}
+
+[data-theme="dark"] .drawer-hero-img.is-product-photo img {
+  width: 52px;
+  height: 52px;
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+[data-theme="dark"] .cmd-item-thumb.is-product-photo {
+  background: #F4F6F9;
+  border-color: rgba(255, 255, 255, 0.12);
+  padding: 3px;
+}
+
+[data-theme="dark"] .cmd-item-thumb.is-product-photo img {
+  width: 22px;
+  height: 22px;
+  mix-blend-mode: multiply;
+  filter: none;
+}
+
+/* Fallback linear SVG icons: transparent & crisp in both Light and Dark themes */
+.u-card .u-card-thumb.is-fallback-icon img,
+#pinnedHost .u-card .u-card-thumb.is-fallback-icon img {
+  width: 48px;
+  height: 48px;
+  max-width: 48px;
+  max-height: 48px;
+  filter: none;
+  mix-blend-mode: normal;
+  opacity: 0.85;
+}
+
+.unifi-table .dev-thumb-box.is-fallback-icon img,
+.mob-dev-row .dev-thumb.is-fallback-icon img {
+  width: 26px;
+  height: 26px;
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+.drawer-hero-img.is-fallback-icon img {
+  width: 36px;
+  height: 36px;
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+.cmd-item-thumb.is-fallback-icon img {
+  width: 18px;
+  height: 18px;
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+/* Topology SVG product thumbnail backing plate */
+.topo-thumb-plate {
+  fill: #FFFFFF;
+  stroke: none;
+}
+
+[data-theme="dark"] .topo-thumb-plate {
+  fill: #F4F6F9;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1;
+}

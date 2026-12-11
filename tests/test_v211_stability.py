@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.20.1")
+                self.assertTrue(app.public_config()["version"] == "2.21.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -125,6 +125,46 @@ class TestV211Stability(unittest.TestCase):
 
         js_text = (repo / "html" / "app.js").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'fetch\(["\']https?://(?:192\.168\.|100\.)', js_text), [])
+
+
+    def test_v221_local_assets_and_strict_mapping(self):
+        import json as _json
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        html_dir = repo / "html"
+        amap_path = html_dir / "asset-map.json"
+        self.assertTrue(amap_path.is_file(), "html/asset-map.json must exist")
+        amap = _json.loads(amap_path.read_text(encoding="utf-8"))
+
+        # Every referenced file in asset-map.json (plus dark variants) must exist locally
+        expected_paths = []
+        for group in ("devices", "brands", "fallback"):
+            self.assertIn(group, amap)
+            for rel in amap[group].values():
+                self.assertFalse(rel.startswith(("http://", "https://", "//")))
+                self.assertTrue((html_dir / rel).is_file(), f"Missing local asset: {rel}")
+                expected_paths.append(rel)
+        for dark_rel in ("brands/tailscale-dark.svg", "brands/speedtest-dark.svg"):
+            self.assertTrue((html_dir / dark_rel).is_file(), f"Missing dark variant: {dark_rel}")
+            expected_paths.append(dark_rel)
+
+        # Every local asset must be included in install.sh FILES and html/sw.js STATIC_ASSETS
+        install_txt = (repo / "install.sh").read_text(encoding="utf-8")
+        sw_txt = (html_dir / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('"html/asset-map.json"', install_txt)
+        self.assertIn('"/asset-map.json"', sw_txt)
+        for rel in expected_paths:
+            self.assertIn(f'"html/{rel}"', install_txt, f"Missing in install.sh: html/{rel}")
+            self.assertIn(f'"/{rel}"', sw_txt, f"Missing in sw.js: /{rel}")
+
+        # Zero legacy PNG or external image hotlink references in html/index.html & html/app.js
+        app_js = (html_dir / "app.js").read_text(encoding="utf-8")
+        index_html = (html_dir / "index.html").read_text(encoding="utf-8")
+        for legacy in ("server-oect.png", "nas-ds220.png", "router-be6500.png", "router-ax3000.png", "gateway-openwrt.png", "printer-dcp1519.png", "isp/cmcc.png", "isp/cucc.png", "isp/ctcc.png"):
+            self.assertNotIn(legacy, app_js, f"Legacy asset reference left in app.js: {legacy}")
+            self.assertNotIn(legacy, index_html, f"Legacy asset reference left in index.html: {legacy}")
+        self.assertNotIn("favicon", app_js.lower())
+        self.assertNotIn("google.com/s2/favicons", app_js.lower())
+        self.assertIn("object-fit: contain", (html_dir / "app.css").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

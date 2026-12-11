@@ -1,0 +1,28 @@
+{
+  "devices": {
+    "小米 BE6500 Pro": "devices/xiaomi-be6500-pro.webp",
+    "飞牛 OECT": "devices/fnos-oect.webp",
+    "京东云 AX1800 Pro": "devices/jdcloud-ax1800-pro.webp",
+    "中兴 AX3000": "devices/zte-ax3000.webp",
+    "群晖 DS220+": "devices/synology-ds220-plus.webp",
+    "兄弟 DCP-1519": "devices/brother-dcp-1519.webp"
+  },
+  "brands": {
+    "阿里 DNS": "brands/alidns.svg",
+    "Google": "brands/google.svg",
+    "中国移动": "brands/china-mobile.svg",
+    "中国联通": "brands/china-unicom.svg",
+    "中国电信": "brands/china-telecom.png",
+    "Tailscale": "brands/tailscale.svg",
+    "Cloudflare": "brands/cloudflare.svg",
+    "Microsoft": "brands/microsoft.svg",
+    "Speedtest": "brands/speedtest.svg"
+  },
+  "fallback": {
+    "router": "fallback/router.svg",
+    "server": "fallback/server.svg",
+    "nas": "fallback/nas.svg",
+    "printer": "fallback/printer.svg",
+    "network": "fallback/network.svg"
+  }
+}

@@ -481,53 +481,129 @@
     return resolved;
   }
 
-  /* ==================== Hardware Thumbnail Matching ==================== */
-  function getDeviceThumbSrc(dev) {
-    if (dev.image && /^data:image\/(png|jpeg|webp);base64,/.test(dev.image)) {
-      return dev.image;
+  /* ==================== Canonical Local Asset Map (asset-map.json) ==================== */
+  let ASSET_MAP = {
+    devices: {
+      "小米 BE6500 Pro": "devices/xiaomi-be6500-pro.webp",
+      "飞牛 OECT": "devices/fnos-oect.webp",
+      "京东云 AX1800 Pro": "devices/jdcloud-ax1800-pro.webp",
+      "中兴 AX3000": "devices/zte-ax3000.webp",
+      "群晖 DS220+": "devices/synology-ds220-plus.webp",
+      "兄弟 DCP-1519": "devices/brother-dcp-1519.webp"
+    },
+    brands: {
+      "阿里 DNS": "brands/alidns.svg",
+      "Google": "brands/google.svg",
+      "中国移动": "brands/china-mobile.svg",
+      "中国联通": "brands/china-unicom.svg",
+      "中国电信": "brands/china-telecom.png",
+      "Tailscale": "brands/tailscale.svg",
+      "Cloudflare": "brands/cloudflare.svg",
+      "Microsoft": "brands/microsoft.svg",
+      "Speedtest": "brands/speedtest.svg"
+    },
+    fallback: {
+      router: "fallback/router.svg",
+      server: "fallback/server.svg",
+      nas: "fallback/nas.svg",
+      printer: "fallback/printer.svg",
+      network: "fallback/network.svg"
     }
-    const text = `${dev.id || ""} ${dev.name || ""} ${dev.note || ""}`.toLowerCase();
-    if (text.includes("ds220") || text.includes("synology") || text.includes("群晖") || dev.icon === "nas") {
-      return "devices/nas-ds220.png";
-    }
-    if (text.includes("oect") || text.includes("网心") || text.includes("飞牛") || text.includes("fnos") || dev.icon === "server") {
-      return "devices/server-oect.png";
-    }
-    if (text.includes("be6500") || text.includes("xiaomi") || text.includes("小米")) {
-      return "devices/router-be6500.png";
-    }
-    if (text.includes("ax3000") || text.includes("巡天") || text.includes("zte") || text.includes("中兴")) {
-      return "devices/router-ax3000.png";
-    }
-    if (text.includes("openwrt") || text.includes("亚瑟") || text.includes("ax1800") || text.includes("京东云") || dev.icon === "wifi") {
-      return "devices/gateway-openwrt.png";
-    }
-    if (text.includes("1519") || text.includes("dcp") || text.includes("brother") || text.includes("兄弟") || text.includes("cups") || text.includes("打印") || dev.icon === "printer") {
-      return "devices/printer-dcp1519.png";
-    }
-    if (dev.icon === "router") {
-      return "devices/router-be6500.png";
-    }
+  };
+
+  const BRAND_KEY_TO_MAP = {
+    alidns: "阿里 DNS",
+    google: "Google",
+    cloudflare: "Cloudflare",
+    microsoft: "Microsoft",
+    cmcc: "中国移动",
+    cucc: "中国联通",
+    ctcc: "中国电信",
+    tailscale: "Tailscale",
+    speedtest: "Speedtest"
+  };
+
+  async function loadAssetMap() {
+    try {
+      const res = await fetchWithTimeout("asset-map.json", { cache: "no-cache" }, 3000);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.devices && data.brands && data.fallback) {
+        const changed = JSON.stringify(ASSET_MAP) !== JSON.stringify(data);
+        ASSET_MAP = data;
+        if (changed) {
+          lastDevicesRenderSig = "";
+          refreshActiveViews();
+          if (isInternetVisible()) renderInternetSidebar();
+        }
+      }
+    } catch {}
+  }
+
+  function getBrandLogoSrc(keyOrName) {
+    const brands = ASSET_MAP.brands || {};
+    const raw = String(keyOrName || "").trim();
+    if (!raw) return "";
+    if (Object.prototype.hasOwnProperty.call(brands, raw)) return brands[raw];
+    const mapped = BRAND_KEY_TO_MAP[raw.toLowerCase()];
+    if (mapped && Object.prototype.hasOwnProperty.call(brands, mapped)) return brands[mapped];
     return "";
+  }
+
+  function getDeviceFallbackSrc(dev) {
+    const fb = ASSET_MAP.fallback || {};
+    const icon = String((dev && dev.icon) || "").toLowerCase();
+    if (icon === "router" || icon === "wifi") return fb.router || "fallback/router.svg";
+    if (icon === "server" || icon === "mac" || icon === "docker") return fb.server || "fallback/server.svg";
+    if (icon === "nas") return fb.nas || "fallback/nas.svg";
+    if (icon === "printer") return fb.printer || "fallback/printer.svg";
+    return fb.network || "fallback/network.svg";
+  }
+
+  /* ==================== Strict Hardware Asset Mapping (Zero Fuzzy Guessing) ==================== */
+  function getDeviceThumbInfo(dev) {
+    if (dev && dev.image && /^data:image\/(png|jpeg|webp);base64,/.test(dev.image)) {
+      return { src: dev.image, isFallback: false, isProduct: true };
+    }
+    const map = ASSET_MAP.devices || {};
+    const explicitKey = String((dev && dev.assetKey) || "").trim();
+    if (explicitKey && Object.prototype.hasOwnProperty.call(map, explicitKey)) {
+      return { src: map[explicitKey], isFallback: false, isProduct: true };
+    }
+    const exactName = String((dev && dev.name) || "").trim();
+    if (exactName && Object.prototype.hasOwnProperty.call(map, exactName)) {
+      return { src: map[exactName], isFallback: false, isProduct: true };
+    }
+    return { src: getDeviceFallbackSrc(dev), isFallback: true, isProduct: false };
+  }
+
+  function getDeviceThumbSrc(dev) {
+    return getDeviceThumbInfo(dev).src;
   }
 
   function buildThumbNode(dev, cls = "dev-thumb", size = 20) {
     const wrap = document.createElement("div");
-    wrap.className = cls;
-    const src = getDeviceThumbSrc(dev);
-    if (src) {
-      const img = document.createElement("img");
-      img.src = src;
-      img.alt = dev.name;
-      img.loading = "lazy";
-      img.onerror = () => {
+    const info = getDeviceThumbInfo(dev);
+    wrap.className = `${cls} ${info.isFallback ? "is-fallback-icon" : "is-product-photo"}`;
+    const img = document.createElement("img");
+    img.src = info.src;
+    img.alt = (dev && dev.name) || "设备";
+    img.loading = "lazy";
+    img.onerror = () => {
+      const fbSrc = getDeviceFallbackSrc(dev);
+      if (img.dataset.fallbackApplied === "1" || img.getAttribute("src") === fbSrc) {
+        wrap.classList.remove("is-product-photo");
+        wrap.classList.add("is-fallback-icon");
         wrap.textContent = "";
-        wrap.appendChild(makeSvg(ICON_PATHS[dev.icon] || ICON_PATHS.app, size));
-      };
-      wrap.appendChild(img);
-    } else {
-      wrap.appendChild(makeSvg(ICON_PATHS[dev.icon] || ICON_PATHS.app, size));
-    }
+        wrap.appendChild(makeSvg(ICON_PATHS[(dev && dev.icon)] || ICON_PATHS.app, size));
+        return;
+      }
+      img.dataset.fallbackApplied = "1";
+      wrap.classList.remove("is-product-photo");
+      wrap.classList.add("is-fallback-icon");
+      img.src = fbSrc;
+    };
+    wrap.appendChild(img);
     return wrap;
   }
 
@@ -3023,14 +3099,28 @@
 
       let textX = x + 16;
       if (thumbSrc) {
+        const isFallbackThumb = String(thumbSrc).startsWith("fallback/");
+        const imgX = x + 9;
+        const imgY = y + (h - 34) / 2;
+        if (!isFallbackThumb) {
+          const plate = document.createElementNS(ns, "rect");
+          plate.setAttribute("class", "topo-thumb-plate");
+          plate.setAttribute("x", String(imgX));
+          plate.setAttribute("y", String(imgY));
+          plate.setAttribute("width", "34");
+          plate.setAttribute("height", "34");
+          plate.setAttribute("rx", "6");
+          g.appendChild(plate);
+        }
         const img = document.createElementNS(ns, "image");
         img.setAttribute("href", thumbSrc);
-        img.setAttribute("x", String(x + 10));
-        img.setAttribute("y", String(y + (h - 32) / 2));
-        img.setAttribute("width", "32");
-        img.setAttribute("height", "32");
+        img.setAttribute("x", String(imgX + (isFallbackThumb ? 3 : 2)));
+        img.setAttribute("y", String(imgY + (isFallbackThumb ? 3 : 2)));
+        img.setAttribute("width", isFallbackThumb ? "28" : "30");
+        img.setAttribute("height", isFallbackThumb ? "28" : "30");
+        img.setAttribute("preserveAspectRatio", "xMidYMid meet");
         g.appendChild(img);
-        textX = x + 50;
+        textX = x + 51;
       }
 
       const dot = document.createElementNS(ns, "circle");
@@ -3096,7 +3186,9 @@
     });
 
     const selfName = ts.selfHost || "Homelab Portal";
-    addNode("portal", topNodeX, portalY, topNodeW, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", "devices/server-oect.png", () => {
+    const portalAssetDev = devices.find((d) => String(d.name || "").trim() === "飞牛 OECT")
+      || (String(selfName).toLowerCase().includes("oect") ? { name: "飞牛 OECT", icon: "server" } : { name: selfName, icon: "server" });
+    addNode("portal", topNodeX, portalY, topNodeW, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", getDeviceThumbSrc(portalAssetDev), () => {
       openGenericNodeDrawer("Portal 服务端", "当前运行 Homelab Portal 的主机", [
         ["主机名", selfName],
         ["所在站点", ts.localSite || "未配置"],
@@ -3592,27 +3684,26 @@
   }
 
   function makeIspLogoNode(code, title) {
-    if (code === "cmcc" || code === "cucc" || code === "ctcc") {
+    const logoSrc = getBrandLogoSrc(code) || getBrandLogoSrc(title);
+    if (logoSrc) {
       const img = document.createElement("img");
       img.className = "isp-logo-img";
-      img.src = `isp/${code}.png`;
+      img.src = logoSrc;
       img.alt = title || code;
       img.loading = "lazy";
+      img.onerror = () => {
+        if (img.dataset.fallbackApplied === "1") return;
+        img.dataset.fallbackApplied = "1";
+        img.src = (ASSET_MAP.fallback && ASSET_MAP.fallback.network) || "fallback/network.svg";
+      };
       return img;
     }
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "18");
-    svg.setAttribute("height", "18");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", "none");
-    svg.setAttribute("aria-hidden", "true");
-    if (code === "cbn") {
-      svg.innerHTML = `<circle cx="12" cy="15.5" r="2.2" fill="#D9232E"/><path d="M7.5 12.2a6.4 6.4 0 0 1 9 0" stroke="#D9232E" stroke-width="2" stroke-linecap="round"/><path d="M4.5 9a10.6 10.6 0 0 1 15 0" stroke="#0066B3" stroke-width="2" stroke-linecap="round"/>`;
-    } else {
-      svg.innerHTML = `<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><line x1="3.5" y1="12" x2="20.5" y2="12" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5a12 12 0 0 1 3.4 8.5 12 12 0 0 1-3.4 8.5 12 12 0 0 1-3.4-8.5A12 12 0 0 1 12 3.5z" stroke="currentColor" stroke-width="1.6"/>`;
-    }
-    return svg;
+    const img = document.createElement("img");
+    img.className = "isp-logo-img isp-logo-fallback";
+    img.src = (ASSET_MAP.fallback && ASSET_MAP.fallback.network) || "fallback/network.svg";
+    img.alt = title || "宽带网络";
+    img.loading = "lazy";
+    return img;
   }
 
   async function saveSitesConfig() {
@@ -5324,9 +5415,28 @@
         item.setAttribute("aria-label", detailTxt);
 
         const ico = document.createElement("span");
-        ico.className = "inet-target-ico";
-        ico.style.color = bInfo.color;
-        ico.textContent = bInfo.label;
+        const brandLogoSrc = getBrandLogoSrc(t.brand) || getBrandLogoSrc(t.name);
+        if (brandLogoSrc) {
+          ico.className = "inet-target-ico has-logo";
+          const bImg = document.createElement("img");
+          bImg.className = "inet-brand-logo";
+          bImg.src = brandLogoSrc;
+          bImg.alt = t.name || t.brand || "";
+          bImg.loading = "lazy";
+          ico.appendChild(bImg);
+        } else if (t.brand === "custom" || !BRAND_BADGES[t.brand]) {
+          ico.className = "inet-target-ico has-logo";
+          const fImg = document.createElement("img");
+          fImg.className = "inet-brand-logo";
+          fImg.src = (ASSET_MAP.fallback && ASSET_MAP.fallback.network) || "fallback/network.svg";
+          fImg.alt = t.name || "网络";
+          fImg.loading = "lazy";
+          ico.appendChild(fImg);
+        } else {
+          ico.className = "inet-target-ico";
+          ico.style.color = bInfo.color;
+          ico.textContent = bInfo.label;
+        }
 
         const val = document.createElement("span");
         val.className = "inet-target-ms mono " + (t.ok ? "ok" : (t.critical === false ? "relay" : "err"));
@@ -6213,6 +6323,7 @@
   renderColumnPicker();
   bindEvents();
   registerServiceWorker();
+  loadAssetMap();
   refreshActiveViews();
   if (isInternetVisible()) {
     renderInternetSidebar();

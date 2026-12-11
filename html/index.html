@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.20.1" />
+  <link rel="stylesheet" href="app.css?v=2.21.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -32,11 +32,8 @@
         <span id="topbarSiteText">检测中</span>
       </div>
       <a class="topbar-ts-link" id="topbarTsAdminLink" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 官方管理后台">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="5" r="2.2" opacity="0.35"/><circle cx="12" cy="5" r="2.2" opacity="0.35"/><circle cx="19" cy="5" r="2.2" opacity="0.35"/>
-          <circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/>
-          <circle cx="5" cy="19" r="2.2" opacity="0.35"/><circle cx="12" cy="19" r="2.2"/><circle cx="19" cy="19" r="2.2" opacity="0.35"/>
-        </svg>
+        <img class="brand-svg-ico logo-light" src="brands/tailscale.svg" alt="" width="13" height="13" aria-hidden="true" />
+        <img class="brand-svg-ico logo-dark" src="brands/tailscale-dark.svg" alt="" width="13" height="13" aria-hidden="true" />
         <span>Tailscale</span>
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
       </a>
@@ -227,7 +224,11 @@
           <!-- 5. Tailscale Status (Inline Header State + Collapsible Routes) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
-              <span>Tailscale</span>
+              <span class="inet-sec-brand">
+                <img class="inet-sec-logo logo-light" src="brands/tailscale.svg" alt="" width="14" height="14" aria-hidden="true" />
+                <img class="inet-sec-logo logo-dark" src="brands/tailscale-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
+                <span>Tailscale</span>
+              </span>
               <span class="inet-head-right">
                 <span id="inetTsHeadStatus"></span>
                 <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">↗</a>
@@ -241,7 +242,11 @@
           <!-- 6. Speed Test (Flat UniFi Compact Section) -->
           <div class="inet-sec inet-sec-last">
             <div class="inet-sec-head">
-              <span>Speed Test</span>
+              <span class="inet-sec-brand">
+                <img class="inet-sec-logo logo-light" src="brands/speedtest.svg" alt="" width="14" height="14" aria-hidden="true" />
+                <img class="inet-sec-logo logo-dark" src="brands/speedtest-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
+                <span>Speed Test</span>
+              </span>
               <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
             </div>
             <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
@@ -1109,6 +1114,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.20.1" defer></script>
+  <script src="app.js?v=2.21.0" defer></script>
 </body>
 </html>

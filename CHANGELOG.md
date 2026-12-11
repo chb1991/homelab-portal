@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.21.0 (2026-12-11)
+
+### 静态资源全面本地化与严格固定映射（asset-map.json）
+- **6 台硬件产品图严格本地化（WebP）**：整合 `devices/` 正式产品图（`xiaomi-be6500-pro.webp`、黑色单机 `fnos-oect.webp`、`jdcloud-ax1800-pro.webp`、`zte-ax3000.webp`、`synology-ds220-plus.webp`、新版高清正面 `brother-dcp-1519.webp`），移除旧版 PNG 素材与模糊猜图逻辑。
+- **9 大品牌与运营商 Logo 统一本地化**：在 `brands/` 中集成阿里 DNS、Google、Cloudflare、Microsoft、中国移动、中国联通、中国电信、Tailscale（浅色/深色双版）与 Speedtest（浅色/深色双版）全部本地图标，并在顶栏与左侧 Internet 面板统一引用，零外部热链/CDN/favicon API。
+- **全视图统一与精确兜底**：按 `html/asset-map.json` 建立单一映射源，设备卡片、设备列表、常用设备、详情抽屉、网络拓扑、全局搜索与移动端统一调用；未命中映射的设备按类型自动使用 `fallback/*.svg` 线性占位图标。
+- **浅色/深色双主题显示优化与 MIME 补全**：所有设备图片严格保持 `object-fit: contain` 原始比例，浅色模式无框自然融合、深色模式统一浅灰圆角展台，并在静态文件服务中补充 `.webp`（`image/webp`）与 `.svg`（`image/svg+xml`）MIME 映射，同步更新 `sw.js` 与 `install.sh` 资源清单。
+
 ## v2.20.1 (2026-12-11)
 
 ### Internet 站点自动识别与侧栏再精简（第 21 项优化）

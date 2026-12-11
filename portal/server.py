@@ -146,6 +146,11 @@ class PortalApp:
 def make_handler(app: PortalApp):
     class PortalHandler(http.server.SimpleHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        extensions_map = {
+            **http.server.SimpleHTTPRequestHandler.extensions_map,
+            ".webp": "image/webp",
+            ".svg": "image/svg+xml",
+        }
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=app.html_dir, **kwargs)

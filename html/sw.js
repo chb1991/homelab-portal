@@ -1,22 +1,36 @@
 const CACHE_PREFIX = "homelab-portal-";
-const CACHE_VERSION = "homelab-portal-v2.20.1";
+const CACHE_VERSION = "homelab-portal-v2.21.0";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
   "/app.css",
   "/app.js",
   "/manifest.json",
+  "/asset-map.json",
   "/icon-192.png",
   "/icon.png",
-  "/devices/nas-ds220.png",
-  "/devices/server-oect.png",
-  "/devices/router-be6500.png",
-  "/devices/router-ax3000.png",
-  "/devices/gateway-openwrt.png",
-  "/devices/printer-dcp1519.png",
-  "/isp/cmcc.png",
-  "/isp/cucc.png",
-  "/isp/ctcc.png"
+  "/devices/xiaomi-be6500-pro.webp",
+  "/devices/fnos-oect.webp",
+  "/devices/jdcloud-ax1800-pro.webp",
+  "/devices/zte-ax3000.webp",
+  "/devices/synology-ds220-plus.webp",
+  "/devices/brother-dcp-1519.webp",
+  "/brands/alidns.svg",
+  "/brands/google.svg",
+  "/brands/china-mobile.svg",
+  "/brands/china-unicom.svg",
+  "/brands/china-telecom.png",
+  "/brands/tailscale.svg",
+  "/brands/tailscale-dark.svg",
+  "/brands/cloudflare.svg",
+  "/brands/microsoft.svg",
+  "/brands/speedtest.svg",
+  "/brands/speedtest-dark.svg",
+  "/fallback/router.svg",
+  "/fallback/server.svg",
+  "/fallback/nas.svg",
+  "/fallback/printer.svg",
+  "/fallback/network.svg"
 ];
 const ALLOWED_PATHS = new Set(STATIC_ASSETS);
 const IMAGE_RE = /\.(png|jpg|jpeg|webp|svg|ico)$/i;
