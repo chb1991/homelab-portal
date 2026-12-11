@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.25.0")
+                self.assertTrue(app.public_config()["version"] == "2.25.1")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -323,6 +323,7 @@ class TestV211Stability(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", app_css)
         # Pure visual hooks in app.js
         self.assertIn("halo-rate-flash", app_js)
+        self.assertIn("halo-tap-flash", app_js)
         self.assertIn("halo-sync-ok", app_js)
         self.assertIn("donut-halo-enter", app_js)
         self.assertIn("inetGradDn", app_js)

@@ -5035,6 +5035,16 @@
     attachSwipeToClose(document.getElementById("internetSidebar"), ".inet-body", () => setInetMobileOpen(false));
     attachSwipeToClose(document.getElementById("deviceDrawer"), ".drawer-body", closeDrawer);
 
+    // Pure visual Light Halo tap sweep on touch devices (zero blocking, clears after 650ms)
+    document.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch" || motionLevel === "off") return;
+      const card = e.target && e.target.closest ? e.target.closest(".u-card") : null;
+      if (!card) return;
+      card.classList.add("halo-tap-flash");
+      clearTimeout(card._haloTapTimer);
+      card._haloTapTimer = setTimeout(() => card.classList.remove("halo-tap-flash"), 650);
+    }, { passive: true });
+
     window.addEventListener("online", () => {
       setOfflineBanner(false);
       clearTimeout(reconnectTimer); reconnectTimer = null;
