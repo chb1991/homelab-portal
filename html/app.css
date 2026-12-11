@@ -7276,8 +7276,14 @@ input[type="checkbox"] {
 }
 
 @keyframes haloDonutOrbit {
-  from { stroke-dashoffset: 302; }
-  to   { stroke-dashoffset: 0; }
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes haloDonutOrbitOnce {
+  0%   { transform: rotate(0deg); opacity: 0.9; }
+  85%  { transform: rotate(320deg); opacity: 0.6; }
+  100% { transform: rotate(360deg); opacity: 0; }
 }
 
 @keyframes haloTrendPulse {
@@ -7637,17 +7643,13 @@ svg[data-donut-svg="1"].donut-halo-enter {
 }
 
 svg[data-donut-svg="1"] .donut-ok-shimmer {
-  stroke: #52E5A8;
-  stroke-width: 7.4;
-  stroke-linecap: round;
-  stroke-dasharray: 38 264;
-  filter: drop-shadow(0 0 4px rgba(25, 166, 106, 0.55));
-  animation: haloDonutOrbit 5s linear infinite;
+  transform-origin: 60px 60px;
+  animation: haloDonutOrbit 5.5s linear infinite;
+  pointer-events: none;
 }
 
 body[data-motion="standard"] svg[data-donut-svg="1"] .donut-ok-shimmer {
-  animation: haloDonutOrbit 5s linear 1 forwards;
-  opacity: 0.85;
+  animation: haloDonutOrbitOnce 4.5s ease-out 1 forwards;
 }
 
 body[data-motion="light"] svg[data-donut-svg="1"] .donut-ok-shimmer,

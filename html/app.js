@@ -2358,18 +2358,33 @@
     const r = 48;
     const pct = total > 0 ? Math.max(0, Math.min(1, healthy / total)) : 0;
     const maskId = `donutOkMask_${++donutMaskSeq}`;
+    const sheenId = `donutSheen_${donutMaskSeq}`;
 
-    // Mask ensures moving green Halo highlight stays strictly within the real healthy green segment
+    // Mask ensures moving specular sheen stays strictly within the real healthy green segment
     const defs = document.createElementNS(ns, "defs");
     const mask = document.createElementNS(ns, "mask");
     mask.setAttribute("id", maskId);
     const maskArc = document.createElementNS(ns, "circle");
     maskArc.setAttribute("data-seg", "ok-mask");
     maskArc.setAttribute("cx", "60"); maskArc.setAttribute("cy", "60"); maskArc.setAttribute("r", String(r));
-    maskArc.setAttribute("fill", "none"); maskArc.setAttribute("stroke", "#FFFFFF"); maskArc.setAttribute("stroke-width", "10");
+    maskArc.setAttribute("fill", "none"); maskArc.setAttribute("stroke", "#FFFFFF"); maskArc.setAttribute("stroke-width", "7");
+    maskArc.setAttribute("stroke-linecap", "butt");
     maskArc.setAttribute("transform", "rotate(-90 60 60)");
     mask.appendChild(maskArc);
-    defs.appendChild(mask);
+
+    // Feathered glass-like specular sheen gradient (zero hard edges, zero protruding caps)
+    const sheenGrad = document.createElementNS(ns, "linearGradient");
+    sheenGrad.setAttribute("id", sheenId);
+    sheenGrad.setAttribute("x1", "0%"); sheenGrad.setAttribute("y1", "0%");
+    sheenGrad.setAttribute("x2", "100%"); sheenGrad.setAttribute("y2", "0%");
+    for (const [off, op] of [["0%", "0"], ["34%", "0"], ["50%", "0.48"], ["66%", "0"], ["100%", "0"]]) {
+      const st = document.createElementNS(ns, "stop");
+      st.setAttribute("offset", off);
+      st.setAttribute("stop-color", "#FFFFFF");
+      st.setAttribute("stop-opacity", op);
+      sheenGrad.appendChild(st);
+    }
+    defs.append(mask, sheenGrad);
     svg.appendChild(defs);
 
     // Base track represents unknown / unprobed devices (neutral gray)
@@ -2390,15 +2405,18 @@
     segOk.setAttribute("transform", "rotate(-90 60 60)");
     svg.appendChild(segOk);
 
-    // Moving green Halo highlight strictly clipped to the real healthy green arc
+    // Feathered specular sheen clipped strictly inside the real healthy green arc
+    const shimmerWrap = document.createElementNS(ns, "g");
+    shimmerWrap.setAttribute("mask", `url(#${maskId})`);
     const segShimmer = document.createElementNS(ns, "circle");
     segShimmer.setAttribute("class", "donut-ok-shimmer");
     segShimmer.setAttribute("data-seg", "ok-shimmer");
     segShimmer.setAttribute("cx", "60"); segShimmer.setAttribute("cy", "60"); segShimmer.setAttribute("r", String(r));
     segShimmer.setAttribute("fill", "none");
-    segShimmer.setAttribute("mask", `url(#${maskId})`);
-    segShimmer.setAttribute("transform", "rotate(-90 60 60)");
-    svg.appendChild(segShimmer);
+    segShimmer.setAttribute("stroke", `url(#${sheenId})`);
+    segShimmer.setAttribute("stroke-width", "6.4");
+    shimmerWrap.appendChild(segShimmer);
+    svg.appendChild(shimmerWrap);
 
     // Segment 2: Abnormal devices (Red)
     const segErr = document.createElementNS(ns, "circle");
