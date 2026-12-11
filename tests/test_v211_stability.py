@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.24.0")
+                self.assertTrue(app.public_config()["version"] == "2.25.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -309,6 +309,23 @@ class TestV211Stability(unittest.TestCase):
         self.assertIn('id="offlineRetryBtn"', index_html)
         self.assertIn("overscroll-behavior: contain", app_css)
         self.assertIn(".skel-media", app_css)
+
+    def test_v225_light_halo_visual_upgrade(self):
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        app_css = (repo / "html" / "app.css").read_text(encoding="utf-8")
+        app_js = (repo / "html" / "app.js").read_text(encoding="utf-8")
+        # Spec tokens & pure-CSS Light Halo rules
+        for token in ("#0877ED", "#60A5FA", "#A78BFA", "#22D3EE", "#34D399", "@property --halo-angle", "haloBeamSpin", "haloDonutGlow", "haloSpeedOrbit", "haloSyncPulse"):
+            self.assertIn(token, app_css, f"Missing Light Halo token/keyframe: {token}")
+        # Graceful fallback & reduced-motion & touch safety
+        self.assertIn("@supports not ((mask-composite: exclude)", app_css)
+        self.assertIn("@media (hover: none), (pointer: coarse)", app_css)
+        self.assertIn("prefers-reduced-motion: reduce", app_css)
+        # Pure visual hooks in app.js
+        self.assertIn("halo-rate-flash", app_js)
+        self.assertIn("halo-sync-ok", app_js)
+        self.assertIn("donut-halo-enter", app_js)
+        self.assertIn("inetGradDn", app_js)
 
 
 if __name__ == "__main__":

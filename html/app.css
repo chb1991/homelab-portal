@@ -7235,3 +7235,383 @@ input[type="checkbox"] {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+
+/* ==========================================================================
+   v2.25.0 Light Halo Visual System
+   UniFi Minimal Layout + Apple Light Clarity + Subtle Interactive Halo Motion
+   Zero extra polling · Zero heavy blurs · Strictly interactive & real-state driven
+   ========================================================================== */
+@property --halo-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+:root {
+  --brand: #0877ED;
+  --brand-hover: #0665CB;
+  --brand-soft: rgba(8, 119, 237, 0.085);
+  --brand-ring: rgba(8, 119, 237, 0.16);
+  --halo-blue: #60A5FA;
+  --halo-purple: #A78BFA;
+  --halo-cyan: #22D3EE;
+  --halo-green: #34D399;
+  --dur-topo: 2800ms;
+}
+
+@keyframes haloBeamSpin {
+  0%   { --halo-angle: 0deg; }
+  100% { --halo-angle: 360deg; }
+}
+
+@keyframes haloDonutGlow {
+  0%   { filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.30)); }
+  75%  { filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.22)); }
+  100% { filter: none; }
+}
+
+@keyframes haloRateFlashDown {
+  0%   { text-shadow: 0 0 10px rgba(34, 211, 238, 0.34); }
+  100% { text-shadow: none; }
+}
+
+@keyframes haloRateFlashUp {
+  0%   { text-shadow: 0 0 10px rgba(167, 139, 250, 0.34); }
+  100% { text-shadow: none; }
+}
+
+@keyframes haloSpeedOrbit {
+  0%   { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes haloSpeedSheen {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes haloSyncPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.26), 0 0 10px rgba(52, 211, 153, 0.22); border-color: rgba(52, 211, 153, 0.55); }
+  60%  { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.10), 0 0 8px rgba(52, 211, 153, 0.14); border-color: rgba(52, 211, 153, 0.35); }
+  100% { box-shadow: none; }
+}
+
+/* 1. Device Cards: Resting = Crisp White + Hairline; Desktop Hover = Subtle Animated Halo Beam */
+.u-card,
+#pinnedHost .u-card {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 220ms var(--ease),
+    border-color 300ms var(--ease),
+    box-shadow 300ms var(--ease),
+    background-color 220ms var(--ease);
+}
+
+.u-card::before,
+#pinnedHost .u-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--halo-angle, 120deg),
+    rgba(96, 165, 250, 0.08) 0deg,
+    var(--halo-blue) 68deg,
+    var(--halo-purple) 142deg,
+    var(--halo-cyan) 216deg,
+    rgba(96, 165, 250, 0.08) 300deg,
+    rgba(96, 165, 250, 0.08) 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 300ms var(--ease);
+}
+
+/* Graceful fallback when CSS mask-composite is unsupported */
+@supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+  .u-card::before,
+  #pinnedHost .u-card::before {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .u-card:hover,
+  #pinnedHost .u-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(96, 165, 250, 0.42);
+    box-shadow:
+      0 6px 14px rgba(8, 119, 237, 0.08),
+      0 0 10px rgba(96, 165, 250, 0.14),
+      0 0 8px rgba(167, 139, 250, 0.10);
+  }
+
+  .u-card:hover::before,
+  #pinnedHost .u-card:hover::before {
+    opacity: 0.92;
+    animation: haloBeamSpin 3.6s linear infinite;
+  }
+
+  .u-card:hover .u-card-thumb img,
+  #pinnedHost .u-card:hover .u-card-thumb img {
+    transform: scale(1.04);
+  }
+
+  .u-card:hover .u-card-thumb img[src*="zte-ax3000"],
+  #pinnedHost .u-card:hover .u-card-thumb img[src*="zte-ax3000"] {
+    transform: scale(1.12);
+  }
+
+  .u-card:hover .launch-arrow,
+  #pinnedHost .u-card:hover .launch-arrow {
+    color: var(--brand);
+    background: rgba(8, 119, 237, 0.10);
+    box-shadow: 0 0 8px rgba(96, 165, 250, 0.18);
+    transform: translate(2px, -2px);
+  }
+
+  [data-theme="dark"] .u-card:hover,
+  [data-theme="dark"] #pinnedHost .u-card:hover {
+    border-color: rgba(96, 165, 250, 0.48);
+    box-shadow:
+      0 8px 18px rgba(0, 0, 0, 0.34),
+      0 0 12px rgba(96, 165, 250, 0.16),
+      0 0 8px rgba(167, 139, 250, 0.12);
+  }
+}
+
+/* Tactile 100ms press (immediate click, zero blocking) */
+.u-card:active,
+#pinnedHost .u-card:active {
+  transform: scale(0.985);
+  transition-duration: 100ms;
+}
+
+/* Touch devices: strictly disable hover halo beam, keep crisp touch feedback only */
+@media (hover: none), (pointer: coarse) {
+  .u-card::before,
+  #pinnedHost .u-card::before {
+    display: none !important;
+  }
+}
+
+/* 2. Internet Real-Time Rate Glow & Sparkline Terminal Light Dots */
+.inet-rate-val {
+  transition: color 220ms var(--ease);
+}
+
+.inet-rate-val.down.halo-rate-flash {
+  animation: haloRateFlashDown 520ms var(--ease);
+}
+
+.inet-rate-val.up.halo-rate-flash {
+  animation: haloRateFlashUp 520ms var(--ease);
+}
+
+#inetTrafficChart svg [data-role="dn-dot"] {
+  filter: drop-shadow(0 0 3.5px rgba(34, 211, 238, 0.55));
+}
+
+#inetTrafficChart svg [data-role="up-dot"] {
+  filter: drop-shadow(0 0 3.5px rgba(167, 139, 250, 0.50));
+}
+
+/* 3. Service Health Donut Halo (First-Entrance 720ms Draw Track -> Settles Static) */
+svg[data-donut-svg="1"] .donut-anim {
+  transition: stroke-dasharray 720ms var(--ease-enter), stroke-dashoffset 720ms var(--ease-enter);
+}
+
+svg[data-donut-svg="1"].donut-halo-enter {
+  animation: haloDonutGlow 760ms var(--ease-enter) 1 forwards;
+}
+
+/* 4. Response Trend Chart Halo (Subtle Glow on Latest Sample & Interactive Points) */
+#ovTrendHost .trend-latest-dot {
+  filter: drop-shadow(0 0 4px rgba(8, 119, 237, 0.42));
+  transition: r 160ms var(--ease), filter 160ms var(--ease);
+}
+
+#ovTrendHost circle[data-tip]:hover {
+  filter: drop-shadow(0 0 5px rgba(96, 165, 250, 0.55));
+}
+
+/* 5. Network Topology Luminous Active Light Rails (2800ms Loop, Active Confirmed Links Only) */
+.topo-dot-flow {
+  filter: drop-shadow(0 0 3px rgba(96, 165, 250, 0.58));
+}
+
+.topo-relay-flow {
+  filter: drop-shadow(0 0 2px rgba(233, 162, 59, 0.35));
+}
+
+.topo-node:hover .node-box {
+  stroke: var(--halo-blue);
+  filter: drop-shadow(0 3px 10px rgba(8, 119, 237, 0.14));
+}
+
+/* 6. Global Search & Primary Button Light Halo Feedback */
+.global-search,
+.cmd-input-row {
+  transition: border-color 220ms var(--ease), box-shadow 260ms var(--ease), background-color 200ms var(--ease);
+}
+
+.global-search:focus-within,
+.global-search-trigger:focus-visible {
+  border: 1.5px solid transparent;
+  background-image:
+    linear-gradient(var(--panel), var(--panel)),
+    linear-gradient(120deg, var(--halo-blue), var(--halo-purple), var(--halo-cyan));
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    0 0 10px rgba(96, 165, 250, 0.16),
+    0 0 6px rgba(167, 139, 250, 0.12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .global-search-trigger:hover {
+    border-color: rgba(96, 165, 250, 0.52);
+    box-shadow: 0 0 8px rgba(96, 165, 250, 0.12);
+  }
+}
+
+.cmd-box:focus-within {
+  border-color: rgba(96, 165, 250, 0.48);
+  box-shadow:
+    var(--shadow-pop),
+    0 0 12px rgba(96, 165, 250, 0.15),
+    0 0 8px rgba(167, 139, 250, 0.10);
+}
+
+.btn-primary {
+  background: var(--brand);
+  transition:
+    background 200ms var(--ease),
+    box-shadow 220ms var(--ease),
+    transform 100ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #0877ED 0%, #2488F4 55%, #4A8BF7 100%);
+    box-shadow:
+      0 4px 10px rgba(8, 119, 237, 0.20),
+      0 0 8px rgba(96, 165, 250, 0.16);
+  }
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+}
+
+/* 7. Navigation Bar Subtle Blue Halo (Desktop Rail & Mobile Tabbar, Unchanged Height) */
+.rail-btn {
+  transition:
+    background-color 200ms var(--ease),
+    color 200ms var(--ease),
+    box-shadow 220ms var(--ease),
+    transform 100ms var(--ease);
+}
+
+.rail-btn.active {
+  background: rgba(8, 119, 237, 0.095);
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, 0.20),
+    0 0 10px rgba(96, 165, 250, 0.14);
+}
+
+[data-theme="dark"] .rail-btn.active {
+  background: rgba(88, 164, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, 0.24),
+    0 0 10px rgba(96, 165, 250, 0.14);
+}
+
+.tab-item {
+  transition: color 180ms var(--ease), transform 100ms var(--ease);
+}
+
+.tab-item svg {
+  transition: color 180ms var(--ease), background-color 200ms var(--ease), box-shadow 220ms var(--ease);
+}
+
+.tab-item.active svg {
+  box-shadow: 0 0 10px rgba(96, 165, 250, 0.18);
+}
+
+/* 8. Real-State Speed Test Halo Ring, Refresh Glow & Sync Success Flash */
+.inet-speed-progress:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inet-speed-progress:not([hidden]) .inet-source-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.inet-speed-progress:not([hidden]) .inet-source-note::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--halo-cyan), var(--halo-blue), var(--halo-purple), transparent 78%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  animation: haloSpeedOrbit 900ms linear infinite;
+}
+
+.inet-speed-fill {
+  background: linear-gradient(90deg, var(--halo-cyan) 0%, var(--brand) 48%, var(--halo-purple) 100%);
+  background-size: 200% 100%;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.28);
+  animation: haloSpeedSheen 1.6s linear infinite;
+}
+
+#globalRefreshBtn.spinning {
+  border-color: rgba(96, 165, 250, 0.45);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.22);
+}
+
+#syncBtn.halo-sync-ok {
+  animation: haloSyncPulse 900ms var(--ease) 1;
+}
+
+/* Motion Safety & Reduced-Motion Compliance */
+body[data-motion="off"] .u-card::before,
+body[data-motion="off"] #pinnedHost .u-card::before,
+body[data-motion="light"] .u-card::before,
+body[data-motion="light"] #pinnedHost .u-card::before {
+  animation: none !important;
+}
+
+body[data-motion="off"] .inet-rate-val.halo-rate-flash,
+body[data-motion="off"] svg[data-donut-svg="1"].donut-halo-enter,
+body[data-motion="off"] #syncBtn.halo-sync-ok,
+body[data-motion="off"] .inet-speed-fill,
+body[data-motion="off"] .inet-speed-progress:not([hidden]) .inet-source-note::before {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u-card::before,
+  #pinnedHost .u-card::before,
+  .inet-rate-val.halo-rate-flash,
+  svg[data-donut-svg="1"].donut-halo-enter,
+  #syncBtn.halo-sync-ok,
+  .inet-speed-fill,
+  .inet-speed-progress:not([hidden]) .inet-source-note::before {
+    animation: none !important;
+  }
+}

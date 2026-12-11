@@ -298,6 +298,12 @@
       return;
     }
     const startVal = prev.val;
+    if (Math.abs(target - startVal) >= 0.005) {
+      el.classList.remove("halo-rate-flash");
+      void el.offsetWidth;
+      el.classList.add("halo-rate-flash");
+      el.addEventListener("animationend", () => el.classList.remove("halo-rate-flash"), { once: true });
+    }
     const startTs = performance.now();
     const dur = 300;
     const step = (now) => {
@@ -828,9 +834,20 @@
   }
 
   function setSyncState(tone, text) {
+    const prevTone = lastSyncTone;
+    const prevText = lastSyncText;
     lastSyncTone = tone;
     lastSyncText = text;
     renderTopbarVersionBtn(false);
+    if (tone === "ok" && (prevTone !== "ok" || prevText !== text) && motionLevel !== "off") {
+      const btn = document.getElementById("syncBtn");
+      if (btn) {
+        btn.classList.remove("halo-sync-ok");
+        void btn.offsetWidth;
+        btn.classList.add("halo-sync-ok");
+        btn.addEventListener("animationend", () => btn.classList.remove("halo-sync-ok"), { once: true });
+      }
+    }
     const desc = document.getElementById("settingsSyncDesc");
     if (desc) desc.textContent = `${text}（配置版本 r${revision}）`;
   }
@@ -2751,6 +2768,7 @@
       donutWrap.className = "donut-layout";
       const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 114 : 138, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
+      if (!isStale && motionLevel !== "off") svgEl.classList.add("donut-halo-enter");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
         texts[0].setAttribute("data-role", "pct-num");
@@ -5348,13 +5366,26 @@
         svg.setAttribute("data-inet-svg", "1");
         svg.setAttribute("width", "100%"); svg.setAttribute("height", String(vh));
         svg.style.display = "block";
+        const defs = document.createElementNS(ns, "defs");
+        const mkGrad = (id, col, topOp) => {
+          const lg = document.createElementNS(ns, "linearGradient");
+          lg.setAttribute("id", id); lg.setAttribute("x1", "0"); lg.setAttribute("y1", "0"); lg.setAttribute("x2", "0"); lg.setAttribute("y2", "1");
+          const s1 = document.createElementNS(ns, "stop");
+          s1.setAttribute("offset", "0%"); s1.setAttribute("stop-color", col); s1.setAttribute("stop-opacity", topOp);
+          const s2 = document.createElementNS(ns, "stop");
+          s2.setAttribute("offset", "100%"); s2.setAttribute("stop-color", col); s2.setAttribute("stop-opacity", "0");
+          lg.append(s1, s2);
+          return lg;
+        };
+        defs.append(mkGrad("inetGradUp", "var(--inet-up)", "0.15"), mkGrad("inetGradDn", "var(--inet-down)", "0.17"));
+        svg.appendChild(defs);
         const grp = document.createElementNS(ns, "g");
         grp.setAttribute("data-role", "series-group");
         grp.setAttribute("class", "inet-series-slide");
         const aUp = document.createElementNS(ns, "path");
-        aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.10");
+        aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "url(#inetGradUp)");
         const aDn = document.createElementNS(ns, "path");
-        aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.12");
+        aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "url(#inetGradDn)");
         const pUp = document.createElementNS(ns, "polyline");
         pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.35");
         const pDn = document.createElementNS(ns, "polyline");
