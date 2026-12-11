@@ -1,69 +1,71 @@
 /* ==========================================================================
-   Homelab Portal — Commercial UI Design System
-   70% UniFi Network Console · 20% Apple Native · 10% Linear Precision
-   Zero external fonts · Zero CDN · Pure CSS Design Tokens · Crisp 1px hairlines
+   Homelab Portal — UniFi Network 11 High-Fidelity Design System
+   Single unified commercial network console design language
+   Zero external fonts · Zero CDN · Crisp 1px hairlines · Pure CSS Tokens
    ========================================================================== */
 
 :root {
-  /* Surface & Canvas Tokens (Light) */
-  --bg: #F5F6F8;
-  --bg-subtle: #EEF1F5;
+  /* UniFi Light Surfaces */
+  --bg: #F7F8FA;
+  --bg-subtle: #F1F3F6;
+  --rail-bg: #F2F4F7;
   --panel: #FFFFFF;
-  --panel-translucent: rgba(255, 255, 255, 0.86);
-  --hover: rgba(0, 111, 255, 0.045);
-  --hover-neutral: rgba(32, 36, 42, 0.04);
-  --border: #E2E6EB;
-  --border-subtle: #EDF0F4;
-  --border-strong: #CFD6DF;
+  --panel-translucent: rgba(255, 255, 255, 0.92);
+  --hover: rgba(8, 119, 237, 0.05);
+  --hover-neutral: rgba(36, 39, 44, 0.045);
+  --border: #E5E7EB;
+  --border-subtle: #EEF0F3;
+  --border-strong: #D1D5DB;
 
-  /* Typography Ink Tokens (Light) */
-  --text: #20242A;
+  /* UniFi Light Typography Ink */
+  --text: #24272C;
   --text-secondary: #525965;
-  --text-muted: #7B818C;
+  --text-muted: #79818D;
 
   /* Brand & Accent */
-  --brand: #006FFF;
-  --brand-hover: #005CE0;
-  --brand-soft: rgba(0, 111, 255, 0.085);
-  --brand-ring: rgba(0, 111, 255, 0.16);
+  --brand: #0877ED;
+  --brand-hover: #0663C7;
+  --brand-soft: rgba(8, 119, 237, 0.09);
+  --brand-ring: rgba(8, 119, 237, 0.16);
 
-  /* Semantic Status & Telemetry Palette */
+  /* Semantic Status & Telemetry */
   --st-ok: #19A66A;
   --st-ok-soft: rgba(25, 166, 106, 0.10);
-  --st-ts: #006FFF;
-  --st-socks: #9365D8;
+  --st-ts: #0877ED;
+  --st-socks: #9060D5;
   --st-relay: #E9A23B;
   --st-relay-soft: rgba(233, 162, 59, 0.12);
-  --st-err: #EF4444;
-  --st-err-soft: rgba(239, 68, 68, 0.10);
-  --st-unk: #7B818C;
-  --inet-down: #0DA9C5;
-  --inet-up: #9365D8;
+  --st-err: #EF5555;
+  --st-err-soft: rgba(239, 85, 85, 0.10);
+  --st-unk: #79818D;
+  --inet-down: #1AB0CB;
+  --inet-up: #9060D5;
 
-  /* Geometry & Layout Rhythm */
+  /* UniFi Three-Column Shell & Geometry */
   --r-panel: 8px;
   --r-btn: 6px;
   --r-pill: 999px;
   --space-page: 24px;
   --space-gap: 16px;
-  --topbar-h: 52px;
-  --rail-w: 64px;
-  --rail-exp: 248px;
+  --topbar-h: 50px;
+  --rail-w: 52px;
+  --inet-w: 236px;
+  --rail-exp: 288px;
   --drawer-w: 368px;
   --tabbar-h: 52px;
 
-  /* Linear-inspired Subtle Elevation */
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.035), 0 1px 1px rgba(15, 23, 42, 0.02);
-  --shadow-card-hover: 0 6px 18px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(0, 111, 255, 0.08);
-  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --inset-specular: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  /* Flat Commercial Elevation (Borders first, never heavy shadows) */
+  --shadow-xs: 0 1px 1px rgba(15, 23, 42, 0.025);
+  --shadow-panel: none;
+  --shadow-card-hover: 0 4px 14px rgba(8, 119, 237, 0.08);
+  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
-  --topo-bg: #F6F8FA;
-  --topo-dot: #D3DBE5;
+  --topo-bg: #F7F8FA;
+  --topo-dot: #D5DCE4;
 
-  /* Restrained Motion System */
+  /* Restrained UniFi Motion Timings */
   --dur: 150ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
@@ -72,63 +74,64 @@
   --dur-nav: 150ms;
   --dur-view: 180ms;
   --dur-status: 180ms;
-  --dur-site: 200ms;
+  --dur-site: 180ms;
   --dur-drawer: 240ms;
   --dur-num: 300ms;
-  --dur-chart: 520ms;
+  --dur-chart: 500ms;
   --dur-topo: 2400ms;
 
-  /* Native System Typography */
+  /* Native System Font Stack */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  /* Surface & Canvas Tokens (Dark — Linear / UniFi Obsidian) */
+  /* UniFi Dark Surfaces */
   --bg: #121417;
-  --bg-subtle: #262A31;
+  --bg-subtle: #22262D;
+  --rail-bg: #16191D;
   --panel: #1B1E23;
-  --panel-translucent: rgba(27, 30, 35, 0.84);
-  --hover: rgba(43, 133, 255, 0.095);
+  --panel-translucent: rgba(27, 30, 35, 0.92);
+  --hover: rgba(43, 133, 255, 0.09);
   --hover-neutral: rgba(255, 255, 255, 0.045);
-  --border: #373D46;
-  --border-subtle: #282D35;
-  --border-strong: #474F5B;
+  --border: #30343B;
+  --border-subtle: #252930;
+  --border-strong: #434954;
 
-  /* Typography Ink Tokens (Dark) */
-  --text: #F2F4F7;
-  --text-secondary: #C5CBD4;
-  --text-muted: #949BA6;
+  /* UniFi Dark Typography Ink */
+  --text: #E8EBEF;
+  --text-secondary: #B9C0CC;
+  --text-muted: #929BA8;
 
   /* Brand & Accent */
   --brand: #2B85FF;
   --brand-hover: #4796FF;
-  --brand-soft: rgba(43, 133, 255, 0.15);
-  --brand-ring: rgba(43, 133, 255, 0.28);
+  --brand-soft: rgba(43, 133, 255, 0.14);
+  --brand-ring: rgba(43, 133, 255, 0.26);
 
-  /* Semantic Status & Telemetry Palette */
+  /* Semantic Status & Telemetry */
   --st-ok: #19A66A;
-  --st-ok-soft: rgba(25, 166, 106, 0.16);
+  --st-ok-soft: rgba(25, 166, 106, 0.15);
   --st-ts: #3B8FFF;
   --st-socks: #A78BFA;
   --st-relay: #E9A23B;
-  --st-relay-soft: rgba(233, 162, 59, 0.16);
-  --st-err: #EF4444;
-  --st-err-soft: rgba(239, 68, 68, 0.16);
-  --st-unk: #949BA6;
-  --inet-down: #0DA9C5;
-  --inet-up: #9365D8;
+  --st-relay-soft: rgba(233, 162, 59, 0.15);
+  --st-err: #EF5555;
+  --st-err-soft: rgba(239, 85, 85, 0.15);
+  --st-unk: #929BA8;
+  --inet-down: #1AB0CB;
+  --inet-up: #9060D5;
 
-  /* Machined Dark Elevation */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(43, 133, 255, 0.32);
-  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --inset-specular: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  /* Flat Dark Elevation */
+  --shadow-xs: none;
+  --shadow-panel: none;
+  --shadow-card-hover: 0 6px 20px rgba(0, 0, 0, 0.36);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.58);
+  --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
   --topo-bg: #14171B;
-  --topo-dot: #2A303A;
+  --topo-dot: #2A2F38;
 }
 
 *, *::before, *::after {
@@ -4814,11 +4817,11 @@ body.hide-inet-module .mob-inet-card {
 }
 
 /* ==========================================================================
-   Commercial UI Design System Layer (70% UniFi · 20% Apple · 10% Linear)
-   Unified Visual Hierarchy, Tactile Controls, Charts, Topology & Mobile Polish
+   UniFi Network 11 High-Fidelity Visual Redesign Layer (Pure Display CSS)
+   Three-Column Shell · Hardware Product Showcase · Continuous KPI · 70/30 Charts
    ========================================================================== */
 
-/* 1. Global Typography, Focus, Scrollbars & Surface Precision */
+/* 1. Base Ink, Precision Hairlines & Reduced Motion Respect */
 html {
   color-scheme: light;
 }
@@ -4828,6 +4831,8 @@ html[data-theme="dark"] {
 }
 
 html, body {
+  background: var(--bg);
+  color: var(--text);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   text-rendering: optimizeLegibility;
   transition: background-color 180ms var(--ease), color 180ms var(--ease);
@@ -4835,37 +4840,35 @@ html, body {
 
 :focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 4px var(--brand-ring);
+  outline-offset: 1px;
 }
 
 input[type="checkbox"] {
   accent-color: var(--brand);
 }
 
-/* 2. Global Topbar (52px Translucent Commercial Shell) */
+/* 2. Global Top Toolbar (50px Flat UniFi Console Bar) */
 .topbar {
-  background: var(--panel-translucent);
-  backdrop-filter: saturate(180%) blur(14px);
-  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  height: calc(var(--topbar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0 12px;
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
-  box-shadow: var(--shadow-xs);
+  box-shadow: none;
   transition: background-color 180ms var(--ease), border-color 180ms var(--ease);
 }
 
 .brand-logo {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--brand);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 3px rgba(0, 111, 255, 0.28);
-  transition: transform var(--dur-press) var(--ease);
+  box-shadow: none;
 }
 
 .brand-title {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
@@ -4873,29 +4876,28 @@ input[type="checkbox"] {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-muted);
-  letter-spacing: -0.005em;
+  border-left: 1px solid var(--border);
+  padding-left: 8px;
 }
 
 .topbar-site {
   height: 28px;
   padding: 0 10px;
-  border-radius: var(--r-btn);
-  background: var(--bg-subtle);
+  border-radius: 6px;
+  background: var(--bg);
   border: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
-  box-shadow: var(--inset-specular);
 }
 
 .topbar-ts-link {
   height: 28px;
-  padding: 0 10px;
-  border-radius: var(--r-btn);
-  background: var(--panel);
+  padding: 0 9px;
+  border-radius: 6px;
+  background: transparent;
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  box-shadow: var(--shadow-xs);
   transition: border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
 }
 
@@ -4905,18 +4907,13 @@ input[type="checkbox"] {
   background: var(--brand-soft);
 }
 
-.topbar-ts-link:active {
-  transform: scale(0.97);
-}
-
 .global-search {
-  height: 33px;
-  padding: 0 10px 0 11px;
-  border-radius: 7px;
-  background: var(--bg-subtle);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--bg);
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
 }
 
 .global-search:hover {
@@ -4927,30 +4924,26 @@ input[type="checkbox"] {
 .global-search:focus-within {
   background: var(--panel);
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px var(--brand-ring);
 }
 
 .kbd {
   font-size: 10.5px;
   font-weight: 600;
-  line-height: 1.4;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 4px;
   border: 1px solid var(--border);
   background: var(--panel);
   color: var(--text-muted);
-  box-shadow: 0 1px 0 var(--border);
 }
 
-/* 3. Buttons & Tactile Micro-Interactions (100ms press / 150ms hover) */
+/* 3. Flat Commercial Buttons & Tactile 100ms Press */
 .btn {
   height: 32px;
   padding: 0 12px;
   border-radius: var(--r-btn);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  transition: background-color var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+  transition: background-color var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
 }
 
 .btn:active,
@@ -4959,25 +4952,24 @@ input[type="checkbox"] {
 .seg-group button:active,
 .ov-mini-seg button:active,
 .rail-btn:active {
-  transform: scale(0.975);
+  transform: scale(0.98);
 }
 
 .btn-primary {
   background: var(--brand);
   color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(0, 111, 255, 0.24);
+  box-shadow: none;
 }
 
 .btn-primary:hover {
   background: var(--brand-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 10px rgba(0, 111, 255, 0.26);
 }
 
 .btn-secondary {
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--text);
-  box-shadow: var(--shadow-xs), var(--inset-specular);
+  box-shadow: none;
 }
 
 .btn-secondary:hover {
@@ -4991,32 +4983,73 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
-.icon-btn {
-  transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
-}
-
-/* 4. Desktop Shell, Left Navigation Rail & Fixed Internet Panel */
+/* 4. TRUE Three-Column UniFi Network 11 Desktop Layout
+      Col 1: 52px Icon Navigation Rail
+      Col 2: 236px Permanent Docked Internet Overview Panel (Full Height)
+      Col 3: Adaptive Main Content Area
+*/
 @media (min-width: 960px) {
   .nav-rail {
-    background: var(--panel);
-    border-right: 1px solid var(--border);
-    box-shadow: 1px 0 0 rgba(15, 23, 42, 0.02);
-    transition: width 200ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
+    position: fixed;
+    top: var(--topbar-h);
+    left: 0;
+    bottom: 0;
+    z-index: 70;
+    width: calc(var(--rail-w) + var(--inet-w));
+    background: transparent;
+    border-right: none;
+    padding: 0;
+    display: grid;
+    grid-template-columns: var(--rail-w) var(--inet-w);
+    grid-template-rows: 1fr auto auto;
+    overflow: visible;
+    transition: width 200ms var(--ease);
   }
 
+  body.rail-collapsed .nav-rail,
+  body.hide-inet-module .nav-rail {
+    width: var(--rail-w);
+    grid-template-columns: var(--rail-w);
+  }
+
+  /* Column 1: 52px Independent Icon Navigation Strip */
   .rail-items {
-    padding: 4px 10px 10px;
-    gap: 3px;
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 6px 8px;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+  }
+
+  .rail-divider {
+    display: none;
   }
 
   .rail-btn {
-    height: 36px;
-    padding: 0 10px;
+    position: relative;
+    width: 40px;
+    height: 40px;
+    padding: 0;
     border-radius: 7px;
-    font-size: 13px;
-    font-weight: 550;
-    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    color: var(--text-muted);
     transition: background-color var(--dur-nav) var(--ease), color var(--dur-nav) var(--ease), transform var(--dur-press) var(--ease);
+  }
+
+  .rail-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .rail-btn .rail-label {
+    display: none;
   }
 
   .rail-btn:hover {
@@ -5027,25 +5060,79 @@ input[type="checkbox"] {
   .rail-btn.active {
     background: var(--brand-soft);
     color: var(--brand);
-    font-weight: 600;
   }
 
   .rail-btn.active::before {
-    left: -10px;
-    top: 7px;
-    bottom: 7px;
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 8px;
+    bottom: 8px;
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--brand);
   }
 
-  .rail-collapse-btn {
-    height: 42px;
-    border-top: 1px solid var(--border);
+  /* Instant UniFi Hover Tooltips for the 52px Icon Rail */
+  .rail-items .rail-btn[data-tooltip]:hover::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: #24272C;
+    color: #FFFFFF;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: var(--shadow-pop);
+    z-index: 140;
+    pointer-events: none;
+  }
+
+  [data-theme="dark"] .rail-items .rail-btn[data-tooltip]:hover::after {
+    background: #E8EBEF;
+    color: #121417;
+  }
+
+  .rail-inet-mini {
+    grid-column: 1;
+    grid-row: 2;
+    display: none;
+    margin: 0;
+    width: 100%;
+    height: 44px;
+    border-radius: 0;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    justify-content: center;
+  }
+
+  body.rail-collapsed .rail-inet-mini {
+    display: flex;
+  }
+
+  .rail-collapse-btn {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    height: 44px;
+    padding: 0;
+    margin-top: 0;
+    border-radius: 0;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
     color: var(--text-muted);
-    transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease);
+  }
+
+  .rail-collapse-btn .rail-label {
+    display: none;
   }
 
   .rail-collapse-btn:hover {
@@ -5053,55 +5140,89 @@ input[type="checkbox"] {
     color: var(--text);
   }
 
+  /* Column 2: 236px Permanent Full-Height Internet Overview Column */
+  .inet-sidebar {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    position: static;
+    width: var(--inet-w);
+    height: 100%;
+    min-height: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+  }
+
+  body.rail-collapsed .inet-sidebar,
+  body.hide-inet-module .inet-sidebar {
+    display: none;
+  }
+
+  /* Column 3: Adaptive Main Content Area */
   .main-content {
-    padding: var(--space-page) var(--space-page) 36px;
+    margin-left: calc(var(--rail-w) + var(--inet-w));
+    padding: var(--space-page) var(--space-page) 40px;
     background: var(--bg);
     transition: margin-left 200ms var(--ease), margin-right var(--dur-drawer) var(--ease), background-color 180ms var(--ease);
   }
+
+  body.rail-collapsed .main-content,
+  body.hide-inet-module .main-content {
+    margin-left: var(--rail-w);
+  }
+
+  body.drawer-open .main-content {
+    margin-right: var(--drawer-w);
+  }
 }
 
-/* Left Internet Status Panel — Refined Commercial Telemetry Rhythm */
+/* 5. UniFi Internet Overview Column (Flat Unified Telemetry Hierarchy) */
 .inet-head {
-  height: 38px;
+  height: 42px;
   padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border);
 }
 
 .inet-head-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
 .inet-body {
-  padding: 10px 14px 16px;
+  padding: 12px 14px 18px;
 }
 
 .inet-seg-wrap {
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--bg-subtle);
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg);
   border: 1px solid var(--border);
   margin-bottom: 10px;
 }
 
 .inet-seg-slider {
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  border-radius: 5px;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  border-radius: 4px;
   background: var(--panel);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10), 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   transition: transform var(--dur-site) var(--ease), width var(--dur-site) var(--ease);
 }
 
 [data-theme="dark"] .inet-seg-slider {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 .inet-seg-tab {
-  height: 25px;
+  height: 26px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
@@ -5111,60 +5232,82 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
+.inet-net-pill {
+  background: transparent;
+  padding: 2px 0 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  font-size: 11px;
+}
+
 .inet-sec {
-  padding: 11px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .inet-sec-head {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--text-muted);
-  margin-bottom: 7px;
+  margin-bottom: 8px;
+}
+
+/* Hero Throughput Numbers (Download #1AB0CB / Upload #9060D5) */
+.inet-rates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.inet-rate-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .inet-rate-val {
   font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
+.inet-rate-val.down { color: var(--inet-down); }
+.inet-rate-val.up   { color: var(--inet-up); }
+
 .inet-traffic-chart {
-  height: 48px;
+  height: 50px;
   border-radius: 6px;
-  background: var(--bg-subtle);
+  background: var(--bg);
   border: 1px solid var(--border-subtle);
   padding: 3px 4px;
+  margin-bottom: 5px;
 }
 
 .inet-health-bar {
-  height: 18px;
-  gap: 2px;
+  height: 20px;
+  gap: 1.5px;
 }
 
 .health-slot {
-  border-radius: 2px;
-  transition: transform var(--dur-hover) var(--ease), opacity var(--dur-hover) var(--ease);
-}
-
-.health-slot:hover {
-  transform: scaleY(1.18);
-  opacity: 0.92;
+  border-radius: 1.5px;
 }
 
 .ipe-hero-box {
-  background: var(--bg-subtle);
+  background: var(--bg);
   border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  padding: 10px 11px 9px;
+  border-radius: 6px;
+  padding: 9px 10px;
 }
 
 .ipe-hero-ip {
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 19px;
+  font-weight: 600;
   letter-spacing: -0.025em;
 }
 
@@ -5174,45 +5317,50 @@ input[type="checkbox"] {
   color: var(--text-secondary);
 }
 
-/* 5. View Headers & Universal Commercial Panels */
+/* 6. View Headers & Flat UniFi Panels (No Heavy Shadows) */
 .view-pane.active {
   animation: paneFade var(--dur-view) var(--ease);
 }
 
 .view-head {
-  margin-bottom: var(--space-gap);
+  margin-bottom: 14px;
 }
 
 .view-title {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.028em;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   color: var(--text);
 }
 
+.ov-sub-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+
 .view-sub {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-muted);
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
-  box-shadow: var(--shadow-panel);
+  box-shadow: none;
   transition: border-color var(--dur-hover) var(--ease), background-color 180ms var(--ease);
 }
 
 .panel-head {
-  padding: 13px 16px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .panel-title {
-  font-size: 14.5px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
@@ -5220,16 +5368,34 @@ input[type="checkbox"] {
   padding: 16px;
 }
 
-/* 6. Device Console — Hero Priority (Table, Cards & Quick Launch) */
+/* 7. HERO REDESIGN: UniFi Hardware Product Showcase Cards
+      Zero gray square box · 88-104px centered real hardware photography
+      3x2 grid on 1440px desktop · 6x1 adaptive row on 1920x1080 widescreen
+*/
+.launchpad-section {
+  margin-bottom: 20px;
+}
+
+.section-bar {
+  margin-bottom: 10px;
+}
+
+.section-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
 .filter-bar {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .site-tab {
-  height: 31px;
-  padding: 0 12px;
-  border-radius: 7px;
-  font-size: 13px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
@@ -5246,7 +5412,7 @@ input[type="checkbox"] {
 }
 
 .seg-group {
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-subtle);
   padding: 2px;
@@ -5254,73 +5420,283 @@ input[type="checkbox"] {
 }
 
 .seg-group button {
-  height: 27px;
+  height: 26px;
   padding: 0 10px;
   border-right: none;
-  border-radius: 5px;
+  border-radius: 4px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
-  transition: background-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
 }
 
 .seg-group button.active {
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07);
 }
 
 [data-theme="dark"] .seg-group button.active {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
 }
 
-/* Desktop UniFi Device Table */
-.unifi-table thead th {
-  height: 38px;
-  padding: 0 14px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+/* Responsive Showcase Grid: 2 cols mobile -> 3 cols (3x2 for 6 devices) desktop -> 6 cols TV/1920px */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (min-width: 960px) {
+  .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* UniFi Hardware Showcase Card Layout (Pure CSS Grid + display:contents) */
+.u-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto auto auto auto 1fr;
+  grid-template-areas:
+    "status more"
+    "hero   hero"
+    "title  title"
+    "meta   meta"
+    "chips  chips"
+    "foot   foot";
+  align-items: center;
+  gap: 0;
+  padding: 12px 14px 11px;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: none;
+  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.u-card:hover {
+  transform: none;
+  border-color: var(--brand);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.u-card:active {
+  transform: scale(0.98);
+}
+
+.u-card-head {
+  display: contents;
+}
+
+/* Top-Left: Crisp Status Indicator */
+.u-card > .st-inline {
+  grid-area: status;
+  justify-self: start;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: transparent;
+}
+
+.u-card > .st-inline.ok {
+  color: var(--text-secondary);
+  background: var(--bg);
+}
+
+.u-card > .st-inline.err {
+  color: var(--st-err);
+  background: var(--st-err-soft);
+}
+
+.u-card > .st-inline.relay {
+  color: var(--st-relay);
+  background: var(--st-relay-soft);
+}
+
+.u-card > .st-inline.unk {
   color: var(--text-muted);
-  background: var(--bg-subtle);
+  background: var(--bg);
+}
+
+/* Top-Right: Quiet More Actions */
+.u-card .u-card-actions {
+  grid-area: more;
+  justify-self: end;
+}
+
+.u-card .u-card-actions .icon-btn {
+  width: 28px;
+  height: 28px;
+  opacity: 0.55;
+}
+
+.u-card:hover .u-card-actions .icon-btn {
+  opacity: 1;
+}
+
+/* Center Stage: Frameless Real Hardware Product Photo (88-96px!) */
+.u-card .u-card-thumb,
+#pinnedHost .u-card .u-card-thumb {
+  grid-area: hero;
+  width: 100%;
+  height: 98px;
+  margin: 6px 0 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.u-card .u-card-thumb img,
+#pinnedHost .u-card .u-card-thumb img {
+  width: 90px;
+  height: 90px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.10));
+  transition: transform var(--dur-hover) var(--ease);
+}
+
+[data-theme="dark"] .u-card .u-card-thumb img,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb img {
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+}
+
+.u-card:hover .u-card-thumb img {
+  transform: scale(1.04);
+}
+
+/* Device Identity Block */
+.u-card .u-card-title {
+  grid-area: title;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  line-height: 1.3;
+  transition: color var(--dur-hover) var(--ease);
+}
+
+.u-card:hover .u-card-title {
+  color: var(--brand);
+}
+
+.u-card .u-card-meta {
+  grid-area: meta;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  margin-bottom: 10px;
+}
+
+.u-card .svc-chips {
+  grid-area: chips;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+/* Bottom Bar: Monospace IP + Brand Launch Arrow */
+.u-card .u-card-foot {
+  grid-area: foot;
+  align-self: end;
+  width: 100%;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.u-card .u-card-foot .addr-btn {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-left: -4px;
+  padding: 2px 5px;
+}
+
+.u-card .launch-arrow {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: transform var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
+}
+
+.u-card:hover .launch-arrow {
+  color: var(--brand);
+  background: var(--brand-soft);
+  transform: translate(1.5px, -1.5px);
+}
+
+#pinnedHost .u-card {
+  padding: 12px 14px 11px;
+}
+
+/* 8. UniFi High-Density Device Table */
+.unifi-table thead th {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
 .unifi-table tbody tr {
-  height: 60px;
+  height: 58px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
 }
 
+.unifi-table tbody tr:hover {
+  background: var(--hover);
+}
+
 .unifi-table td {
-  padding: 8px 14px;
+  padding: 7px 14px;
 }
 
 .unifi-table .dev-thumb-box {
   width: 44px;
   height: 44px;
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
+  border-radius: 6px;
+  background: transparent;
+  border: none;
 }
 
-[data-theme="dark"] .unifi-table .dev-thumb-box {
-  background: #23272E;
-  border-color: rgba(255, 255, 255, 0.06);
+.unifi-table .dev-thumb-box img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  transition: transform var(--dur-hover) var(--ease);
 }
 
-.unifi-table tbody tr:hover .dev-thumb-box {
-  border-color: var(--border);
+.unifi-table tbody tr:hover .dev-thumb-box img {
+  transform: scale(1.04);
 }
 
 .unifi-table .dev-name-link {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
-  letter-spacing: -0.015em;
   color: var(--text);
-  transition: color var(--dur-hover) var(--ease);
 }
 
 .unifi-table .dev-name-link:hover {
@@ -5330,169 +5706,79 @@ input[type="checkbox"] {
 .dev-sub-ip {
   font-size: 12px;
   color: var(--text-muted);
-  letter-spacing: -0.01em;
 }
 
-.row-actions .icon-btn {
-  opacity: 0.62;
+/* 9. Network Overview — Continuous Unified KPI Banner & 70/30 Asymmetric Charts */
+.home-overview-section {
+  margin-top: 24px;
 }
 
-.unifi-table tbody tr:hover .row-actions .icon-btn,
-.row-actions .icon-btn:focus-visible {
-  opacity: 1;
-}
-
-.row-launch-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  transition: color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-hover) var(--ease);
-}
-
-/* Device Cards & Pinned Cards */
-.card-grid {
-  gap: 12px;
-}
-
-.u-card {
-  border-radius: var(--r-panel);
-  border: 1px solid var(--border);
-  background: var(--panel);
-  padding: 14px;
-  box-shadow: var(--shadow-panel);
-  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
-}
-
-.u-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--brand);
-  box-shadow: var(--shadow-card-hover);
-}
-
-.u-card:active {
-  transform: scale(0.985);
-}
-
-.u-card-thumb {
-  width: 46px;
-  height: 46px;
-  border-radius: 8px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-}
-
-[data-theme="dark"] .u-card-thumb {
-  background: #23272E;
-  border-color: rgba(255, 255, 255, 0.06);
-}
-
-.u-card-title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-.u-card-meta {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.u-card .u-card-actions .icon-btn {
-  opacity: 0.58;
-}
-
-.u-card:hover .u-card-actions .icon-btn {
-  opacity: 1;
-}
-
-.recent-pill {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  box-shadow: var(--shadow-xs);
-  font-size: 12px;
-  font-weight: 550;
-  transition: border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
-}
-
-.recent-pill:hover {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-
-.recent-pill:active {
-  transform: scale(0.97);
-}
-
-/* 7. Right Detail Drawer & Spotlight Palette */
-.detail-drawer {
-  transition: transform var(--dur-drawer) var(--ease-enter), visibility var(--dur-drawer) var(--ease);
-}
-
-.drawer-head {
-  height: 52px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.drawer-hero-img {
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-}
-
-.cmd-mask {
-  background: rgba(15, 23, 42, 0.38);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-[data-theme="dark"] .cmd-mask {
-  background: rgba(0, 0, 0, 0.58);
-}
-
-.cmd-box {
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-pop);
-}
-
-/* 8. Overview KPI & Charts Visual Refinement */
+/* Continuous Single-Row KPI Panel with 1px Hairline Dividers (No 4 Isolated Cards!) */
 .kpi-grid {
-  gap: var(--space-gap);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
   margin-bottom: var(--space-gap);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+}
+
+@media (min-width: 760px) {
+  .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .kpi-box {
-  border-radius: var(--r-panel);
-  border: 1px solid var(--border);
-  background: var(--panel);
-  padding: 15px 17px;
-  box-shadow: var(--shadow-panel);
-  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 16px 20px;
+  border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.kpi-box:hover {
-  border-color: var(--border-strong);
+@media (min-width: 760px) {
+  .kpi-box {
+    border-bottom: none;
+  }
+  .kpi-box:last-child {
+    border-right: none;
+  }
+}
+
+@media (max-width: 759px) {
+  .kpi-box:nth-child(2n) {
+    border-right: none;
+  }
+  .kpi-box:nth-last-child(-n+2) {
+    border-bottom: none;
+  }
 }
 
 .kpi-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.045em;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--text-muted);
 }
 
 .kpi-val {
-  font-size: 30px;
-  font-weight: 700;
+  font-size: 32px;
+  font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1.15;
   margin-top: 6px;
   font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.kpi-val.kpi-ok {
+  color: var(--st-ok);
 }
 
 .kpi-sub {
@@ -5501,39 +5787,46 @@ input[type="checkbox"] {
   margin-top: 4px;
 }
 
+/* 70% Response Trend (Left) / 30% Service Health Donut (Right) */
 .ov-grid {
   gap: var(--space-gap);
   margin-bottom: var(--space-gap);
 }
 
-.ov-mini-seg {
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  padding: 2px;
+@media (min-width: 1080px) {
+  #ovChartsGrid.ov-grid.cols-2 {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  }
+  #ovChartsGrid #modTrend {
+    order: 1;
+  }
+  #ovChartsGrid #modDonut {
+    order: 2;
+  }
+  #ovChartsGrid #modDonut .donut-layout {
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  #ovChartsGrid #modDonut .donut-legend {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
-.ov-mini-seg button {
-  height: 23px;
-  padding: 0 8px;
-  border-radius: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
+/* Chart Line & Bar Visual Refinement */
+#ovTrendHost svg {
+  width: 100%;
+  height: auto;
+  max-height: 215px;
 }
 
-.legend-toggle {
-  height: 27px;
-  padding: 0 9px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  transition: opacity var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
+#ovTrendHost svg path[fill="none"] {
+  stroke-width: 1.65px;
 }
 
-.legend-toggle.active {
-  background: var(--panel);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-xs);
+#ovTrendHost svg line {
+  stroke-opacity: 0.55;
 }
 
 .bar-track {
@@ -5542,132 +5835,102 @@ input[type="checkbox"] {
   background: var(--bg-subtle);
 }
 
-.bar-fill-tcp,
+.bar-fill-tcp {
+  background: var(--brand);
+  border-radius: 99px;
+  transition: width 460ms var(--ease);
+}
+
 .bar-fill-http {
+  background: var(--st-ok);
   border-radius: 99px;
   transition: width 460ms var(--ease);
 }
 
 .donut-anim {
-  transition: stroke-dasharray 560ms var(--ease);
+  transition: stroke-dasharray 550ms var(--ease);
 }
 
 .chart-tooltip {
-  padding: 7px 11px;
-  border-radius: 7px;
-  background: rgba(24, 27, 32, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  color: #F2F4F7;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #24272C;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--shadow-pop);
 }
 
 [data-theme="dark"] .chart-tooltip {
-  background: rgba(38, 42, 49, 0.96);
+  background: #22262D;
   border-color: var(--border);
   color: var(--text);
 }
 
-/* 9. Network Topology — UniFi Commercial Dot-Grid Canvas & Floating Controls */
+/* 10. UniFi Network Topology Canvas */
 .topo-stage {
   background-color: var(--topo-bg);
-  background-image: radial-gradient(circle, var(--topo-dot) 1.05px, transparent 1.05px);
+  background-image: radial-gradient(circle, var(--topo-dot) 1px, transparent 1px);
   background-size: 18px 18px;
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
-  box-shadow: var(--shadow-panel);
+  box-shadow: none;
 }
 
-.topo-toolbar {
-  background: var(--panel-translucent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 11px;
-  box-shadow: var(--shadow-xs);
-}
-
+.topo-toolbar,
 .topo-zoom-ctrls {
   background: var(--panel-translucent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: var(--shadow-xs);
+  border-radius: 6px;
+  box-shadow: none;
 }
 
 .topo-node .node-box {
-  transition: stroke var(--dur-hover) var(--ease), stroke-width var(--dur-hover) var(--ease), filter var(--dur-hover) var(--ease);
-  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.05));
-}
-
-[data-theme="dark"] .topo-node .node-box {
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.36));
+  transition: stroke var(--dur-hover) var(--ease), stroke-width var(--dur-hover) var(--ease);
 }
 
 .topo-node:hover .node-box {
   stroke: var(--brand);
-  stroke-width: 1.65;
-  filter: drop-shadow(0 4px 12px rgba(0, 111, 255, 0.16));
+  stroke-width: 1.6;
 }
 
-/* 10. Network Diagnostics — Crisp Technical Console */
+/* 11. Diagnostics & Settings — Clean Flat UniFi Console Precision */
 .diag-summary-strip {
-  padding: 12px 16px;
-  background: var(--bg-subtle);
+  padding: 11px 16px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
 }
 
 .diag-step {
-  padding: 11px 13px;
-  border-radius: 7px;
+  padding: 10px 12px;
+  border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  background: var(--bg-subtle);
-  transition: border-color var(--dur-hover) var(--ease);
+  background: var(--bg);
 }
 
-/* 11. Settings — Apple System Settings Grouped Visual Language */
 .settings-wrap {
   max-width: 820px;
 }
 
 .settings-section {
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .settings-heading {
   font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.045em;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
-  padding-left: 4px;
   margin-bottom: 8px;
-}
-
-.settings-section > .panel {
-  border-radius: 10px;
+  padding-left: 2px;
 }
 
 .setting-row {
   padding: 13px 16px;
   border-bottom: 1px solid var(--border-subtle);
-}
-
-.setting-label {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.setting-desc {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.45;
 }
 
 .u-select,
@@ -5677,11 +5940,11 @@ input[type="checkbox"] {
 .field select,
 .token-input {
   height: 36px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  background: var(--bg-subtle);
+  background: var(--bg);
   color: var(--text);
-  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease);
+  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease);
 }
 
 .field input:focus,
@@ -5694,83 +5957,107 @@ input[type="checkbox"] {
   box-shadow: 0 0 0 3px var(--brand-ring);
 }
 
-.modal-mask {
-  background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+.detail-drawer {
+  transition: transform var(--dur-drawer) var(--ease-enter), visibility var(--dur-drawer) var(--ease);
 }
 
-[data-theme="dark"] .modal-mask {
-  background: rgba(0, 0, 0, 0.62);
-}
-
-.modal-box {
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-pop);
-  padding: 20px 22px;
-  animation: cmdSlide 180ms var(--ease-enter);
-}
-
-/* 12. Mobile Apple Native Experience (< 960px) */
+/* 12. Mobile Refinement (< 960px — Clean Native iOS & Compact Hardware Cards) */
 @media (max-width: 959px) {
   .topbar {
     background: var(--panel-translucent);
-    backdrop-filter: saturate(180%) blur(18px);
-    -webkit-backdrop-filter: saturate(180%) blur(18px);
-    box-shadow: none;
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
   }
 
   .mobile-tabbar {
     background: var(--panel-translucent);
-    backdrop-filter: saturate(180%) blur(18px);
-    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
     border-top: 1px solid var(--border);
   }
 
-  .mob-inet-card {
-    border-radius: var(--r-panel);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-panel);
-    padding: 11px 13px;
+  .view-title {
+    font-size: 20px;
   }
 
-  .mob-dev-list {
-    border-radius: var(--r-panel);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-panel);
-  }
-
-  .mob-dev-row {
-    min-height: 62px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .mob-ov-toggle {
-    border-radius: var(--r-panel);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-xs);
-  }
-
-  .settings-section > .panel {
+  .u-card {
+    padding: 10px 10px 9px;
     border-radius: var(--r-panel);
   }
 
-  .sheet-backdrop {
-    background: rgba(15, 23, 42, 0.44);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+  .u-card .u-card-thumb,
+  #pinnedHost .u-card .u-card-thumb {
+    height: 76px;
+    margin: 4px 0 6px;
   }
 
-  [data-theme="dark"] .sheet-backdrop {
-    background: rgba(0, 0, 0, 0.62);
+  .u-card .u-card-thumb img,
+  #pinnedHost .u-card .u-card-thumb img {
+    width: 68px;
+    height: 68px;
   }
 
-  .ios-sheet,
-  .detail-drawer,
-  .inet-sidebar {
-    border-top: 1px solid var(--border);
-    box-shadow: var(--shadow-pop);
+  .u-card .u-card-title {
+    font-size: 13.5px;
+  }
+
+  .u-card .u-card-meta {
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+
+  .u-card .u-card-foot .addr-btn {
+    font-size: 10.5px;
+    letter-spacing: -0.025em;
+  }
+
+  .kpi-box {
+    padding: 12px 14px;
+  }
+
+  .kpi-val {
+    font-size: 24px;
+  }
+}
+
+/* 13. TV & Widescreen Display Adaptation (>= 1680px / 1920x1080+) */
+@media (min-width: 1680px) {
+  :root {
+    --inet-w: 248px;
+    --space-page: 28px;
+  }
+
+  .card-grid {
+    grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
+    gap: 16px;
+  }
+
+  .u-card {
+    padding: 14px 16px 12px;
+  }
+
+  .u-card .u-card-thumb,
+  #pinnedHost .u-card .u-card-thumb {
+    height: 112px;
+    margin: 8px 0 10px;
+  }
+
+  .u-card .u-card-thumb img,
+  #pinnedHost .u-card .u-card-thumb img {
+    width: 104px;
+    height: 104px;
+  }
+
+  .u-card .u-card-title {
+    font-size: 15.5px;
+  }
+
+  .kpi-val {
+    font-size: 34px;
+  }
+
+  .chart-box {
+    min-height: 196px;
   }
 }
 
