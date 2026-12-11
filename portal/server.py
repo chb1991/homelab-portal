@@ -10,6 +10,7 @@ import gzip
 import http.server
 import json
 import os
+import signal
 import socketserver
 import sys
 import threading
@@ -86,6 +87,16 @@ class PortalApp:
         self._req_sem = threading.BoundedSemaphore(32)
         self._gz_lock = threading.Lock()
         self._gz_cache = {}
+
+    def flush_state(self):
+        try:
+            self.probe.flush()
+        except Exception:
+            pass
+        try:
+            self.internet.flush()
+        except Exception:
+            pass
 
     def public_config(self):
         with self._config_lock:
@@ -171,6 +182,8 @@ def make_handler(app: PortalApp):
                 return
             try:
                 super().handle()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+                pass
             finally:
                 app._req_sem.release()
 
@@ -208,6 +221,12 @@ def make_handler(app: PortalApp):
             self.send_header("Content-Security-Policy", CSP_POLICY)
             super().end_headers()
 
+        def _safe_write(self, data):
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+                pass
+
         def send_json(self, status_code, payload):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             use_gz = len(body) >= 512 and self._accepts_gzip()
@@ -222,7 +241,7 @@ def make_handler(app: PortalApp):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(body)
+            self._safe_write(body)
 
         def _serve_static(self, head_only=False):
             req_path = urlparse(self.path).path
@@ -287,7 +306,7 @@ def make_handler(app: PortalApp):
             self.send_header("Connection", "close")
             self.end_headers()
             if not head_only:
-                self.wfile.write(body)
+                self._safe_write(body)
 
         def do_HEAD(self):
             if not self._validate_host():
@@ -627,6 +646,13 @@ def make_handler(app: PortalApp):
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def create_server(host="0.0.0.0", port=5005, app=None):
@@ -651,12 +677,29 @@ def main():
         example_devices_file=example_devices,
     )
     httpd = create_server(host=host, port=port, app=app)
+    stop_once = threading.Event()
+
+    def _on_signal(_signum, _frame):
+        if stop_once.is_set():
+            return
+        stop_once.set()
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    for sig_name in ("SIGTERM", "SIGINT"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _on_signal)
+            except Exception:
+                pass
+
     print(f"Homelab Portal v{__version__} listening on http://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        app.flush_state()
         httpd.server_close()
 
 

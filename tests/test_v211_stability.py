@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.23.0")
+                self.assertTrue(app.public_config()["version"] == "2.24.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -273,6 +273,42 @@ class TestV211Stability(unittest.TestCase):
         self.assertLess(elapsed, 0.08, "SWR stale probe call must return immediately without blocking")
         time.sleep(0.22)
         self.assertEqual(len(calls), 2)
+
+    def test_v224_graceful_flush_queue_and_frontend_hardening(self):
+        from portal.server import ThreadingHTTPServer
+
+        self.assertGreaterEqual(ThreadingHTTPServer.request_queue_size, 64)
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            app = PortalApp(
+                html_dir=str(repo / "html"),
+                data_file=str(td_path / "devices.json"),
+                config_file=str(td_path / "config.json"),
+                ts_sock="/nonexistent/tailscaled.sock",
+                example_devices_file=str(repo / "devices.example.json"),
+            )
+            # Append in-memory history and verify flush_state() persists both immediately
+            with app.probe._lock:
+                app.probe._trend.append({"ts": "2026-12-11T09:00:00Z", "tcpAvgMs": 3, "httpAvgMs": 8, "ok": 1, "total": 1})
+                app.probe._last_trend_save = 9e18  # simulate within 120s throttle window
+            with app.internet._lock:
+                app.internet._health_buckets.append({"ts": "2026-12-11T09:00:00Z", "state": "ok", "ok": 3, "total": 3})
+                app.internet._last_health_save = 9e18
+            app.flush_state()
+            self.assertTrue((td_path / "probe_trend.json").exists(), "flush_state must force-persist probe_trend.json")
+            self.assertTrue((td_path / "internet_health.json").exists(), "flush_state must force-persist internet_health.json")
+
+        app_js = (repo / "html" / "app.js").read_text(encoding="utf-8")
+        app_css = (repo / "html" / "app.css").read_text(encoding="utf-8")
+        index_html = (repo / "html" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("const _memLS = new Map()", app_js)
+        self.assertIn("function getConfiguredPollMs()", app_js)
+        self.assertIn("attachSwipeToClose", app_js)
+        self.assertIn('img.decoding = "async"', app_js)
+        self.assertIn('id="offlineRetryBtn"', index_html)
+        self.assertIn("overscroll-behavior: contain", app_css)
+        self.assertIn(".skel-media", app_css)
 
 
 if __name__ == "__main__":

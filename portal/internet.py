@@ -405,6 +405,11 @@ class InternetMonitor:
         except Exception:
             pass
 
+    def flush(self):
+        with self._lock:
+            if self._health_buckets:
+                self._save_persisted_health_locked(force=True)
+
     def update_config(self, config):
         im = (config or {}).get("internet_monitor") or {}
         sites = (config or {}).get("sites") or []

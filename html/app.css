@@ -836,6 +836,27 @@ body[data-motion="standard"] .topo-dot-flow {
   gap: 10px;
 }
 
+.alert-bar-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--r-btn);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), transform 100ms var(--ease);
+}
+
+.alert-bar-btn:hover {
+  background: rgba(233, 162, 59, 0.14);
+}
+
+.alert-bar-btn:active {
+  transform: scale(0.97);
+}
+
 /* Mobile expandable search bar */
 .mobile-search-bar {
   margin-bottom: 12px;
@@ -2615,31 +2636,75 @@ body[data-motion="standard"] .topo-dot-flow {
   flex-shrink: 0;
 }
 
-/* Lightweight Skeleton Screen (first uncached load) */
+/* Lightweight Skeleton Screen (first uncached load, matches desktop 3x2 / mobile 2x3 grid) */
 .skel-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-@media (min-width: 720px) { .skel-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1180px) { .skel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 960px) {
+  .skel-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
 
 .skel-card {
-  height: 138px;
+  height: 170px;
+  padding: 14px 12px;
   border-radius: var(--r-panel);
   border: 1px solid var(--border);
   background: var(--panel);
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
+
+@media (min-width: 960px) {
+  .skel-card {
+    height: 192px;
+    padding: 16px 14px;
+  }
+}
+
+.skel-media {
+  width: 68px;
+  height: 60px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+
+@media (min-width: 960px) {
+  .skel-media {
+    width: 92px;
+    height: 78px;
+  }
+}
+
+.skel-line {
+  height: 11px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+}
+
+.skel-line-lg { width: 62%; }
+.skel-line-sm { width: 44%; height: 9px; opacity: 0.78; }
 
 .skel-card::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, var(--bg-subtle), transparent);
-  animation: skelShimmer 1.2s infinite;
+  background: linear-gradient(90deg, transparent 0%, rgba(148, 163, 184, 0.14) 50%, transparent 100%);
+  animation: skelShimmer 1.3s ease-in-out infinite;
+}
+
+[data-theme="dark"] .skel-card::after {
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
 }
 
 @keyframes skelShimmer {
@@ -6989,15 +7054,15 @@ input[type="checkbox"] {
   filter: none;
 }
 
-/* Dark mode: low-glare cool-platinum studio mat keeps all 6 hardware silhouettes uniform & legible */
+/* Dark mode: soft radial-lit cool-platinum studio pedestal keeps all 6 hardware silhouettes crisp & natural */
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
   width: 148px;
   height: 98px;
   border-radius: 10px;
-  background: #E4E9F0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: radial-gradient(ellipse 84% 76% at 50% 46%, #EFF3F8 0%, #D7DFEA 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.58);
   padding: 5px 10px;
 }
 
@@ -7136,4 +7201,37 @@ input[type="checkbox"] {
   fill: #E4E9F0;
   stroke: rgba(255, 255, 255, 0.14);
   stroke-width: 1;
+}
+
+/* ==========================================================================
+   v2.24.0 Stability & Interaction Polish (Overscroll Containment & Focus)
+   ========================================================================== */
+.inet-body,
+.drawer-body,
+.modal-body,
+.cmd-list,
+.ios-sheet-body,
+.inet-sidebar,
+.detail-drawer {
+  overscroll-behavior: contain;
+}
+
+.u-card:focus-visible,
+.mob-dev-row:focus-visible,
+.mob-inet-card:focus-visible,
+.rail-btn:focus-visible,
+.site-pill:focus-visible,
+.tab-item:focus-visible,
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.inet-target-chip:focus-visible,
+.alert-bar-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--brand-ring);
+}
+
+.unifi-table tbody tr:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }

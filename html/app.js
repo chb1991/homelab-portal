@@ -4,6 +4,20 @@
 (() => {
   "use strict";
 
+  // Safe Storage Wrapper (prevents Safari Private Mode / QuotaExceededError crashes)
+  const _memLS = new Map();
+  const _memSS = new Map();
+  const localStorage = {
+    getItem(k) { try { return window.localStorage.getItem(k); } catch { return _memLS.has(k) ? _memLS.get(k) : null; } },
+    setItem(k, v) { const s = String(v); _memLS.set(k, s); try { window.localStorage.setItem(k, s); } catch {} },
+    removeItem(k) { _memLS.delete(k); try { window.localStorage.removeItem(k); } catch {} }
+  };
+  const sessionStorage = {
+    getItem(k) { try { return window.sessionStorage.getItem(k); } catch { return _memSS.has(k) ? _memSS.get(k) : null; } },
+    setItem(k, v) { const s = String(v); _memSS.set(k, s); try { window.sessionStorage.setItem(k, s); } catch {} },
+    removeItem(k) { _memSS.delete(k); try { window.sessionStorage.removeItem(k); } catch {} }
+  };
+
   const STORAGE_KEY = "homelab_portal_cache_v2";
   const DRAFT_KEY = "homelab_portal_draft_v2";
   const RECENT_KEY = "homelab_portal_recent_v1";
@@ -140,6 +154,7 @@
   let confirmCallback = null;
 
   let pollTimer = null;
+  let reconnectTimer = null;
   let toastTimer = null;
   let checkSeq = 0;
   let clientProbeSeq = 0;
@@ -625,6 +640,7 @@
     img.src = info.src;
     img.alt = (dev && dev.name) || "设备";
     img.loading = "lazy";
+    img.decoding = "async";
     img.onerror = () => {
       const fbSrc = getDeviceFallbackSrc(dev);
       if (img.dataset.fallbackApplied === "1" || img.getAttribute("src") === fbSrc) {
@@ -1248,15 +1264,29 @@
   }
 
   /* ==================== Status Polling ==================== */
+  function setOfflineBanner(visible, text = "", showRetry = false) {
+    const bar = document.getElementById("offlineBanner");
+    const txt = document.getElementById("offlineBannerText");
+    const btn = document.getElementById("offlineRetryBtn");
+    if (!bar) return;
+    if (text && txt) txt.textContent = text;
+    if (btn) btn.hidden = !showRetry;
+    bar.hidden = !visible;
+  }
+
+  function getConfiguredPollMs() {
+    const cfgSec = Number(publicConfig && publicConfig.probe && publicConfig.probe.frontendPollSec);
+    if (Number.isFinite(cfgSec) && cfgSec >= 10 && cfgSec <= 300) return Math.round(cfgSec * 1000);
+    return activePollMs || 30000;
+  }
+
   async function refreshStatus(force = false, manual = false) {
     if (!navigator.onLine) {
       isStale = true;
-      document.getElementById("offlineBannerText").textContent = "当前设备处于离线状态，已展示缓存数据，实时状态已暂停。";
-      document.getElementById("offlineBanner").hidden = false;
+      setOfflineBanner(true, "当前设备处于离线状态，已展示缓存数据，实时状态已暂停。", false);
       refreshActiveViews();
       return;
     }
-    document.getElementById("offlineBanner").hidden = true;
     if (isChecking && !force) return;
 
     const mySeq = ++checkSeq;
@@ -1270,6 +1300,7 @@
       const payload = await res.json();
       if (mySeq !== checkSeq) return;
 
+      clearTimeout(reconnectTimer); reconnectTimer = null;
       statusPayload = payload;
       isStale = false;
       const probedDate = payload.probedAt ? new Date(payload.probedAt) : new Date();
@@ -1289,14 +1320,14 @@
           document.getElementById("sortModeBtn").hidden = true;
         }
         if (publicConfig.configCorrupted) {
-          document.getElementById("offlineBannerText").textContent = "警告：服务端 config.json 损坏，已安全降级为只读模式。";
-          document.getElementById("offlineBanner").hidden = false;
+          setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false);
+        } else {
+          setOfflineBanner(false);
         }
-        const cfgSec = Number(publicConfig.probe && publicConfig.probe.frontendPollSec);
-        if (Number.isFinite(cfgSec) && cfgSec >= 10 && cfgSec <= 300) {
-          const desiredMs = Math.round(cfgSec * 1000);
-          if (desiredMs !== activePollMs) startPolling(desiredMs);
-        }
+        const desiredMs = getConfiguredPollMs();
+        if (desiredMs !== activePollMs) startPolling(desiredMs);
+      } else {
+        setOfflineBanner(false);
       }
 
       if (typeof payload.revision === "number" && payload.revision > revision && !hasLocalDraft()) {
@@ -1315,6 +1346,18 @@
     } catch {
       if (mySeq !== checkSeq) return;
       isStale = true;
+      setOfflineBanner(
+        true,
+        navigator.onLine ? "暂时无法连接到 Portal 服务端，已展示缓存数据，将自动重连。" : `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`,
+        navigator.onLine
+      );
+      clearTimeout(reconnectTimer);
+      if (navigator.onLine && !document.hidden) {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!document.hidden && navigator.onLine && isStale) refreshStatus(false, false);
+        }, 5000);
+      }
       updateTopbarContext();
       refreshActiveViews();
       if (manual) showToast("无法连接到服务端");
@@ -1488,9 +1531,18 @@
       host.textContent = "";
       const skel = document.createElement("div");
       skel.className = "skel-grid";
-      for (let i = 0; i < 4; i++) {
+      skel.setAttribute("aria-busy", "true");
+      skel.setAttribute("aria-label", "正在加载设备列表");
+      for (let i = 0; i < 6; i++) {
         const c = document.createElement("div");
         c.className = "skel-card";
+        const media = document.createElement("div");
+        media.className = "skel-media";
+        const lineLg = document.createElement("div");
+        lineLg.className = "skel-line skel-line-lg";
+        const lineSm = document.createElement("div");
+        lineSm.className = "skel-line skel-line-sm";
+        c.append(media, lineLg, lineSm);
         skel.appendChild(c);
       }
       host.appendChild(skel);
@@ -3807,6 +3859,7 @@
       img.src = logoSrc;
       img.alt = title || code;
       img.loading = "lazy";
+      img.decoding = "async";
       img.onerror = () => {
         if (img.dataset.fallbackApplied === "1") return;
         img.dataset.fallbackApplied = "1";
@@ -3819,6 +3872,7 @@
     img.src = (ASSET_MAP.fallback && ASSET_MAP.fallback.network) || "fallback/network.svg";
     img.alt = title || "宽带网络";
     img.loading = "lazy";
+    img.decoding = "async";
     return img;
   }
 
@@ -4912,21 +4966,74 @@
       }, 150);
     });
 
+    const offlineRetryBtn = document.getElementById("offlineRetryBtn");
+    if (offlineRetryBtn) {
+      offlineRetryBtn.addEventListener("click", () => {
+        clearTimeout(reconnectTimer); reconnectTimer = null;
+        loadDevicesFromServer().then(() => refreshStatus(true, true));
+        if (isInternetVisible()) fetchInternetSnapshot(true, false);
+      });
+    }
+
+    function attachSwipeToClose(sheetEl, scrollSelector, onClose) {
+      if (!sheetEl) return;
+      let startY = 0;
+      let startX = 0;
+      let active = false;
+      let deltaY = 0;
+      sheetEl.addEventListener("touchstart", (e) => {
+        if (window.innerWidth >= 960 || !sheetEl.classList.contains("open") || e.touches.length !== 1) return;
+        const scroller = scrollSelector ? sheetEl.querySelector(scrollSelector) : null;
+        if (scroller && scroller.contains(e.target) && scroller.scrollTop > 2) return;
+        startY = e.touches[0].clientY;
+        startX = e.touches[0].clientX;
+        deltaY = 0;
+        active = true;
+      }, { passive: true });
+      sheetEl.addEventListener("touchmove", (e) => {
+        if (!active || e.touches.length !== 1) return;
+        const dy = e.touches[0].clientY - startY;
+        const dx = Math.abs(e.touches[0].clientX - startX);
+        if (dy < 0 || (dy < 16 && dx > dy)) {
+          active = false;
+          sheetEl.style.transform = "";
+          return;
+        }
+        deltaY = dy;
+        sheetEl.style.transition = "none";
+        sheetEl.style.transform = `translateY(${Math.min(dy, 220)}px)`;
+      }, { passive: true });
+      const finish = () => {
+        if (!active) return;
+        active = false;
+        sheetEl.style.transition = "";
+        sheetEl.style.transform = "";
+        if (deltaY >= 72) onClose();
+        deltaY = 0;
+      };
+      sheetEl.addEventListener("touchend", finish, { passive: true });
+      sheetEl.addEventListener("touchcancel", finish, { passive: true });
+    }
+    attachSwipeToClose(document.getElementById("internetSidebar"), ".inet-body", () => setInetMobileOpen(false));
+    attachSwipeToClose(document.getElementById("deviceDrawer"), ".drawer-body", closeDrawer);
+
     window.addEventListener("online", () => {
-      document.getElementById("offlineBanner").hidden = true;
+      setOfflineBanner(false);
+      clearTimeout(reconnectTimer); reconnectTimer = null;
       refreshStatus(true, false);
       scheduleClientEgressOnNetChange();
       if (hasLocalDraft()) enqueueSave();
     });
     window.addEventListener("offline", () => {
       isStale = true;
-      document.getElementById("offlineBannerText").textContent = `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`;
-      document.getElementById("offlineBanner").hidden = false;
+      clearTimeout(reconnectTimer); reconnectTimer = null;
+      setOfflineBanner(true, `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`, false);
       refreshActiveViews();
     });
     window.addEventListener("pagehide", () => {
       clearTimeout(resizeTimer); resizeTimer = null;
       clearInterval(pollTimer); pollTimer = null;
+      clearTimeout(reconnectTimer); reconnectTimer = null;
       stopInetPolling();
       clearInterval(inetSpeedPollTimer); inetSpeedPollTimer = null;
       clearInterval(updatePollTimer); updatePollTimer = null;
@@ -4941,11 +5048,14 @@
       document.body.classList.toggle("page-hidden", document.hidden);
       if (document.hidden) {
         clearInterval(pollTimer); pollTimer = null;
+        clearTimeout(reconnectTimer); reconnectTimer = null;
+        clearInterval(proxyClientTimer); proxyClientTimer = null;
         stopInetPolling();
       } else {
-        const pollMs = ((publicConfig && publicConfig.frontendPollSec) || 30) * 1000;
-        if (Date.now() - lastProbedMs > 10000) refreshStatus(false, false);
+        const pollMs = getConfiguredPollMs();
+        if (Date.now() - lastProbedMs > 10000 || isStale) refreshStatus(false, false);
         startPolling(pollMs);
+        startProxyEgressScheduler();
         if (isInternetVisible()) startInetPolling();
         scheduleClientEgressOnNetChange();
       }
@@ -5421,10 +5531,12 @@
         tsLight.className = "mob-ts-logo logo-light";
         tsLight.src = (ASSET_MAP.brands && ASSET_MAP.brands.Tailscale) || "brands/tailscale.svg";
         tsLight.alt = "Tailscale";
+        tsLight.decoding = "async";
         const tsDark = document.createElement("img");
         tsDark.className = "mob-ts-logo logo-dark";
         tsDark.src = "brands/tailscale-dark.svg";
         tsDark.alt = "Tailscale";
+        tsDark.decoding = "async";
         mobLogo.append(tsLight, tsDark);
       } else {
         mobLogo.className = "isp-badge mob-isp-badge is-remote-ext";
@@ -5556,6 +5668,7 @@
           bImg.src = brandLogoSrc;
           bImg.alt = t.name || t.brand || "";
           bImg.loading = "lazy";
+          bImg.decoding = "async";
           ico.appendChild(bImg);
         } else if (t.brand === "custom" || !BRAND_BADGES[t.brand]) {
           ico.className = "inet-target-ico has-logo";
@@ -5564,6 +5677,7 @@
           fImg.src = (ASSET_MAP.fallback && ASSET_MAP.fallback.network) || "fallback/network.svg";
           fImg.alt = t.name || "网络";
           fImg.loading = "lazy";
+          fImg.decoding = "async";
           ico.appendChild(fImg);
         } else {
           ico.className = "inet-target-ico";

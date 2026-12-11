@@ -276,6 +276,11 @@ class ProbeEngine:
         except Exception:
             pass
 
+    def flush(self):
+        with self._lock:
+            if self._trend:
+                self._save_persisted_trend_locked(force=True)
+
     def get_trend(self):
         with self._lock:
             return list(self._trend)
