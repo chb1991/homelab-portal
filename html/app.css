@@ -5,44 +5,44 @@
    ========================================================================== */
 
 :root {
-  /* Level 0-3 Light Surfaces (Section V) */
-  --bg: #F7F8FA;
-  --bg-subtle: #F1F3F6;
-  --rail-bg: #F1F3F6;
+  /* Level 0-3 Flagship Cool-Gray Light Palette */
+  --bg: #F4F6F9;
+  --bg-subtle: #F8FAFC;
+  --rail-bg: #EEF2F6;
   --panel: #FFFFFF;
   --panel-translucent: rgba(255, 255, 255, 0.94);
   --bg-selected: #EAF2FF;
-  --hover: rgba(8, 119, 237, 0.055);
-  --hover-neutral: rgba(32, 36, 42, 0.045);
-  --border: #E4E7EB;
-  --border-subtle: #EEF0F3;
-  --border-strong: #D0D5DD;
+  --hover: rgba(0, 111, 255, 0.055);
+  --hover-neutral: rgba(24, 34, 48, 0.045);
+  --border: #E1E5EB;
+  --border-subtle: #ECEFF4;
+  --border-strong: #CBD4E1;
 
-  /* Light Typography Ink (Higher Contrast) */
-  --text: #20242A;
+  /* Light Typography Ink (High-Clarity Commercial Hierarchy) */
+  --text: #182230;
   --text-secondary: #475467;
   --text-muted: #667085;
 
   /* Brand & Accent */
-  --brand: #0877ED;
-  --brand-hover: #0663C7;
+  --brand: #006FFF;
+  --brand-hover: #005CE0;
   --brand-soft: #EAF2FF;
-  --brand-ring: rgba(8, 119, 237, 0.16);
+  --brand-ring: rgba(0, 111, 255, 0.16);
 
   /* Semantic Status & Telemetry */
-  --st-ok: #19A66A;
-  --st-ok-soft: rgba(25, 166, 106, 0.10);
-  --st-ts: #0877ED;
+  --st-ok: #16A36D;
+  --st-ok-soft: rgba(22, 163, 109, 0.10);
+  --st-ts: #006FFF;
   --st-socks: #9060D5;
   --st-relay: #E9A23B;
   --st-relay-soft: rgba(233, 162, 59, 0.12);
-  --st-err: #EF5555;
-  --st-err-soft: rgba(239, 85, 85, 0.10);
+  --st-err: #EF4444;
+  --st-err-soft: rgba(239, 68, 68, 0.10);
   --st-unk: #94A3B8;
   --inet-down: #0DA9C5;
   --inet-up: #9060D5;
 
-  /* Unified 4px Spacing System (Section 14) */
+  /* Unified 4px Spacing System */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -58,30 +58,32 @@
   --space-gap: var(--space-4);
   --topbar-h: 50px;
   --rail-w: 52px;
-  --inet-w: 248px;
-  --rail-exp: 300px;
+  --inet-w: 252px;
+  --rail-exp: 304px;
   --drawer-w: 368px;
   --tabbar-h: 52px;
 
-  /* Flat Commercial Elevation (Hover/Popovers Only) */
-  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+  /* Flat Commercial Elevation (Hover & Overlays Only) */
+  --shadow-xs: 0 1px 2px rgba(24, 34, 48, 0.04);
   --shadow-panel: none;
-  --shadow-card-hover: 0 4px 12px rgba(8, 119, 237, 0.08);
-  --shadow-pop: 0 10px 28px rgba(16, 24, 40, 0.12), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-card-hover: 0 6px 18px rgba(0, 111, 255, 0.08), 0 1px 3px rgba(24, 34, 48, 0.04);
+  --shadow-pop: 0 12px 32px rgba(24, 34, 48, 0.12), 0 1px 3px rgba(24, 34, 48, 0.06);
   --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
-  --topo-bg: #F7F8FA;
-  --topo-dot: #D5DCE4;
+  --topo-bg: #F4F6F9;
+  --topo-dot: #CFD6E0;
 
-  /* Unified Motion Design Tokens (Section VI) */
+  /* Unified Motion Design Tokens (Flagship 12-Item Spec) */
   --motion-fast: 100ms;
   --motion-hover: 150ms;
   --motion-normal: 180ms;
+  --motion-image: 220ms;
   --motion-state: 200ms;
   --motion-drawer: 240ms;
   --motion-number: 300ms;
-  --motion-chart: 500ms;
+  --motion-chart: 400ms;
+  --motion-ring: 600ms;
   --dur: var(--motion-hover);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
@@ -94,7 +96,7 @@
   --dur-drawer: var(--motion-drawer);
   --dur-num: var(--motion-number);
   --dur-chart: var(--motion-chart);
-  --dur-topo: 2400ms;
+  --dur-topo: 2700ms;
 
   /* Native System Font Stack */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
@@ -102,53 +104,53 @@
 }
 
 [data-theme="dark"] {
-  /* Level 0-3 Dedicated Dark Console Palette (Section 19) */
-  --bg: #111418;
-  --bg-subtle: #252B33;
-  --rail-bg: #161A20;
-  --panel: #1B2026;
-  --panel-translucent: rgba(27, 32, 38, 0.94);
-  --bg-selected: rgba(66, 147, 255, 0.14);
-  --hover: rgba(66, 147, 255, 0.09);
+  /* Level 0-3 Flagship Dedicated Dark Palette */
+  --bg: #11151B;
+  --bg-subtle: #242B35;
+  --rail-bg: #151920;
+  --panel: #1B2028;
+  --panel-translucent: rgba(27, 32, 40, 0.94);
+  --bg-selected: rgba(88, 164, 255, 0.14);
+  --hover: rgba(88, 164, 255, 0.09);
   --hover-neutral: rgba(255, 255, 255, 0.045);
-  --border: #303740;
-  --border-subtle: #262C34;
-  --border-strong: #414A56;
+  --border: #2B3440;
+  --border-subtle: #222933;
+  --border-strong: #3B4656;
 
   /* Dark Typography Ink */
   --text: #E8ECF1;
-  --text-secondary: #C2CAD4;
-  --text-muted: #9AA4B2;
+  --text-secondary: #C4CDD9;
+  --text-muted: #929EAE;
 
   /* Brand & Accent */
-  --brand: #4293FF;
-  --brand-hover: #5CA2FF;
-  --brand-soft: rgba(66, 147, 255, 0.14);
-  --brand-ring: rgba(66, 147, 255, 0.26);
+  --brand: #58A4FF;
+  --brand-hover: #74B3FF;
+  --brand-soft: rgba(88, 164, 255, 0.14);
+  --brand-ring: rgba(88, 164, 255, 0.28);
 
   /* Semantic Status & Telemetry */
-  --st-ok: #35BF88;
-  --st-ok-soft: rgba(53, 191, 136, 0.15);
-  --st-ts: #4293FF;
+  --st-ok: #35C58C;
+  --st-ok-soft: rgba(53, 197, 140, 0.15);
+  --st-ts: #58A4FF;
   --st-socks: #A78BFA;
   --st-relay: #E9A23B;
   --st-relay-soft: rgba(233, 162, 59, 0.16);
-  --st-err: #EF5555;
-  --st-err-soft: rgba(239, 85, 85, 0.16);
-  --st-unk: #9AA4B2;
+  --st-err: #EF6464;
+  --st-err-soft: rgba(239, 100, 100, 0.16);
+  --st-unk: #929EAE;
   --inet-down: #1AB0CB;
   --inet-up: #9E73E0;
 
-  /* Flat Dark Elevation */
+  /* Flat Dark Elevation (Hover & Overlays Only) */
   --shadow-xs: none;
   --shadow-panel: none;
-  --shadow-card-hover: 0 6px 18px rgba(0, 0, 0, 0.36);
-  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.60);
+  --shadow-card-hover: 0 8px 22px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(88, 164, 255, 0.22);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.62);
   --inset-specular: none;
 
   /* Topology Canvas Dot Grid */
-  --topo-bg: #13171C;
-  --topo-dot: #29303A;
+  --topo-bg: #11151B;
+  --topo-dot: #2B3440;
 }
 
 *, *::before, *::after {
@@ -5334,16 +5336,21 @@ input[type="checkbox"] {
   margin-top: 1px;
 }
 
-/* Hero Throughput Numbers (24px/500 Value + 11px Unit · Download #1AB0CB / Upload #9060D5) */
+/* Hero Throughput Numbers (26-28px/550 Value + 10.5px Unit · Download #0DA9C5 / Upload #9060D5) */
+.inet-sec {
+  padding: 13px 15px;
+}
+
 .inet-rates {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin: 2px 0 8px;
+  margin: 4px 0 10px;
 }
 
 .inet-rate-col {
   padding: 2px 0;
+  min-width: 0;
 }
 
 .inet-rate-lbl {
@@ -5355,24 +5362,24 @@ input[type="checkbox"] {
 .inet-rate-val {
   display: inline-flex;
   align-items: baseline;
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 27px;
+  font-weight: 550;
   letter-spacing: -0.03em;
-  line-height: 1.15;
+  line-height: 1.12;
   margin-top: 3px;
   min-width: 0;
   font-variant-numeric: tabular-nums;
-  transition: color 300ms var(--ease), opacity 300ms var(--ease);
+  transition: color var(--motion-number) var(--ease), opacity var(--motion-number) var(--ease);
 }
 
 .inet-rate-val .rate-num {
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 27px;
+  font-weight: 550;
   letter-spacing: -0.03em;
 }
 
 .inet-rate-val .rate-unit {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   margin-left: 3px;
   opacity: 0.85;
@@ -5383,13 +5390,19 @@ input[type="checkbox"] {
 .inet-rate-val.up   { color: var(--inet-up); }
 
 .inet-traffic-chart {
-  height: 48px;
+  height: 64px;
   border-radius: 4px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--border-subtle);
   padding: 2px 0;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
+}
+
+.inet-traffic-chart svg {
+  width: 100%;
+  height: 60px;
+  display: block;
 }
 
 /* Horizontal Compact Latency Targets (No Card/Pill Borders, 17px Brand Icon + 12.5px ms) */
@@ -6079,7 +6092,7 @@ input[type="checkbox"] {
 .topo-stage {
   background-color: var(--topo-bg);
   background-image: radial-gradient(circle, var(--topo-dot) 1px, transparent 1px);
-  background-size: 18px 18px;
+  background-size: 20px 20px;
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
   box-shadow: none;
@@ -6088,20 +6101,25 @@ input[type="checkbox"] {
 .topo-toolbar,
 .topo-zoom-ctrls {
   background: var(--panel-translucent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: none;
+  border-radius: var(--r-btn);
+  box-shadow: var(--shadow-xs);
 }
 
 .topo-node .node-box {
-  transition: stroke var(--dur-hover) var(--ease), stroke-width var(--dur-hover) var(--ease);
+  transition: stroke var(--motion-hover) var(--ease), stroke-width var(--motion-hover) var(--ease), filter var(--motion-hover) var(--ease);
 }
 
 .topo-node:hover .node-box {
   stroke: var(--brand);
-  stroke-width: 1.6;
+  stroke-width: 1.7;
+  filter: drop-shadow(0 3px 10px rgba(0, 111, 255, 0.12));
+}
+
+[data-theme="dark"] .topo-node:hover .node-box {
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.50));
 }
 
 /* 11. Diagnostics & Settings — Clean Flat UniFi Console Precision */
@@ -6227,56 +6245,33 @@ input[type="checkbox"] {
   }
 }
 
-/* 13. TV & Widescreen Display Adaptation (>= 1680px / 1920x1080+) */
-@media (min-width: 1680px) {
-  :root {
-    --inet-w: 248px;
-    --space-page: 28px;
-  }
+/* 13. TV & Widescreen Display Adaptation — consolidated into Flagship Polish Layer below */
 
-  .card-grid {
-    grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
-    gap: 16px;
-  }
+/* ==========================================================================
+   UniFi Flagship Visual Polish Layer (12-Item Commercial Design System)
+   ========================================================================== */
 
-  .u-card {
-    padding: 14px 16px 12px;
-  }
-
-  .u-card .u-card-thumb,
-  #pinnedHost .u-card .u-card-thumb {
-    height: 112px;
-    margin: 8px 0 10px;
-  }
-
-  .u-card .u-card-thumb img,
-  #pinnedHost .u-card .u-card-thumb img {
-    width: 104px;
-    height: 104px;
-  }
-
-  .u-card .u-card-title {
-    font-size: 15.5px;
-  }
-
-  .kpi-val {
-    font-size: 34px;
-  }
-
-  .chart-box {
-    min-height: 196px;
+/* Item 09: True 3-Zone Centered Desktop Topbar & Reduced Border Clutter */
+@media (min-width: 960px) and (max-width: 1199px) {
+  .topbar-center {
+    max-width: 260px;
   }
 }
 
-/* ==========================================================================
-   v2.20.0 20-Item UniFi Commercial Polish Layer ("Less, but better.")
-   ========================================================================== */
-
-/* Task 11: True 3-Zone Centered Desktop Topbar & Reduced Border Clutter */
-@media (min-width: 1080px) and (max-width: 1359px) {
-  .topbar-center {
-    max-width: 280px;
+@media (min-width: 1200px) and (max-width: 1359px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr minmax(220px, 290px) 1fr;
+    align-items: center;
+    gap: var(--space-2);
   }
+  .topbar-left { justify-self: start; }
+  .topbar-center {
+    justify-self: center;
+    width: 100%;
+    max-width: 290px;
+  }
+  .topbar-right { justify-self: end; }
 }
 
 @media (min-width: 1360px) {
@@ -6304,6 +6299,7 @@ input[type="checkbox"] {
   border-color: transparent;
   background: transparent;
   color: var(--text-muted);
+  transition: background-color var(--motion-hover) var(--ease), color var(--motion-hover) var(--ease);
 }
 
 .topbar-ts-link:hover {
@@ -6316,13 +6312,16 @@ input[type="checkbox"] {
   font-size: 12px;
   color: var(--text-muted);
   font-weight: 500;
+  opacity: 0.88;
+  transition: color var(--motion-hover) var(--ease), opacity var(--motion-hover) var(--ease);
 }
 
 .sync-indicator:hover {
   color: var(--text);
+  opacity: 1;
 }
 
-/* Task 01 & 12: Compact 184-196px Hardware Showcase Cards + 120x88px Optical Center */
+/* Item 01 & 02: Compact 186-198px Hardware Showcase Cards (+25% Larger Product Visuals + Combo Motion) */
 #devicesHost,
 #pinnedHost {
   container-type: inline-size;
@@ -6340,76 +6339,81 @@ input[type="checkbox"] {
   }
 }
 
-@container (min-width: 540px) and (max-width: 1379px) {
+@container (min-width: 540px) and (max-width: 1359px) {
   .card-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-4);
   }
 }
 
-@container (min-width: 1380px) {
+@container (min-width: 1360px) {
   .card-grid {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(216px, 1fr));
     gap: var(--space-4);
   }
 }
 
 .u-card,
 #pinnedHost .u-card {
-  min-height: 180px;
-  padding: 9px var(--space-3) 8px;
+  min-height: 188px;
+  padding: 8px 14px 8px;
   border-radius: var(--r-panel);
   border: 1px solid var(--border);
   background: var(--panel);
   box-shadow: none;
-  transition: border-color var(--motion-hover) var(--ease), box-shadow var(--motion-hover) var(--ease), transform var(--motion-fast) var(--ease);
+  transition: border-color var(--motion-hover) var(--ease), box-shadow var(--motion-normal) var(--ease), transform var(--motion-normal) var(--ease);
 }
 
-.u-card:hover {
-  border-color: var(--brand);
-  box-shadow: var(--shadow-card-hover);
-}
-
-.u-card:active {
-  transform: scale(0.98);
+.u-card:active,
+#pinnedHost .u-card:active {
+  transform: scale(0.985);
+  transition-duration: var(--motion-fast);
 }
 
 .u-card .u-card-thumb,
 #pinnedHost .u-card .u-card-thumb {
-  width: 120px;
-  height: 80px;
-  margin: -4px auto 4px;
+  width: 164px;
+  height: 104px;
+  margin: -6px auto 4px;
   border: none;
   background: transparent;
   display: grid;
   place-items: center;
+  overflow: visible;
 }
 
 .u-card .u-card-thumb img,
 #pinnedHost .u-card .u-card-thumb img {
   width: auto;
   height: auto;
-  max-width: 112px;
-  max-height: 78px;
+  max-width: 152px;
+  max-height: 100px;
   object-fit: contain;
-  transition: transform var(--motion-normal) var(--ease);
+  transition: transform var(--motion-image) var(--ease);
 }
 
-.u-card:hover .u-card-thumb img,
-#pinnedHost .u-card:hover .u-card-thumb img {
-  transform: scale(1.04);
+/* Optical weight calibration across hardware silhouettes (zero distortion, pure contain) */
+.u-card .u-card-thumb img[src*="zte-ax3000"],
+#pinnedHost .u-card .u-card-thumb img[src*="zte-ax3000"] {
+  transform: scale(1.08);
+}
+
+.u-card .u-card-thumb img[src*="brother-dcp-1519"],
+#pinnedHost .u-card .u-card-thumb img[src*="brother-dcp-1519"] {
+  max-height: 94px;
 }
 
 .u-card .u-card-title {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.28;
+  transition: color var(--motion-hover) var(--ease);
 }
 
 .u-card .u-card-meta {
   font-size: 12px;
   color: var(--text-muted);
-  margin: 1px 0 5px;
+  margin: 1px 0 4px;
 }
 
 .u-card .u-card-foot {
@@ -6420,13 +6424,39 @@ input[type="checkbox"] {
   font-size: 12px;
 }
 
-.u-card:hover .launch-arrow {
-  transform: translate(2px, -2px);
-  color: var(--brand);
-  background: var(--brand-soft);
+.u-card .launch-arrow {
+  transition: color var(--motion-hover) var(--ease), background-color var(--motion-hover) var(--ease), transform var(--motion-hover) var(--ease);
 }
 
-/* Task 02: Quiet Normal Status (Green Dot Only), Clear Abnormal Status */
+/* Desktop Hover Combo Motion (Mobile uses touch press only) */
+@media (hover: hover) and (pointer: fine) {
+  .u-card:hover,
+  #pinnedHost .u-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--brand);
+    box-shadow: var(--shadow-card-hover);
+  }
+  .u-card:hover .u-card-thumb img,
+  #pinnedHost .u-card:hover .u-card-thumb img {
+    transform: scale(1.05);
+  }
+  .u-card:hover .u-card-thumb img[src*="zte-ax3000"],
+  #pinnedHost .u-card:hover .u-card-thumb img[src*="zte-ax3000"] {
+    transform: scale(1.13);
+  }
+  .u-card:hover .u-card-title,
+  #pinnedHost .u-card:hover .u-card-title {
+    color: var(--brand);
+  }
+  .u-card:hover .launch-arrow,
+  #pinnedHost .u-card:hover .launch-arrow {
+    transform: translate(2px, -2px);
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+}
+
+/* Quiet Normal Status (Green Dot Only), Clear Abnormal Status */
 .u-card > .st-inline.ok {
   background: transparent;
   padding: 2px;
@@ -6454,7 +6484,7 @@ input[type="checkbox"] {
   font-size: 11px;
 }
 
-/* Task 03: UniFi Bottom-Underline Site Filter Tabs & Unified Toolbar Icons */
+/* UniFi Bottom-Underline Site Filter Tabs & Unified Toolbar Icons */
 .filter-bar {
   margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
@@ -6466,28 +6496,30 @@ input[type="checkbox"] {
   gap: var(--space-4);
 }
 
-.site-tab {
+.filter-bar .site-tab {
   position: relative;
   height: 34px;
   padding: 0 2px;
   border-radius: 0;
-  background: transparent !important;
+  background: transparent;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
   transition: color var(--motion-hover) var(--ease);
 }
 
-.site-tab:hover {
+.filter-bar .site-tab:hover {
   color: var(--text);
+  background: transparent;
 }
 
-.site-tab.active {
+.filter-bar .site-tab.active {
   color: var(--brand);
   font-weight: 600;
+  background: transparent;
 }
 
-.site-tab::after {
+.filter-bar .site-tab::after {
   content: "";
   position: absolute;
   left: 0;
@@ -6500,7 +6532,7 @@ input[type="checkbox"] {
   transition: transform var(--motion-normal) var(--ease);
 }
 
-.site-tab.active::after {
+.filter-bar .site-tab.active::after {
   transform: scaleX(1);
 }
 
@@ -6513,7 +6545,7 @@ input[type="checkbox"] {
   padding: 0;
 }
 
-/* Task 04 & 16: Equal-Width 2-Target Row & Slim 9px Internet Health Bar */
+/* Equal-Width 2-Target Row & Slim 9px Internet Health Bar */
 .inet-targets:has(> .inet-target-chip:nth-child(2):last-child) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6534,37 +6566,94 @@ input[type="checkbox"] {
   margin-top: 5px;
 }
 
-/* Task 05: Compact 90-96px Continuous KPI Strip */
+/* Item 06: Compact 96px Continuous KPI Strip (34px / 500 tabular-nums) */
 .home-overview-section {
   margin-top: var(--space-6);
 }
 
+.kpi-grid {
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+
 .kpi-box {
-  padding: 13px 18px;
+  padding: 15px 20px;
+  min-height: 96px;
 }
 
 .kpi-val {
-  font-size: 30px;
+  font-size: 34px;
   font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
   margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpi-sub {
   font-size: 12px;
-  margin-top: 3px;
+  margin-top: 4px;
 }
 
-/* Task 06 & 07: Prominent Trend Values & 3-Column Bottom Donut Legend */
-.trend-cur-val {
-  font-size: 13px;
+/* Item 07: Elevated Response Trend Metric Header & Crisp Polyline Styling */
+#modTrend .trend-sub-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 16px 2px;
+}
+
+#modTrend .trend-cur-val {
+  order: -1;
+  font-size: 17px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
+  transition: color var(--motion-number) var(--ease);
 }
 
+#ovTrendHost svg polyline {
+  stroke-width: 1.7px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#ovTrendHost svg line {
+  stroke-opacity: 0.72;
+}
+
+.trend-axis-note {
+  padding: 0 16px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: right;
+  opacity: 0.78;
+}
+
+/* Item 08: Refined 142px Service Health Donut (36px Center + Borderless 3-Col Legend) */
 #ovDonutHost .donut-layout {
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
+}
+
+#ovDonutHost svg[data-donut-svg="1"] {
+  width: 142px;
+  height: 142px;
+}
+
+#ovDonutHost svg[data-donut-svg="1"] text[data-role="pct-num"] {
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+#ovDonutHost .donut-anim {
+  transition: stroke-dashoffset var(--motion-ring) var(--ease-enter);
 }
 
 #ovDonutHost .donut-legend {
@@ -6572,8 +6661,8 @@ input[type="checkbox"] {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-1);
+  border-top: none;
 }
 
 .donut-stat-col {
@@ -6584,10 +6673,11 @@ input[type="checkbox"] {
 }
 
 .donut-stat-val {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.2;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .donut-stat-val.ok  { color: var(--st-ok); }
@@ -6599,7 +6689,7 @@ input[type="checkbox"] {
   color: var(--text-muted);
 }
 
-/* Task 18 & 19: Unified Modals, Menus, Drawers & Dark Scrollbars */
+/* Modals, Menus, Drawers & Flagship Dark Scrollbars */
 .modal-box,
 .cmd-box,
 .col-popover,
@@ -6624,15 +6714,15 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] ::-webkit-scrollbar-thumb {
-  background: #303740;
+  background: #2B3440;
   border-radius: 6px;
 }
 
 [data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
-  background: #414A56;
+  background: #3B4656;
 }
 
-/* Task 20: Mobile & TV Widescreen Refinements */
+/* Mobile Refinements (< 960px — Clean Native iOS & Crisp Hardware Scale) */
 @media (max-width: 959px) {
   .filter-bar {
     border-bottom: none;
@@ -6641,58 +6731,124 @@ input[type="checkbox"] {
   .site-tabs {
     gap: 6px;
   }
-  .site-tab {
-    height: 30px;
-    padding: 0 10px;
+  .filter-bar .site-tab {
+    height: 32px;
+    padding: 0 11px;
     border-radius: 7px;
   }
-  .site-tab::after {
+  .filter-bar .site-tab::after {
     display: none;
   }
-  .site-tab.active {
-    background: var(--brand-soft) !important;
+  .filter-bar .site-tab.active {
+    background: var(--brand-soft);
   }
   .toolbar-right {
     padding-bottom: 0;
   }
   .u-card,
   #pinnedHost .u-card {
-    min-height: 158px;
-    padding: 9px 10px 8px;
-    border-radius: 12px;
+    min-height: 164px;
+    padding: 8px 10px 8px;
+    border-radius: 10px;
   }
   .u-card .u-card-thumb,
   #pinnedHost .u-card .u-card-thumb {
-    width: 96px;
-    height: 68px;
-    margin: 2px auto 4px;
+    width: 118px;
+    height: 82px;
+    margin: 0 auto 4px;
   }
   .u-card .u-card-thumb img,
   #pinnedHost .u-card .u-card-thumb img {
-    max-width: 88px;
-    max-height: 64px;
+    max-width: 110px;
+    max-height: 78px;
+  }
+  .u-card .u-card-foot .addr-btn {
+    font-size: 10.5px;
+    letter-spacing: -0.025em;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar .icon-btn,
+  .mob-dev-row .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .kpi-box {
+    min-height: 78px;
+    padding: 12px 14px;
+  }
+  .kpi-val {
+    font-size: 26px;
+  }
+  #modTrend .trend-cur-val {
+    font-size: 14px;
   }
 }
 
+/* TV & Widescreen Display Adaptation (1920x1080, 2560x1440, 3840x2160) */
 @media (min-width: 1680px) {
+  :root {
+    --inet-w: 256px;
+    --rail-exp: 308px;
+    --space-page: 28px;
+  }
   .u-card,
   #pinnedHost .u-card {
     min-height: 204px;
-    padding: 12px 14px 10px;
+    padding: 10px 14px 10px;
   }
   .u-card .u-card-thumb,
   #pinnedHost .u-card .u-card-thumb {
-    width: 132px;
-    height: 102px;
-    margin: 4px auto 8px;
+    width: 176px;
+    height: 116px;
+    margin: -2px auto 6px;
   }
   .u-card .u-card-thumb img,
   #pinnedHost .u-card .u-card-thumb img {
-    max-width: 122px;
-    max-height: 98px;
+    max-width: 164px;
+    max-height: 112px;
   }
   .kpi-val {
-    font-size: 34px;
+    font-size: 36px;
+  }
+  .chart-box {
+    min-height: 206px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --inet-w: 260px;
+    --rail-exp: 312px;
+    --space-page: 32px;
+  }
+  .view-title {
+    font-size: 26px;
+  }
+  .u-card,
+  #pinnedHost .u-card {
+    min-height: 224px;
+    padding: 12px 16px 12px;
+  }
+  .u-card .u-card-thumb,
+  #pinnedHost .u-card .u-card-thumb {
+    width: 196px;
+    height: 132px;
+  }
+  .u-card .u-card-thumb img,
+  #pinnedHost .u-card .u-card-thumb img {
+    max-width: 184px;
+    max-height: 126px;
+  }
+  .u-card .u-card-title {
+    font-size: 16px;
+  }
+  .kpi-val {
+    font-size: 38px;
+  }
+  .chart-box {
+    min-height: 230px;
   }
 }
 
@@ -6772,7 +6928,7 @@ input[type="checkbox"] {
 
 [data-theme="dark"] .isp-badge,
 [data-theme="dark"] .isp-badge.isp-cmcc {
-  background: #F4F6F9;
+  background: #E4E9F0;
   border-color: rgba(255, 255, 255, 0.14);
 }
 
@@ -6819,28 +6975,57 @@ input[type="checkbox"] {
   filter: none;
 }
 
-/* Dark mode: refined light studio plinth keeps all 6 hardware photos uniform & sharp */
+/* Dark mode: low-glare cool-platinum studio mat keeps all 6 hardware silhouettes uniform & legible */
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
-  width: 112px;
-  height: 82px;
+  width: 148px;
+  height: 98px;
   border-radius: 10px;
-  background: #F4F6F9;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  padding: 6px 10px;
+  background: #E4E9F0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  padding: 5px 10px;
 }
 
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
-  max-width: 92px;
-  max-height: 70px;
+  max-width: 132px;
+  max-height: 88px;
   mix-blend-mode: multiply;
   filter: none;
 }
 
+@media (max-width: 959px) {
+  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
+  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
+    width: 112px;
+    height: 78px;
+    padding: 4px 8px;
+  }
+  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
+  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
+    max-width: 98px;
+    max-height: 70px;
+  }
+}
+
+@media (min-width: 1680px) {
+  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
+  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
+    width: 162px;
+    height: 110px;
+    padding: 6px 12px;
+  }
+  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
+  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
+    max-width: 144px;
+    max-height: 98px;
+  }
+}
+
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
-  background: #F4F6F9;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #E4E9F0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   padding: 4px;
 }
@@ -6853,8 +7038,8 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo {
-  background: #F4F6F9;
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: #E4E9F0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   padding: 4px;
 }
@@ -6867,8 +7052,8 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .drawer-hero-img.is-product-photo {
-  background: #F4F6F9;
-  border-color: rgba(255, 255, 255, 0.12);
+  background: #E4E9F0;
+  border-color: rgba(255, 255, 255, 0.14);
   padding: 5px;
 }
 
@@ -6880,8 +7065,8 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .cmd-item-thumb.is-product-photo {
-  background: #F4F6F9;
-  border-color: rgba(255, 255, 255, 0.12);
+  background: #E4E9F0;
+  border-color: rgba(255, 255, 255, 0.14);
   padding: 3px;
 }
 
@@ -6933,7 +7118,7 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .topo-thumb-plate {
-  fill: #F4F6F9;
+  fill: #E4E9F0;
   stroke: rgba(255, 255, 255, 0.14);
   stroke-width: 1;
 }
