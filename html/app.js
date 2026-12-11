@@ -294,7 +294,7 @@
         const raf = requestAnimationFrame(step);
         rateAnimState.set(el, { val: cur, raf });
       } else {
-        el.textContent = formatRate(target);
+        renderRateInto(el, target);
         rateAnimState.set(el, { val: target, raf: 0 });
       }
     };
