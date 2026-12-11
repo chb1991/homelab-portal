@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.22.4")
+                self.assertTrue(app.public_config()["version"] == "2.23.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -165,6 +165,114 @@ class TestV211Stability(unittest.TestCase):
         self.assertNotIn("favicon", app_js.lower())
         self.assertNotIn("google.com/s2/favicons", app_js.lower())
         self.assertIn("object-fit: contain", (html_dir / "app.css").read_text(encoding="utf-8"))
+
+    def test_v223_gzip_etag_image_cache_and_swr_probes(self):
+        import gzip as _gzip
+        import http.client
+        import io
+        import time
+        from portal.server import make_handler
+        from portal.probe import ProbeEngine
+
+        class _FakeSocket:
+            def __init__(self, raw_request):
+                self._in = io.BytesIO(raw_request)
+                self._out = io.BytesIO()
+
+            def makefile(self, mode, *_args, **_kwargs):
+                return self._in if "r" in mode else self._out
+
+            def sendall(self, data):
+                self._out.write(data)
+
+            def settimeout(self, _timeout):
+                pass
+
+            def close(self):
+                pass
+
+        class _RespSock:
+            def __init__(self, raw_response):
+                self._buf = io.BytesIO(raw_response)
+
+            def makefile(self, _mode, *_args, **_kwargs):
+                return self._buf
+
+        def invoke(handler_cls, method, path, headers=None):
+            hdrs = {"Host": "127.0.0.1:5005"}
+            if headers:
+                hdrs.update(headers)
+            raw = f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in hdrs.items()) + "\r\n"
+            sock = _FakeSocket(raw.encode("ascii"))
+            handler_cls(sock, ("127.0.0.1", 54321), None)
+            resp = http.client.HTTPResponse(_RespSock(sock._out.getvalue()), method=method)
+            resp.begin()
+            return resp, resp.read()
+
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            app = PortalApp(
+                html_dir=str(repo / "html"),
+                data_file=str(td_path / "devices.json"),
+                config_file=str(td_path / "config.json"),
+                ts_sock="/nonexistent/tailscaled.sock",
+                example_devices_file=str(repo / "devices.example.json"),
+            )
+            handler_cls = make_handler(app)
+
+            # 1. Gzip + ETag + 304 + HEAD on /app.js
+            resp, body = invoke(handler_cls, "GET", "/app.js", {"Accept-Encoding": "gzip"})
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.getheader("Content-Encoding"), "gzip")
+            self.assertIn("no-cache", resp.getheader("Cache-Control") or "")
+            etag = resp.getheader("ETag")
+            self.assertTrue(etag)
+            raw_js = _gzip.decompress(body)
+            self.assertGreater(len(raw_js), len(body) * 2)
+
+            resp304, body304 = invoke(handler_cls, "GET", "/app.js", {"Accept-Encoding": "gzip", "If-None-Match": etag})
+            self.assertEqual(resp304.status, 304)
+            self.assertEqual(body304, b"")
+
+            resp_head, body_head = invoke(handler_cls, "HEAD", "/app.js", {"Accept-Encoding": "gzip"})
+            self.assertEqual(resp_head.status, 200)
+            self.assertEqual(body_head, b"")
+
+            # 2. Static WebP image MIME + max-age Cache-Control
+            resp_img, img_body = invoke(handler_cls, "GET", "/devices/fnos-oect.webp")
+            self.assertEqual(resp_img.status, 200)
+            self.assertEqual(resp_img.getheader("Content-Type"), "image/webp")
+            self.assertIn("max-age=86400", resp_img.getheader("Cache-Control") or "")
+            self.assertGreater(len(img_body), 100)
+
+            # 3. Gzip JSON response on /api/config
+            resp_api, api_body = invoke(handler_cls, "GET", "/api/config", {"Accept-Encoding": "gzip"})
+            self.assertEqual(resp_api.status, 200)
+            if resp_api.getheader("Content-Encoding") == "gzip":
+                api_body = _gzip.decompress(api_body)
+            self.assertIn(b'"homelab-portal"', api_body)
+
+        # 4. Non-blocking Stale-While-Revalidate probe cache
+        eng = ProbeEngine({"probe": {"cache_ttl_sec": 0, "timeout_sec": 1.0}})
+        devs = [{"id": "d1", "name": "Test", "url": "http://127.0.0.1:9"}]
+        calls = []
+
+        def slow_run(dlist):
+            calls.append(len(dlist))
+            if len(calls) > 1:
+                time.sleep(0.15)
+            return ({"d1": {"healthy": True, "serviceState": "http_ok", "tcpMs": 1, "httpMs": 2}}, "2026-12-11T00:00:00Z")
+
+        eng._run_probes = slow_run
+        eng.get_probes(devs, revision=1, force=False)
+        t0 = time.monotonic()
+        res2, _, _ = eng.get_probes(devs, revision=1, force=False)
+        elapsed = time.monotonic() - t0
+        self.assertTrue(res2["d1"]["healthy"])
+        self.assertLess(elapsed, 0.08, "SWR stale probe call must return immediately without blocking")
+        time.sleep(0.22)
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

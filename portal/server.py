@@ -6,6 +6,7 @@ Homelab Portal HTTP Server v2.0.1 (Python 3 stdlib only):
 - Site/CIDR config edit API + safe security warning logging (never logs secrets)
 """
 
+import gzip
 import http.server
 import json
 import os
@@ -83,6 +84,8 @@ class PortalApp:
         self._force_lock = threading.Lock()
         self._last_force_at = 0.0
         self._req_sem = threading.BoundedSemaphore(32)
+        self._gz_lock = threading.Lock()
+        self._gz_cache = {}
 
     def public_config(self):
         with self._config_lock:
@@ -195,24 +198,107 @@ def make_handler(app: PortalApp):
             _sec_log("non_private_access_denied")
             return False
 
+        def _accepts_gzip(self):
+            return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
         def end_headers(self):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("Content-Security-Policy", CSP_POLICY)
-            if self.path.split("?", 1)[0].endswith(("/", ".html", ".css", ".js")):
-                self.send_header("Cache-Control", "no-cache")
             super().end_headers()
 
         def send_json(self, status_code, payload):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            use_gz = len(body) >= 512 and self._accepts_gzip()
+            if use_gz:
+                body = gzip.compress(body, compresslevel=5)
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            if use_gz:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
+
+        def _serve_static(self, head_only=False):
+            req_path = urlparse(self.path).path
+            raw_fs = self.translate_path(req_path)
+            if os.path.isdir(raw_fs):
+                raw_fs = os.path.join(raw_fs, "index.html")
+            real_root = os.path.realpath(app.html_dir)
+            real_file = os.path.realpath(raw_fs)
+            try:
+                if os.path.commonpath([real_root, real_file]) != real_root or not os.path.isfile(real_file):
+                    self.send_error(404, "Not Found")
+                    return
+                st = os.stat(real_file)
+            except OSError:
+                self.send_error(404, "Not Found")
+                return
+
+            ext = os.path.splitext(real_file)[1].lower()
+            ctype = self.guess_type(real_file)
+            if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+                ctype = f"{ctype}; charset=utf-8"
+            etag = f'W/"{st.st_size}-{st.st_mtime_ns}"'
+            compressible = ext in (".html", ".css", ".js", ".json", ".svg")
+            cache_ctl = "public, max-age=86400" if ext in (".webp", ".png", ".svg", ".ico", ".jpg", ".jpeg") else "no-cache"
+
+            inm = (self.headers.get("If-None-Match") or "").strip()
+            if inm and (inm == etag or etag in [x.strip() for x in inm.split(",")]):
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", cache_ctl)
+                if compressible:
+                    self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
+
+            use_gz = compressible and st.st_size >= 512 and self._accepts_gzip()
+            if use_gz:
+                cache_key = (real_file, st.st_mtime_ns, st.st_size)
+                with app._gz_lock:
+                    body = app._gz_cache.get(cache_key)
+                if body is None:
+                    with open(real_file, "rb") as fh:
+                        raw_data = fh.read()
+                    body = gzip.compress(raw_data, compresslevel=6)
+                    with app._gz_lock:
+                        if len(app._gz_cache) >= 48:
+                            app._gz_cache.clear()
+                        app._gz_cache[cache_key] = body
+            else:
+                with open(real_file, "rb") as fh:
+                    body = fh.read()
+
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            if use_gz:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_ctl)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(body)
+
+        def do_HEAD(self):
+            if not self._validate_host():
+                return
+            if not self._check_network_access():
+                self.send_response(403)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
+            self.close_connection = True
+            self._serve_static(head_only=True)
 
         def _read_json_body(self):
             try:
@@ -361,7 +447,7 @@ def make_handler(app: PortalApp):
                 return
 
             self.close_connection = True
-            super().do_GET()
+            self._serve_static(head_only=False)
 
         def do_POST(self):
             if not self._validate_host():

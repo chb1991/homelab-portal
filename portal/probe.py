@@ -306,19 +306,46 @@ class ProbeEngine:
         now = time.monotonic()
         cache_key = self._build_cache_key(devices, revision)
         wait_event = None
+        spawn_bg = False
 
         with self._lock:
-            if (
-                not force
-                and self._cached_key == cache_key
-                and self._cached_results
-                and (now - self._cached_at) < self.cache_ttl_sec
-            ):
-                return dict(self._cached_results), list(self._events), self._probed_at_iso
-            if self._inflight_event is not None:
-                wait_event = self._inflight_event
+            has_matching_cache = (self._cached_key == cache_key and bool(self._cached_results))
+            if not force and has_matching_cache:
+                if (now - self._cached_at) < self.cache_ttl_sec:
+                    return dict(self._cached_results), list(self._events), self._probed_at_iso
+                # Stale-While-Revalidate: return cached snapshot immediately (<1ms) & refresh asynchronously
+                if self._inflight_event is None:
+                    self._inflight_event = threading.Event()
+                    spawn_bg = True
+                snap = (dict(self._cached_results), list(self._events), self._probed_at_iso)
+                if not spawn_bg:
+                    return snap
             else:
-                self._inflight_event = threading.Event()
+                if self._inflight_event is not None:
+                    wait_event = self._inflight_event
+                else:
+                    self._inflight_event = threading.Event()
+
+        if spawn_bg:
+            devs_copy = list(devices)
+
+            def _bg_refresh():
+                try:
+                    results, probed_iso = self._run_probes(devs_copy)
+                    with self._lock:
+                        self._cached_results = results
+                        self._cached_key = cache_key
+                        self._cached_at = time.monotonic()
+                        self._probed_at_iso = probed_iso
+                finally:
+                    with self._lock:
+                        ev = self._inflight_event
+                        self._inflight_event = None
+                        if ev is not None:
+                            ev.set()
+
+            threading.Thread(target=_bg_refresh, daemon=True).start()
+            return snap
 
         if wait_event is not None:
             wait_event.wait(timeout=self.timeout_sec + 3.0)

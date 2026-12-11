@@ -1292,6 +1292,11 @@
           document.getElementById("offlineBannerText").textContent = "警告：服务端 config.json 损坏，已安全降级为只读模式。";
           document.getElementById("offlineBanner").hidden = false;
         }
+        const cfgSec = Number(publicConfig.probe && publicConfig.probe.frontendPollSec);
+        if (Number.isFinite(cfgSec) && cfgSec >= 10 && cfgSec <= 300) {
+          const desiredMs = Math.round(cfgSec * 1000);
+          if (desiredMs !== activePollMs) startPolling(desiredMs);
+        }
       }
 
       if (typeof payload.revision === "number" && payload.revision > revision && !hasLocalDraft()) {
@@ -2319,35 +2324,6 @@
       subText.textContent = `${healthy} / ${total}`;
       svg.append(pctText, subText);
     }
-    return svg;
-  }
-
-  function makeMiniSparklineSvg(history) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "76"); svg.setAttribute("height", "24"); svg.setAttribute("viewBox", "0 0 76 24");
-    const pts = (history || []).map((h) => h.avgHttpMs ?? h.avgTcpMs).filter((v) => typeof v === "number");
-    if (pts.length < 2) {
-      const line = document.createElementNS(ns, "line");
-      line.setAttribute("x1", "2"); line.setAttribute("y1", "12"); line.setAttribute("x2", "74"); line.setAttribute("y2", "12");
-      line.setAttribute("stroke", "var(--border)"); line.setAttribute("stroke-dasharray", "3 3");
-      svg.appendChild(line);
-      return svg;
-    }
-    const maxV = Math.max(10, ...pts);
-    const minV = Math.min(0, ...pts);
-    const span = Math.max(1, maxV - minV);
-    const coords = pts.map((v, i) => {
-      const x = 2 + (i / (pts.length - 1)) * 72;
-      const y = 21 - ((v - minV) / span) * 18;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(" ");
-    const poly = document.createElementNS(ns, "polyline");
-    poly.setAttribute("fill", "none");
-    poly.setAttribute("stroke", "var(--brand)");
-    poly.setAttribute("stroke-width", "1.6");
-    poly.setAttribute("points", coords);
-    svg.appendChild(poly);
     return svg;
   }
 
@@ -5046,7 +5022,9 @@
       requestAnimationFrame(() => renderInternetTrafficOnly());
       if (!internetPayload) fetchInternetSnapshot(false, false);
       startInetPolling();
-    } else if (!isInternetVisible()) {
+    } else if (isInternetVisible()) {
+      startInetPolling();
+    } else {
       stopInetPolling();
     }
   }
@@ -5060,9 +5038,11 @@
   function startInetPolling() {
     stopInetPolling();
     if (!isInternetVisible() || document.hidden) return;
+    const isMobCollapsed = window.innerWidth < 960 && !inetMobileOpen;
+    const trafficIntervalMs = isMobCollapsed ? 9000 : 3000;
     inetTrafficTimer = setInterval(() => {
       if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetTraffic();
-    }, 3000);
+    }, trafficIntervalMs);
     inetFullTimer = setInterval(() => {
       if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, false);
     }, 45000);
@@ -6444,7 +6424,10 @@
     navigator.connection.addEventListener("change", scheduleClientEgressOnNetChange);
   }
 
+  let activePollMs = 30000;
+
   function startPolling(ms = 30000) {
+    activePollMs = Math.max(10000, Math.min(300000, Number(ms) || 30000));
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
       if (!document.hidden && navigator.onLine) {
@@ -6453,7 +6436,7 @@
           fetchProxyEgress(false, false);
         }
       }
-    }, ms);
+    }, activePollMs);
   }
 
   function registerServiceWorker() {

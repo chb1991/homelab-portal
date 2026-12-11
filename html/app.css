@@ -2116,56 +2116,6 @@ body[data-motion="standard"] .topo-dot-flow {
   color: var(--brand);
 }
 
-/* Home Bottom Lightweight Network Summary Strip */
-.home-net-strip {
-  margin-top: 20px;
-  padding: 12px 16px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.home-net-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.home-net-title {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.home-net-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 1px;
-}
-
-.home-net-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.mini-donut-host {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-}
-
-.mini-spark-host {
-  width: 76px;
-  height: 24px;
-  flex-shrink: 0;
-}
-
 /* Overview Lightweight SVG Charts */
 .chart-box {
   min-height: 156px;
@@ -2816,72 +2766,6 @@ body[data-motion="standard"] .topo-dot-flow {
   border-radius: 4px;
 }
 
-/* Auto-Matched Current Network Context Bar */
-.inet-site-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  margin-bottom: 10px;
-  gap: 6px;
-}
-
-.inet-ctx-main {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-}
-
-.inet-ctx-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  color: var(--brand);
-}
-
-.inet-ctx-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.inet-ctx-sub {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.inet-ctx-switch-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  transition: background-color 150ms var(--ease), color 150ms var(--ease);
-}
-
-.inet-ctx-switch-btn:hover {
-  background: var(--panel);
-  color: var(--brand);
-}
-
 .inet-sec {
   padding: 10px 0;
   border-bottom: 1px solid var(--border-subtle);
@@ -3040,60 +2924,6 @@ body[data-motion="standard"] .topo-dot-flow {
   font-size: 10.5px;
   color: var(--text-muted);
   line-height: 1.35;
-}
-
-/* Latency Targets (Flat UniFi rows) */
-.inet-targets {
-  display: flex;
-  flex-direction: column;
-}
-
-.inet-target-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.inet-target-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.inet-target-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.inet-brand-ico {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  display: grid;
-  place-items: center;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.inet-target-name {
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.inet-target-metric {
-  font-size: 10px;
-  color: var(--text-muted);
 }
 
 /* 24h Internet Health Timeline (UniFi bar) */
@@ -3464,62 +3294,6 @@ body[data-motion="standard"] .topo-dot-flow {
   height: 1px;
   background: var(--border-subtle);
   margin: 3px 4px;
-}
-
-/* Sliding Dual-Site Switcher in Left Internet Panel */
-.inet-seg-wrap {
-  position: relative;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  margin-bottom: 8px;
-}
-
-.inet-seg-slider {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  border-radius: 5px;
-  background: var(--panel);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-  transition: transform 200ms var(--ease), width 200ms var(--ease);
-  pointer-events: none;
-}
-
-.inet-seg-tab {
-  position: relative;
-  z-index: 1;
-  height: 26px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  border-radius: 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: color 180ms var(--ease);
-}
-
-.inet-seg-tab.active {
-  color: var(--text);
-}
-
-.inet-net-pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: var(--bg-subtle);
-  font-size: 11px;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
 }
 
 /* KPI Header with Linear Icon */
@@ -5226,48 +5000,6 @@ input[type="checkbox"] {
 
 .inet-body {
   padding: 12px 14px 18px;
-}
-
-.inet-seg-wrap {
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  margin-bottom: 10px;
-}
-
-.inet-seg-slider {
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  border-radius: 4px;
-  background: var(--panel);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-  transition: transform var(--dur-site) var(--ease), width var(--dur-site) var(--ease);
-}
-
-[data-theme="dark"] .inet-seg-slider {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-
-.inet-seg-tab {
-  height: 26px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.inet-seg-tab.active {
-  color: var(--text);
-}
-
-.inet-net-pill {
-  background: transparent;
-  padding: 2px 0 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border-subtle);
-  border-radius: 0;
-  font-size: 11px;
 }
 
 .inet-sec {
