@@ -669,11 +669,41 @@
     return h;
   }
 
-  function setSyncState(tone, text) {
+  let lastSyncTone = "unk";
+  let lastSyncText = "同步中";
+
+  function renderTopbarVersionBtn(checking = false) {
+    const btn = document.getElementById("syncBtn");
     const dot = document.getElementById("syncDot");
     const txt = document.getElementById("syncText");
-    if (dot) dot.className = `dot dot-${tone}`;
-    if (txt) txt.textContent = text;
+    if (!btn || !dot || !txt) return;
+    const curVer = (publicConfig && publicConfig.version) || (updateInfo && updateInfo.currentVersion) || "";
+    const verLabel = curVer ? `v${curVer}` : "检测版本";
+    if (checking) {
+      btn.classList.remove("has-update");
+      dot.className = "dot dot-ts";
+      txt.textContent = "检测中...";
+      btn.title = `${verLabel} · 正在检测新版本...`;
+      return;
+    }
+    if (updateInfo && updateInfo.hasUpdate) {
+      const latest = updateInfo.latestTag || `v${updateInfo.latestVersion}`;
+      btn.classList.add("has-update");
+      dot.className = "dot dot-ts";
+      txt.textContent = `${verLabel} → ${latest}`;
+      btn.title = `发现新版本 ${latest}，点击立即更新`;
+      return;
+    }
+    btn.classList.remove("has-update");
+    dot.className = `dot dot-${lastSyncTone || "ok"}`;
+    txt.textContent = verLabel;
+    btn.title = `${verLabel} · ${lastSyncText} · 点击检测更新`;
+  }
+
+  function setSyncState(tone, text) {
+    lastSyncTone = tone;
+    lastSyncText = text;
+    renderTopbarVersionBtn(false);
     const desc = document.getElementById("settingsSyncDesc");
     if (desc) desc.textContent = `${text}（配置版本 r${revision}）`;
   }
@@ -1142,6 +1172,7 @@
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
         document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.2.0"} · Python stdlib`;
+        renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
           document.getElementById("sortModeBtn").hidden = true;
@@ -1709,7 +1740,7 @@
 
   function openMobileMoreSheet() {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const syncText = (document.getElementById("syncText") && document.getElementById("syncText").textContent) || "同步中";
+    const syncText = lastSyncText || "同步中";
     const items = [];
     if (updateInfo && updateInfo.hasUpdate) {
       items.push({
@@ -3616,7 +3647,7 @@
         box.textContent = "暂无历史快照。";
         return;
       }
-      for (const b of data.backups) {
+      for (const b of data.backups.slice(0, 3)) {
         const row = document.createElement("div");
         row.className = "backup-row";
         const lbl = document.createElement("span");
@@ -3874,7 +3905,14 @@
     });
 
     // Topbar actions
-    document.getElementById("syncBtn").addEventListener("click", () => switchTab("settings"));
+    document.getElementById("syncBtn").addEventListener("click", () => {
+      if (updateInfo && updateInfo.hasUpdate) {
+        openUpdateModal();
+      } else {
+        renderTopbarVersionBtn(true);
+        checkForUpdates(true, false);
+      }
+    });
     document.getElementById("globalRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("ovRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
@@ -5581,13 +5619,8 @@
       if (!data.ok) return;
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
-      const badgeTxt = document.getElementById("updateBadgeText");
-      if (data.hasUpdate) {
-        badge.hidden = false;
-        badgeTxt.textContent = data.latestTag || `v${data.latestVersion}`;
-      } else {
-        badge.hidden = true;
-      }
+      if (badge) badge.hidden = true;
+      renderTopbarVersionBtn(Boolean(data.checking));
       const mobDot = document.getElementById("mobMoreDot");
       if (mobDot) mobDot.hidden = !data.hasUpdate;
       if (data.checking) {
@@ -5599,6 +5632,7 @@
         else showToast(`当前已是最新版本 v${data.currentVersion}`);
       }
     } catch {
+      renderTopbarVersionBtn(false);
       if (!silent) showToast("无法连接更新检查接口");
     }
   }

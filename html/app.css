@@ -460,6 +460,16 @@ body[data-motion="standard"] .topo-dot-flow {
   background: var(--hover);
 }
 
+.sync-indicator.has-update {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.sync-indicator.has-update:hover {
+  background: rgba(8, 119, 237, 0.15);
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;
