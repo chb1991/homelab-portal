@@ -49,8 +49,8 @@
   --space-gap: 16px;
   --topbar-h: 50px;
   --rail-w: 52px;
-  --inet-w: 236px;
-  --rail-exp: 288px;
+  --inet-w: 248px;
+  --rail-exp: 300px;
   --drawer-w: 368px;
   --tabbar-h: 52px;
 
@@ -5247,19 +5247,76 @@ input[type="checkbox"] {
 }
 
 .inet-sec-head {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--text);
   margin-bottom: 8px;
 }
 
-/* Hero Throughput Numbers (Download #1AB0CB / Upload #9060D5) */
+.inet-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inet-proto-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.inet-edit-targets-ico {
+  width: 20px;
+  height: 20px;
+  opacity: 0.65;
+}
+
+.inet-edit-targets-ico:hover {
+  opacity: 1;
+}
+
+/* ISP Minimalist Header (30px Logo + Name + Plan + Status) */
+.inet-isp-head {
+  margin-bottom: 10px;
+}
+
+.inet-isp-brand {
+  gap: 9px;
+}
+
+.inet-isp-brand .isp-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.inet-isp-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.inet-isp-plan {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.25;
+  margin-top: 1px;
+}
+
+/* Hero Throughput Numbers (24px/500 Value + 11px Unit · Download #1AB0CB / Upload #9060D5) */
 .inet-rates {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 4px 0 8px;
+  gap: 10px;
+  margin: 2px 0 8px;
+}
+
+.inet-rate-col {
+  padding: 2px 0;
 }
 
 .inet-rate-lbl {
@@ -5269,28 +5326,151 @@ input[type="checkbox"] {
 }
 
 .inet-rate-val {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.18;
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-top: 3px;
   min-width: 0;
   font-variant-numeric: tabular-nums;
+  transition: color 300ms var(--ease), opacity 300ms var(--ease);
+}
+
+.inet-rate-val .rate-num {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+.inet-rate-val .rate-unit {
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 3px;
+  opacity: 0.85;
+  letter-spacing: 0;
 }
 
 .inet-rate-val.down { color: var(--inet-down); }
 .inet-rate-val.up   { color: var(--inet-up); }
 
 .inet-traffic-chart {
-  height: 50px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border-subtle);
-  padding: 3px 4px;
+  height: 48px;
+  border-radius: 4px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 2px 0;
   margin-bottom: 5px;
 }
 
+/* Horizontal Compact Latency Targets (No Card/Pill Borders, 17px Brand Icon + 12.5px ms) */
+.inet-targets {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.inet-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  transition: opacity 150ms var(--ease), transform 100ms var(--ease);
+}
+
+.inet-target-chip:hover {
+  opacity: 0.82;
+}
+
+.inet-target-chip:active {
+  transform: scale(0.97);
+}
+
+.inet-target-ico {
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.inet-target-ms {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inet-target-ms.ok    { color: var(--text); }
+.inet-target-ms.relay { color: var(--st-relay); }
+.inet-target-ms.err   { color: var(--st-err); }
+
+/* Tailscale & IP/Egress Compact Precision */
+.inet-check-ok {
+  color: var(--st-ok);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ipe-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ipe-chevron,
+.inet-routes-details summary::after {
+  transition: transform 180ms var(--ease);
+}
+
+.inet-body .kv-row {
+  padding: 3.5px 0;
+  font-size: 12px;
+  border-bottom: none;
+}
+
+.inet-body .kv-k {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.inet-body .kv-v {
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.inet-route-item {
+  background: transparent;
+  padding: 3px 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inet-route-item:last-child {
+  border-bottom: none;
+}
+
+.inet-speed-res {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .inet-health-bar {
-  height: 20px;
+  height: 18px;
   gap: 1.5px;
 }
 

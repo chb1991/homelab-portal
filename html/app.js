@@ -238,6 +238,34 @@
     }
   }
 
+  function renderRateInto(el, mbps) {
+    if (!el) return;
+    if (mbps == null || !Number.isFinite(Number(mbps))) {
+      el.textContent = "—";
+      return;
+    }
+    const v = Number(mbps);
+    const isKbps = v < 1;
+    const numStr = isKbps ? String(Math.round(v * 1000)) : v.toFixed(1);
+    const unitStr = isKbps ? "Kbps" : "Mbps";
+    if (el.classList.contains("inet-rate-val")) {
+      let nEl = el.querySelector(".rate-num");
+      let uEl = el.querySelector(".rate-unit");
+      if (!nEl || !uEl) {
+        el.textContent = "";
+        nEl = document.createElement("span");
+        nEl.className = "rate-num";
+        uEl = document.createElement("span");
+        uEl.className = "rate-unit";
+        el.append(nEl, uEl);
+      }
+      nEl.textContent = numStr;
+      uEl.textContent = unitStr;
+    } else {
+      el.textContent = `${numStr} ${unitStr}`;
+    }
+  }
+
   function animateRateValue(el, nextMbps) {
     if (!el) return;
     const prev = rateAnimState.get(el);
@@ -250,7 +278,7 @@
     }
     const allowAnim = (motionLevel === "standard" || motionLevel === "enhanced") && !document.hidden;
     if (!allowAnim || !prev || prev.val === null || Math.abs(target - prev.val) < 0.001) {
-      el.textContent = formatRate(target);
+      renderRateInto(el, target);
       rateAnimState.set(el, { val: target, raf: 0 });
       return;
     }
@@ -261,7 +289,7 @@
       const t = Math.min(1, (now - startTs) / dur);
       const eased = 1 - Math.pow(1 - t, 3);
       const cur = startVal + (target - startVal) * eased;
-      el.textContent = formatRate(cur);
+      renderRateInto(el, cur);
       if (t < 1 && !document.hidden) {
         const raf = requestAnimationFrame(step);
         rateAnimState.set(el, { val: cur, raf });
@@ -4871,14 +4899,15 @@
       chartHost.textContent = "";
       const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[curSite.name];
       if (rem && rem.ok && rem.traffic && rem.traffic.available) {
-        downEl.textContent = formatRate(rem.traffic.downMbps);
-        upEl.textContent = formatRate(rem.traffic.upMbps);
-        srcEl.textContent = rem.traffic.sourceLabel || "远端节点流量";
+        renderRateInto(downEl, rem.traffic.downMbps);
+        renderRateInto(upEl, rem.traffic.upMbps);
+        const remIf = rem.traffic.interface || ((rem.traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+        srcEl.textContent = remIf ? `节点流量 · ${remIf}` : (rem.traffic.sourceLabel || "远端节点流量");
         return;
       }
       downEl.textContent = "—";
       upEl.textContent = "—";
-      srcEl.textContent = "远端站点：部署 remote-agent.py 后可采集远端流量";
+      srcEl.textContent = "远端节点未配置采集";
       return;
     }
 
@@ -4896,7 +4925,8 @@
     const mobUp = document.getElementById("mobInetUp");
     if (mobDn) animateRateValue(mobDn, traffic.downMbps);
     if (mobUp) animateRateValue(mobUp, traffic.upMbps);
-    srcEl.textContent = `${traffic.sourceLabel}（非整屋主路由总带宽）`;
+    const ifMatch = traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+    srcEl.textContent = ifMatch ? `节点流量 · ${ifMatch}` : (traffic.sourceLabel || "节点流量");
 
     const series = traffic.series || [];
     const ns = "http://www.w3.org/2000/svg";
@@ -4931,13 +4961,13 @@
         grp.setAttribute("data-role", "series-group");
         grp.setAttribute("class", "inet-series-slide");
         const aUp = document.createElementNS(ns, "path");
-        aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.14");
+        aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "var(--inet-up)"); aUp.setAttribute("fill-opacity", "0.10");
         const aDn = document.createElementNS(ns, "path");
-        aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.16");
+        aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "var(--inet-down)"); aDn.setAttribute("fill-opacity", "0.12");
         const pUp = document.createElementNS(ns, "polyline");
-        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.5");
+        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.35");
         const pDn = document.createElementNS(ns, "polyline");
-        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.7");
+        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.5");
         const dUp = document.createElementNS(ns, "circle");
         dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.4"); dUp.setAttribute("fill", "var(--inet-up)");
         const dDn = document.createElementNS(ns, "circle");
@@ -5083,18 +5113,20 @@
       sw.appendChild(seg);
     }
 
-    const netPill = document.createElement("div");
-    netPill.className = "inet-net-pill";
-    const npLeft = document.createElement("span");
-    npLeft.style.display = "inline-flex"; npLeft.style.alignItems = "center"; npLeft.style.gap = "5px"; npLeft.style.minWidth = "0";
-    npLeft.append(makeNetworkContextIcon(ctx.kind), document.createTextNode(ctx.title));
-    const npRight = document.createElement("span");
-    npRight.style.color = "var(--text-muted)"; npRight.style.flexShrink = "0";
-    npRight.textContent = ctx.sub;
-    netPill.append(npLeft, npRight);
-    sw.appendChild(netPill);
+    if (ctx.kind !== "site") {
+      const netPill = document.createElement("div");
+      netPill.className = "inet-net-pill";
+      const npLeft = document.createElement("span");
+      npLeft.style.display = "inline-flex"; npLeft.style.alignItems = "center"; npLeft.style.gap = "5px"; npLeft.style.minWidth = "0";
+      npLeft.append(makeNetworkContextIcon(ctx.kind), document.createTextNode(ctx.title));
+      const npRight = document.createElement("span");
+      npRight.style.color = "var(--text-muted)"; npRight.style.flexShrink = "0";
+      npRight.textContent = ctx.sub;
+      netPill.append(npLeft, npRight);
+      sw.appendChild(netPill);
+    }
 
-    // 2. ISP Header & Live Traffic (keyword -> crisp SVG carrier logo)
+    // 2. ISP Header & Live Traffic (Logo + ISP Name + Plan + Status only)
     const ispHead = document.getElementById("inetIspHead");
     ispHead.textContent = "";
     const ispBrand = detectIspBrand(inetCfg.isp, inetCfg.ispCode);
@@ -5105,12 +5137,15 @@
     badge.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
     const txts = document.createElement("div");
     const t1 = document.createElement("div");
-    t1.style.fontWeight = "700"; t1.style.fontSize = "13px";
-    t1.textContent = inetCfg.isp || ispBrand.title || `${curSite.name} 宽带`;
-    const t2 = document.createElement("div");
-    t2.className = "inet-source-note";
-    t2.textContent = inetCfg.plan ? `签约带宽 ${inetCfg.plan}` : "可在设置中填关键词（移动/联通/电信）";
-    txts.append(t1, t2);
+    t1.className = "inet-isp-name";
+    t1.textContent = inetCfg.isp || ispBrand.title || `${curSite.name}宽带`;
+    txts.appendChild(t1);
+    if (inetCfg.plan) {
+      const t2 = document.createElement("div");
+      t2.className = "inet-isp-plan mono";
+      t2.textContent = inetCfg.plan;
+      txts.appendChild(t2);
+    }
     brandWrap.append(badge, txts);
 
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
@@ -5199,78 +5234,90 @@
         ? makeCopyIpNode(internetPayload.publicIpv6)
         : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "采集中..." : "未分配");
       ipKv.append(
-        makeKvRow("公网 IPv4", pubV4Node),
-        makeKvRow("公网 IPv6", pubV6Node),
-        makeKvRow("网关 IP", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置"),
-        makeKvRow("NAT 特征", natLabel),
-        makeKvRow("运行时间", formatUptime(internetPayload && internetPayload.hostUptimeSec))
+        makeKvRow("IPv4", pubV4Node),
+        makeKvRow("IPv6", pubV6Node),
+        makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
+        makeKvRow("路由器", effRouter || "未配置"),
+        makeKvRow("NAT", natLabel),
+        makeKvRow("节点运行", formatUptime(internetPayload && internetPayload.hostUptimeSec))
       );
     } else if (hasRemote) {
       ipKv.append(
-        makeKvRow("公网 IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
-        makeKvRow("公网 IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
-        makeKvRow("网关 IP", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置"),
+        makeKvRow("IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知"),
+        makeKvRow("IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
+        makeKvRow("网关", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
+        makeKvRow("路由器", effRouter || "未配置"),
         makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
-        makeKvRow("运行时间", formatUptime(remoteData.hostUptimeSec))
+        makeKvRow("节点运行", formatUptime(remoteData.hostUptimeSec))
       );
     } else {
       ipKv.append(
-        makeKvRow("公网 IPv4", "需配置远端采集节点"),
-        makeKvRow("网关 IP", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
-        makeKvRow("主路由器", effRouter || "未配置"),
-        makeKvRow("站点网段", (curSite.cidrs || []).join(", ") || "未配置"),
+        makeKvRow("IPv4", "需配置远端节点"),
+        makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
+        makeKvRow("路由器", effRouter || "未配置"),
+        makeKvRow("网段", (curSite.cidrs || []).join(", ") || "未配置"),
         makeKvRow("子网路由", (siteLink && siteLink.hostname) || "未匹配")
       );
     }
 
-    // 4. Internet Latency Targets
+    // 4. Internet Latency Targets (Horizontal Compact UniFi Row: Icon + ms only, detail on hover/tap)
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
     const tList = document.getElementById("inetTargetsList");
+    const tTip = document.getElementById("inetTargetTip");
     tList.textContent = "";
     const activeTargets = isLocal ? targets : (hasRemote ? (remoteData.targets || []) : []);
     if (!isLocal && !hasRemote) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
-      note.textContent = "在设置中配置远端节点的 remote-agent.py 地址后，即可显示该站点真实出口延迟。";
+      note.textContent = "远端未配置采集节点";
       tList.appendChild(note);
     } else if (!activeTargets.length) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
-      note.textContent = "正在探测互联网目标...";
+      note.textContent = "探测中...";
       tList.appendChild(note);
     } else {
       for (const t of activeTargets) {
-        const row = document.createElement("div");
-        row.className = "inet-target-row";
-        const left = document.createElement("div");
-        left.className = "inet-target-left";
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "inet-target-chip";
         const bInfo = BRAND_BADGES[t.brand] || BRAND_BADGES.custom;
+        const metricTxt = t.metric || "TCP 建连";
+        const valTxt = t.ok ? `${t.ms} ms` : (t.error || "超时");
+        const detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
+        item.title = detailTxt;
+        item.setAttribute("aria-label", detailTxt);
+
         const ico = document.createElement("span");
-        ico.className = "inet-brand-ico";
+        ico.className = "inet-target-ico";
         ico.style.color = bInfo.color;
         ico.textContent = bInfo.label;
-        const nWrap = document.createElement("div");
-        const nm = document.createElement("div");
-        nm.className = "inet-target-name"; nm.textContent = t.name;
-        const mt = document.createElement("div");
-        mt.className = "inet-target-metric"; mt.textContent = `${t.metric || "TCP 建连"} · ${t.host}`;
-        nWrap.append(nm, mt);
-        left.append(ico, nWrap);
 
-        const right = makeStatusInline(t.ok ? "ok" : (t.critical === false ? "relay" : "err"), t.ok ? `${t.ms} ms` : (t.error || "不可达"));
-        right.classList.add("mono");
-        row.append(left, right);
-        tList.appendChild(row);
+        const val = document.createElement("span");
+        val.className = "inet-target-ms mono " + (t.ok ? "ok" : (t.critical === false ? "relay" : "err"));
+        val.textContent = t.ok ? `${t.ms}ms` : (t.error || "超时");
+
+        item.append(ico, val);
+        item.addEventListener("pointerenter", () => {
+          if (!tTip) return;
+          tTip.textContent = detailTxt;
+          tTip.hidden = false;
+          tTip.style.left = "0px";
+          tTip.style.top = "-32px";
+        });
+        item.addEventListener("pointerleave", () => { if (tTip) tTip.hidden = true; });
+        item.addEventListener("click", () => showToast(detailTxt));
+        tList.appendChild(item);
       }
     }
 
-    // 5. Internet Health 24h Bar (48 slots, honest coverage — never imply 24h when < 1440 min!)
+    // 5. Internet Health Bar (48 slots, honest coverage — never imply 24h when < 1440 min!)
     const health = (internetPayload && internetPayload.health) || { buckets: [], availabilityPct: null, sampleCount: 0, coverageComplete24h: false };
     document.getElementById("inetAvailPct").textContent = health.availabilityPct != null
       ? (health.coverageComplete24h ? `24h ${health.availabilityPct}%` : `采样期 ${health.availabilityPct}%`)
       : "待采集";
+    const hStart = document.getElementById("inetHealthStart");
+    if (hStart) hStart.textContent = health.coverageComplete24h ? "24h 前" : "";
     document.getElementById("inetHealthMeta").textContent = formatCoverageDuration(health.sampleCount);
     const hBar = document.getElementById("inetHealthBar");
     const hTip = document.getElementById("inetHealthTip");
@@ -5318,7 +5365,7 @@
     const spRes = document.getElementById("inetSpeedRes");
     spRes.textContent = "";
     if (!isLocal) {
-      spRes.textContent = "测速需在目标站点节点执行。";
+      spRes.textContent = "仅本地节点支持";
     } else if (sp.lastResult) {
       const r = sp.lastResult;
       const d = new Date(r.at);
@@ -5326,30 +5373,63 @@
       const kv = document.createElement("div");
       kv.className = "kv-table";
       kv.append(
-        makeKvRow("下载速度", `${r.downMbps} Mbps`),
-        makeKvRow("测速节点", r.server),
-        makeKvRow("最近测速", `${tStr} (${r.durationSec}s)`)
+        makeKvRow("下载", `${r.downMbps} Mbps`),
+        makeKvRow("上传", r.upMbps != null ? `${r.upMbps} Mbps` : "—"),
+        makeKvRow("最近", tStr)
       );
       spRes.appendChild(kv);
     } else {
-      spRes.textContent = sp.error ? `上次测速失败：${sp.error}` : "尚未执行测速（定时测速默认关闭）";
+      spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速";
     }
 
-    // 7. Tailscale Status Module (with collapsible one-CIDR-per-line subnet routes)
+    // 7. Tailscale Status Module (Running state inline on header, concise ✓ for UDP/Port-Map)
+    const tsHeadSt = document.getElementById("inetTsHeadStatus");
+    if (tsHeadSt) {
+      tsHeadSt.textContent = "";
+      tsHeadSt.appendChild(makeStatusInline(ts.available ? "ok" : "err", ts.available ? (ts.backendState || "Running") : "未接入"));
+    }
     document.getElementById("inetTsChecked").textContent = nc.checkedAt ? new Date(nc.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
     const tsKv = document.getElementById("inetTsKv");
     tsKv.textContent = "";
     const peerLinksSummary = Object.entries(ts.siteLinks || {})
       .filter(([name]) => name !== ts.localSite)
-      .map(([name, info]) => `${name}: ${formatLink(info).label}`)
-      .join(" · ");
-    const boolTxt = (v) => (v === true ? "支持" : (v === false ? "不支持" : "未知"));
+      .map(([name, info]) => `${name} · ${formatLink(info).label}`)
+      .join(" / ");
+
+    let udpVal;
+    if (!nc.available) {
+      udpVal = "待检测";
+    } else if (nc.udp === true) {
+      const okMark = document.createElement("span");
+      okMark.className = "inet-check-ok";
+      okMark.title = "UDP 连通正常";
+      okMark.textContent = "✓";
+      udpVal = okMark;
+    } else {
+      udpVal = makeStatusInline("relay", "受限");
+    }
+
+    let pmVal;
+    if (!nc.available) {
+      pmVal = "待检测";
+    } else if (nc.upnp === true && nc.pmp === true && nc.pcp === true) {
+      const okMark = document.createElement("span");
+      okMark.className = "inet-check-ok";
+      okMark.title = "UPnP / NAT-PMP / PCP 全部支持";
+      okMark.textContent = "✓ UPnP/PMP/PCP";
+      pmVal = okMark;
+    } else if (nc.upnp === false && nc.pmp === false && nc.pcp === false) {
+      pmVal = "不支持";
+    } else {
+      const sym = (v) => (v === true ? "✓" : (v === false ? "✕" : "?"));
+      pmVal = `UPnP ${sym(nc.upnp)} · PMP ${sym(nc.pmp)} · PCP ${sym(nc.pcp)}`;
+    }
+
     tsKv.append(
-      makeKvRow("运行状态", makeStatusInline(ts.available ? "ok" : "err", ts.available ? (ts.backendState || "Running") : "未接入")),
       makeKvRow("本地站点", ts.localSite || "未配置"),
       makeKvRow("跨地链路", peerLinksSummary || "无远端站点"),
-      makeKvRow("UDP 连通", nc.available ? (nc.udp ? "正常" : "受限") : "待检测"),
-      makeKvRow("UPnP/PMP/PCP", nc.available ? `${boolTxt(nc.upnp)}/${boolTxt(nc.pmp)}/${boolTxt(nc.pcp)}` : "待检测")
+      makeKvRow("UDP", udpVal),
+      makeKvRow("端口映射", pmVal)
     );
 
     const routesWrap = document.getElementById("inetTsRoutesWrap");
@@ -5365,7 +5445,7 @@
         const det = document.createElement("details");
         det.className = "inet-routes-details";
         const sum = document.createElement("summary");
-        sum.textContent = `子网路由（${routeItems.length} 条）`;
+        sum.textContent = `子网路由 (${routeItems.length})`;
         const list = document.createElement("div");
         list.className = "inet-routes-list";
         for (const it of routeItems) {

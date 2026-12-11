@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.19.0" />
+  <link rel="stylesheet" href="app.css?v=2.19.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -155,16 +155,24 @@
             <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
           </div>
 
-          <!-- 3. Internet Latency Targets (Default Visible) -->
+          <!-- 3. Internet Latency Targets (Horizontal Compact UniFi Row) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
-              <span>互联网响应</span>
-              <button type="button" class="inet-link-btn" id="inetEditTargetsBtn">自定义</button>
+              <span>响应耗时</span>
+              <span class="inet-head-right">
+                <span class="inet-proto-tag mono">TCP</span>
+                <button type="button" class="ipe-icon-btn inet-edit-targets-ico" id="inetEditTargetsBtn" title="自定义检测目标" aria-label="自定义检测目标">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+              </span>
             </div>
-            <div class="inet-targets" id="inetTargetsList"></div>
+            <div class="inet-targets-wrap pos-rel">
+              <div class="inet-targets" id="inetTargetsList"></div>
+              <div class="chart-tooltip" id="inetTargetTip" hidden></div>
+            </div>
           </div>
 
-          <!-- 4. Internet Health 24h (Default Visible) -->
+          <!-- 4. Internet Health (Honest Coverage & Success Rate Only) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
               <span>Internet Health</span>
@@ -175,7 +183,7 @@
               <div class="chart-tooltip" id="inetHealthTip" hidden></div>
             </div>
             <div class="inet-health-foot">
-              <span>24h 前</span>
+              <span id="inetHealthStart"></span>
               <span id="inetHealthMeta">采集中</span>
               <span>现在</span>
             </div>
@@ -219,35 +227,32 @@
             </details>
           </div>
 
-          <!-- 5. Tailscale Status (Core Visible, UPnP & Routes Collapsible) -->
+          <!-- 5. Tailscale Status (Inline Header State + Collapsible Routes) -->
           <div class="inet-sec">
             <div class="inet-sec-head">
-              <span>Tailscale 状态</span>
-              <span class="inline-flex-8">
-                <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">后台 ↗</a>
-                <span class="inet-sec-meta" id="inetTsChecked">—</span>
+              <span>Tailscale</span>
+              <span class="inet-head-right">
+                <span id="inetTsHeadStatus"></span>
+                <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">↗</a>
+                <span id="inetTsChecked" hidden>—</span>
               </span>
             </div>
             <div class="kv-table" id="inetTsKv"></div>
             <div id="inetTsRoutesWrap"></div>
           </div>
 
-          <!-- 7. Speed Test (Collapsible) -->
+          <!-- 6. Speed Test (Flat UniFi Compact Section) -->
           <div class="inet-sec inet-sec-last">
-            <details class="inet-routes-details inet-details-flat">
-              <summary><span>宽带测速 Speed Test</span></summary>
-              <div class="mt-8">
-                <div class="flex-end-mb6">
-                  <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
-                </div>
-                <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
-                  <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
-                  <div class="inet-source-note mono" id="inetSpeedLiveText">正在测速...</div>
-                </div>
-                <div class="inet-speed-res" id="inetSpeedRes"></div>
-                <div class="inet-speed-hist" id="inetSpeedHist"></div>
-              </div>
-            </details>
+            <div class="inet-sec-head">
+              <span>Speed Test</span>
+              <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
+            </div>
+            <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
+              <div class="inet-speed-bar"><div class="inet-speed-fill" id="inetSpeedFill"></div></div>
+              <div class="inet-source-note mono" id="inetSpeedLiveText">测速中...</div>
+            </div>
+            <div class="inet-speed-res" id="inetSpeedRes"></div>
+            <div class="inet-speed-hist" id="inetSpeedHist" hidden></div>
           </div>
         </div>
       </section>
@@ -1105,6 +1110,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.19.0" defer></script>
+  <script src="app.js?v=2.19.1" defer></script>
 </body>
 </html>
