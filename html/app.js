@@ -394,10 +394,17 @@
     }
   }
 
+  const _flashBound = new WeakMap();
+
   function triggerCssFlash(el, clsName) {
     if (!el || document.hidden) return;
-    if (!el.dataset[`bound_${clsName}`]) {
-      el.dataset[`bound_${clsName}`] = "1";
+    let bound = _flashBound.get(el);
+    if (!bound) {
+      bound = new Set();
+      _flashBound.set(el, bound);
+    }
+    if (!bound.has(clsName)) {
+      bound.add(clsName);
       el.addEventListener("animationend", () => el.classList.remove(clsName));
     }
     el.classList.remove(clsName);
@@ -1831,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.3"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.4"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5937,6 +5944,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.4", "彻底修复同步成功瞬间因 `dataset` 含连字符键名抛出 `DOMException` 导致顶栏始终误报红点「离线缓存」的 Bug，改用 `WeakMap` 管理动画事件绑定。"],
         ["v2.29.3", "网页一键升级新增国内网络多源交叉校验（SHA256SUMS 至少 2 个独立源字节级一致方采信），彻底解决国内直连 GitHub 超时导致 `trusted_manifest_unavailable` 的问题，同时保持完整 SHA-256 验签。"],
         ["v2.29.2", "优化左侧 Internet「响应耗时」异常展示：将 `blocked_by_public_policy`、`TimeoutError`、`gaierror` 等原始英文错误码映射为简洁中文短标签（解析异常 / 超时 / DNS异常 / 不可达），悬停或点击查看完整原因，彻底消除窄侧栏文字截断。"],
         ["v2.29.1", "修复服务端重启瞬间进入「离线缓存」红点后，恢复在线但修订号未变时红点不自动恢复绿点的问题；优化 JSON 响应 HTTP/1.1 连接及时收口。"],

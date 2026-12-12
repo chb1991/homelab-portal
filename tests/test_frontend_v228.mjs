@@ -136,7 +136,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
     if (mode === "install") {
       if (u.pathname.endsWith("brother-dcp-1519.webp")) return mkBasic("Not Found", { status: 404 });
       if (u.pathname === "/" || u.pathname === "/index.html") {
-        return mkBasic('<link href="app.css?v=2.29.3"><script src="app.js?v=2.29.3">', { status: 200 });
+        return mkBasic('<link href="app.css?v=2.29.4"><script src="app.js?v=2.29.4">', { status: 200 });
       }
       return mkBasic("ok-asset", { status: 200 });
     }
@@ -157,7 +157,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   await env.fireActivate();
   assert.equal(env.getState().claimed, true);
   assert.equal(env.store.has("homelab-portal-v2.27.0"), false, "Old cache should be deleted");
-  assert.equal(env.store.has("homelab-portal-v2.29.3"), true, "Current cache should exist");
+  assert.equal(env.store.has("homelab-portal-v2.29.4"), true, "Current cache should exist");
 
   // API requests must bypass SW completely
   const apiRes = await env.fireFetch("http://192.168.10.10:5005/api/status");
@@ -178,10 +178,10 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
 
   // 503 during restart MUST fall back to own matching cache
   mode = "503";
-  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.3");
+  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.4");
   assert.equal(fb.response.status, 200);
 
-  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.3 JS!
+  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.4 JS!
   const badVer = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.99.0");
   assert.equal(badVer.response.status, 503);
 });
@@ -479,6 +479,10 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   assert.ok(APP_JS.includes("function bindNavigationEvents()"));
   assert.ok(APP_JS.includes("function bindLifecycleEvents()"));
   assert.ok(APP_JS.includes("function renderInternetHealthBar()"));
+
+  // Zero hyphenated dataset[...] writes (spec forbids -[a-z] in DOMStringMap keys)
+  assert.ok(!APP_JS.includes("el.dataset[`bound_"), "triggerCssFlash must not write hyphenated dataset keys");
+  assert.ok(APP_JS.includes("const _flashBound = new WeakMap();"));
 
   // Zero inline styles in index.html (strict CSP preserved)
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html must have zero inline styles");

@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.29.4 (2026-12-12)
+
+- 彻底修复同步成功后顶栏误报红点「离线缓存」的根因：`triggerCssFlash()` 原使用 `el.dataset["bound_halo-sync-ok"]` 触发 HTML `DOMStringMap` 连字符键名 `DOMException: SyntaxError`，异常冒泡进 `loadDevicesFromServer()` 的 `catch` 分支导致同步成功被误判为离线缓存；现改用 `WeakMap` + `Set` 安全记录动画事件绑定并新增严格回归测试。
+
 ## v2.29.3 (2026-12-12)
 
 - 优化网页一键升级在国内宽带环境下的可用性（零降低安全等级）：`scripts/self-update.sh` 优先直连官方 GitHub 拉取 `SHA256SUMS`，直连超时时自动切换至**多源独立交叉校验**（`cdn.jsdelivr.net`、`fastly.jsdelivr.net`、`gh-proxy.com` 至少 2 个独立源字节级完全一致才采信清单，杜绝单一镜像篡改风险），`install.sh` 同步支持经由 jsDelivr 加速下载并逐一核验 SHA-256。
