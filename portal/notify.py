@@ -40,10 +40,16 @@ class Notifier:
 
     def _ensure_worker_locked(self):
         if self._worker_started:
-            return
-        self._worker_started = True
-        t = threading.Thread(target=self._worker_loop, name="portal-notifier", daemon=True)
-        t.start()
+            return True
+        try:
+            t = threading.Thread(target=self._worker_loop, name="portal-notifier", daemon=True)
+            t.start()
+            self._worker_started = True
+            return True
+        except Exception as exc:
+            self._worker_started = False
+            print(f"[WARN] Failed to start notifier worker: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return False
 
     def _worker_loop(self):
         while True:
@@ -99,10 +105,11 @@ class Notifier:
             key = f"{site}:{ident}:{event_type}"
             if (now - self._cooldown.get(key, -1e9)) < self.cooldown_sec:
                 return False
+            if not self._ensure_worker_locked():
+                return False
             self._cooldown[key] = now
             bark = self.bark_url
             hook = self.webhook_url
-            self._ensure_worker_locked()
 
         is_down = event_type == "offline"
         title = f"{'⚠️ 设备离线' if is_down else '✅ 设备恢复'}：{device_name}"

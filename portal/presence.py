@@ -31,16 +31,17 @@ from .security import is_allowed_probe_ip, parse_networks, sanitize_text
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}$")
 SPLIT_RE = re.compile(r"[,，;\s/|]+")
 ALLOWED_CATEGORIES = frozenset({"home", "tv", "phone", "speaker", "light", "plug", "sensor", "switch", "pc", "other"})
-NUD_STATES = frozenset({"REACHABLE", "STALE", "DELAY", "PROBE", "FAILED", "INCOMPLETE", "PERMANENT", "NOARP"})
-ACTIVE_ARP_STATES = frozenset({"REACHABLE", "PERMANENT", "DELAY", "PROBE"})
-CONFIRMED_ARP_STATES = frozenset({"REACHABLE", "PERMANENT"})
+NUD_STATES = frozenset({"REACHABLE", "STALE", "DELAY", "PROBE", "FAILED", "INCOMPLETE", "PERMANENT", "NOARP", "CACHED"})
+ACTIVE_ARP_STATES = frozenset({"REACHABLE", "DELAY", "PROBE"})
+CONFIRMED_ARP_STATES = frozenset({"REACHABLE"})
 MIIO_HELLO = bytes.fromhex("21310020" + "ff" * 28)
 
 _STATE_RANK = {
     "REACHABLE": 4,
-    "PERMANENT": 4,
     "DELAY": 3,
     "PROBE": 3,
+    "PERMANENT": 2,
+    "CACHED": 2,
     "STALE": 2,
     "INCOMPLETE": 1,
     "FAILED": 0,
@@ -122,21 +123,25 @@ def validate_lan_ip(raw):
     return ""
 
 
-def _parse_multi_values(list_val, single_val, validator, limit):
+def _collect_raw_tokens(list_val, single_val):
     tokens = []
     if isinstance(single_val, str) and single_val.strip():
-        tokens.extend(SPLIT_RE.split(single_val.strip()))
+        tokens.extend(t for t in SPLIT_RE.split(single_val.strip()) if t)
     elif isinstance(single_val, (list, tuple)):
         for item in single_val:
             if isinstance(item, str) and item.strip():
-                tokens.extend(SPLIT_RE.split(item.strip()))
+                tokens.extend(t for t in SPLIT_RE.split(item.strip()) if t)
     if isinstance(list_val, (list, tuple)):
         for item in list_val:
             if isinstance(item, str) and item.strip():
-                tokens.extend(SPLIT_RE.split(item.strip()))
+                tokens.extend(t for t in SPLIT_RE.split(item.strip()) if t)
     elif isinstance(list_val, str) and list_val.strip():
-        tokens.extend(SPLIT_RE.split(list_val.strip()))
+        tokens.extend(t for t in SPLIT_RE.split(list_val.strip()) if t)
+    return tokens
 
+
+def _parse_multi_values(list_val, single_val, validator, limit):
+    tokens = _collect_raw_tokens(list_val, single_val)
     out = []
     seen = set()
     for tok in tokens:
@@ -149,12 +154,132 @@ def _parse_multi_values(list_val, single_val, validator, limit):
     return out
 
 
-def sanitize_lan_clients(items):
+def _allocate_unique_client_id(explicit_id, mac, ip, idx, reserved_ids, used_ids):
+    """Allocate a guaranteed unique client ID <= 40 chars without colliding with any reserved explicit ID."""
+    if explicit_id and explicit_id not in used_ids:
+        used_ids.add(explicit_id)
+        return explicit_id
+    base = (mac.replace(":", "").lower()[-6:] if mac else ip.replace(".", "_"))
+    cand = f"lc_{base}_{idx + 1}"[:40]
+    if cand not in used_ids and cand not in reserved_ids:
+        used_ids.add(cand)
+        return cand
+    suffix = 2
+    while True:
+        suf_str = f"_{suffix}"
+        cand = f"{f'lc_{base}_{idx + 1}'[: 40 - len(suf_str)]}{suf_str}"
+        if cand not in used_ids and cand not in reserved_ids:
+            used_ids.add(cand)
+            return cand
+        suffix += 1
+
+
+def validate_lan_clients_strict(items):
+    """Strict per-row validation for Web config writes: rejects overflow, invalid rows, or duplicate IDs with exact row numbers."""
     if not isinstance(items, list):
         raise ValueError("lan_clients must be a list")
+    if len(items) > 64:
+        raise ValueError(f"在线终端数量超限（{len(items)} > 64）")
+
+    # Pre-reserve all valid explicit IDs and check for duplicates
+    reserved_ids = set()
+    for idx, raw in enumerate(items):
+        row_no = idx + 1
+        if not isinstance(raw, dict):
+            raise ValueError(f"第 {row_no} 行终端配置必须为对象")
+        raw_id = sanitize_text(raw.get("id") or "", 40)
+        if raw_id:
+            if raw_id in reserved_ids:
+                raise ValueError(f"第 {row_no} 行终端 ID ({raw_id}) 重复")
+            reserved_ids.add(raw_id)
+
     out = []
-    seen_ids = set()
-    for idx, raw in enumerate(items[:64]):
+    used_ids = set()
+    for idx, raw in enumerate(items):
+        row_no = idx + 1
+        name = sanitize_text(raw.get("name") or "", 48)
+        if not name:
+            raise ValueError(f"第 {row_no} 行缺少终端名称")
+
+        raw_ip_tokens = _collect_raw_tokens(raw.get("ips"), raw.get("ip"))
+        ips = []
+        seen_ip = set()
+        for tok in raw_ip_tokens:
+            v = validate_lan_ip(tok)
+            if not v:
+                raise ValueError(f"第 {row_no} 行「{name}」包含无效内网 IP：{tok}")
+            if v not in seen_ip:
+                seen_ip.add(v)
+                ips.append(v)
+        if len(ips) > 6:
+            raise ValueError(f"第 {row_no} 行「{name}」IP 数量超限（{len(ips)} > 6）")
+
+        raw_mac_tokens = _collect_raw_tokens(raw.get("macs"), raw.get("mac"))
+        macs = []
+        seen_mac = set()
+        for tok in raw_mac_tokens:
+            v = normalize_mac(tok)
+            if not v:
+                raise ValueError(f"第 {row_no} 行「{name}」包含无效 MAC 地址：{tok}")
+            if v not in seen_mac:
+                seen_mac.add(v)
+                macs.append(v)
+        if len(macs) > 4:
+            raise ValueError(f"第 {row_no} 行「{name}」MAC 数量超限（{len(macs)} > 4）")
+
+        if not ips and not macs:
+            raise ValueError(f"第 {row_no} 行「{name}」至少需要填写一个合法 IP 或 MAC 地址")
+
+        ip = ips[0] if ips else ""
+        mac = macs[0] if macs else ""
+        cat = str(raw.get("category") or "home").strip().lower()
+        if cat not in ALLOWED_CATEGORIES:
+            raise ValueError(f"第 {row_no} 行「{name}」设备类型无效：{cat}")
+        explicit_id = sanitize_text(raw.get("id") or "", 40)
+        cid = _allocate_unique_client_id(explicit_id, mac, ip, idx, reserved_ids, used_ids)
+        site = sanitize_text(raw.get("site") or "", 40)
+        default_grace = 300 if cat == "phone" else 120
+        raw_grace = raw.get("graceSec", raw.get("grace_sec"))
+        if raw_grace is None or raw_grace == "":
+            grace = default_grace
+        else:
+            if isinstance(raw_grace, bool):
+                raise ValueError(f"第 {row_no} 行「{name}」宽限时间必须为整数")
+            try:
+                grace = int(raw_grace)
+            except (TypeError, ValueError):
+                raise ValueError(f"第 {row_no} 行「{name}」宽限时间必须为整数")
+            if grace < 30 or grace > 1800:
+                raise ValueError(f"第 {row_no} 行「{name}」宽限时间必须在 30 到 1800 秒之间")
+        out.append({
+            "id": cid,
+            "name": name,
+            "ip": ip,
+            "ips": ips,
+            "mac": mac,
+            "macs": macs,
+            "category": cat,
+            "site": site,
+            "graceSec": grace,
+        })
+    return out
+
+
+def sanitize_lan_clients(items):
+    """Tolerant sanitizer for legacy disk loads; pre-reserves explicit IDs to guarantee zero collisions."""
+    if not isinstance(items, list):
+        raise ValueError("lan_clients must be a list")
+    bounded = items[:64]
+    reserved_ids = set()
+    for raw in bounded:
+        if isinstance(raw, dict):
+            rid = sanitize_text(raw.get("id") or "", 40)
+            if rid:
+                reserved_ids.add(rid)
+
+    out = []
+    used_ids = set()
+    for idx, raw in enumerate(bounded):
         if not isinstance(raw, dict):
             continue
         name = sanitize_text(raw.get("name") or "", 48)
@@ -167,15 +292,13 @@ def sanitize_lan_clients(items):
         cat = str(raw.get("category") or "home").strip().lower()
         if cat not in ALLOWED_CATEGORIES:
             cat = "home"
-        cid = sanitize_text(raw.get("id") or "", 40)
-        if not cid or cid in seen_ids:
-            base = (mac.replace(":", "").lower()[-6:] if mac else ip.replace(".", "_"))
-            cid = f"lc_{base}_{idx + 1}"
-        seen_ids.add(cid)
+        explicit_id = sanitize_text(raw.get("id") or "", 40)
+        cid = _allocate_unique_client_id(explicit_id, mac, ip, idx, reserved_ids, used_ids)
         site = sanitize_text(raw.get("site") or "", 40)
         default_grace = 300 if cat == "phone" else 120
         try:
-            grace = int(raw.get("graceSec", raw.get("grace_sec", default_grace)))
+            raw_g = raw.get("graceSec", raw.get("grace_sec", default_grace))
+            grace = default_grace if (raw_g is None or isinstance(raw_g, bool)) else int(raw_g)
         except (TypeError, ValueError):
             grace = default_grace
         grace = max(30, min(1800, grace))
@@ -191,6 +314,22 @@ def sanitize_lan_clients(items):
             "graceSec": grace,
         })
     return out
+
+
+def is_ip_mac_conflict(ip, client_macs, by_ip_table):
+    """Return True when the local L2 neighbor table proves `ip` currently belongs to a different valid MAC.
+    Never flags routed/cross-subnet IPs that have no L2 ARP entry or clients without configured MACs."""
+    if not ip or not client_macs or not by_ip_table:
+        return False
+    hit = by_ip_table.get(ip)
+    if not hit:
+        return False
+    observed_mac = hit.get("mac") or ""
+    if not observed_mac:
+        return False
+    if (hit.get("state") or "").upper() in ("FAILED", "INCOMPLETE", "NOARP"):
+        return False
+    return observed_mac not in client_macs
 
 
 def parse_ip_neigh_output(text):
@@ -257,7 +396,8 @@ def read_arp_table():
                         mac = normalize_mac(cols[3])
                         if not ip or not mac:
                             continue
-                        state = "REACHABLE" if flags == "0x2" else "STALE"
+                        # /proc/net/arp flag 0x2 (ATF_COM) indicates a cached completed entry, NOT fresh live reachability
+                        state = "CACHED" if flags == "0x2" else "STALE"
                         entry = {"ip": ip, "mac": mac, "state": state}
                         by_ip[ip] = entry
                         by_mac[mac] = entry
@@ -511,11 +651,37 @@ class PresenceMonitor:
         except ValueError:
             clients = []
         with self._lock:
+            prev_by_id = {c["id"]: c for c in self._clients}
             self._allow_nets = parse_networks(cidrs)
             self._clients = clients
-            valid_ids = {c["id"] for c in clients}
-            self._results = {k: v for k, v in self._results.items() if k in valid_ids}
-            self._last_seen = {k: v for k, v in self._last_seen.items() if k in valid_ids}
+
+            new_results = {}
+            new_last_seen = {}
+            for c in clients:
+                cid = c["id"]
+                prev_c = prev_by_id.get(cid)
+                same_identity = False
+                if prev_c is not None:
+                    prev_ips = set(prev_c.get("ips") or ([prev_c["ip"]] if prev_c.get("ip") else []))
+                    new_ips = set(c.get("ips") or ([c["ip"]] if c.get("ip") else []))
+                    prev_macs = set(prev_c.get("macs") or ([prev_c["mac"]] if prev_c.get("mac") else []))
+                    new_macs = set(c.get("macs") or ([c["mac"]] if c.get("mac") else []))
+                    same_identity = bool((prev_macs & new_macs) or (prev_ips & new_ips))
+                if same_identity:
+                    if cid in self._last_seen:
+                        new_last_seen[cid] = self._last_seen[cid]
+                    if cid in self._results:
+                        r = dict(self._results[cid])
+                        r["name"] = c["name"]
+                        r["category"] = c["category"]
+                        r["site"] = c["site"]
+                        r["ips"] = list(c.get("ips") or ([c["ip"]] if c.get("ip") else []))
+                        r["mac"] = c["mac"]
+                        r["macs"] = list(c.get("macs") or ([c["mac"]] if c.get("mac") else []))
+                        new_results[cid] = r
+
+            self._results = new_results
+            self._last_seen = new_last_seen
             self._generation += 1
             self._last_checked_mono = 0.0
 
@@ -542,8 +708,9 @@ class PresenceMonitor:
             cid = c["id"]
             macs = c.get("macs") or ([c["mac"]] if c.get("mac") else [])
             ips = list(c.get("ips") or ([c["ip"]] if c.get("ip") else []))
+            mac_set = frozenset(macs)
 
-            # Discover any live IP from ARP table via any configured MAC
+            # Discover live IPs from ARP table via configured MACs first, then non-conflicting configured IPs
             cand_ips = []
             seen_ip = set()
             pre_arp_by_ip = {}
@@ -561,6 +728,9 @@ class PresenceMonitor:
                         confirmed_ip = hip
 
             for ip in ips:
+                if is_ip_mac_conflict(ip, mac_set, by_ip_pre):
+                    # L2 neighbor table proves this IP is currently held by a different device's MAC -> skip it
+                    continue
                 if ip not in seen_ip:
                     seen_ip.add(ip)
                     cand_ips.append(ip)
@@ -574,6 +744,8 @@ class PresenceMonitor:
             pre_state[cid] = {
                 "client": c,
                 "macs": macs,
+                "macSet": mac_set,
+                "configuredIps": ips,
                 "candIps": cand_ips,
                 "preArpByIp": pre_arp_by_ip,
                 "confirmedIp": confirmed_ip,
@@ -584,25 +756,57 @@ class PresenceMonitor:
 
         # Layer 1: Zero-privilege UDP ARP nudge + Xiaomi MiIO UDP 54321 discovery across all candidate IPs
         udp_raw = udp_nudge_and_miio_batch(nudge_targets, allow_nets, timeout=0.38) if nudge_targets else {}
-        udp_by_cid = {}  # cid -> (method, ms, ip)
-        for (cid, ip), (method, ms) in udp_raw.items():
-            if cid not in udp_by_cid or method == "miio":
-                udp_by_cid[cid] = (method, ms, ip)
 
-        # Layer 2: Zero-privilege non-blocking TCP SYN/RST probe for remaining unconfirmed clients
+        # Layer 2: Zero-privilege non-blocking TCP SYN/RST probe for targets not already confirmed by UDP/MiIO
+        udp_cids_prelim = {cid for (cid, _ip) in udp_raw.keys()}
         tcp_targets = []
         for (cid, ip), _ in nudge_targets:
-            if cid in udp_by_cid:
+            if cid in udp_cids_prelim:
                 continue
             tcp_targets.append(((cid, ip), ip, _tcp_ports_for_client(pre_state[cid]["client"])))
         tcp_raw = tcp_liveness_batch(tcp_targets, allow_nets, timeout=0.85) if tcp_targets else {}
-        tcp_by_cid = {}  # cid -> (ms, ip)
-        for (cid, ip), (ok, ms) in tcp_raw.items():
-            if ok and cid not in tcp_by_cid:
-                tcp_by_cid[cid] = (ms, ip)
 
-        # Mid-check ARP table: any local L2 host that answered ARP during Layer 1/2 is already REACHABLE!
+        # Mid-check ARP table: captures L2 MAC owners & fresh REACHABLE responses triggered by Layer 1/2
         by_mac_mid, by_ip_mid = read_arp_table() if nudge_targets else (by_mac_pre, by_ip_pre)
+
+        # If a client's UDP hit was invalidated by a newly discovered L2 MAC conflict, TCP-probe its other non-conflicting IPs
+        retry_tcp_targets = []
+        for cid in udp_cids_prelim:
+            info = pre_state[cid]
+            has_valid_udp = any(
+                (cid, ip) in udp_raw and not is_ip_mac_conflict(ip, info["macSet"], by_ip_mid)
+                for ip in info["candIps"]
+            )
+            if not has_valid_udp:
+                for ip in info["candIps"]:
+                    if not is_ip_mac_conflict(ip, info["macSet"], by_ip_mid):
+                        retry_tcp_targets.append(((cid, ip), ip, _tcp_ports_for_client(info["client"])))
+        if retry_tcp_targets:
+            tcp_raw.update(tcp_liveness_batch(retry_tcp_targets, allow_nets, timeout=0.6))
+            by_mac_mid, by_ip_mid = read_arp_table()
+
+        def _filter_udp_for_cid(cid, info, b_ip):
+            best = None
+            for ip in info["candIps"]:
+                res = udp_raw.get((cid, ip))
+                if not res or is_ip_mac_conflict(ip, info["macSet"], b_ip):
+                    continue
+                method, ms = res
+                if best is None or method == "miio":
+                    best = (method, ms, ip)
+                    if method == "miio":
+                        break
+            return best
+
+        def _filter_tcp_for_cid(cid, info, b_ip):
+            for ip in info["candIps"]:
+                res = tcp_raw.get((cid, ip))
+                if not res:
+                    continue
+                ok, ms = res
+                if ok and not is_ip_mac_conflict(ip, info["macSet"], b_ip):
+                    return (ms, ip)
+            return None
 
         def _arp_confirmed(info, b_mac, b_ip):
             for m in info["macs"]:
@@ -617,6 +821,8 @@ class PresenceMonitor:
                 if pre_st in ("", "FAILED", "INCOMPLETE") and st in ACTIVE_ARP_STATES and hit.get("mac"):
                     return True, hip
             for ip in info["candIps"]:
+                if is_ip_mac_conflict(ip, info["macSet"], b_ip):
+                    continue
                 hit = b_ip.get(ip)
                 if not hit:
                     continue
@@ -628,29 +834,32 @@ class PresenceMonitor:
                     return True, ip
             return False, ""
 
-        # Layer 3: Bounded ICMP ping ONLY for clients still unconfirmed across all candidate IPs
+        # Layer 3: Bounded ICMP ping ONLY for clients still unconfirmed across all non-conflicting candidate IPs
         to_ping = []
         for c in clients:
             cid = c["id"]
             info = pre_state[cid]
-            if info["confirmedIp"] or cid in udp_by_cid or cid in tcp_by_cid:
+            pre_conf_valid = bool(info["confirmedIp"] and not is_ip_mac_conflict(info["confirmedIp"], info["macSet"], by_ip_mid))
+            if pre_conf_valid or _filter_udp_for_cid(cid, info, by_ip_mid) or _filter_tcp_for_cid(cid, info, by_ip_mid):
                 continue
             ok_arp, _ = _arp_confirmed(info, by_mac_mid, by_ip_mid)
             if not ok_arp:
                 for ip in info["candIps"]:
-                    to_ping.append(((cid, ip), ip))
+                    if not is_ip_mac_conflict(ip, info["macSet"], by_ip_mid):
+                        to_ping.append(((cid, ip), ip))
 
-        ping_by_cid = {}  # cid -> (ms, ip)
-        ping_available = True
+        ping_raw = {}  # (cid, ip) -> ms
+        ping_available = None
         if to_ping:
+            ping_available = True
             (first_cid, first_ip), _ = to_ping[0]
             p0_ok, p0_ms, p0_unavail = _ping_once_detailed(first_ip, allow_nets, timeout=1.5)
             if p0_ok:
-                ping_by_cid[first_cid] = (p0_ms, first_ip)
+                ping_raw[(first_cid, first_ip)] = p0_ms
             if p0_unavail:
                 ping_available = False
             elif len(to_ping) > 1:
-                rest = [item for item in to_ping[1:] if item[0][0] not in ping_by_cid]
+                rest = [item for item in to_ping[1:] if item[0][0] != first_cid or not p0_ok]
                 if rest:
                     workers = min(6, len(rest))
                     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -658,15 +867,21 @@ class PresenceMonitor:
                         for fut, (cid, ip) in fut_map.items():
                             try:
                                 ok_i, ms_i, unavail_i = fut.result(timeout=3.0)
-                                if ok_i and cid not in ping_by_cid:
-                                    ping_by_cid[cid] = (ms_i, ip)
+                                if ok_i:
+                                    ping_raw[(cid, ip)] = ms_i
                                 if unavail_i:
                                     ping_available = False
                             except Exception:
                                 pass
 
-        # Final ARP table read to capture late L2 replies triggered by Layer 3
+        # Final ARP table read to capture late L2 replies / MAC owners triggered by Layer 3
         by_mac_post, by_ip_post = read_arp_table() if (to_ping and ping_available) else (by_mac_mid, by_ip_mid)
+
+        def _filter_ping_for_cid(cid, info, b_ip):
+            for ip in info["candIps"]:
+                if (cid, ip) in ping_raw and not is_ip_mac_conflict(ip, info["macSet"], b_ip):
+                    return (ping_raw[(cid, ip)], ip)
+            return None
 
         now_mono = time.monotonic()
         now_iso = _now_iso()
@@ -680,27 +895,33 @@ class PresenceMonitor:
                 cid = c["id"]
                 info = pre_state[cid]
                 arp_ok, arp_ip = _arp_confirmed(info, by_mac_post, by_ip_post)
+                udp_hit = _filter_udp_for_cid(cid, info, by_ip_post)
+                tcp_hit = _filter_tcp_for_cid(cid, info, by_ip_post)
+                ping_hit = _filter_ping_for_cid(cid, info, by_ip_post)
+                pre_conf_ip = info["confirmedIp"] if (
+                    info["confirmedIp"] and not is_ip_mac_conflict(info["confirmedIp"], info["macSet"], by_ip_post)
+                ) else ""
 
                 online = False
                 method = "offline"
                 lat_ms = None
                 active_ip = ""
 
-                if cid in udp_by_cid:
+                if udp_hit:
                     online = True
-                    method, lat_ms, active_ip = udp_by_cid[cid]
-                elif cid in tcp_by_cid:
+                    method, lat_ms, active_ip = udp_hit
+                elif tcp_hit:
                     online = True
                     method = "tcp"
-                    lat_ms, active_ip = tcp_by_cid[cid]
-                elif cid in ping_by_cid:
+                    lat_ms, active_ip = tcp_hit
+                elif ping_hit:
                     online = True
                     method = "ping"
-                    lat_ms, active_ip = ping_by_cid[cid]
-                elif arp_ok or info["confirmedIp"]:
+                    lat_ms, active_ip = ping_hit
+                elif arp_ok or pre_conf_ip:
                     online = True
                     method = "arp"
-                    active_ip = arp_ip or info["confirmedIp"]
+                    active_ip = arp_ip or pre_conf_ip
 
                 if online:
                     live_ip = active_ip or c["ip"]
@@ -711,6 +932,11 @@ class PresenceMonitor:
                         online = True
                         method = "grace"
                         live_ip = prev_seen.get("ip") or c["ip"]
+                    elif not info["candIps"] and not info["configuredIps"]:
+                        # MAC-only client with no ARP entry -> zero probeable addresses; cannot conclude offline
+                        online = None
+                        method = "unobserved"
+                        live_ip = ""
                     else:
                         live_ip = c["ip"]
 
@@ -782,7 +1008,16 @@ class PresenceMonitor:
                 finally:
                     with self._lock:
                         self._refreshing = False
-            threading.Thread(target=_bg, name="portal-presence-bg", daemon=True).start()
+            try:
+                t = threading.Thread(target=_bg, name="portal-presence-bg", daemon=True)
+                t.start()
+            except Exception as exc:
+                with self._lock:
+                    self._refreshing = False
+                    self._diag["threadError"] = type(exc).__name__
+                refreshing = False
+                diag["threadError"] = type(exc).__name__
+                print(f"[WARN] Failed to start portal-presence-bg thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
         online_count = sum(1 for x in items if x["online"] is True)
         return {

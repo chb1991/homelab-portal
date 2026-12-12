@@ -14,9 +14,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Compile Python modules
         run: python3 -m py_compile server.py portal/*.py tests/*.py
-      - name: Run unit tests
+      - name: Run Python unit tests
         run: python3 -m unittest discover -s tests -v
-      - name: Check install.sh syntax
-        run: bash -n install.sh
+      - name: Check JS syntax and run frontend tests
+        run: |
+          node --check html/app.js
+          node --check html/sw.js
+          node tests/test_frontend_v228.mjs
+      - name: Check shell script syntax and run updater behavioral tests
+        run: |
+          bash -n install.sh
+          bash -n scripts/self-update.sh
+          bash tests/test_shell_updater.sh
+      - name: Verify release checksums manifest
+        run: python3 scripts/gen-checksums.py --verify

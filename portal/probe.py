@@ -233,6 +233,7 @@ class ProbeEngine:
         self._inflight_key = None
         self._inflight_gen = -1
         self._generation = 1
+        self._min_revision = 0
         self._cached_at = 0.0
         self._cached_key = None
         self._cached_gen = 0
@@ -342,9 +343,11 @@ class ProbeEngine:
             if old_ev is not None:
                 old_ev.set()
 
-    def invalidate(self):
+    def invalidate(self, new_revision=None):
         with self._lock:
             self._generation += 1
+            if isinstance(new_revision, int) and not isinstance(new_revision, bool) and new_revision > self._min_revision:
+                self._min_revision = new_revision
             self._cached_key = None
             self._cached_at = 0.0
             old_ev = self._inflight_event
@@ -361,25 +364,30 @@ class ProbeEngine:
             tuple((d["id"], d["url"], tuple(sorted((d.get("urls") or {}).items()))) for d in devices),
         )
 
-    def _invoke_run_probes(self, devices, job_gen):
-        """Invoke _run_probes supporting both native (devices, job_gen) and monkeypatched 1-arg test stubs."""
+    def _invoke_run_probes(self, devices, job_gen, job_rev=None):
+        """Invoke _run_probes supporting native (devices, job_gen, job_rev) and monkeypatched 1/2-arg test stubs."""
         fn = self._run_probes
         try:
             sig = inspect.signature(fn)
             params = list(sig.parameters.values())
-            accepts_gen = len(params) >= 2 or any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+            has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+            pos_count = len(params)
         except (TypeError, ValueError):
-            accepts_gen = True
-        if accepts_gen:
+            has_varargs = True
+            pos_count = 3
+        if has_varargs or pos_count >= 3:
+            return fn(devices, job_gen, job_rev)
+        if pos_count >= 2:
             return fn(devices, job_gen)
         return fn(devices)
 
-    def _spawn_bg_job(self, devs_copy, cache_key, job_gen, my_event):
+    def _spawn_bg_job(self, devs_copy, cache_key, job_gen, my_event, job_rev=None):
         def _bg_refresh():
             try:
-                results, probed_iso = self._invoke_run_probes(devs_copy, job_gen)
+                results, probed_iso = self._invoke_run_probes(devs_copy, job_gen, job_rev)
                 with self._lock:
-                    if job_gen == self._generation:
+                    rev_ok = job_rev is None or job_rev >= self._min_revision
+                    if job_gen == self._generation and rev_ok:
                         self._cached_results = results
                         self._cached_key = cache_key
                         self._cached_gen = job_gen
@@ -395,7 +403,20 @@ class ProbeEngine:
                         self._inflight_gen = -1
                     my_event.set()
 
-        threading.Thread(target=_bg_refresh, name="portal-probe-bg", daemon=True).start()
+        try:
+            t = threading.Thread(target=_bg_refresh, name="portal-probe-bg", daemon=True)
+            t.start()
+            return True
+        except Exception as exc:
+            with self._lock:
+                if self._inflight_event is my_event:
+                    self._inflight_event = None
+                    self._inflight_key = None
+                    self._inflight_gen = -1
+                if my_event is not None:
+                    my_event.set()
+            print(f"[WARN] Failed to start portal-probe-bg thread: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return False
 
     def get_probes_state(self, devices, revision=0, force=False, non_blocking=True):
         """
@@ -410,6 +431,19 @@ class ProbeEngine:
         my_event = None
 
         with self._lock:
+            if isinstance(revision, int) and not isinstance(revision, bool):
+                if revision < self._min_revision:
+                    return {
+                        "probes": {},
+                        "events": list(self._events),
+                        "probedAt": "",
+                        "refreshing": self._inflight_event is not None,
+                        "generation": self._generation,
+                        "stale": True,
+                        "rejectedStaleRevision": True,
+                    }
+                if revision > self._min_revision:
+                    self._min_revision = revision
             gen = self._generation
             cache_key = self._build_cache_key(devices, revision, gen)
             has_matching_cache = (
@@ -476,7 +510,9 @@ class ProbeEngine:
                 snap = None
 
         if spawn_bg:
-            self._spawn_bg_job(list(devices), cache_key, gen, my_event)
+            started = self._spawn_bg_job(list(devices), cache_key, gen, my_event, job_rev=revision)
+            if not started and snap is not None:
+                snap["refreshing"] = False
             return snap
 
         if non_blocking and snap is not None:
@@ -494,6 +530,16 @@ class ProbeEngine:
                         "generation": gen,
                         "stale": False,
                     }
+                if isinstance(revision, int) and not isinstance(revision, bool) and revision < self._min_revision:
+                    return {
+                        "probes": {},
+                        "events": list(self._events),
+                        "probedAt": "",
+                        "refreshing": self._inflight_event is not None,
+                        "generation": self._generation,
+                        "stale": True,
+                        "rejectedStaleRevision": True,
+                    }
                 # Mismatch after wake (e.g., invalidated mid-flight): return pending and enqueue fresh bg job
                 cur_gen = self._generation
                 cur_key = self._build_cache_key(devices, revision, cur_gen)
@@ -504,21 +550,23 @@ class ProbeEngine:
                     self._inflight_gen = cur_gen
                 else:
                     new_ev = None
+            started_new = True
             if new_ev is not None:
-                self._spawn_bg_job(list(devices), cur_key, cur_gen, new_ev)
+                started_new = self._spawn_bg_job(list(devices), cur_key, cur_gen, new_ev, job_rev=revision)
             return {
                 "probes": {},
                 "events": list(self._events),
                 "probedAt": "",
-                "refreshing": True,
+                "refreshing": bool(started_new),
                 "generation": cur_gen,
                 "stale": True,
             }
 
         try:
-            results, probed_iso = self._invoke_run_probes(list(devices), gen)
+            results, probed_iso = self._invoke_run_probes(list(devices), gen, revision)
             with self._lock:
-                if gen == self._generation:
+                rev_ok = not isinstance(revision, int) or isinstance(revision, bool) or revision >= self._min_revision
+                if gen == self._generation and rev_ok:
                     self._cached_results = results
                     self._cached_key = cache_key
                     self._cached_gen = gen
@@ -532,12 +580,12 @@ class ProbeEngine:
                         "generation": gen,
                         "stale": False,
                     }
-                # Generation changed while probing: do NOT commit stale results!
+                # Generation or revision superseded while probing: do NOT commit stale results!
                 return {
                     "probes": {},
                     "events": list(self._events),
                     "probedAt": "",
-                    "refreshing": True,
+                    "refreshing": self._inflight_event is not None,
                     "generation": self._generation,
                     "stale": True,
                 }
@@ -555,11 +603,13 @@ class ProbeEngine:
         st = self.get_probes_state(devices, revision=revision, force=force, non_blocking=False)
         return st["probes"], st["events"], st["probedAt"]
 
-    def _run_probes(self, devices, job_gen=None):
+    def _run_probes(self, devices, job_gen=None, job_rev=None):
         probed_iso = _now_iso()
         with self._lock:
             if job_gen is None:
                 job_gen = self._generation
+            if job_rev is not None and isinstance(job_rev, int) and not isinstance(job_rev, bool) and job_rev < self._min_revision:
+                return {}, probed_iso
             allow_nets = list(self.allow_probe_nets)
             timeout_sec = self.timeout_sec
             verify_tls = self.verify_tls
@@ -568,7 +618,8 @@ class ProbeEngine:
 
         if not devices:
             with self._lock:
-                if job_gen == self._generation:
+                rev_ok = job_rev is None or not isinstance(job_rev, int) or isinstance(job_rev, bool) or job_rev >= self._min_revision
+                if job_gen == self._generation and rev_ok:
                     self._history.clear()
             return {}, probed_iso
 
@@ -609,8 +660,9 @@ class ProbeEngine:
         force_save = False
 
         with self._lock:
-            # Fence check: if config/devices invalidated while probing, discard stale commit completely
-            if job_gen != self._generation:
+            # Fence check: if config/devices invalidated or revision superseded while probing, discard stale commit completely
+            rev_ok = job_rev is None or not isinstance(job_rev, int) or isinstance(job_rev, bool) or job_rev >= self._min_revision
+            if job_gen != self._generation or not rev_ok:
                 return {}, probed_iso
 
             for stale_key in list(self._history.keys()):

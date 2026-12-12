@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -119,9 +120,10 @@ def _extract_latest_changelog(md_text, target_tag):
 
 
 class PortalUpdater:
-    def __init__(self, app_dir, data_dir, current_version, repo="chb1991/homelab-portal"):
+    def __init__(self, app_dir, data_dir, current_version, repo="chb1991/homelab-portal", state_dir=None):
         self.app_dir = Path(app_dir)
         self.data_dir = Path(data_dir)
+        self.state_dir = Path(state_dir) if state_dir is not None else (self.data_dir.parent / "update-state")
         self.current_version = (current_version or "0.0.0").strip().lstrip("v")
         self.repo = repo
         self.default_proxy = os.environ.get("GH_PROXY", "https://gh-proxy.com/").strip()
@@ -137,9 +139,14 @@ class PortalUpdater:
         self._error_ttl = 300.0
 
         self._update_lock = threading.Lock()
+        # Request & local non-authoritative submit state live in data_dir (writable by service user).
+        # Authoritative root-owned status/log live in state_dir (root:homelab-portal 0750 / 0640, read-only to service user).
         self._request_file = self.data_dir / "update_request.json"
+        self._pending_file = self.data_dir / "update_pending.json"
         self._status_file = self.data_dir / "update_status.json"
         self._log_file = self.data_dir / "update.log"
+        self._auth_status_file = self.state_dir / "update_status.json"
+        self._auth_log_file = self.state_dir / "update.log"
 
     def detect_deploy_info(self, admin_token_configured=None):
         in_docker = os.path.exists("/.dockerenv")
@@ -172,7 +179,8 @@ class PortalUpdater:
 
     def _query_systemd_unit_busy(self):
         """
-        Inspect ActiveState, SubState and Jobs of homelab-portal-update.service.
+        Inspect ActiveState, SubState and singular Job of homelab-portal-update.service.
+        Parses Key=Value output strictly so missing properties cannot shift indices.
         Returns True (busy), False (idle), or None (query failed/indeterminate).
         """
         if os.name != "posix":
@@ -180,7 +188,7 @@ class PortalUpdater:
         sc_bin = "/usr/bin/systemctl" if os.path.exists("/usr/bin/systemctl") else "/bin/systemctl"
         try:
             res = subprocess.run(
-                [sc_bin, "show", "-p", "ActiveState", "-p", "SubState", "-p", "Jobs", "--value", "homelab-portal-update.service"],
+                [sc_bin, "show", "-p", "ActiveState", "-p", "SubState", "-p", "Job", "homelab-portal-update.service"],
                 capture_output=True,
                 text=True,
                 timeout=3,
@@ -188,16 +196,25 @@ class PortalUpdater:
             )
             if res.returncode != 0:
                 return None
-            lines = [ln.strip() for ln in res.stdout.splitlines()]
-            active_state = (lines[0] if len(lines) > 0 else "").lower()
-            sub_state = (lines[1] if len(lines) > 1 else "").lower()
-            jobs = lines[2] if len(lines) > 2 else ""
+            props = {}
+            for ln in res.stdout.splitlines():
+                if "=" in ln:
+                    k, v = ln.split("=", 1)
+                    props[k.strip()] = v.strip()
+            if "ActiveState" not in props or "SubState" not in props:
+                return None
+            active_state = props["ActiveState"].lower()
+            sub_state = props["SubState"].lower()
+            job_val = props.get("Job", "").strip()
             if active_state in BUSY_ACTIVE_STATES:
                 return True
             if sub_state in ("start", "start-pre", "start-post", "running", "stop", "stop-sigterm"):
                 return True
-            if jobs and jobs not in ("0", "none"):
-                return True
+            if job_val and job_val.lower() not in ("0", "none", "0 "):
+                # systemd outputs e.g. "Job=123 /org/freedesktop/systemd1/job/123" when queued
+                first_tok = job_val.split()[0]
+                if first_tok not in ("0", "none"):
+                    return True
             return False
         except Exception:
             return None
@@ -294,7 +311,14 @@ class PortalUpdater:
                 self._checking = True
                 start_bg = True
         if start_bg:
-            threading.Thread(target=self._run_check_bg, name="portal-update-check", daemon=True).start()
+            try:
+                t = threading.Thread(target=self._run_check_bg, name="portal-update-check", daemon=True)
+                t.start()
+            except Exception as exc:
+                with self._lock:
+                    self._checking = False
+                    self._last_error = f"thread_start_failed:{type(exc).__name__}"
+                print(f"[WARN] Failed to start portal-update-check thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
         info = self.detect_deploy_info(admin_token_configured=admin_token_configured)
         with self._lock:
@@ -318,6 +342,16 @@ class PortalUpdater:
                 "defaultProxy": self.default_proxy,
             }
 
+    def _read_json_dict(self, path: Path):
+        try:
+            if path.is_file():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    return raw
+        except Exception:
+            pass
+        return None
+
     def get_status(self):
         status = {
             "taskId": "",
@@ -329,19 +363,48 @@ class PortalUpdater:
             "finishedAt": "",
             "error": "",
             "backupPath": "",
+            "authoritative": False,
         }
-        try:
-            if self._status_file.is_file():
-                raw = json.loads(self._status_file.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    status.update(raw)
-        except Exception:
-            pass
+        auth_data = self._read_json_dict(self._auth_status_file)
+        pending_data = self._read_json_dict(self._pending_file)
+        legacy_data = self._read_json_dict(self._status_file) if auth_data is None else None
+
+        # Merge local submission state with authoritative root-owned status by taskId.
+        # Authoritative root state ALWAYS supersedes non-root pending state for the same taskId.
+        if auth_data is not None:
+            auth_tid = str(auth_data.get("taskId") or "")
+            pend_tid = str((pending_data or {}).get("taskId") or "")
+            pend_state = str((pending_data or {}).get("state") or "")
+            if pending_data and pend_tid and pend_tid != auth_tid and pend_state in ("running", "unknown_pending", "error"):
+                # Newly submitted task whose root runner hasn't written its first status yet
+                status.update(pending_data)
+                status["authoritative"] = False
+            else:
+                status.update(auth_data)
+                status["authoritative"] = True
+        elif pending_data is not None:
+            if legacy_data and str(legacy_data.get("taskId") or "") == str(pending_data.get("taskId") or ""):
+                status.update(legacy_data)
+            else:
+                status.update(pending_data)
+        elif legacy_data is not None:
+            status.update(legacy_data)
 
         status["ok"] = True
         status["currentVersion"] = self.current_version
-        status["logLines"] = _read_tail_lines(self._log_file, max_bytes=16384, max_lines=25)
+        log_path = self._auth_log_file if self._auth_log_file.is_file() else self._log_file
+        status["logLines"] = _read_tail_lines(log_path, max_bytes=16384, max_lines=25)
         return status
+
+    def _write_local_pending(self, payload: dict):
+        """Record non-authoritative trigger status in data_dir without ever touching root-owned state_dir."""
+        _atomic_write_json_file(self._pending_file, payload)
+        if not self.state_dir.is_dir():
+            # Legacy compatibility before upgraded install.sh creates /opt/homelab-portal/update-state
+            try:
+                _atomic_write_json_file(self._status_file, payload)
+            except OSError:
+                pass
 
     def start_update(self, target_version, gh_proxy=""):
         tag = normalize_tag(target_version)
@@ -385,8 +448,9 @@ class PortalUpdater:
                 "finishedAt": "",
                 "error": "",
                 "backupPath": "",
+                "authoritative": False,
             }
-            _atomic_write_json_file(self._status_file, init_state)
+            self._write_local_pending(init_state)
 
             systemctl_bin = "/usr/bin/systemctl" if os.path.exists("/usr/bin/systemctl") else "/bin/systemctl"
             is_root = hasattr(os, "geteuid") and os.geteuid() == 0
@@ -402,14 +466,14 @@ class PortalUpdater:
                     init_state["state"] = "unknown_pending"
                     init_state["step"] = "触发升级命令超时，后台服务可能已启动，请等待状态回报"
                     init_state["error"] = type(exc).__name__
-                    _atomic_write_json_file(self._status_file, init_state)
+                    self._write_local_pending(init_state)
                     return init_state
                 init_state["state"] = "error"
                 init_state["outcome"] = "not_switched"
                 init_state["step"] = "启动受控升级服务失败（未发生版本切换）"
                 init_state["error"] = type(exc).__name__
                 init_state["finishedAt"] = _now_iso()
-                _atomic_write_json_file(self._status_file, init_state)
+                self._write_local_pending(init_state)
                 raise RuntimeError(f"start_failed:{type(exc).__name__}")
 
             if res.returncode != 0:
@@ -419,7 +483,7 @@ class PortalUpdater:
                 init_state["step"] = "受控升级服务拒绝启动（未发生版本切换）"
                 init_state["error"] = err_msg
                 init_state["finishedAt"] = _now_iso()
-                _atomic_write_json_file(self._status_file, init_state)
+                self._write_local_pending(init_state)
                 raise RuntimeError(err_msg)
 
             return init_state

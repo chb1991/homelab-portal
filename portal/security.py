@@ -1,5 +1,6 @@
 """Security helpers: strict CIDR matching, URL/SSRF/redirect validation, CSRF, Host & token auth."""
 
+import base64
 import hmac
 import http.client
 import ipaddress
@@ -308,6 +309,38 @@ def resolve_request_scheme(peer_ip, headers, trusted_proxies, is_tls=False):
     return "http"
 
 
+def redact_url_userinfo(url_str):
+    """Strip username/password (including empty '@' userinfo) while preserving IPv6 brackets, port, and path.
+    Returns '' on malformed URLs so credentials can never leak."""
+    s = str(url_str or "").strip()
+    if not s:
+        return ""
+    try:
+        p = urlparse(s)
+    except ValueError:
+        return ""
+    scheme = (p.scheme or "").lower()
+    if not scheme:
+        return ""
+    has_userinfo = (p.username is not None) or (p.password is not None) or ("@" in (p.netloc or ""))
+    try:
+        port = p.port
+    except ValueError:
+        return ""
+    if port is not None and not (1 <= port <= 65535):
+        return ""
+    if not has_userinfo:
+        return s.rstrip("/")
+    host = (p.hostname or "").strip()
+    if not host:
+        return ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port_part = f":{port}" if port else ""
+    path_part = p.path or ""
+    return f"{scheme}://{host}{port_part}{path_part}".rstrip("/")
+
+
 def is_valid_http_url(url_str, allow_userinfo=False):
     """Strict URL check: http/https only, no control chars, valid port & hostname."""
     if not isinstance(url_str, str):
@@ -321,7 +354,7 @@ def is_valid_http_url(url_str, allow_userinfo=False):
         return False
     if parsed.scheme not in ("http", "https"):
         return False
-    if not allow_userinfo and (parsed.username is not None or parsed.password is not None):
+    if not allow_userinfo and (parsed.username is not None or parsed.password is not None or "@" in (parsed.netloc or "")):
         return False
     if not parsed.hostname or not is_valid_hostname(parsed.hostname):
         return False
@@ -578,12 +611,28 @@ def is_valid_admin_token_value(token):
 
 
 def check_admin_token(headers, configured_token):
-    """Constant-time token check safe against non-ASCII input (UTF-8 bytes comparison)."""
+    """Constant-time token check supporting ASCII X-Portal-Token / Bearer and UTF-8 Base64 X-Portal-Token-B64."""
     token = str(configured_token or "").strip()
     if not token:
         return True
-    supplied = str(headers.get("X-Portal-Token") or "").strip()
-    if not supplied:
+    raw_plain = str(headers.get("X-Portal-Token") or "").strip()
+    raw_b64 = str(headers.get("X-Portal-Token-B64") or "").strip()
+    if raw_plain and raw_b64:
+        return False
+    supplied = ""
+    if raw_b64:
+        if len(raw_b64) > 1024 or any(ch.isspace() for ch in raw_b64):
+            return False
+        try:
+            decoded = base64.b64decode(raw_b64.encode("ascii"), validate=True).decode("utf-8", errors="strict").strip()
+        except Exception:
+            return False
+        if not decoded or len(decoded) > 256 or CTRL_CHAR_RE.search(decoded):
+            return False
+        supplied = decoded
+    elif raw_plain:
+        supplied = raw_plain
+    else:
         auth = str(headers.get("Authorization") or "").strip()
         if auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()

@@ -41,8 +41,13 @@ from .storage import (
     ConfigRevisionConflictError,
     DeviceStore,
     RevisionConflictError,
+    StorageReadOnlyError,
+    apply_env_overrides,
     load_config,
+    normalize_probe_config,
     save_config_updates,
+    validate_and_merge_config,
+    _atomic_write_json,
 )
 from .tailscale import TailscaleCollector
 from .updater import PortalUpdater
@@ -75,7 +80,14 @@ class PortalApp:
         self.degraded_modules = {}
         if self.config.get("_meta", {}).get("corrupted"):
             _sec_log("config_corrupted_fail_closed", self.config["_meta"].get("error", "parse_error"))
+        degraded_probe = (self.config.get("_meta") or {}).get("degradedProbeFields") or []
+        if degraded_probe:
+            self.degraded_modules["probe"] = f"invalid_fields:{','.join(degraded_probe)}"
+            _sec_log("module_config_normalized", f"probe={','.join(degraded_probe)}")
         self.store = DeviceStore(data_file, example_file=example_devices_file)
+        if self.store.recovery_status()["readOnly"]:
+            self.degraded_modules["storage"] = self.store.recovery_status()["reason"]
+            _sec_log("storage_recovery_readonly", self.store.recovery_status()["reason"])
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         data_dir = os.path.dirname(os.path.abspath(data_file))
 
@@ -141,8 +153,9 @@ class PortalApp:
     def _public_config_locked(self):
         cfg = self.config
         sec = cfg.get("security") or {}
-        probe = cfg.get("probe") or {}
+        probe, _ = normalize_probe_config(cfg.get("probe"))
         meta = cfg.get("_meta") or {}
+        store_rec = self.store.recovery_status()
         return {
             "app": "homelab-portal",
             "version": __version__,
@@ -168,14 +181,16 @@ class PortalApp:
             "proxyEgress": self.proxy_egress.public_settings(),
             "lanClients": list(cfg.get("lan_clients") or []),
             "probe": {
-                "timeoutSec": float(probe.get("timeout_sec", 2.0)),
-                "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
-                "failThreshold": int(probe.get("fail_threshold", 2)),
-                "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
-                "verifyTls": bool(probe.get("verify_tls", False)),
+                "timeoutSec": probe["timeout_sec"],
+                "cacheTtlSec": probe["cache_ttl_sec"],
+                "failThreshold": probe["fail_threshold"],
+                "frontendPollSec": probe["frontend_poll_sec"],
+                "verifyTls": probe["verify_tls"],
             },
-            "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
-            "readOnly": bool(sec.get("read_only", False)),
+            "frontendPollSec": probe["frontend_poll_sec"],
+            "readOnly": bool(sec.get("read_only", False) or store_rec["readOnly"]),
+            "storageReadOnly": store_rec["readOnly"],
+            "storageRecoveryReason": store_rec["reason"],
             "authRequired": bool((sec.get("admin_token") or "").strip()),
             "configCorrupted": bool(meta.get("corrupted", False)),
             "degradedModules": dict(self.degraded_modules),
@@ -185,20 +200,26 @@ class PortalApp:
         with self._config_lock:
             return self._public_config_locked()
 
-    def update_runtime_config(self, updates, expected_config_revision=None):
+    def update_runtime_config(self, updates, expected_config_revision=None, strict_web=False):
         with self._config_lock:
-            new_cfg = save_config_updates(
-                self.config_file,
+            # 1. Pure pre-validation and runtime normalization BEFORE any disk write
+            disk_cfg = validate_and_merge_config(
                 self.config,
                 updates,
                 expected_config_revision=expected_config_revision,
+                strict_web=strict_web,
             )
-            self.config = new_cfg
-            self.probe.update_config(new_cfg)
-            self.internet.update_config(new_cfg)
-            self.notifier.update_config(new_cfg)
-            self.proxy_egress.update_config(new_cfg)
-            self.presence.update_config(new_cfg)
+            candidate_runtime = apply_env_overrides(disk_cfg)
+            # 2. Atomically write validated config to disk only after all checks pass
+            _atomic_write_json(self.config_file, disk_cfg)
+            self.config = candidate_runtime
+            self.probe.update_config(candidate_runtime)
+            self.internet.update_config(candidate_runtime)
+            self.notifier.update_config(candidate_runtime)
+            self.proxy_egress.update_config(candidate_runtime)
+            self.presence.update_config(candidate_runtime)
+            if not (candidate_runtime.get("_meta") or {}).get("degradedProbeFields"):
+                self.degraded_modules.pop("probe", None)
             return self._public_config_locked()
 
     def allow_force_refresh(self, scope="status"):
@@ -329,6 +350,7 @@ def make_handler(app: PortalApp):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache_ctl)
+                self.send_header("X-Portal-Version", __version__)
                 if compressible:
                     self.send_header("Vary", "Accept-Encoding")
                 self.send_header("Connection", "close")
@@ -359,6 +381,7 @@ def make_handler(app: PortalApp):
                 self.send_header("Vary", "Accept-Encoding")
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache_ctl)
+            self.send_header("X-Portal-Version", __version__)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
             self.end_headers()
@@ -428,11 +451,13 @@ def make_handler(app: PortalApp):
             path = parsed.path
 
             if path == "/api/health":
+                rec = app.store.recovery_status()
                 self.send_json(200, {
                     "ok": True,
                     "app": "homelab-portal",
                     "version": __version__,
                     "configCorrupted": bool((app.config.get("_meta") or {}).get("corrupted", False)),
+                    "storageReadOnly": rec["readOnly"],
                 })
                 return
 
@@ -527,14 +552,22 @@ def make_handler(app: PortalApp):
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
                 force = want_force and app.allow_force_refresh("status")
                 cip = self._client_ip()
-                snap = app.store.get_snapshot()
                 ts_info = app.ts.analyze(cip, app.config, force=force)
+                snap = app.store.get_snapshot()
                 probe_state = app.probe.get_probes_state(
                     snap["devices"],
                     revision=snap["revision"],
                     force=force,
                     non_blocking=True,
                 )
+                if probe_state.get("rejectedStaleRevision"):
+                    snap = app.store.get_snapshot()
+                    probe_state = app.probe.get_probes_state(
+                        snap["devices"],
+                        revision=snap["revision"],
+                        force=force,
+                        non_blocking=True,
+                    )
                 entry_info = classify_portal_entry(self.headers.get("Host", ""), cip)
                 self.send_json(200, {
                     "ok": True,
@@ -587,8 +620,10 @@ def make_handler(app: PortalApp):
                     return
                 try:
                     snap = app.store.save_devices(items, expected_revision=expected_rev)
-                    app.probe.invalidate()
+                    app.probe.invalidate(new_revision=snap["revision"])
                     self.send_json(200, {"ok": True, **snap})
+                except StorageReadOnlyError as exc:
+                    self.send_json(503, {"ok": False, "error": "storage_recovery_readonly", "detail": str(exc)})
                 except RevisionConflictError as exc:
                     self.send_json(409, {
                         "ok": False,
@@ -611,8 +646,11 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
                 expected_crev = body.get("expectedConfigRevision")
+                if isinstance(expected_crev, bool) or not isinstance(expected_crev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedConfigRevision is required and must be an integer"})
+                    return
                 try:
-                    pub = app.update_runtime_config(body, expected_config_revision=expected_crev)
+                    pub = app.update_runtime_config(body, expected_config_revision=expected_crev, strict_web=True)
                     self.send_json(200, {"ok": True, "config": pub})
                 except ConfigRevisionConflictError as exc:
                     self.send_json(409, {
@@ -641,8 +679,10 @@ def make_handler(app: PortalApp):
                     return
                 try:
                     snap = app.store.restore_backup(str(body["name"]), expected_revision=expected_rev)
-                    app.probe.invalidate()
+                    app.probe.invalidate(new_revision=snap["revision"])
                     self.send_json(200, {"ok": True, **snap})
+                except StorageReadOnlyError as exc:
+                    self.send_json(503, {"ok": False, "error": "storage_recovery_readonly", "detail": str(exc)})
                 except RevisionConflictError as exc:
                     self.send_json(409, {
                         "ok": False,
@@ -677,10 +717,14 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
                 expected_crev = payload.get("expectedConfigRevision")
+                if isinstance(expected_crev, bool) or not isinstance(expected_crev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedConfigRevision is required and must be an integer"})
+                    return
                 try:
                     pub = app.update_runtime_config(
                         {"internet_monitor": {"targets": payload.get("targets")}},
                         expected_config_revision=expected_crev,
+                        strict_web=True,
                     )
                     self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
                 except ConfigRevisionConflictError as exc:
@@ -705,10 +749,14 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
                 expected_crev = payload.get("expectedConfigRevision")
+                if isinstance(expected_crev, bool) or not isinstance(expected_crev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedConfigRevision is required and must be an integer"})
+                    return
                 try:
                     pub = app.update_runtime_config(
                         {"proxy_egress": payload},
                         expected_config_revision=expected_crev,
+                        strict_web=True,
                     )
                     cip = self._client_ip()
                     wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
@@ -806,12 +854,12 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             self.shutdown_request(request)
             return
 
-        t = threading.Thread(
-            target=self.process_request_thread,
-            args=(request, client_address),
-            daemon=self.daemon_threads,
-        )
         try:
+            t = threading.Thread(
+                target=self.process_request_thread,
+                args=(request, client_address),
+                daemon=self.daemon_threads,
+            )
             t.start()
         except Exception:
             self._req_sem.release()

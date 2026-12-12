@@ -1,37 +1,82 @@
 #!/usr/bin/env bash
-# Controlled self-update runner for Homelab Portal v2.29.12 (invoked by homelab-portal-update.service)
+# Controlled self-update runner for Homelab Portal v2.29.13 (invoked by homelab-portal-update.service)
 # Hardened:
 # - Ignores any browser-supplied proxy override
-# - Fetches canonical SHA256SUMS from GitHub first; if unreachable (e.g. mainland China ISP),
-#   requires >= 2 independent public mirrors to return byte-for-byte identical SHA256SUMS (quorum)
-# - Verifies install.sh SHA-256 against verified SHA256SUMS BEFORE executing bash
-# - Passes --manifest and --require-verified to install.sh so every downloaded file is SHA-256 verified
-# - Atomic tempfile + fsync + os.replace writes for update_status.json
-# - Distinguishes succeeded / not_switched / rolled_back / rollback_failed accurately (never lies about rollback)
+# - Authoritative status/outcome/log live in root-owned STATE_DIR (0750 root:SERVICE_USER, files 0640)
+# - Manifest trust tiers:
+#   Tier 0: Host-admin pinned SHA-256 digest (/etc/homelab-portal/pinned-manifest.sha256, root-owned)
+#   Tier 1: Canonical GitHub origins (github.com releases / raw.githubusercontent.com)
+#   Tier 2: Independent multi-provider unanimous consensus (>=2 distinct providers, 0 conflicts/ties;
+#           cdn.jsdelivr.net + fastly.jsdelivr.net share 1 provider vote; duplicate custom mirror gets 0 extra votes)
+# - Shared monotonic wall-clock deadline (UPDATE_DEADLINE_EPOCH) with TERM/INT graceful rollback forwarding
+# - Verifies install.sh SHA-256 against confirmed SHA256SUMS BEFORE executing bash
 set -euo pipefail
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
-DATA_DIR="${INSTALL_DIR}/data"
+DATA_DIR="${DATA_DIR:-${INSTALL_DIR}/data}"
+STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 REQ_FILE="${DATA_DIR}/update_request.json"
-STATUS_FILE="${DATA_DIR}/update_status.json"
-OUTCOME_FILE="${DATA_DIR}/last_install_outcome.json"
-LOG_FILE="${DATA_DIR}/update.log"
+STATUS_FILE="${STATE_DIR}/update_status.json"
+OUTCOME_FILE="${STATE_DIR}/last_install_outcome.json"
+LOG_FILE="${STATE_DIR}/update.log"
 SERVICE_USER="${SERVICE_USER:-homelab-portal}"
 REPO="${REPO:-chb1991/homelab-portal}"
+ALLOW_MIRROR_QUORUM="${ALLOW_MIRROR_QUORUM:-1}"
+PINNED_MANIFEST_FILE="${PINNED_MANIFEST_FILE:-/etc/homelab-portal/pinned-manifest.sha256}"
+
+# Shared monotonic wall-clock deadline (leave 50s margin before systemd TimeoutStartSec=300)
+NOW_EPOCH="$(date +%s)"
+UPDATE_DEADLINE_EPOCH="${UPDATE_DEADLINE_EPOCH:-$(( NOW_EPOCH + 250 ))}"
+export UPDATE_DEADLINE_EPOCH
 
 # Optional host-admin-controlled mirror config (MUST be root-owned and not group/world writable)
-TRUSTED_MIRROR=""
-HOST_ENV="/etc/homelab-portal/update.env"
-if [ -f "$HOST_ENV" ] && [ "$(stat -c '%u:%a' "$HOST_ENV" 2>/dev/null || echo '')" = "0:644" -o "$(stat -c '%u:%a' "$HOST_ENV" 2>/dev/null || echo '')" = "0:600" ]; then
-  # shellcheck disable=SC1090
-  source "$HOST_ENV"
+TRUSTED_MIRROR="${TRUSTED_MIRROR:-}"
+HOST_ENV="${HOST_ENV:-/etc/homelab-portal/update.env}"
+if [ -f "$HOST_ENV" ]; then
+  env_stat="$(stat -c '%u:%a' "$HOST_ENV" 2>/dev/null || echo '')"
+  if [ "$env_stat" = "0:644" ] || [ "$env_stat" = "0:600" ]; then
+    # shellcheck disable=SC1090
+    source "$HOST_ENV"
+  fi
 fi
 
-mkdir -p "$DATA_DIR"
-exec > >(tee "$LOG_FILE") 2>&1
+mkdir -p "$DATA_DIR" "$STATE_DIR"
+chown "root:${SERVICE_USER}" "$STATE_DIR" 2>/dev/null || true
+chmod 0750 "$STATE_DIR" 2>/dev/null || true
+: > "$LOG_FILE"
+chown "root:${SERVICE_USER}" "$LOG_FILE" 2>/dev/null || true
+chmod 0640 "$LOG_FILE" 2>/dev/null || true
+exec > >(tee -a "$LOG_FILE") 2>&1
 
 TASK_ID=""
 TARGET_VER=""
+CHILD_PID=""
+TMP_DIR=""
+TERMINAL_WRITTEN=0
+
+remaining_budget() {
+  local now
+  now="$(date +%s)"
+  echo $(( UPDATE_DEADLINE_EPOCH - now ))
+}
+
+calc_curl_max_time() {
+  local desired="$1"
+  local reserve="${2:-45}"
+  local rem
+  rem="$(remaining_budget)"
+  local avail=$(( rem - reserve ))
+  if [ "$avail" -lt 4 ]; then
+    echo 0
+    return 1
+  fi
+  if [ "$avail" -lt "$desired" ]; then
+    echo "$avail"
+  else
+    echo "$desired"
+  fi
+  return 0
+}
 
 write_status() {
   local st="$1"
@@ -51,16 +96,18 @@ try:
         prev = json.load(f)
 except Exception:
     pass
+same_task = bool(task_id and prev.get("taskId") == task_id)
 out = {
     "taskId": task_id or prev.get("taskId", ""),
     "state": st,
-    "outcome": outcome or prev.get("outcome", ""),
-    "targetVersion": ver or prev.get("targetVersion", ""),
+    "outcome": outcome if outcome else (prev.get("outcome", "") if same_task else ""),
+    "targetVersion": ver or (prev.get("targetVersion", "") if same_task else ""),
     "step": step,
-    "startedAt": prev.get("startedAt") or now_iso,
+    "startedAt": (prev.get("startedAt") if same_task else "") or now_iso,
     "finishedAt": now_iso if st in ("done", "error") else "",
     "error": err,
-    "backupPath": backup_path or prev.get("backupPath", ""),
+    "backupPath": backup_path if backup_path else (prev.get("backupPath", "") if same_task else ""),
+    "authoritative": True,
 }
 parent = os.path.dirname(os.path.abspath(path))
 os.makedirs(parent, exist_ok=True)
@@ -70,6 +117,7 @@ try:
         json.dump(out, f, ensure_ascii=False, indent=2)
         f.flush()
         os.fsync(f.fileno())
+    os.chmod(tmp, 0o640)
     os.replace(tmp, path)
 except Exception:
     try:
@@ -78,8 +126,81 @@ except Exception:
         pass
     raise
 PY
-  chown "${SERVICE_USER}:${SERVICE_USER}" "$STATUS_FILE" "$LOG_FILE" 2>/dev/null || true
+  chown "root:${SERVICE_USER}" "$STATUS_FILE" "$LOG_FILE" 2>/dev/null || true
+  chmod 0640 "$STATUS_FILE" "$LOG_FILE" 2>/dev/null || true
+  if [ "$st" = "done" ] || [ "$st" = "error" ]; then
+    TERMINAL_WRITTEN=1
+  fi
 }
+
+read_outcome_and_write_error() {
+  local default_code="${1:-not_switched}"
+  local default_err="${2:-upgrade_aborted_before_switch}"
+  local out_code="$default_code"
+  local out_backup=""
+  local out_detail="升级失败"
+  if [ -f "$OUTCOME_FILE" ]; then
+    local read_out
+    read_out="$(python3 - "$OUTCOME_FILE" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        d = json.load(f)
+    print(d.get("outcome") or "not_switched")
+    print(d.get("backupPath") or "")
+    print(d.get("detail") or "")
+except Exception:
+    print("not_switched")
+    print("")
+    print("")
+PY
+)"
+    out_code="$(printf '%s\n' "$read_out" | sed -n '1p')"
+    out_backup="$(printf '%s\n' "$read_out" | sed -n '2p')"
+    out_detail="$(printf '%s\n' "$read_out" | sed -n '3p')"
+  fi
+
+  case "$out_code" in
+    rolled_back)
+      write_status "error" "$TARGET_VER" "升级失败，已验证回滚至先前版本（${out_detail}）" "upgrade_failed_rolled_back" "rolled_back" "$out_backup"
+      ;;
+    rolled_back_stopped)
+      write_status "error" "$TARGET_VER" "升级失败，已恢复先前版本文件（原服务升级前为停止状态）" "upgrade_failed_rolled_back_stopped" "rolled_back_stopped" "$out_backup"
+      ;;
+    first_install_failed)
+      write_status "error" "$TARGET_VER" "首次安装失败，已撤销新建配置并保留数据目录（${out_detail}）" "first_install_failed" "first_install_failed" "$out_backup"
+      ;;
+    recovery_failed|rollback_failed)
+      write_status "error" "$TARGET_VER" "升级失败且自动恢复异常，原始备份已保留于 ${out_backup}，请登录终端排查" "upgrade_and_rollback_failed" "$out_code" "$out_backup"
+      ;;
+    *)
+      write_status "error" "$TARGET_VER" "升级失败（${out_detail:-未发生版本切换，原有服务与数据完好}）" "$default_err" "not_switched" "$out_backup"
+      ;;
+  esac
+}
+
+on_signal() {
+  local sig="$1"
+  if [ -n "${CHILD_PID:-}" ] && kill -0 "$CHILD_PID" 2>/dev/null; then
+    kill -TERM "$CHILD_PID" 2>/dev/null || true
+    wait "$CHILD_PID" 2>/dev/null || true
+    CHILD_PID=""
+  fi
+  if [ "$TERMINAL_WRITTEN" -eq 0 ]; then
+    read_outcome_and_write_error "not_switched" "terminated_${sig}"
+  fi
+  exit 143
+}
+
+cleanup_runner() {
+  if [ -n "${TMP_DIR:-}" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
+trap cleanup_runner EXIT
 
 if [ ! -f "$REQ_FILE" ]; then
   write_status "error" "" "缺少更新请求文件（未发生版本切换）" "missing_update_request" "not_switched"
@@ -108,33 +229,106 @@ TARGET_VER="$(printf '%s\n' "$PARSED" | sed -n '1p')"
 TASK_ID="$(printf '%s\n' "$PARSED" | sed -n '2p')"
 
 TMP_DIR="$(mktemp -d /tmp/homelab-portal-selfupd.XXXXXX)"
-trap 'rm -rf "$TMP_DIR"' EXIT
 TMP_MANIFEST="${TMP_DIR}/SHA256SUMS"
 TMP_INSTALL="${TMP_DIR}/install.sh"
 
+# Check for host-admin-pinned SHA256SUMS digest (root-owned 0600/0644)
+PINNED_SHA=""
+if [ -f "$PINNED_MANIFEST_FILE" ]; then
+  pin_stat="$(stat -c '%u:%a' "$PINNED_MANIFEST_FILE" 2>/dev/null || echo '')"
+  if [ "$(id -u)" -ne 0 ] || [ "$pin_stat" = "0:644" ] || [ "$pin_stat" = "0:600" ]; then
+    PINNED_SHA="$(python3 - "$PINNED_MANIFEST_FILE" "$TARGET_VER" <<'PY' || true
+import re, sys
+path, want_ver = sys.argv[1], sys.argv[2]
+with open(path, "r", encoding="utf-8") as f:
+    for line in f:
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) >= 2 and re.match(r"^[0-9a-fA-F]{64}$", parts[0]) and parts[1] == want_ver:
+            print(parts[0].lower())
+            break
+PY
+)"
+  fi
+fi
+
 write_status "running" "$TARGET_VER" "正在拉取并校验 ${TARGET_VER} 完整性清单 (SHA256SUMS)..." ""
 
-# Tier 1: Canonical GitHub origins (trusted immediately if reachable)
 MANIFEST_OK=0
 MANIFEST_SOURCE=""
-CANON_URLS=(
-  "https://github.com/${REPO}/releases/download/${TARGET_VER}/SHA256SUMS"
-  "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
-)
-for mu in "${CANON_URLS[@]}"; do
-  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 5 --max-time 12 "$mu" -o "$TMP_MANIFEST" 2>/dev/null && [ -s "$TMP_MANIFEST" ]; then
-    if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$TMP_MANIFEST" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$TMP_MANIFEST"; then
+MANIFEST_CONFLICT=0
+
+# Helper: validate basic SHA256SUMS structure (must include install.sh & VERSION)
+is_valid_manifest_file() {
+  local mf="$1"
+  [ -s "$mf" ] && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$mf" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$mf"
+}
+
+verify_file_against_pinned_sha() {
+  local mf="$1"
+  local want_sha="$2"
+  python3 - "$mf" "$want_sha" <<'PY'
+import hashlib, sys
+with open(sys.argv[1], "rb") as f:
+    data = f.read().replace(b"\r\n", b"\n")
+sys.exit(0 if hashlib.sha256(data).hexdigest().lower() == sys.argv[2].lower() else 1)
+PY
+}
+
+# Tier 0: Host-admin pinned digest (authorizes downloading SHA256SUMS from any mirror cleanly)
+if [ -n "$PINNED_SHA" ]; then
+  PIN_URLS=(
+    "https://github.com/${REPO}/releases/download/${TARGET_VER}/SHA256SUMS"
+    "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+    "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
+    "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
+    "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+  )
+  if [ -n "$TRUSTED_MIRROR" ]; then
+    PIN_URLS+=("${TRUSTED_MIRROR%/}/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS")
+  fi
+  for pu in "${PIN_URLS[@]}"; do
+    mt="$(calc_curl_max_time 12 60 || echo 0)"
+    [ "$mt" -gt 0 ] || break
+    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 5 --max-time "$mt" "$pu" -o "$TMP_MANIFEST" 2>/dev/null && is_valid_manifest_file "$TMP_MANIFEST"; then
+      if verify_file_against_pinned_sha "$TMP_MANIFEST" "$PINNED_SHA"; then
+        MANIFEST_OK=1
+        MANIFEST_SOURCE="pinned_digest"
+        break
+      fi
+    fi
+  done
+  if [ "$MANIFEST_OK" -ne 1 ]; then
+    write_status "error" "$TARGET_VER" "已固定 ${TARGET_VER} 摘要但未能匹配任何清单源，已安全中止（未发生版本切换）" "pinned_manifest_mismatch" "not_switched"
+    exit 1
+  fi
+fi
+
+# Tier 1: Canonical GitHub origins (trusted immediately if reachable)
+if [ "$MANIFEST_OK" -ne 1 ]; then
+  CANON_URLS=(
+    "https://github.com/${REPO}/releases/download/${TARGET_VER}/SHA256SUMS"
+    "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+  )
+  for mu in "${CANON_URLS[@]}"; do
+    mt="$(calc_curl_max_time 10 60 || echo 0)"
+    [ "$mt" -gt 0 ] || break
+    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 4 --max-time "$mt" "$mu" -o "$TMP_MANIFEST" 2>/dev/null && is_valid_manifest_file "$TMP_MANIFEST"; then
       MANIFEST_OK=1
       MANIFEST_SOURCE="canonical_github"
       break
     fi
-  fi
-done
+  done
+fi
 
-# Tier 2: Multi-origin quorum fallback for mainland China ISPs where direct GitHub times out
-# NEVER trust a single mirror alone: require >= 2 independent origins to return byte-for-byte identical SHA256SUMS
-if [ "$MANIFEST_OK" -ne 1 ]; then
-  write_status "running" "$TARGET_VER" "GitHub 直连超时，正在执行多源交叉校验 ${TARGET_VER} 完整性清单..." ""
+# Tier 2: Independent multi-provider unanimous consensus fallback (for mainland China ISPs where GitHub times out)
+# - Groups mirrors strictly by independent provider (cdn.jsdelivr.net & fastly.jsdelivr.net share ONE 'jsdelivr' vote)
+# - Deduplicates TRUSTED_MIRROR against known providers so duplicates cannot inflate votes
+# - Requires >= 2 DISTINCT providers with 100% unanimous identical SHA256SUMS (zero conflicts, zero ties)
+if [ "$MANIFEST_OK" -ne 1 ] && [ "$ALLOW_MIRROR_QUORUM" = "1" ]; then
+  write_status "running" "$TARGET_VER" "GitHub 直连超时，正在执行多提供方独立交叉校验 ${TARGET_VER} 清单..." ""
   QUORUM_URLS=(
     "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
@@ -145,45 +339,86 @@ if [ "$MANIFEST_OK" -ne 1 ]; then
   fi
   Q_DIR="${TMP_DIR}/quorum"
   mkdir -p "$Q_DIR"
+  Q_INDEX="${Q_DIR}/index.tsv"
+  : > "$Q_INDEX"
   q_idx=0
   for qu in "${QUORUM_URLS[@]}"; do
+    mt="$(calc_curl_max_time 12 60 || echo 0)"
+    [ "$mt" -gt 0 ] || break
     q_idx=$((q_idx + 1))
     qf="${Q_DIR}/m_${q_idx}.txt"
-    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --retry-connrefused --connect-timeout 8 --max-time 20 "$qu" -o "$qf" 2>/dev/null && [ -s "$qf" ]; then
-      if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$qf" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$qf"; then
-        :
-      else
-        rm -f "$qf"
-      fi
+    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$qu" -o "$qf" 2>/dev/null && is_valid_manifest_file "$qf"; then
+      printf '%s\t%s\n' "$qu" "$qf" >> "$Q_INDEX"
     else
       rm -f "$qf"
     fi
   done
 
-  if python3 - "$Q_DIR" "$TMP_MANIFEST" <<'PY'
-import collections, glob, hashlib, os, shutil, sys
-qdir, out_path = sys.argv[1], sys.argv[2]
-by_digest = collections.defaultdict(list)
-for fp in sorted(glob.glob(os.path.join(qdir, "m_*.txt"))):
-    with open(fp, "rb") as f:
-        data = f.read().replace(b"\r\n", b"\n")
-    digest = hashlib.sha256(data).hexdigest()
-    by_digest[digest].append((fp, data))
-best = sorted(by_digest.values(), key=len, reverse=True)
-if not best or len(best[0]) < 2:
+  Q_RC=0
+  python3 - "$Q_INDEX" "$TMP_MANIFEST" <<'PY' || Q_RC=$?
+import hashlib, sys
+from urllib.parse import urlparse
+
+index_path, out_path = sys.argv[1], sys.argv[2]
+
+def provider_of(url):
+    host = (urlparse(url).hostname or "").strip().lower()
+    if host == "jsdelivr.net" or host.endswith(".jsdelivr.net"):
+        return "jsdelivr"
+    if host in ("github.com", "raw.githubusercontent.com", "objects.githubusercontent.com") or host.endswith(".githubusercontent.com"):
+        return "github"
+    if host == "gh-proxy.com" or host.endswith(".gh-proxy.com"):
+        return "ghproxy"
+    return f"custom:{host}" if host else ""
+
+provider_digests = {}
+digest_payloads = {}
+with open(index_path, "r", encoding="utf-8") as f:
+    for line in f:
+        line = line.rstrip("\n")
+        if "\t" not in line:
+            continue
+        url, fp = line.split("\t", 1)
+        prov = provider_of(url)
+        if not prov:
+            continue
+        with open(fp, "rb") as mf:
+            data = mf.read().replace(b"\r\n", b"\n")
+        digest = hashlib.sha256(data).hexdigest()
+        prev = provider_digests.get(prov)
+        if prev is not None and prev != digest:
+            # Disagreement even within the same provider -> conflict!
+            sys.exit(2)
+        provider_digests[prov] = digest
+        digest_payloads[digest] = data
+
+if len(provider_digests) < 2:
     sys.exit(1)
-with open(out_path, "wb") as f:
-    f.write(best[0][0][1])
+unique_digests = set(provider_digests.values())
+if len(unique_digests) != 1:
+    # Any conflict or tie across providers MUST abort safely!
+    sys.exit(2)
+only_digest = next(iter(unique_digests))
+with open(out_path, "wb") as out_f:
+    out_f.write(digest_payloads[only_digest])
 sys.exit(0)
 PY
-  then
+
+  if [ "$Q_RC" -eq 0 ]; then
     MANIFEST_OK=1
-    MANIFEST_SOURCE="multi_origin_quorum"
+    MANIFEST_SOURCE="independent_provider_quorum"
+  elif [ "$Q_RC" -eq 2 ]; then
+    MANIFEST_CONFLICT=1
   fi
 fi
 
+if [ "$MANIFEST_CONFLICT" -eq 1 ]; then
+  write_status "error" "$TARGET_VER" "多源清单 SHA256SUMS 存在内容冲突或平票，已安全中止升级（未发生版本切换）" "manifest_conflict" "not_switched"
+  exit 1
+fi
+
 if [ "$MANIFEST_OK" -ne 1 ]; then
-  write_status "error" "$TARGET_VER" "无法从官方源或多源交叉校验获取有效的 SHA256SUMS 清单，已安全拒绝升级（未发生版本切换）" "trusted_manifest_unavailable" "not_switched"
+  write_status "error" "$TARGET_VER" "无法从官方源、固定摘要或独立多提供方校验获取可信 SHA256SUMS，已安全拒绝升级（未发生版本切换）" "trusted_manifest_unavailable" "not_switched"
   exit 1
 fi
 
@@ -202,7 +437,9 @@ fi
 
 DOWNLOADED=0
 for su in "${SCRIPT_URLS[@]}"; do
-  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --connect-timeout 6 --max-time 25 "$su" -o "$TMP_INSTALL" 2>/dev/null && [ -s "$TMP_INSTALL" ]; then
+  mt="$(calc_curl_max_time 15 55 || echo 0)"
+  [ "$mt" -gt 0 ] || break
+  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$su" -o "$TMP_INSTALL" 2>/dev/null && [ -s "$TMP_INSTALL" ]; then
     if python3 - "$TMP_MANIFEST" "$TMP_INSTALL" <<'PY'
 import hashlib, sys
 expected = None
@@ -228,7 +465,16 @@ PY
 done
 
 if [ "$DOWNLOADED" -ne 1 ]; then
-  write_status "error" "$TARGET_VER" "安装脚本 SHA-256 完整性校验失败，已安全中止（未发生版本切换）" "install_script_checksum_mismatch" "not_switched"
+  if [ "$(remaining_budget)" -lt 55 ]; then
+    write_status "error" "$TARGET_VER" "升级总预算不足，已在切换前安全中止（未发生版本切换）" "upgrade_budget_exhausted" "not_switched"
+  else
+    write_status "error" "$TARGET_VER" "安装脚本 SHA-256 完整性校验失败，已安全中止（未发生版本切换）" "install_script_checksum_mismatch" "not_switched"
+  fi
+  exit 1
+fi
+
+if [ "$(remaining_budget)" -lt 45 ]; then
+  write_status "error" "$TARGET_VER" "升级剩余时间预算不足以保证原子切换与回滚，已安全中止（未发生版本切换）" "upgrade_budget_exhausted" "not_switched"
   exit 1
 fi
 
@@ -244,43 +490,18 @@ fi
 
 rm -f "$OUTCOME_FILE"
 
-if GH_PROXY="$TRUSTED_MIRROR" REPO="$REPO" INSTALL_DIR="$INSTALL_DIR" SERVICE_USER="$SERVICE_USER" PORT="$PORT_VAL" \
-   bash "$TMP_INSTALL" --mode=native --version="$TARGET_VER" --manifest="$TMP_MANIFEST" --require-verified --outcome-file="$OUTCOME_FILE"; then
+GH_PROXY="$TRUSTED_MIRROR" REPO="$REPO" INSTALL_DIR="$INSTALL_DIR" STATE_DIR="$STATE_DIR" \
+  SERVICE_USER="$SERVICE_USER" PORT="$PORT_VAL" UPDATE_DEADLINE_EPOCH="$UPDATE_DEADLINE_EPOCH" \
+  bash "$TMP_INSTALL" --mode=native --version="$TARGET_VER" --manifest="$TMP_MANIFEST" --require-verified --outcome-file="$OUTCOME_FILE" &
+CHILD_PID=$!
+
+INSTALL_RC=0
+wait "$CHILD_PID" || INSTALL_RC=$?
+CHILD_PID=""
+
+if [ "$INSTALL_RC" -eq 0 ]; then
   write_status "done" "$TARGET_VER" "已成功升级至 ${TARGET_VER} 并通过版本健康检查" "" "succeeded"
 else
-  OUTCOME_CODE="not_switched"
-  OUTCOME_BACKUP=""
-  OUTCOME_DETAIL="升级失败"
-  if [ -f "$OUTCOME_FILE" ]; then
-    READ_OUT="$(python3 - "$OUTCOME_FILE" <<'PY'
-import json, sys
-try:
-    with open(sys.argv[1], "r", encoding="utf-8") as f:
-        d = json.load(f)
-    print(d.get("outcome") or "not_switched")
-    print(d.get("backupPath") or "")
-    print(d.get("detail") or "")
-except Exception:
-    print("not_switched")
-    print("")
-    print("")
-PY
-)"
-    OUTCOME_CODE="$(printf '%s\n' "$READ_OUT" | sed -n '1p')"
-    OUTCOME_BACKUP="$(printf '%s\n' "$READ_OUT" | sed -n '2p')"
-    OUTCOME_DETAIL="$(printf '%s\n' "$READ_OUT" | sed -n '3p')"
-  fi
-
-  case "$OUTCOME_CODE" in
-    rolled_back)
-      write_status "error" "$TARGET_VER" "升级失败，已验证回滚至先前版本（${OUTCOME_DETAIL}）" "upgrade_failed_rolled_back" "rolled_back" "$OUTCOME_BACKUP"
-      ;;
-    rollback_failed)
-      write_status "error" "$TARGET_VER" "升级失败且自动回滚异常，原始备份已保留于 ${OUTCOME_BACKUP}，请登录终端排查" "upgrade_and_rollback_failed" "rollback_failed" "$OUTCOME_BACKUP"
-      ;;
-    *)
-      write_status "error" "$TARGET_VER" "升级失败（未发生版本切换，原有服务与数据完好）" "upgrade_aborted_before_switch" "not_switched" "$OUTCOME_BACKUP"
-      ;;
-  esac
+  read_outcome_and_write_error "not_switched" "upgrade_aborted_before_switch"
   exit 1
 fi

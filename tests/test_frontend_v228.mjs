@@ -10,10 +10,34 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, "..");
+const CURRENT_VERSION = fs.readFileSync(path.join(REPO, "VERSION"), "utf8").trim();
 const APP_JS = fs.readFileSync(path.join(REPO, "html", "app.js"), "utf8");
 const SW_JS = fs.readFileSync(path.join(REPO, "html", "sw.js"), "utf8");
 const CSS = fs.readFileSync(path.join(REPO, "html", "app.css"), "utf8");
 const HTML = fs.readFileSync(path.join(REPO, "html", "index.html"), "utf8");
+
+function extractFn(src, name) {
+  const idx = src.indexOf(`function ${name}(`);
+  assert.ok(idx >= 0, `Missing function ${name}`);
+  const start = (idx >= 6 && src.slice(idx - 6, idx) === "async ") ? idx - 6 : idx;
+  let depth = 0, i = src.indexOf("{", idx);
+  for (; i < src.length; i++) {
+    if (src[i] === "{") depth++;
+    else if (src[i] === "}") { depth--; if (depth === 0) return src.slice(start, i + 1); }
+  }
+  throw new Error(`Unbalanced braces in ${name}`);
+}
+
+function contentTypeFor(pathname) {
+  if (pathname === "/" || pathname.endsWith(".html")) return "text/html; charset=utf-8";
+  if (pathname.endsWith(".css")) return "text/css; charset=utf-8";
+  if (pathname.endsWith(".js")) return "application/javascript; charset=utf-8";
+  if (pathname.endsWith(".json")) return "application/json; charset=utf-8";
+  if (pathname.endsWith(".svg")) return "image/svg+xml";
+  if (pathname.endsWith(".webp")) return "image/webp";
+  if (pathname.endsWith(".png")) return "image/png";
+  return "application/octet-stream";
+}
 
 let passed = 0;
 let failed = 0;
@@ -47,15 +71,16 @@ function loadServiceWorkerEnv(fetchImpl) {
       },
       async put(req, res) {
         const key = typeof req === "string" ? req : new URL(req.url).pathname + new URL(req.url).search;
-        map.set(key, res);
+        map.set(key, res && typeof res.clone === "function" ? res.clone() : res);
       },
       async match(req, opts = {}) {
         const key = typeof req === "string" ? req : new URL(req.url).pathname + new URL(req.url).search;
-        if (map.has(key)) return map.get(key);
+        const wrap = (v) => (v && typeof v.clone === "function" ? v.clone() : v);
+        if (map.has(key)) return wrap(map.get(key));
         if (opts.ignoreSearch) {
           const clean = key.split("?")[0];
           for (const [k, v] of map.entries()) {
-            if (k.split("?")[0] === clean) return v;
+            if (k.split("?")[0] === clean) return wrap(v);
           }
         }
         return undefined;
@@ -86,9 +111,12 @@ function loadServiceWorkerEnv(fetchImpl) {
     URL,
     Request,
     Response,
+    Headers,
     AbortController,
+    TextDecoder,
     setTimeout,
     clearTimeout,
+    Date,
     Promise
   };
   vm.runInNewContext(SW_JS, sandbox, { filename: "sw.js" });
@@ -136,9 +164,15 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
     if (mode === "install") {
       if (u.pathname.endsWith("brother-dcp-1519.webp")) return mkBasic("Not Found", { status: 404 });
       if (u.pathname === "/" || u.pathname === "/index.html") {
-        return mkBasic('<link href="app.css?v=2.29.12"><script src="app.js?v=2.29.12">', { status: 200 });
+        return mkBasic(`<link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}">`, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+        });
       }
-      return mkBasic("ok-asset", { status: 200 });
+      return mkBasic("ok-asset", {
+        status: 200,
+        headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION }
+      });
     }
     if (mode === "401") return mkBasic("Unauthorized", { status: 401 });
     if (mode === "503") return mkBasic("Service Restarting", { status: 503 });
@@ -157,7 +191,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   await env.fireActivate();
   assert.equal(env.getState().claimed, true);
   assert.equal(env.store.has("homelab-portal-v2.27.0"), false, "Old cache should be deleted");
-  assert.equal(env.store.has("homelab-portal-v2.29.12"), true, "Current cache should exist");
+  assert.equal(env.store.has(`homelab-portal-v${CURRENT_VERSION}`), true, "Current cache should exist");
 
   // API requests must bypass SW completely
   const apiRes = await env.fireFetch("http://192.168.10.10:5005/api/status");
@@ -178,10 +212,10 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
 
   // 503 during restart MUST fall back to own matching cache
   mode = "503";
-  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.12");
+  const fb = await env.fireFetch(`http://192.168.10.10:5005/app.js?v=${CURRENT_VERSION}`);
   assert.equal(fb.response.status, 200);
 
-  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.12 JS!
+  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return current version JS!
   const badVer = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.99.0");
   assert.equal(badVer.response.status, 503);
 });
@@ -332,7 +366,7 @@ await test("A01/A02: Rapid A->B edit queue never drops B and offline draft survi
   };
 
   // Extract sync state machine functions cleanly
-  const start = APP_JS.indexOf("/* ==================== Sync Queue, Confirmed Cache & Draft Recovery");
+  const start = APP_JS.indexOf("/* ==================== Per-Tab Isolated Drafts, Serialized Save Queue");
   const end = APP_JS.indexOf("/* ==================== Status Polling");
   assert.ok(start > 0 && end > start);
   const syncBlock = APP_JS.slice(start, end);
@@ -340,11 +374,20 @@ await test("A01/A02: Rapid A->B edit queue never drops B and offline draft survi
   const harness = `
     const STORAGE_KEY = "k_cache";
     const DRAFT_KEY = "k_draft";
+    const DRAFT_INDEX_KEY = "k_draft_idx";
+    const TAB_INSTANCE_ID = "tab_a01";
+    const OWN_DRAFT_KEY = "k_draft_tab_" + TAB_INSTANCE_ID;
+    const MAX_STORED_TAB_DRAFTS = 5;
+    const MAX_DEVICES_PAYLOAD_BYTES = 512 * 1024;
     let devices = [{ id: "d1", name: "Init", url: "http://192.168.1.1" }];
     let revision = 7;
     let devicesLoaded = false;
     let editSeq = 0, draftEditSeq = 0, hasUnsyncedDraft = false, storageDegraded = false;
+    let devicesGetSeq = 0, lastConfirmedWriteSeq = 0, lastConfirmedWriteRev = -1;
+    let inflightSubmitSeq = 0, draftBlockedError = "";
     let saveQueueRunning = false, pendingSave = false, conflictServerLatest = null;
+    let exclusiveWriteRunning = false;
+    let exclusiveDeviceOpPromise = null, otherTabDraftPromptShown = false;
     let syncLog = [];
     const setSyncState = (t, txt) => syncLog.push([t, txt]);
     const scheduleViewRefresh = () => {};
@@ -352,6 +395,7 @@ await test("A01/A02: Rapid A->B edit queue never drops B and offline draft survi
     const showToast = () => {};
     const authHeaders = () => ({ "Content-Type": "application/json" });
     const document = { getElementById: () => ({ classList: { contains: () => false, add: () => {} }, textContent: "" }) };
+    const utf8ByteLength = (str) => new TextEncoder().encode(String(str || "")).length;
     ${syncBlock}
     ({
       enqueueSave, retryExistingDraft, loadLocalDraft, loadDevicesFromServer,
@@ -362,12 +406,15 @@ await test("A01/A02: Rapid A->B edit queue never drops B and offline draft survi
 
   const api = vm.runInNewContext(harness, {
     localStorage: mockLS,
+    TextEncoder,
     Date,
     Math,
     JSON,
     Array,
     Error,
     Promise,
+    String,
+    Object,
     fetchJsonWithTimeout: (url, opts) => {
       if (opts && opts.method === "POST") {
         const body = JSON.parse(opts.body);
@@ -416,16 +463,39 @@ await test("A01/A02: Rapid A->B edit queue never drops B and offline draft survi
   assert.equal(finalState.hasUnsyncedDraft, false);
   assert.equal(api.loadLocalDraft(), null);
 
-  // A02: Simulate offline draft persisted on disk + fresh loadDevicesFromServer returning older r7
+  // A02: Simulate fresh page boot with offline draft persisted on disk + GET returning r7
   storage.set("k_draft", JSON.stringify({
     baseRevision: 7,
     editSeq: 5,
     devices: [{ id: "d1", name: "Offline-Draft", url: "http://192.168.1.1" }],
     savedAt: Date.now()
   }));
-  await api.loadDevicesFromServer();
+  const bootedApi = vm.runInNewContext(harness, {
+    localStorage: mockLS,
+    TextEncoder,
+    Date,
+    Math,
+    JSON,
+    Array,
+    Error,
+    Promise,
+    String,
+    Object,
+    fetchJsonWithTimeout: (url, opts) => {
+      if (opts && opts.method === "POST") {
+        const body = JSON.parse(opts.body);
+        saveCalls.push(body);
+        return new Promise((resolve) => pendingResolvers.push({ resolve, body }));
+      }
+      return Promise.resolve({
+        res: { ok: true, status: 200 },
+        data: { ok: true, revision: 7, devices: [{ id: "d1", name: "Init", url: "http://192.168.1.1" }] }
+      });
+    }
+  });
+  await bootedApi.loadDevicesFromServer();
   // Draft must win over r7 server cache and trigger POST with baseRevision 7 (NOT overwritten by server r7!)
-  assert.equal(api.getState().devices[0].name, "Offline-Draft");
+  assert.equal(bootedApi.getState().devices[0].name, "Offline-Draft");
   assert.equal(saveCalls.length, 3);
   assert.equal(saveCalls[2].devices[0].name, "Offline-Draft");
   assert.equal(saveCalls[2].expectedRevision, 7);
@@ -534,14 +604,406 @@ await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 
   assert.ok(HTML.includes('id="presenceMoreMenu"'));
   assert.ok(HTML.includes('id="presenceDetailModal"'));
 
-  // v2.29.11: Responsive trend SVG width + .mob-collapsed paused scoped to mobile only + offscreen bars never stuck at scaleX(0)
-  assert.ok(APP_JS.includes("let lastTrendRenderW = 0;"));
+  // v2.29.11+ / P2-01 / P2-04: Responsive trend content-box width + dead code & CSS removed + native <progress> bars
+  assert.ok(APP_JS.includes("let lastTrendContentW = 0;"));
+  assert.ok(APP_JS.includes("function getTrendContentWidth("));
   assert.ok(APP_JS.includes("ResizeObserver"));
   assert.ok(APP_JS.includes('setAttribute("pathLength", "100")'));
   assert.ok(CSS.includes(".offscreen-paused .bar-grow-anim"));
   assert.ok(!CSS.includes("max-height: 215px;"), "Trend SVG must not clamp width via max-height: 215px");
   assert.ok(!/\n\s*width:\s*164px;/.test(CSS), ".u-card-thumb must not hardcode width: 164px that overflows sm cards");
+  assert.ok(!APP_JS.includes("function resolveDeviceUrl("), "Dead resolveDeviceUrl wrapper must be removed (P2-04)");
+  assert.ok(!APP_JS.includes("function startInetPolling("), "Dead startInetPolling wrapper must be removed (P2-04)");
+  assert.ok(!CSS.includes("@keyframes barGrow"), "Overridden @keyframes barGrow must be removed (P2-04)");
+  assert.ok(!CSS.includes("@keyframes haloDonutOrbit {"), "Unused @keyframes haloDonutOrbit must be removed (P2-04)");
+  assert.ok(HTML.includes('<progress class="inet-speed-bar inet-speed-fill-prog" id="inetSpeedFill"'));
+  assert.ok(HTML.includes('<progress class="inet-speed-bar inet-speed-fill-prog" id="updateProgressFill"'));
 });
 
-console.log(`\nFrontend v2.29.9 tests summary: ${passed} passed, ${failed} failed.`);
+/* ==================== 8. P0-01: 3-Way Device Edit Baseline & Field-Level Conflict Detection ==================== */
+await test("P0-01: mergeDeviceEdit preserves remote non-overlapping fields, detects same-field conflict & remote delete", () => {
+  const src = [
+    "const DEVICE_FIELD_LABELS = { name:'名称', url:'主地址', tailscale:'TS', magicdns:'DNS', custom:'自定义', fallback:'备用', preferredUrl:'策略', desc:'描述', site:'站点', icon:'图标', image:'图片', ssh:'SSH', note:'备注', pinned:'置顶', services:'服务' };",
+    extractFn(APP_JS, "normDeviceForDiff"),
+    extractFn(APP_JS, "mergeDeviceEdit"),
+    "({ mergeDeviceEdit })"
+  ].join("\n");
+  const { mergeDeviceEdit } = vm.runInNewContext(src, { JSON, Array, Boolean });
+
+  const origin = { id: "d1", name: "NAS", url: "http://192.168.10.5:5000", urls: { lan: "http://192.168.10.5:5000" }, note: "initial", site: "A", services: [] };
+  const remote = { id: "d1", name: "NAS", url: "http://192.168.10.6:5000", urls: { lan: "http://192.168.10.6:5000" }, note: "updated-by-B", site: "A", services: [] };
+  // A only edited name while B changed url & note -> clean merge MUST keep B's .6 URL & note!
+  const localOnlyName = { ...origin, name: "NAS-Renamed" };
+  const r1 = mergeDeviceEdit(origin, remote, localOnlyName);
+  assert.equal(r1.status, "merged");
+  assert.equal(r1.merged.name, "NAS-Renamed");
+  assert.equal(r1.merged.url, "http://192.168.10.6:5000");
+  assert.equal(r1.merged.note, "updated-by-B");
+
+  // Both A and B edited URL differently -> MUST report conflict on 主地址!
+  const localSameUrl = { ...origin, url: "http://192.168.10.9:5000", urls: { lan: "http://192.168.10.9:5000" } };
+  const r2 = mergeDeviceEdit(origin, remote, localSameUrl);
+  assert.equal(r2.status, "conflict");
+  assert.ok(r2.conflicts.includes("主地址"));
+
+  // Remote deleted device -> MUST report deleted (never "设备已更新")
+  const r3 = mergeDeviceEdit(origin, null, localOnlyName);
+  assert.equal(r3.status, "deleted");
+});
+
+/* ==================== 9. P0-03: Two Tabs Sharing localStorage Never Delete Each Other's Drafts ==================== */
+await test("P0-03: Per-tab isolated drafts prevent Tab A success from deleting Tab B offline draft & migrate legacy key", () => {
+  const sharedLS = new Map();
+  const mkLS = () => ({
+    getItem: (k) => (sharedLS.has(k) ? sharedLS.get(k) : null),
+    setItem: (k, v) => { sharedLS.set(k, String(v)); return true; },
+    removeItem: (k) => { sharedLS.delete(k); return true; }
+  });
+  const draftCode = [
+    extractFn(APP_JS, "readDraftIndex"),
+    extractFn(APP_JS, "writeDraftIndex"),
+    extractFn(APP_JS, "registerDraftInIndex"),
+    extractFn(APP_JS, "unregisterDraftFromIndex"),
+    extractFn(APP_JS, "parseDraftKey"),
+    extractFn(APP_JS, "migrateLegacyDraftIfPresent"),
+    extractFn(APP_JS, "loadLocalDraft"),
+    extractFn(APP_JS, "listOtherTabDrafts"),
+    extractFn(APP_JS, "saveLocalDraft"),
+    extractFn(APP_JS, "clearLocalDraft"),
+    "({ saveLocalDraft, clearLocalDraft, loadLocalDraft, listOtherTabDrafts, setState: (d, r, s) => { devices = d; revision = r; editSeq = s; } })"
+  ].join("\n");
+
+  const makeTab = (tabId) => vm.runInNewContext(`
+    const DRAFT_KEY = "homelab_portal_draft_v2";
+    const DRAFT_KEY_PREFIX = "homelab_portal_draft_tab_";
+    const DRAFT_INDEX_KEY = "homelab_portal_draft_index_v1";
+    const MAX_STORED_TAB_DRAFTS = 5;
+    const TAB_INSTANCE_ID = ${JSON.stringify(tabId)};
+    const OWN_DRAFT_KEY = DRAFT_KEY_PREFIX + TAB_INSTANCE_ID;
+    let devices = [], revision = 5, editSeq = 1, draftEditSeq = 0, hasUnsyncedDraft = false, draftBlockedError = false, storageDegraded = false;
+    function showToast() {}
+    ${draftCode}
+  `, { localStorage: mkLS(), JSON, Date, Array, Boolean });
+
+  // Legacy single draft key migrates cleanly into Tab A
+  sharedLS.set("homelab_portal_draft_v2", JSON.stringify({ baseRevision: 4, editSeq: 1, devices: [{ id: "leg" }], savedAt: 1000 }));
+  const tabA = makeTab("tab_A");
+  const mig = tabA.loadLocalDraft();
+  assert.equal(mig.devices[0].id, "leg");
+  assert.equal(sharedLS.has("homelab_portal_draft_v2"), false, "Legacy key should be migrated and cleaned");
+
+  // Interleaved same-editSeq write: Tab A saves seq=1, Tab B saves seq=1, Tab A finishes and clears seq=1
+  const tabB = makeTab("tab_B");
+  tabA.setState([{ id: "from_A" }], 5, 1);
+  tabA.saveLocalDraft(1);
+  tabB.setState([{ id: "from_B" }], 5, 1);
+  tabB.saveLocalDraft(1);
+  tabA.clearLocalDraft(1);
+
+  // Tab B's draft MUST survive intact and be discoverable!
+  const tabBReopened = makeTab("tab_B");
+  const recoveredB = tabBReopened.loadLocalDraft();
+  assert.ok(recoveredB, "Tab B's draft must survive Tab A clearLocalDraft");
+  assert.equal(recoveredB.devices[0].id, "from_B");
+  assert.equal(tabA.listOtherTabDrafts().length, 1);
+});
+
+/* ==================== 10. P1-01 & P1-03: Out-of-order GET Rejection, No Dup POST & Compact Export Size ==================== */
+await test("P1-01/P1-03: Stale GET r7 after POST r8 never rolls back memory; 400 blocks retry loop; compact export < 512KiB", async () => {
+  // Compact vs pretty export size verification for 200 devices x 16 services (valid MAX_DEVICES / MAX_SERVICES)
+  const bigDevs = Array.from({ length: 200 }, (_, i) => ({
+    id: `dev_${i + 1}`,
+    name: `Homelab Device ${i + 1}`,
+    url: `http://192.168.10.${(i % 200) + 10}:8080`,
+    urls: { lan: `http://192.168.10.${(i % 200) + 10}:8080`, tailscale: `http://100.64.0.${(i % 200) + 10}:8080` },
+    site: "SiteA",
+    services: Array.from({ length: 16 }, (__, j) => ({ id: `s${j}`, name: `Service_${j}`, url: `http://192.168.10.10:${8000 + j}/admin`, icon: "app", isDefault: j === 0 }))
+  }));
+  const compactBytes = new TextEncoder().encode(JSON.stringify({ schema_version: 2, revision: 1, devices: bigDevs })).length;
+  const prettyBytes = new TextEncoder().encode(JSON.stringify({ schema_version: 2, revision: 1, devices: bigDevs }, null, 2)).length;
+  assert.ok(prettyBytes > 512 * 1024, "Sanity: indented export exceeds 512KiB");
+  assert.ok(compactBytes < 512 * 1024, "Compact export must stay below 512KiB API limit");
+
+  // Real VM test of out-of-order GET r7 resolving after POST r8
+  let resolveGet;
+  let postCount = 0;
+  const store = new Map();
+  const fakeLS = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); return true; },
+    removeItem: (k) => { store.delete(k); return true; }
+  };
+  const fnSnippets = [
+    extractFn(APP_JS, "utf8ByteLength"),
+    extractFn(APP_JS, "readDraftIndex"),
+    extractFn(APP_JS, "writeDraftIndex"),
+    extractFn(APP_JS, "registerDraftInIndex"),
+    extractFn(APP_JS, "unregisterDraftFromIndex"),
+    extractFn(APP_JS, "parseDraftKey"),
+    extractFn(APP_JS, "migrateLegacyDraftIfPresent"),
+    extractFn(APP_JS, "loadLocalDraft"),
+    extractFn(APP_JS, "saveLocalDraft"),
+    extractFn(APP_JS, "clearLocalDraft"),
+    extractFn(APP_JS, "commitConfirmedSnapshot"),
+    extractFn(APP_JS, "loadDevicesFromServer"),
+    extractFn(APP_JS, "enqueueSave"),
+    extractFn(APP_JS, "retryExistingDraft"),
+    extractFn(APP_JS, "processSaveQueue"),
+    extractFn(APP_JS, "pushDevicesOnce"),
+  ].join("\n");
+
+  const ctx = vm.runInNewContext(`
+    const STORAGE_KEY = "k_cache", DRAFT_KEY = "k_leg", DRAFT_KEY_PREFIX = "k_tab_", DRAFT_INDEX_KEY = "k_idx", MAX_STORED_TAB_DRAFTS = 5, TAB_INSTANCE_ID = "t1", OWN_DRAFT_KEY = "k_tab_t1";
+    let devices = [{ id: "d1", url: "http://192.168.10.5" }], revision = 7, devicesLoaded = false;
+    let editSeq = 0, draftEditSeq = 0, hasUnsyncedDraft = false, draftBlockedError = false, storageDegraded = false;
+    let devicesGetSeq = 0, lastConfirmedWriteSeq = 0, lastConfirmedWriteRev = 7, inflightSubmitSeq = 0;
+    let saveQueueRunning = false, pendingSave = false, exclusiveWriteRunning = false, conflictServerLatest = null;
+    const document = { getElementById: () => ({ classList: { contains: () => false, add: () => {} }, textContent: "" }) };
+    function setSyncState() {}
+    function scheduleViewRefresh() {}
+    function refreshStatus() {}
+    function showToast() {}
+    function authHeaders() { return { "Content-Type": "application/json" }; }
+    ${fnSnippets}
+    ({ loadDevicesFromServer, enqueueSave, retryExistingDraft, getState: () => ({ devices, revision, draftBlockedError }) })
+  `, {
+    localStorage: fakeLS,
+    TextEncoder,
+    JSON, Date, Array, Boolean, Math, Error, Promise,
+    fetchJsonWithTimeout: async (url, opts) => {
+      if (url === "/api/devices" && (!opts || opts.method !== "POST")) {
+        return await new Promise((r) => { resolveGet = r; });
+      }
+      postCount++;
+      const parsed = JSON.parse(opts.body);
+      if (parsed.devices[0].id === "bad400") {
+        return { res: { ok: false, status: 400 }, data: { ok: false, error: "bad_url" } };
+      }
+      return { res: { ok: true, status: 200 }, data: { ok: true, revision: 8, devices: parsed.devices } };
+    }
+  });
+
+  // Start GET (will resolve with stale r7 AFTER POST r8 finishes!)
+  const getP = ctx.loadDevicesFromServer();
+  // User edits and pushes r8 synchronously before GET returns
+  ctx.getState().devices[0].url = "http://192.168.10.8";
+  ctx.enqueueSave();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ctx.getState().revision, 8);
+  assert.equal(postCount, 1);
+
+  // Now stale GET r7 arrives late -> MUST NOT roll back revision or url!
+  resolveGet({ res: { ok: true, status: 200 }, data: { ok: true, revision: 7, devices: [{ id: "d1", url: "http://192.168.10.5" }] } });
+  await getP;
+  assert.equal(ctx.getState().revision, 8);
+  assert.equal(ctx.getState().devices[0].url, "http://192.168.10.8");
+
+  // Deterministic 400 sets draftBlockedError so automatic retryExistingDraft() stops looping
+  ctx.getState().devices[0].id = "bad400";
+  ctx.enqueueSave();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ctx.getState().draftBlockedError, true);
+  const countAfter400 = postCount;
+  ctx.retryExistingDraft(false);
+  ctx.retryExistingDraft(false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(postCount, countAfter400, "Blocked 400 draft must not auto-retry");
+});
+
+/* ==================== 11. P1-14: Unicode Admin Token Uses X-Portal-Token-B64 (Valid Fetch Headers) ==================== */
+await test("P1-14: authHeaders encodes non-ASCII tokens into X-Portal-Token-B64 and passes Fetch Headers()", () => {
+  const src = [
+    extractFn(APP_JS, "encodeUtf8Base64"),
+    extractFn(APP_JS, "authHeaders"),
+    "({ authHeaders, setTok: (v) => { tok = v; } })"
+  ].join("\n");
+  const mod = vm.runInNewContext(`let tok = ""; function getAdminToken() { return tok; }\n${src}`, {
+    TextEncoder, btoa, String
+  });
+
+  mod.setTok("ascii-secret-123");
+  const hAscii = mod.authHeaders();
+  assert.equal(hAscii["X-Portal-Token"], "ascii-secret-123");
+  assert.equal(hAscii["X-Portal-Token-B64"], undefined);
+  assert.ok(new Headers(hAscii));
+
+  mod.setTok("口令测试🔑");
+  const hUni = mod.authHeaders();
+  assert.equal(hUni["X-Portal-Token"], undefined);
+  assert.equal(Buffer.from(hUni["X-Portal-Token-B64"], "base64").toString("utf8"), "口令测试🔑");
+  // Real Fetch Headers constructor MUST accept without ByteString TypeError!
+  assert.ok(new Headers(hUni));
+});
+
+/* ==================== 12. P1-20: Upgrade Polling Never Declares Early Success ==================== */
+await test("P1-20: pollUpgradeStatusOnce requires matching taskId + state=done + outcome=succeeded + verified /api/health", async () => {
+  let mockStatus = {};
+  let mockHealth = {};
+  let reloaded = false;
+  const pollSrc = extractFn(APP_JS, "pollUpgradeStatusOnce");
+
+  const runPoll = async (sData, hData) => {
+    reloaded = false;
+    mockStatus = sData;
+    mockHealth = hData;
+    const stepEl = { textContent: "" };
+    const fillEl = { value: 0 };
+    const ctx = vm.runInNewContext(`
+      let updatePollTimer = null, activeUpgradeTaskId = "task_A", activeUpgradeTarget = "2.99.0", upgradeStartedAt = Date.now(), upgradeOrigBtnText = "升级";
+      const document = {
+        hidden: false,
+        getElementById: (id) => id === "updateStepText" ? stepEl : (id === "updateProgressFill" ? fillEl : ({ disabled: false, textContent: "", hidden: false, scrollTop: 0, scrollHeight: 0 }))
+      };
+      const window = { location: { reload: () => { markReload(); } } };
+      function scheduleUpgradePoll() {}
+      function showToast() {}
+      ${pollSrc}
+      ({ pollUpgradeStatusOnce, getState: () => ({ activeUpgradeTaskId, step: stepEl.textContent }) })
+    `, {
+      stepEl, fillEl, Date, Math, String, Array, Boolean,
+      setTimeout: (fn) => { fn(); return 1; },
+      markReload: () => { reloaded = true; },
+      fetchJsonWithTimeout: async (url) => {
+        if (url === "/api/update/status") return { res: { ok: true }, data: mockStatus };
+        return { res: { ok: true }, data: mockHealth };
+      }
+    });
+    await ctx.pollUpgradeStatusOnce();
+    return { reloaded, state: ctx.getState() };
+  };
+
+  // 1. Still running even though /api/health already returns target version -> MUST NOT reload!
+  const r1 = await runPoll(
+    { taskId: "task_A", state: "running", outcome: "", step: "restarting" },
+    { ok: true, app: "homelab-portal", version: "2.99.0" }
+  );
+  assert.equal(r1.reloaded, false);
+  assert.equal(r1.state.activeUpgradeTaskId, "task_A");
+
+  // 2. Different taskId reporting done -> MUST NOT reload!
+  const r2 = await runPoll(
+    { taskId: "task_OLD", state: "done", outcome: "succeeded" },
+    { ok: true, app: "homelab-portal", version: "2.99.0" }
+  );
+  assert.equal(r2.reloaded, false);
+
+  // 3. Matching taskId + state=done + outcome=succeeded + verified /api/health -> MUST reload!
+  const r3 = await runPoll(
+    { taskId: "task_A", state: "done", outcome: "succeeded" },
+    { ok: true, app: "homelab-portal", version: "2.99.0" }
+  );
+  assert.equal(r3.reloaded, true);
+  assert.equal(r3.state.activeUpgradeTaskId, "");
+});
+
+/* ==================== 13. P1-21 & P2-03: SW Version-Header Guard & Hung Body / Optional Image Timeout ==================== */
+await test("P1-21/P2-03: SW refuses to cache mismatched X-Portal-Version B under key A, aborts hung body & bounds optional images", async () => {
+  const mkBasic = (body, init) => {
+    const r = new Response(body, init);
+    Object.defineProperty(r, "type", { value: "basic" });
+    return r;
+  };
+  let phase = "install";
+  const env = loadServiceWorkerEnv(async (req, opts = {}) => {
+    const u = typeof req === "string" ? new URL(req, "http://192.168.10.10:5005") : new URL(req.url);
+    if (phase === "install") {
+      if (u.pathname === "/" || u.pathname === "/index.html") {
+        return mkBasic(`<link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}">`, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+        });
+      }
+      if (u.pathname === "/app.js") {
+        return mkBasic("console.log('VERSION_A');", {
+          status: 200,
+          headers: { "Content-Type": "application/javascript; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+        });
+      }
+      return mkBasic("ok", {
+        status: 200,
+        headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION }
+      });
+    }
+    if (phase === "server-upgraded-to-B") {
+      return mkBasic("console.log('VERSION_B');", {
+        status: 200,
+        headers: { "Content-Type": "application/javascript; charset=utf-8", "X-Portal-Version": "2.99.0" }
+      });
+    }
+    if (phase === "hung-body") {
+      // Returns 200 headers immediately, but body read hangs forever!
+      return {
+        status: 200,
+        statusText: "OK",
+        type: "basic",
+        headers: new Headers({ "Content-Type": "application/javascript", "X-Portal-Version": CURRENT_VERSION }),
+        arrayBuffer: () => new Promise(() => {})
+      };
+    }
+    return mkBasic("err", { status: 503 });
+  });
+
+  await env.fireInstall();
+  await env.fireActivate();
+
+  // Server upgraded to 2.99.0 while old tab asks for ?v=CURRENT_VERSION -> SW MUST NOT overwrite cache A with B!
+  phase = "server-upgraded-to-B";
+  const rMismatch = await env.fireFetch(`http://192.168.10.10:5005/app.js?v=${CURRENT_VERSION}`);
+  assert.equal(await rMismatch.response.text(), "console.log('VERSION_A');");
+  const cachedA = await (await env.caches.open(`homelab-portal-v${CURRENT_VERSION}`)).match(`/app.js?v=${CURRENT_VERSION}`);
+  assert.equal(await cachedA.clone().text(), "console.log('VERSION_A');", "Cache A must NOT be poisoned by version B!");
+
+  // P2-03: Response returns 200 headers immediately then hangs body -> must fall back to intact cached A within timeout!
+  phase = "hung-body";
+  const t0 = Date.now();
+  const rHung = await env.fireFetch(`http://192.168.10.10:5005/app.js?v=${CURRENT_VERSION}`);
+  assert.ok(Date.now() - t0 < 5500, "Hung response body must abort near NAV_TIMEOUT_MS");
+  assert.equal(await rHung.response.text(), "console.log('VERSION_A');");
+});
+
+/* ==================== 14. P1-24: Built-in Client Google Target Demotion ==================== */
+await test("P1-24: Editing Google target host demotes brand and stops hijacking non-Google targets", () => {
+  const src = [
+    extractFn(APP_JS, "isBuiltInClientGoogleTarget"),
+    extractFn(APP_JS, "inferTargetBrandFromHost"),
+    "({ isBuiltInClientGoogleTarget, inferTargetBrandFromHost })"
+  ].join("\n");
+  const { isBuiltInClientGoogleTarget, inferTargetBrandFromHost } = vm.runInNewContext(src, { String });
+  assert.equal(isBuiltInClientGoogleTarget({ host: "www.google.com", brand: "google" }), true);
+  assert.equal(isBuiltInClientGoogleTarget({ host: "example.com", brand: "google" }), false);
+  assert.equal(inferTargetBrandFromHost("example.com", "google"), "custom");
+  assert.equal(inferTargetBrandFromHost("223.5.5.5", "google"), "alidns");
+});
+
+/* ==================== 15. P2-01 & P2-02: Content-Box Width & Zero Redundant Storage Writes ==================== */
+await test("P2-01/P2-02: getTrendContentWidth deducts padding; applyPresenceOfflineExpanded(v,false) skips localStorage writes", () => {
+  const wSrc = extractFn(APP_JS, "getTrendContentWidth") + "\n({ getTrendContentWidth })";
+  const { getTrendContentWidth } = vm.runInNewContext(wSrc, {
+    Math, parseFloat,
+    window: { getComputedStyle: () => ({ paddingLeft: "16px", paddingRight: "16px" }) }
+  });
+  assert.equal(getTrendContentWidth({ clientWidth: 748 }), 716);
+  assert.equal(getTrendContentWidth({ clientWidth: 748 }, 716.4), 716);
+
+  let lsWrites = 0;
+  const pSrc = extractFn(APP_JS, "applyPresenceOfflineExpanded") + "\n({ applyPresenceOfflineExpanded })";
+  const { applyPresenceOfflineExpanded } = vm.runInNewContext(`
+    const PRESENCE_OFFLINE_EXPANDED_KEY = "k_off";
+    let presenceOfflineExpanded = false;
+    const document = { getElementById: () => null };
+    ${pSrc}
+  `, {
+    Boolean, Number,
+    localStorage: {
+      getItem: () => "0",
+      setItem: () => { lsWrites++; return true; }
+    }
+  });
+  for (let i = 0; i < 10; i++) applyPresenceOfflineExpanded(false, false);
+  assert.equal(lsWrites, 0, "Periodic refresh must NOT write localStorage");
+  applyPresenceOfflineExpanded(true, true);
+  assert.equal(lsWrites, 1, "User toggle writes localStorage once");
+});
+
+console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -29,8 +29,15 @@ class UnixHTTPConnection(http.client.HTTPConnection):
 
     def connect(self):
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(self.timeout)
-        sock.connect(self.unix_socket_path)
+        try:
+            sock.settimeout(self.timeout)
+            sock.connect(self.unix_socket_path)
+        except Exception:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            raise
         self.sock = sock
 
 
@@ -199,13 +206,18 @@ class TailscaleCollector:
                 err = "socket_not_found"
             else:
                 conn = UnixHTTPConnection(self.sock_path, timeout=2.0)
-                conn.request("GET", "/localapi/v0/status", headers={"Host": "local-tailscaled.sock"})
-                resp = conn.getresponse()
-                if resp.status == 200:
-                    raw = json.loads(resp.read().decode("utf-8"))
-                else:
-                    err = f"http_{resp.status}"
-                conn.close()
+                try:
+                    conn.request("GET", "/localapi/v0/status", headers={"Host": "local-tailscaled.sock"})
+                    resp = conn.getresponse()
+                    if resp.status == 200:
+                        raw = json.loads(resp.read().decode("utf-8"))
+                    else:
+                        err = f"http_{resp.status}"
+                finally:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
         except PermissionError:
             err = "permission_denied"
         except Exception as exc:
@@ -352,11 +364,10 @@ class TailscaleCollector:
         ips = []
         for target in ("223.5.5.5", "8.8.8.8"):
             try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                s.settimeout(0.2)
-                s.connect((target, 80))
-                ip = normalize_ip(s.getsockname()[0])
-                s.close()
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.settimeout(0.2)
+                    s.connect((target, 80))
+                    ip = normalize_ip(s.getsockname()[0])
                 if ip and not ip.startswith("127.") and not is_tailscale_ip(ip) and ip not in ips:
                     ips.append(ip)
             except Exception:

@@ -26,6 +26,7 @@ from .security import (
     is_ip_allowed_for_policy,
     is_private_or_tailscale_ip,
     parse_networks,
+    redact_url_userinfo,
     safe_http_request,
 )
 
@@ -54,20 +55,32 @@ def country_code_to_flag(code):
     return chr(0x1F1E6 + ord(c[0]) - ord("A")) + chr(0x1F1E6 + ord(c[1]) - ord("A"))
 
 
-def validate_internal_service_url(raw_url, allowed_schemes=("http", "https"), allow_nets=None):
+def validate_internal_service_url(raw_url, allowed_schemes=("http", "https"), allow_nets=None, allow_userinfo=False):
     """Validate that a controller or proxy URL targets an allowed private/Tailscale IP only."""
     u = (raw_url or "").strip()
     if not u:
         return ""
     if any(ch in u for ch in ("\r", "\n", "\x00", " ")):
         raise ValueError("invalid_url_characters")
-    parsed = urlparse(u)
+    try:
+        parsed = urlparse(u)
+    except ValueError:
+        raise ValueError("invalid_url_format")
     if parsed.scheme.lower() not in allowed_schemes:
         raise ValueError("unsupported_url_scheme")
+    if not allow_userinfo and (
+        parsed.username is not None
+        or parsed.password is not None
+        or "@" in (parsed.netloc or "")
+    ):
+        raise ValueError("url_userinfo_not_allowed")
     host = (parsed.hostname or "").strip()
     if not host:
         raise ValueError("missing_url_host")
-    port = parsed.port
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid_url_port")
     if port is not None and not (1 <= port <= 65535):
         raise ValueError("invalid_url_port")
     try:
@@ -405,36 +418,57 @@ class ProxyEgressMonitor:
         except ValueError:
             cleaned["clientCidrs"] = []
         try:
+            # Strip any legacy embedded userinfo on load so historical configs never expose credentials
+            sanitized_ctrl = redact_url_userinfo(raw.get("controllerUrl") or "")
             cleaned["controllerUrl"] = validate_internal_service_url(
-                raw.get("controllerUrl") or "", ("http", "https"), allow_nets=allow_nets
+                sanitized_ctrl, ("http", "https"), allow_nets=allow_nets, allow_userinfo=False
             )
         except ValueError:
             cleaned["controllerUrl"] = ""
         try:
             cleaned["proxyUrl"] = validate_internal_service_url(
-                raw.get("proxyUrl") or "", ("http", "https", "socks5", "socks5h"), allow_nets=allow_nets
+                raw.get("proxyUrl") or "", ("http", "https", "socks5", "socks5h"), allow_nets=allow_nets, allow_userinfo=True
             )
         except ValueError:
             cleaned["proxyUrl"] = ""
 
         with self._lock:
+            prev_cfg = self._cfg or {}
+            prev_ident = (
+                prev_cfg.get("controllerUrl", ""),
+                prev_cfg.get("proxyUrl", ""),
+                prev_cfg.get("mode", "client"),
+                prev_cfg.get("selectorGroup", ""),
+            )
+            new_ident = (
+                cleaned["controllerUrl"],
+                cleaned["proxyUrl"],
+                cleaned["mode"],
+                cleaned["selectorGroup"],
+            )
             self._allow_nets = allow_nets
             self._cfg = cleaned
             self._config_gen += 1
             self._node_checked_at = 0.0
             self._egress_checked_at = 0.0
-            if not cleaned["enabled"] or (not cleaned["controllerUrl"] and not cleaned["proxyUrl"]):
+            self._last_error_at = 0.0
+            if (
+                not cleaned["enabled"]
+                or (not cleaned["controllerUrl"] and not cleaned["proxyUrl"])
+                or prev_ident != new_ident
+            ):
                 self._state = self._empty_state()
 
     def public_settings(self):
         with self._lock:
             c = dict(self._cfg)
             raw_pu = c.get("proxyUrl", "")
+            raw_ctrl = c.get("controllerUrl", "")
             has_proxy_auth = False
             if raw_pu:
                 try:
                     pu_p = urlparse(raw_pu)
-                    has_proxy_auth = bool(pu_p.username or pu_p.password)
+                    has_proxy_auth = (pu_p.username is not None) or (pu_p.password is not None)
                 except ValueError:
                     has_proxy_auth = False
             return {
@@ -444,10 +478,10 @@ class ProxyEgressMonitor:
                 "clientIntervalMin": int(c.get("clientIntervalMin", 5)),
                 "name": c.get("name", "OpenWrt 代理"),
                 "clientCidrs": list(c.get("clientCidrs") or []),
-                "controllerUrl": c.get("controllerUrl", ""),
+                "controllerUrl": redact_url_userinfo(raw_ctrl),
                 "controllerSecretConfigured": bool(c.get("controllerSecret")),
                 "selectorGroup": c.get("selectorGroup", ""),
-                "proxyUrl": self._redact_proxy_url(raw_pu),
+                "proxyUrl": redact_url_userinfo(raw_pu),
                 "proxyAuthConfigured": has_proxy_auth,
             }
 
@@ -473,14 +507,7 @@ class ProxyEgressMonitor:
 
     @staticmethod
     def _redact_proxy_url(u):
-        if not u:
-            return ""
-        p = urlparse(u)
-        if p.username or p.password:
-            host = p.hostname or ""
-            port = f":{p.port}" if p.port else ""
-            return f"{p.scheme}://{host}{port}"
-        return u
+        return redact_url_userinfo(u)
 
     def detect_client_on_openwrt(self, client_ip):
         with self._lock:
@@ -700,88 +727,88 @@ class ProxyEgressMonitor:
             with self._lock:
                 if job_gen != self._config_gen:
                     retrigger = bool(self._cfg.get("enabled") and (self._cfg.get("controllerUrl") or self._cfg.get("proxyUrl")))
-                    return
-                st = json.loads(json.dumps(self._state))
-                self._node_checked_at = time.monotonic()
-
-                if ctrl_ok and ctrl_info:
-                    st["controller"] = {
-                        "reachable": True,
-                        "group": ctrl_info["group"],
-                        "chain": ctrl_info["chain"],
-                        "node": ctrl_info["node"],
-                        "protocol": ctrl_info["protocol"],
-                        "isDirect": ctrl_info["isDirect"],
-                        "controllerDelayMs": ctrl_info["controllerDelayMs"],
-                    }
-                    st["nodeUpdatedAt"] = now_iso
-                elif cfg.get("controllerUrl"):
-                    st["controller"]["reachable"] = False
-
-                if egress_res is not None:
-                    if egress_res.get("ipv4") or egress_res.get("ipv6"):
-                        self._egress_checked_at = time.monotonic()
-                        st["egress"] = {
-                            "ipv4": egress_res.get("ipv4", ""),
-                            "ipv6": egress_res.get("ipv6", ""),
-                            "probeMs": egress_res.get("probeMs"),
-                            "probeTarget": egress_res.get("probeTarget", ""),
-                            "probePath": f"OpenWrt 代理 ({self._redact_proxy_url(cfg['proxyUrl'])})",
-                            "dataSource": "OpenWrt 代理出口实测",
-                        }
-                        st["egressUpdatedAt"] = now_iso
-                        if geo_res:
-                            st["geo"] = geo_res
-                    else:
-                        self._last_error_at = time.monotonic()
-
-                egress_ok = bool(st["egress"].get("ipv4") or st["egress"].get("ipv6"))
-                egress_failed_now = bool(egress_res is not None and egress_res.get("error"))
-                ctrl_failed_now = bool(cfg.get("controllerUrl") and not ctrl_ok)
-
-                if ctrl_failed_now and (egress_failed_now or not cfg.get("proxyUrl")):
-                    if prev_has_valid:
-                        st["status"] = "stale"
-                        st["statusLabel"] = "数据过期（保留上次有效结果）"
-                        st["stale"] = True
-                    else:
-                        st["status"] = "stopped"
-                        st["statusLabel"] = "代理未运行或接口不可达"
-                        st["stale"] = False
-                    st["lastError"] = ctrl_err or (egress_res.get("error") if egress_res else "unreachable")
-                elif egress_failed_now and not ctrl_ok:
-                    if prev_has_valid:
-                        st["status"] = "stale"
-                        st["statusLabel"] = "数据过期（保留上次有效结果）"
-                        st["stale"] = True
-                    else:
-                        st["status"] = "stopped"
-                        st["statusLabel"] = "代理端口不可达"
-                        st["stale"] = False
-                    st["lastError"] = egress_res.get("error", "proxy_unreachable")
                 else:
-                    is_direct_node = bool(st["controller"].get("isDirect"))
-                    same_as_wan = bool(
-                        local_wan_ipv4 and st["egress"].get("ipv4") and st["egress"]["ipv4"] == local_wan_ipv4
-                    )
-                    if is_direct_node or same_as_wan:
-                        st["status"] = "direct"
-                        st["statusLabel"] = "当前为直连出口"
-                        st["stale"] = False
-                        st["lastError"] = ""
-                    elif egress_ok or ctrl_ok:
-                        st["status"] = "active"
-                        st["statusLabel"] = "代理出口有效" if egress_ok else "控制器在线（未配置出口探测）"
-                        st["stale"] = bool(egress_failed_now or ctrl_failed_now)
-                        st["lastError"] = (egress_res.get("error") if egress_failed_now else ctrl_err)
-                    else:
-                        st["status"] = "unknown"
-                        st["statusLabel"] = "状态无法确认"
-                        st["stale"] = False
-                        st["lastError"] = ctrl_err or (egress_res.get("error") if egress_res else "")
-                    st["updatedAt"] = now_iso
+                    st = json.loads(json.dumps(self._state))
+                    self._node_checked_at = time.monotonic()
 
-                self._state = st
+                    if ctrl_ok and ctrl_info:
+                        st["controller"] = {
+                            "reachable": True,
+                            "group": ctrl_info["group"],
+                            "chain": ctrl_info["chain"],
+                            "node": ctrl_info["node"],
+                            "protocol": ctrl_info["protocol"],
+                            "isDirect": ctrl_info["isDirect"],
+                            "controllerDelayMs": ctrl_info["controllerDelayMs"],
+                        }
+                        st["nodeUpdatedAt"] = now_iso
+                    elif cfg.get("controllerUrl"):
+                        st["controller"]["reachable"] = False
+
+                    if egress_res is not None:
+                        if egress_res.get("ipv4") or egress_res.get("ipv6"):
+                            self._egress_checked_at = time.monotonic()
+                            st["egress"] = {
+                                "ipv4": egress_res.get("ipv4", ""),
+                                "ipv6": egress_res.get("ipv6", ""),
+                                "probeMs": egress_res.get("probeMs"),
+                                "probeTarget": egress_res.get("probeTarget", ""),
+                                "probePath": f"OpenWrt 代理 ({self._redact_proxy_url(cfg['proxyUrl'])})",
+                                "dataSource": "OpenWrt 代理出口实测",
+                            }
+                            st["egressUpdatedAt"] = now_iso
+                            if geo_res:
+                                st["geo"] = geo_res
+                        else:
+                            self._last_error_at = time.monotonic()
+
+                    egress_ok = bool(st["egress"].get("ipv4") or st["egress"].get("ipv6"))
+                    egress_failed_now = bool(egress_res is not None and egress_res.get("error"))
+                    ctrl_failed_now = bool(cfg.get("controllerUrl") and not ctrl_ok)
+
+                    if ctrl_failed_now and (egress_failed_now or not cfg.get("proxyUrl")):
+                        if prev_has_valid:
+                            st["status"] = "stale"
+                            st["statusLabel"] = "数据过期（保留上次有效结果）"
+                            st["stale"] = True
+                        else:
+                            st["status"] = "stopped"
+                            st["statusLabel"] = "代理未运行或接口不可达"
+                            st["stale"] = False
+                        st["lastError"] = ctrl_err or (egress_res.get("error") if egress_res else "unreachable")
+                    elif egress_failed_now and not ctrl_ok:
+                        if prev_has_valid:
+                            st["status"] = "stale"
+                            st["statusLabel"] = "数据过期（保留上次有效结果）"
+                            st["stale"] = True
+                        else:
+                            st["status"] = "stopped"
+                            st["statusLabel"] = "代理端口不可达"
+                            st["stale"] = False
+                        st["lastError"] = egress_res.get("error", "proxy_unreachable")
+                    else:
+                        is_direct_node = bool(st["controller"].get("isDirect"))
+                        same_as_wan = bool(
+                            local_wan_ipv4 and st["egress"].get("ipv4") and st["egress"]["ipv4"] == local_wan_ipv4
+                        )
+                        if is_direct_node or same_as_wan:
+                            st["status"] = "direct"
+                            st["statusLabel"] = "当前为直连出口"
+                            st["stale"] = False
+                            st["lastError"] = ""
+                        elif egress_ok or ctrl_ok:
+                            st["status"] = "active"
+                            st["statusLabel"] = "代理出口有效" if egress_ok else "控制器在线（未配置出口探测）"
+                            st["stale"] = bool(egress_failed_now or ctrl_failed_now)
+                            st["lastError"] = (egress_res.get("error") if egress_failed_now else ctrl_err)
+                        else:
+                            st["status"] = "unknown"
+                            st["statusLabel"] = "状态无法确认"
+                            st["stale"] = False
+                            st["lastError"] = ctrl_err or (egress_res.get("error") if egress_res else "")
+                        st["updatedAt"] = now_iso
+
+                    self._state = st
         finally:
             with self._lock:
                 self._refreshing = False
@@ -812,12 +839,21 @@ class ProxyEgressMonitor:
             refreshing = self._refreshing
 
         if start_bg:
-            threading.Thread(
-                target=self._refresh_bg,
-                kwargs={"force_egress": bool(force), "local_wan_ipv4": local_wan_ipv4, "job_gen": job_gen},
-                name="portal-proxy-egress",
-                daemon=True,
-            ).start()
+            try:
+                t = threading.Thread(
+                    target=self._refresh_bg,
+                    kwargs={"force_egress": bool(force), "local_wan_ipv4": local_wan_ipv4, "job_gen": job_gen},
+                    name="portal-proxy-egress",
+                    daemon=True,
+                )
+                t.start()
+            except Exception as exc:
+                with self._lock:
+                    self._refreshing = False
+                    self._last_error_at = time.monotonic()
+                    self._state["lastError"] = f"thread_start_failed:{type(exc).__name__}"
+                refreshing = False
+                snap["lastError"] = f"thread_start_failed:{type(exc).__name__}"
 
         snap["ok"] = True
         snap["enabled"] = enabled

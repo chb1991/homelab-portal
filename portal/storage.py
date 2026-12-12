@@ -29,6 +29,7 @@ from .security import (
     is_valid_http_url,
     normalize_ip,
     parse_networks,
+    redact_url_userinfo,
     sanitize_text,
     validate_devices_list,
     validate_sites_list,
@@ -82,6 +83,10 @@ class ConfigRevisionConflictError(RevisionConflictError):
 
 
 class ConfigIntegrityError(Exception):
+    pass
+
+
+class StorageReadOnlyError(Exception):
     pass
 
 
@@ -154,20 +159,64 @@ def _endpoint_key(url_str):
         return None
 
 
+def normalize_probe_config(raw_probe):
+    """Safely normalize probe settings without raising on corrupt legacy disk values.
+    Returns (normalized_dict, degraded_fields_list)."""
+    src = raw_probe if isinstance(raw_probe, dict) else {}
+    defaults = DEFAULT_CONFIG["probe"]
+    degraded = []
+
+    def _coerce_float(key, lo, hi, default):
+        val = src.get(key, default)
+        if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+            degraded.append(key)
+            return float(default)
+        try:
+            fv = float(val)
+            if not math.isfinite(fv) or fv < lo or fv > hi:
+                degraded.append(key)
+                return float(default)
+            return fv
+        except (TypeError, ValueError):
+            degraded.append(key)
+            return float(default)
+
+    def _coerce_int(key, lo, hi, default):
+        val = src.get(key, default)
+        if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+            degraded.append(key)
+            return int(default)
+        if isinstance(val, float) and (not math.isfinite(val) or not val.is_integer()):
+            degraded.append(key)
+            return int(default)
+        try:
+            iv = int(val)
+            if iv < lo or iv > hi:
+                degraded.append(key)
+                return int(default)
+            return iv
+        except (TypeError, ValueError):
+            degraded.append(key)
+            return int(default)
+
+    v_tls = src.get("verify_tls", defaults["verify_tls"])
+    if not isinstance(v_tls, bool):
+        degraded.append("verify_tls")
+        v_tls = bool(defaults["verify_tls"])
+
+    out = {
+        "timeout_sec": _coerce_float("timeout_sec", 0.5, 10.0, defaults["timeout_sec"]),
+        "cache_ttl_sec": _coerce_int("cache_ttl_sec", 2, 300, defaults["cache_ttl_sec"]),
+        "max_workers": _coerce_int("max_workers", 1, 16, defaults["max_workers"]),
+        "fail_threshold": _coerce_int("fail_threshold", 1, 10, defaults["fail_threshold"]),
+        "frontend_poll_sec": _coerce_int("frontend_poll_sec", 10, 300, defaults["frontend_poll_sec"]),
+        "verify_tls": v_tls,
+    }
+    return out, degraded
+
+
 def _redact_url_userinfo(url_str):
-    if not url_str:
-        return ""
-    try:
-        p = urlparse(url_str)
-        if p.username or p.password:
-            host = p.hostname or ""
-            if ":" in host and not host.startswith("["):
-                host = f"[{host}]"
-            port = f":{p.port}" if p.port else ""
-            return f"{p.scheme}://{host}{port}{p.path or ''}".rstrip("/")
-    except ValueError:
-        pass
-    return url_str.rstrip("/")
+    return redact_url_userinfo(url_str)
 
 
 def apply_env_overrides(disk_cfg):
@@ -183,9 +232,16 @@ def apply_env_overrides(disk_cfg):
         sec["read_only"] = True
     if os.environ.get("PORTAL_PRIVATE_ONLY", "").lower() in ("0", "false", "no"):
         sec["private_only"] = False
+    norm_probe, degraded_probe = normalize_probe_config(runtime_cfg.get("probe"))
+    runtime_cfg["probe"] = norm_probe
+    # Defense-in-depth: strip any legacy embedded userinfo in controllerUrl in runtime copy
+    pe = runtime_cfg.get("proxy_egress")
+    if isinstance(pe, dict) and pe.get("controllerUrl"):
+        pe["controllerUrl"] = redact_url_userinfo(pe.get("controllerUrl"))
     runtime_cfg["_meta"] = {
         "corrupted": False,
         "error": "",
+        "degradedProbeFields": degraded_probe,
         "diskConfig": copy.deepcopy(disk_cfg),
     }
     return runtime_cfg
@@ -236,7 +292,7 @@ def load_config(config_path):
     return apply_env_overrides(disk_cfg)
 
 
-def validate_and_merge_config(current_config, updates, expected_config_revision=None):
+def validate_and_merge_config(current_config, updates, expected_config_revision=None, strict_web=False):
     """
     Pure, side-effect-free validation and merge for user-editable config fields.
     Always merges into the clean disk baseline (never writing env overrides back to disk).
@@ -266,6 +322,10 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
 
     allow_probe_nets = parse_networks((new_cfg.get("security") or {}).get("allow_probe_cidrs") or [])
 
+    # Always normalize legacy probe fields before persisting so unrelated edits cannot crash runtime update
+    norm_probe, _ = normalize_probe_config(new_cfg.get("probe"))
+    new_cfg["probe"] = norm_probe
+
     if "title" in updates:
         t = sanitize_text(updates["title"], 60)
         if not t:
@@ -282,8 +342,11 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
             allow_probe_nets=allow_probe_nets,
         )
     if "lan_clients" in updates:
-        from .presence import sanitize_lan_clients
-        new_cfg["lan_clients"] = sanitize_lan_clients(updates["lan_clients"])
+        from .presence import sanitize_lan_clients, validate_lan_clients_strict
+        if strict_web:
+            new_cfg["lan_clients"] = validate_lan_clients_strict(updates["lan_clients"])
+        else:
+            new_cfg["lan_clients"] = sanitize_lan_clients(updates["lan_clients"])
 
     if "probe" in updates:
         up = updates["probe"]
@@ -393,30 +456,37 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
         ctrl_changed = False
         if "controllerUrl" in upe:
             new_ctrl = validate_internal_service_url(
-                upe["controllerUrl"], ("http", "https"), allow_nets=allow_probe_nets
+                upe["controllerUrl"], ("http", "https"), allow_nets=allow_probe_nets, allow_userinfo=False
             )
             ctrl_changed = _endpoint_key(new_ctrl) != _endpoint_key(prev_ctrl_url)
             pe["controllerUrl"] = new_ctrl
+        elif prev_ctrl_url:
+            # Sanitize legacy embedded userinfo on disk if another field is updated
+            pe["controllerUrl"] = redact_url_userinfo(prev_ctrl_url)
 
         if upe.get("clearProxyAuth"):
-            pe["proxyUrl"] = _redact_url_userinfo(prev_proxy_url) if "proxyUrl" not in upe else validate_internal_service_url(
-                _redact_url_userinfo(str(upe["proxyUrl"] or "")), ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets
-            )
+            if "proxyUrl" not in upe:
+                pe["proxyUrl"] = redact_url_userinfo(prev_proxy_url)
+            else:
+                redacted_in = redact_url_userinfo(str(upe["proxyUrl"] or ""))
+                pe["proxyUrl"] = validate_internal_service_url(
+                    redacted_in, ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets, allow_userinfo=False
+                )
         elif "proxyUrl" in upe:
             raw_pu = str(upe["proxyUrl"] or "").strip()
             if not raw_pu:
                 pe["proxyUrl"] = ""
             else:
                 validated_pu = validate_internal_service_url(
-                    raw_pu, ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets
+                    raw_pu, ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets, allow_userinfo=True
                 )
                 # Preserve existing proxy credentials ONLY if incoming URL matches the redacted form of the exact same target
                 in_p = urlparse(validated_pu)
                 if (
-                    not in_p.username
-                    and not in_p.password
+                    in_p.username is None
+                    and in_p.password is None
                     and prev_proxy_url
-                    and _redact_url_userinfo(prev_proxy_url) == validated_pu
+                    and redact_url_userinfo(prev_proxy_url) == validated_pu
                 ):
                     pe["proxyUrl"] = prev_proxy_url
                 else:
@@ -439,12 +509,13 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
     return new_cfg
 
 
-def save_config_updates(config_path, current_config, updates, expected_config_revision=None):
+def save_config_updates(config_path, current_config, updates, expected_config_revision=None, strict_web=False):
     """Validate and atomically persist user-editable config fields, then re-apply runtime env overrides."""
     disk_cfg = validate_and_merge_config(
         current_config,
         updates,
         expected_config_revision=expected_config_revision,
+        strict_web=strict_web,
     )
     _atomic_write_json(config_path, disk_cfg)
     return apply_env_overrides(disk_cfg)
@@ -517,7 +588,31 @@ class DeviceStore:
         self.example_file = example_file
         self._lock = threading.RLock()
         self._state = None
+        self._recovery_readonly = False
+        self._recovery_reason = ""
         self._load_or_recover()
+
+    def recovery_status(self):
+        with self._lock:
+            return {
+                "readOnly": bool(self._recovery_readonly),
+                "reason": self._recovery_reason,
+            }
+
+    def try_heal_primary(self):
+        """Attempt to persist recovered in-memory snapshot back to primary devices.json once storage is writable."""
+        with self._lock:
+            if not self._recovery_readonly:
+                return True
+            if self._state is None:
+                return False
+            try:
+                _atomic_write_json(self.data_file, self._state)
+                self._recovery_readonly = False
+                self._recovery_reason = ""
+                return True
+            except OSError:
+                return False
 
     def _parse_payload(self, raw):
         if isinstance(raw, list):
@@ -589,33 +684,67 @@ class DeviceStore:
     def _load_or_recover(self):
         with self._lock:
             corrupted = False
+            self._recovery_readonly = False
+            self._recovery_reason = ""
             try:
                 loaded = self._try_load_file(self.data_file)
                 if loaded is not None:
                     migrated = loaded.pop("_migrated", False)
                     self._state = loaded
                     if migrated:
-                        self._write_backup_locked(loaded)
-                        _atomic_write_json(self.data_file, loaded)
+                        try:
+                            self._write_backup_locked(loaded)
+                            _atomic_write_json(self.data_file, loaded)
+                        except OSError as exc:
+                            self._recovery_readonly = True
+                            self._recovery_reason = f"migration_write_failed:{type(exc).__name__}"
+                            print(
+                                f"[WARN] Loaded devices.json but migration write-back failed ({type(exc).__name__}); entering read-only recovery mode",
+                                file=sys.stderr,
+                                flush=True,
+                            )
                     return
             except Exception as exc:
                 corrupted = True
                 print(f"[WARN] devices.json unreadable ({type(exc).__name__}), trying rolling backups", file=sys.stderr, flush=True)
                 self._preserve_corrupt_copy()
 
-            # Check rolling backups when main file is EITHER missing OR corrupted
+            # Check rolling backups when main file is EITHER missing OR corrupted.
+            # Strictly separate backup load from primary write-back so a write failure NEVER discards a valid backup!
             for bpath in self._list_backups_newest_first():
                 try:
                     recovered = self._try_load_file(bpath)
-                    if recovered is not None:
-                        recovered.pop("_migrated", None)
-                        self._state = recovered
-                        _atomic_write_json(self.data_file, recovered)
-                        reason = "corrupted" if corrupted else "missing"
-                        print(f"[INFO] Recovered {reason} devices.json from {os.path.basename(bpath)}", file=sys.stderr, flush=True)
-                        return
                 except Exception:
                     continue
+                if recovered is not None:
+                    recovered.pop("_migrated", None)
+                    self._state = recovered
+                    reason = "corrupted" if corrupted else "missing"
+                    try:
+                        _atomic_write_json(self.data_file, recovered)
+                        print(f"[INFO] Recovered {reason} devices.json from {os.path.basename(bpath)}", file=sys.stderr, flush=True)
+                    except OSError as exc:
+                        self._recovery_readonly = True
+                        self._recovery_reason = f"backup_writeback_failed:{type(exc).__name__}"
+                        print(
+                            f"[WARN] Recovered {reason} devices.json from {os.path.basename(bpath)} in memory, "
+                            f"but primary write-back failed ({type(exc).__name__}); entering read-only recovery mode",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                    return
+
+            # If main file was corrupted and no valid backup existed, never overwrite with example devices
+            if corrupted:
+                self._recovery_readonly = True
+                self._recovery_reason = "corrupted_no_valid_backup"
+                self._state = {
+                    "schema_version": SCHEMA_VERSION,
+                    "revision": 0,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "devices": [],
+                }
+                return
 
             seeded = None
             if self.example_file and os.path.exists(self.example_file):
@@ -662,6 +791,8 @@ class DeviceStore:
             raise ValueError("expectedRevision is required and must be an integer")
         cleaned = validate_devices_list(items)
         with self._lock:
+            if self._recovery_readonly:
+                raise StorageReadOnlyError(f"storage_recovery_readonly:{self._recovery_reason}")
             current_rev = self._state["revision"]
             if expected_revision != current_rev:
                 raise RevisionConflictError(current_rev, expected_revision)

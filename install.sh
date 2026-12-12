@@ -2,19 +2,24 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.29.12 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v2.29.13 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.29.12}"
+REF="${REF:-v2.29.13}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
+STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
 SERVICE_USER="${SERVICE_USER:-homelab-portal}"
+ALLOW_MIRROR_QUORUM="${ALLOW_MIRROR_QUORUM:-1}"
+PINNED_MANIFEST_FILE="${PINNED_MANIFEST_FILE:-/etc/homelab-portal/pinned-manifest.sha256}"
+PINNED_MANIFEST_SHA256="${PINNED_MANIFEST_SHA256:-}"
 MODE="systemd"
 MANIFEST_FILE=""
-REQUIRE_VERIFIED=0
+REQUIRE_VERIFIED=""
+ALLOW_UNVERIFIED=0
 OUTCOME_FILE=""
 
 for arg in "$@"; do
@@ -23,6 +28,8 @@ for arg in "$@"; do
     --systemd|--mode=systemd|--mode=native) MODE="systemd" ;;
     --uninstall) MODE="uninstall" ;;
     --require-verified) REQUIRE_VERIFIED=1 ;;
+    --allow-unverified) ALLOW_UNVERIFIED=1 ;;
+    --pinned-manifest-sha256=*) PINNED_MANIFEST_SHA256="${arg#*=}" ;;
     --manifest=*) MANIFEST_FILE="${arg#*=}" ;;
     --outcome-file=*) OUTCOME_FILE="${arg#*=}" ;;
     --port=*) PORT="${arg#*=}" ;;
@@ -33,13 +40,22 @@ for arg in "$@"; do
   esac
 done
 
+# Shared monotonic wall-clock deadline (default 260s when invoked standalone)
+NOW_EPOCH="$(date +%s)"
+UPDATE_DEADLINE_EPOCH="${UPDATE_DEADLINE_EPOCH:-$(( NOW_EPOCH + 260 ))}"
+
 LOCK_FILE="/var/lock/homelab-portal-install.lock"
 STAGING_DIR=""
 ROLLBACK_META=""
+RELEASE_DIR=""
 SWITCH_STARTED=0
 ROLLBACK_DONE=0
 ROLLBACK_FAILED=0
 DATA_MIGRATED=0
+STOPPED_PREV_SERVICE=0
+PREV_INSTALLED=0
+PREV_WAS_ACTIVE=0
+PREV_WAS_ENABLED=0
 PREV_MODE="none"
 PREV_TARGET=""
 PREV_VER=""
@@ -48,6 +64,9 @@ PREV_UPDATE_UNIT_BACKUP=""
 PREV_SUDOERS_BACKUP=""
 PREV_COMPOSE_BACKUP=""
 PERSISTED_DATA_BACKUP=""
+CREATED_MAIN_UNIT=0
+CREATED_UPDATE_UNIT=0
+CREATED_SUDOERS=0
 
 if [ -t 1 ]; then
   info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -61,6 +80,50 @@ else
   err()   { printf '[ERR] %s\n' "$*" >&2; exit 1; }
 fi
 
+remaining_budget() {
+  local now
+  now="$(date +%s)"
+  echo $(( UPDATE_DEADLINE_EPOCH - now ))
+}
+
+calc_curl_max_time() {
+  local desired="$1"
+  local reserve="${2:-45}"
+  local rem
+  rem="$(remaining_budget)"
+  local avail=$(( rem - reserve ))
+  if [ "$avail" -lt 4 ]; then
+    echo 0
+    return 1
+  fi
+  if [ "$avail" -lt "$desired" ]; then
+    echo "$avail"
+  else
+    echo "$desired"
+  fi
+  return 0
+}
+
+# Safe unit presence check that avoids `systemctl list-unit-files | grep -q` SIGPIPE under pipefail
+systemd_unit_exists() {
+  local unit="$1"
+  if [ -f "/etc/systemd/system/${unit}" ] || [ -f "/lib/systemd/system/${unit}" ] || [ -f "/usr/lib/systemd/system/${unit}" ]; then
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    return 1
+  fi
+  local load_state=""
+  load_state="$(systemctl show -p LoadState --value "$unit" 2>/dev/null || echo "__QUERY_FAILED__")"
+  if [ "$load_state" = "__QUERY_FAILED__" ]; then
+    return 2
+  fi
+  if [ -n "$load_state" ] && [ "$load_state" != "not-found" ]; then
+    return 0
+  fi
+  return 1
+}
+
 write_outcome() {
   local code="$1"
   local detail="$2"
@@ -71,12 +134,14 @@ write_outcome() {
   python3 - "$OUTCOME_FILE" "$code" "$detail" "$bpath" <<'PY' || true
 import json, os, sys, tempfile
 path, code, detail, bpath = sys.argv[1:5]
-os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-fd, tmp = tempfile.mkstemp(prefix=".outcome_", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
+parent = os.path.dirname(os.path.abspath(path))
+os.makedirs(parent, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".outcome_", suffix=".tmp", dir=parent)
 with os.fdopen(fd, "w", encoding="utf-8") as f:
     json.dump({"outcome": code, "detail": detail, "backupPath": bpath}, f, ensure_ascii=False)
     f.flush()
     os.fsync(f.fileno())
+os.chmod(tmp, 0o640)
 os.replace(tmp, path)
 PY
 }
@@ -101,16 +166,75 @@ PY
 }
 
 rollback() {
-  if [ "$SWITCH_STARTED" -ne 1 ]; then
-    write_outcome "not_switched" "未发生版本切换，原有服务与数据完好" "${PERSISTED_DATA_BACKUP}"
-    return 0
-  fi
   if [ "$ROLLBACK_DONE" -eq 1 ]; then
     return 0
   fi
   ROLLBACK_DONE=1
+
+  # Case A/B: Aborted BEFORE version switch
+  if [ "$SWITCH_STARTED" -ne 1 ]; then
+    if [ "$STOPPED_PREV_SERVICE" -eq 1 ] && [ "$PREV_WAS_ACTIVE" -eq 1 ]; then
+      warn "切换前中止但此前已停止旧服务，正在重启并验证先前服务..."
+      local restart_ok=0
+      if [ "$PREV_MODE" = "systemd" ] && command -v systemctl >/dev/null 2>&1; then
+        if systemctl start homelab-portal.service; then
+          for _ in 1 2 3 4 5 6; do
+            if check_health_exact "$PREV_VER"; then
+              restart_ok=1
+              break
+            fi
+            sleep 1
+          done
+        fi
+      fi
+      if [ "$restart_ok" -eq 1 ]; then
+        write_outcome "not_switched" "未发生版本切换，已重启原服务并通过健康检查" "${PERSISTED_DATA_BACKUP}"
+        return 0
+      else
+        ROLLBACK_FAILED=1
+        write_outcome "recovery_failed" "未切换版本但原服务重启验证失败，备份保留于 ${PERSISTED_DATA_BACKUP}" "${PERSISTED_DATA_BACKUP}"
+        warn "原服务未能自动恢复，请手动排查：journalctl -u homelab-portal -n 50"
+        return 0
+      fi
+    fi
+    write_outcome "not_switched" "未发生版本切换，原有服务与数据完好" "${PERSISTED_DATA_BACKUP}"
+    return 0
+  fi
+
   local rb_err=0
-  warn "部署过程中出现异常，正在执行安全回滚至先前版本 (${PREV_MODE})..."
+
+  # Case C: First-time installation failure (no prior installation existed)
+  if [ "$PREV_INSTALLED" -ne 1 ]; then
+    warn "首次安装失败，正在撤销本次新建配置并保留用户数据目录..."
+    if [ "$MODE" = "systemd" ] && command -v systemctl >/dev/null 2>&1; then
+      if [ "$CREATED_MAIN_UNIT" -eq 1 ]; then
+        systemctl disable --now homelab-portal.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/homelab-portal.service || rb_err=1
+      fi
+      if [ "$CREATED_UPDATE_UNIT" -eq 1 ]; then
+        rm -f /etc/systemd/system/homelab-portal-update.service || true
+      fi
+      if [ "$CREATED_SUDOERS" -eq 1 ]; then
+        rm -f /etc/sudoers.d/homelab-portal-update || true
+      fi
+      systemctl daemon-reload >/dev/null 2>&1 || true
+    elif [ "$MODE" = "docker" ] && [ -f "${INSTALL_DIR}/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
+      (cd "$INSTALL_DIR" && docker compose down) >/dev/null 2>&1 || true
+      rm -f "${INSTALL_DIR}/docker-compose.yml" || true
+    fi
+    if [ -L "${INSTALL_DIR}/current" ] && [ -n "$RELEASE_DIR" ]; then
+      local cur_link
+      cur_link="$(readlink -f "${INSTALL_DIR}/current" || true)"
+      if [ "$cur_link" = "$RELEASE_DIR" ]; then
+        rm -f "${INSTALL_DIR}/current" || rb_err=1
+      fi
+    fi
+    write_outcome "first_install_failed" "首次安装失败，已撤销本次新建服务与符号链接并保留数据目录" "${PERSISTED_DATA_BACKUP}"
+    return 0
+  fi
+
+  # Case D: Existing installation existed -> restore prior release, data (if migrated), and unit/compose state
+  warn "部署过程中出现异常，正在执行安全回滚至先前版本 (${PREV_MODE}, 原运行状态=${PREV_WAS_ACTIVE})..."
 
   # 1. 回滚符号链接 current
   if [ -n "$PREV_TARGET" ] && [ -d "$PREV_TARGET" ]; then
@@ -157,20 +281,44 @@ rollback() {
       chmod 0440 /etc/sudoers.d/homelab-portal-update || true
     fi
     systemctl daemon-reload || rb_err=1
-    systemctl restart homelab-portal.service || rb_err=1
+    if [ "$PREV_WAS_ENABLED" -eq 1 ]; then
+      systemctl enable homelab-portal.service >/dev/null 2>&1 || true
+    else
+      systemctl disable homelab-portal.service >/dev/null 2>&1 || true
+    fi
+    if [ "$PREV_WAS_ACTIVE" -eq 1 ]; then
+      systemctl restart homelab-portal.service || rb_err=1
+    else
+      systemctl stop homelab-portal.service >/dev/null 2>&1 || true
+    fi
   elif [ "$PREV_MODE" = "docker" ]; then
-    if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^homelab-portal.service"; then
+    local u_rc=0
+    systemd_unit_exists "homelab-portal.service" || u_rc=$?
+    if [ "$u_rc" -eq 0 ]; then
       systemctl disable --now homelab-portal.service >/dev/null 2>&1 || true
     fi
     if [ -n "$PREV_COMPOSE_BACKUP" ] && [ -f "$PREV_COMPOSE_BACKUP" ] && command -v docker >/dev/null 2>&1; then
       cp -a "$PREV_COMPOSE_BACKUP" "${INSTALL_DIR}/docker-compose.yml" || rb_err=1
-      (cd "$INSTALL_DIR" && docker compose up -d --force-recreate) >/dev/null 2>&1 || rb_err=1
+      if [ "$PREV_WAS_ACTIVE" -eq 1 ]; then
+        (cd "$INSTALL_DIR" && docker compose up -d --force-recreate) >/dev/null 2>&1 || rb_err=1
+      fi
     fi
   fi
 
-  # 4. 验证旧版健康后才标记 rolled_back；若异常则保留全部备份不删除
+  # 4. 仅当原服务原本处于活动状态且健康检查精确通过时才报告 rolled_back
+  if [ "$PREV_WAS_ACTIVE" -ne 1 ]; then
+    if [ "$rb_err" -eq 0 ]; then
+      write_outcome "rolled_back_stopped" "已恢复先前版本 ${PREV_VER:-unknown} 文件并保持原停止状态" "${PERSISTED_DATA_BACKUP}"
+      warn "已恢复先前版本文件（原服务升级前为停止状态，已保持停止）。"
+    else
+      ROLLBACK_FAILED=1
+      write_outcome "rollback_failed" "恢复先前停止版本时发生错误，已保留全部备份副本" "${PERSISTED_DATA_BACKUP:-$ROLLBACK_META}"
+    fi
+    return 0
+  fi
+
   local rb_healthy=0
-  if [ "$rb_err" -eq 0 ] && [ "$PREV_MODE" != "none" ]; then
+  if [ "$rb_err" -eq 0 ]; then
     for _ in 1 2 3 4 5 6; do
       if check_health_exact "$PREV_VER"; then
         rb_healthy=1
@@ -180,7 +328,7 @@ rollback() {
     done
   fi
 
-  if [ "$rb_err" -eq 0 ] && { [ "$rb_healthy" -eq 1 ] || [ "$PREV_MODE" = "none" ]; }; then
+  if [ "$rb_err" -eq 0 ] && [ "$rb_healthy" -eq 1 ]; then
     write_outcome "rolled_back" "已恢复至先前版本 ${PREV_VER:-unknown} 并通过健康检查" "${PERSISTED_DATA_BACKUP}"
     warn "回滚完成并验证通过。请查看日志定位原因：journalctl -u homelab-portal -n 50"
   else
@@ -197,6 +345,13 @@ on_error() {
   exit 1
 }
 
+on_signal() {
+  local sig="$1"
+  warn "收到终止信号 ${sig}，正在执行幂等清理与回滚..."
+  rollback
+  exit 143
+}
+
 cleanup() {
   if [ -n "${STAGING_DIR:-}" ] && [ -d "$STAGING_DIR" ]; then
     rm -rf "$STAGING_DIR"
@@ -208,6 +363,8 @@ cleanup() {
 }
 
 trap 'on_error $LINENO' ERR
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
 trap cleanup EXIT
 
 [ "$(id -u)" -eq 0 ] || err "请使用 root 权限运行（例如在命令前加 sudo）"
@@ -222,8 +379,15 @@ fi
 
 if [ "$MODE" = "uninstall" ]; then
   info "正在卸载 Homelab Portal..."
-  if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^homelab-portal.service"; then
-    systemctl disable --now homelab-portal.service || true
+  unit_rc=0
+  systemd_unit_exists "homelab-portal.service" || unit_rc=$?
+  if [ "$unit_rc" -eq 2 ]; then
+    err "无法查询 systemd 服务状态，已中止卸载以避免遗漏清理"
+  fi
+  if [ "$unit_rc" -eq 0 ]; then
+    if ! systemctl disable --now homelab-portal.service; then
+      err "停止或禁用 homelab-portal.service 失败，请手动检查 systemd 状态"
+    fi
     rm -f /etc/systemd/system/homelab-portal.service /etc/systemd/system/homelab-portal-update.service
     rm -f /etc/sudoers.d/homelab-portal-update
     systemctl daemon-reload
@@ -237,17 +401,33 @@ if [ "$MODE" = "uninstall" ]; then
   exit 0
 fi
 
-# 1. 探测当前运行模式及版本，为安全回滚做记录
-if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet homelab-portal.service; then
-  PREV_MODE="systemd"
-elif command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^homelab-portal$'; then
-  PREV_MODE="docker"
-fi
-
+# 1. 探测当前安装与运行状态（区分首次安装、已装未运行、已装活动运行）
 if [ -L "${INSTALL_DIR}/current" ]; then
+  PREV_INSTALLED=1
   PREV_TARGET="$(readlink -f "${INSTALL_DIR}/current" || true)"
   if [ -n "$PREV_TARGET" ] && [ -f "${PREV_TARGET}/VERSION" ]; then
     PREV_VER="$(tr -d ' \r\n' < "${PREV_TARGET}/VERSION")"
+  fi
+fi
+
+sys_unit_rc=0
+systemd_unit_exists "homelab-portal.service" || sys_unit_rc=$?
+if [ "$sys_unit_rc" -eq 0 ]; then
+  PREV_INSTALLED=1
+  PREV_MODE="systemd"
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet homelab-portal.service; then
+      PREV_WAS_ACTIVE=1
+    fi
+    if systemctl is-enabled --quiet homelab-portal.service 2>/dev/null; then
+      PREV_WAS_ENABLED=1
+    fi
+  fi
+elif [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
+  PREV_INSTALLED=1
+  PREV_MODE="docker"
+  if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^homelab-portal$'; then
+    PREV_WAS_ACTIVE=1
   fi
 fi
 
@@ -342,29 +522,170 @@ if printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   IS_SEMVER_REF=1
 fi
 
-# 若未传入 --manifest，尝试从官方 GitHub 拉取 SHA256SUMS 完整性清单
+# 正式发布版本默认强制校验 SHA256SUMS（除非用户显式传入 --allow-unverified）
+if [ -z "$REQUIRE_VERIFIED" ]; then
+  if [ "$IS_SEMVER_REF" -eq 1 ] && [ "$ALLOW_UNVERIFIED" -ne 1 ]; then
+    REQUIRE_VERIFIED=1
+  else
+    REQUIRE_VERIFIED=0
+  fi
+fi
+
+# 若未传入 --manifest，按「固定摘要 -> 官方源 -> 独立多提供方无冲突共识」顺序获取可信 SHA256SUMS
 EFFECTIVE_MANIFEST="$MANIFEST_FILE"
 if [ -z "$EFFECTIVE_MANIFEST" ]; then
   CANON_MANIFEST="${STAGING_DIR}/.SHA256SUMS"
-  for mu in \
-    "https://github.com/${REPO}/releases/download/${REF}/SHA256SUMS" \
-    "https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"; do
-    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time 12 "$mu" -o "$CANON_MANIFEST" 2>/dev/null && [ -s "$CANON_MANIFEST" ]; then
-      if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$CANON_MANIFEST"; then
-        EFFECTIVE_MANIFEST="$CANON_MANIFEST"
-        info "已从官方源获取发布完整性清单 (SHA256SUMS)"
-        break
-      fi
+  # 0. 检查参数或宿主机固定摘要
+  if [ -z "$PINNED_MANIFEST_SHA256" ] && [ -f "$PINNED_MANIFEST_FILE" ]; then
+    pin_stat="$(stat -c '%u:%a' "$PINNED_MANIFEST_FILE" 2>/dev/null || echo '')"
+    if [ "$pin_stat" = "0:644" ] || [ "$pin_stat" = "0:600" ]; then
+      PINNED_MANIFEST_SHA256="$(python3 - "$PINNED_MANIFEST_FILE" "$REF" <<'PY' || true
+import re, sys
+path, want_ver = sys.argv[1], sys.argv[2]
+with open(path, "r", encoding="utf-8") as f:
+    for line in f:
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) >= 2 and re.match(r"^[0-9a-fA-F]{64}$", parts[0]) and parts[1] == want_ver:
+            print(parts[0].lower())
+            break
+PY
+)"
     fi
-  done
+  fi
+
+  if [ -n "$PINNED_MANIFEST_SHA256" ]; then
+    PIN_URLS=(
+      "https://github.com/${REPO}/releases/download/${REF}/SHA256SUMS"
+      "https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
+      "https://cdn.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
+      "https://fastly.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
+      "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
+    )
+    if [ -n "$GH_PROXY" ]; then
+      PIN_URLS+=("${GH_PROXY%/}/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS")
+    fi
+    for mu in "${PIN_URLS[@]}"; do
+      mt="$(calc_curl_max_time 12 55 || echo 0)"
+      [ "$mt" -gt 0 ] || break
+      if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time "$mt" "$mu" -o "$CANON_MANIFEST" 2>/dev/null && [ -s "$CANON_MANIFEST" ]; then
+        if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$CANON_MANIFEST"; then
+          if python3 - "$CANON_MANIFEST" "$PINNED_MANIFEST_SHA256" <<'PY'
+import hashlib, sys
+with open(sys.argv[1], "rb") as f:
+    data = f.read().replace(b"\r\n", b"\n")
+sys.exit(0 if hashlib.sha256(data).hexdigest().lower() == sys.argv[2].lower() else 1)
+PY
+          then
+            EFFECTIVE_MANIFEST="$CANON_MANIFEST"
+            info "已通过固定摘要校验获取 SHA256SUMS 清单"
+            break
+          fi
+        fi
+      fi
+    done
+  fi
+
+  # 1. 官方 GitHub 源
+  if [ -z "$EFFECTIVE_MANIFEST" ] && [ -z "$PINNED_MANIFEST_SHA256" ]; then
+    for mu in \
+      "https://github.com/${REPO}/releases/download/${REF}/SHA256SUMS" \
+      "https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"; do
+      mt="$(calc_curl_max_time 10 55 || echo 0)"
+      [ "$mt" -gt 0 ] || break
+      if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 4 --max-time "$mt" "$mu" -o "$CANON_MANIFEST" 2>/dev/null && [ -s "$CANON_MANIFEST" ]; then
+        if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$CANON_MANIFEST"; then
+          EFFECTIVE_MANIFEST="$CANON_MANIFEST"
+          info "已从官方源获取发布完整性清单 (SHA256SUMS)"
+          break
+        fi
+      fi
+    done
+  fi
+
+  # 2. 独立多提供方无冲突共识（国内直连 GitHub 超时时的安全回退）
+  if [ -z "$EFFECTIVE_MANIFEST" ] && [ -z "$PINNED_MANIFEST_SHA256" ] && [ "$ALLOW_MIRROR_QUORUM" = "1" ] && command -v python3 >/dev/null 2>&1; then
+    Q_DIR="${STAGING_DIR}/.quorum"
+    mkdir -p "$Q_DIR"
+    Q_INDEX="${Q_DIR}/index.tsv"
+    : > "$Q_INDEX"
+    Q_URLS=(
+      "https://cdn.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
+      "https://fastly.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
+      "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
+    )
+    if [ -n "$GH_PROXY" ]; then
+      Q_URLS+=("${GH_PROXY%/}/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS")
+    fi
+    q_i=0
+    for qu in "${Q_URLS[@]}"; do
+      mt="$(calc_curl_max_time 10 55 || echo 0)"
+      [ "$mt" -gt 0 ] || break
+      q_i=$((q_i + 1))
+      qf="${Q_DIR}/m_${q_i}.txt"
+      if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time "$mt" "$qu" -o "$qf" 2>/dev/null && [ -s "$qf" ]; then
+        if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$qf"; then
+          printf '%s\t%s\n' "$qu" "$qf" >> "$Q_INDEX"
+        else
+          rm -f "$qf"
+        fi
+      else
+        rm -f "$qf"
+      fi
+    done
+    if python3 - "$Q_INDEX" "$CANON_MANIFEST" <<'PY'
+import hashlib, sys
+from urllib.parse import urlparse
+
+def provider_of(url):
+    host = (urlparse(url).hostname or "").strip().lower()
+    if host == "jsdelivr.net" or host.endswith(".jsdelivr.net"):
+        return "jsdelivr"
+    if host in ("github.com", "raw.githubusercontent.com", "objects.githubusercontent.com") or host.endswith(".githubusercontent.com"):
+        return "github"
+    if host == "gh-proxy.com" or host.endswith(".gh-proxy.com"):
+        return "ghproxy"
+    return f"custom:{host}" if host else ""
+
+prov_digests = {}
+payloads = {}
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    for line in f:
+        line = line.rstrip("\n")
+        if "\t" not in line:
+            continue
+        u, fp = line.split("\t", 1)
+        p = provider_of(u)
+        if not p:
+            continue
+        with open(fp, "rb") as mf:
+            data = mf.read().replace(b"\r\n", b"\n")
+        d = hashlib.sha256(data).hexdigest()
+        if p in prov_digests and prov_digests[p] != d:
+            sys.exit(2)
+        prov_digests[p] = d
+        payloads[d] = data
+if len(prov_digests) < 2 or len(set(prov_digests.values())) != 1:
+    sys.exit(1)
+with open(sys.argv[2], "wb") as out_f:
+    out_f.write(payloads[next(iter(prov_digests.values()))])
+PY
+    then
+      EFFECTIVE_MANIFEST="$CANON_MANIFEST"
+      info "已通过独立多提供方一致性校验获取 SHA256SUMS 清单"
+    fi
+    rm -rf "$Q_DIR"
+  fi
 fi
 
 if [ "$REQUIRE_VERIFIED" -eq 1 ] && { [ -z "$EFFECTIVE_MANIFEST" ] || [ ! -s "$EFFECTIVE_MANIFEST" ]; }; then
-  write_outcome "not_switched" "缺少可信 SHA256SUMS 清单，已拒绝执行升级"
-  err "缺少可信 SHA256SUMS 发布清单，已安全中止（未发生版本切换）"
+  write_outcome "not_switched" "缺少可信 SHA256SUMS 清单，已拒绝执行部署"
+  err "缺少可信 SHA256SUMS 发布清单，已安全中止（未发生版本切换）。如需跳过校验仅限开发分支并显式传入 --allow-unverified"
 fi
 
-# 增量本地复用：若已持有可信 SHA256SUMS 清单且存在旧版本目录，对 SHA-256 完全一致的未变更文件直接本地复用，大幅减少跨网下载次数
+# 增量本地复用：若已持有可信 SHA256SUMS 清单且存在旧版本目录，对 SHA-256 完全一致的未变更文件直接本地复用
 NEED_FILES=()
 REUSED_COUNT=0
 if [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ] && [ -n "$PREV_TARGET" ] && [ -d "$PREV_TARGET" ] && command -v python3 >/dev/null 2>&1; then
@@ -422,7 +743,6 @@ if [ "$REUSED_COUNT" -gt 0 ]; then
 fi
 
 if [ "${#NEED_FILES[@]}" -gt 0 ]; then
-  # 构建候选镜像源（仅保留通过版本预检的镜像；当存在可信 SHA256SUMS 时允许加入 gh-proxy.com 作为额外备份通道，每个文件均强制通过 SHA-256 核验）
   CANDIDATE_MIRRORS=()
   if [ -n "$GH_PROXY" ]; then
     CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "jsdelivr" "fastly-jsdelivr")
@@ -433,7 +753,6 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     CANDIDATE_MIRRORS+=("https://gh-proxy.com/")
   fi
 
-  # 去重
   MIRRORS=()
   for m in "${CANDIDATE_MIRRORS[@]}"; do
     if [ -z "$m" ]; then continue; fi
@@ -448,11 +767,12 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     fi
   done
 
-  # 预探测镜像：仅保留通过版本校验的镜像进入下载列表
   ORDERED_MIRRORS=()
   for m in "${MIRRORS[@]}"; do
+    mt="$(calc_curl_max_time 8 50 || echo 0)"
+    [ "$mt" -gt 0 ] || break
     probe_url="$(build_file_url "$m" "VERSION")"
-    got_ver="$(curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 6 --max-time 10 "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
+    got_ver="$(curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 4 --max-time "$mt" "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
     if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
       ORDERED_MIRRORS+=("$m")
     fi
@@ -473,12 +793,17 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     if [ -n "${EFFECTIVE_MANIFEST:-}" ] && [ -s "${EFFECTIVE_MANIFEST:-}" ]; then
       want_sha="$(awk -v target="$rel" 'NF==2 && $2==target { print tolower($1); exit }' "$EFFECTIVE_MANIFEST" 2>/dev/null || true)"
     fi
-    local round m url got_sha
+    local round m url got_sha mt
     for round in 1 2; do
       for m in "${ORDERED_MIRRORS[@]}"; do
+        mt="$(calc_curl_max_time 18 45 || echo 0)"
+        if [ "$mt" -le 0 ]; then
+          warn "总时间预算耗尽，停止下载: ${rel}"
+          return 1
+        fi
         url="$(build_file_url "$m" "$rel")"
         rm -f "$part"
-        if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --retry-connrefused --connect-timeout 8 --max-time 30 "$url" -o "$part" 2>/dev/null && [ -s "$part" ]; then
+        if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$url" -o "$part" 2>/dev/null && [ -s "$part" ]; then
           if [ -n "$want_sha" ] && command -v sha256sum >/dev/null 2>&1; then
             got_sha="$(sha256sum "$part" | awk '{print tolower($1)}')"
             if [ "$got_sha" != "$want_sha" ]; then
@@ -504,6 +829,10 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
   DL_FAIL=0
   MAX_JOBS=2
   for rel in "${NEED_FILES[@]}"; do
+    if [ "$(remaining_budget)" -lt 48 ]; then
+      DL_FAIL=1
+      break
+    fi
     download_one "$rel" &
     DL_PIDS+=("$!")
     if [ "${#DL_PIDS[@]}" -ge "$MAX_JOBS" ]; then
@@ -518,14 +847,14 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
       DL_FAIL=1
     fi
   done
-  [ "$DL_FAIL" -eq 0 ] || err "部分文件下载失败，请检查网络后重试"
+  [ "$DL_FAIL" -eq 0 ] || err "部分文件下载失败或预算耗尽，请检查网络后重试"
 fi
 for rel in "${FILES[@]}"; do
   [ -s "${STAGING_DIR}/${rel}" ] || err "下载文件为空: ${rel}"
 done
 info "全部 ${#FILES[@]} 个文件就绪（本地复用 ${REUSED_COUNT}，网络下载 ${#NEED_FILES[@]}）"
 
-# 严格比对下载的 VERSION 与目标 REF（绝不用下载结果覆盖期望版本号）
+# 严格比对下载的 VERSION 与目标 REF
 DOWNLOADED_VER="$(tr -d ' \r\n' < "${STAGING_DIR}/VERSION")"
 [ -n "$DOWNLOADED_VER" ] || err "VERSION 文件无效"
 if [ "$IS_SEMVER_REF" -eq 1 ]; then
@@ -542,7 +871,7 @@ if ! command -v python3 >/dev/null 2>&1 && [ "$MODE" = "systemd" ]; then
   apt-get update -qq && apt-get install -y -qq python3
 fi
 
-# 校验所有下载文件的 SHA-256（若存在可信清单或处于 --require-verified 模式）
+# 校验所有下载文件的 SHA-256
 if [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ]; then
   info "正在逐文件校验 SHA-256 完整性..."
   python3 - "$EFFECTIVE_MANIFEST" "$STAGING_DIR" "${FILES[@]}" <<'PY' || {
@@ -581,7 +910,13 @@ if command -v python3 >/dev/null 2>&1; then
   python3 -m py_compile "${STAGING_DIR}/server.py" "${STAGING_DIR}"/portal/*.py
 fi
 
-# 3. 备份全部受管服务配置（普通升级不触碰用户 data 目录，仅当需要数据迁移时先停写再建同盘验证副本）
+# 检查进入切换阶段前是否有足够余量保证重启与回滚
+if [ "$(remaining_budget)" -lt 45 ]; then
+  write_outcome "not_switched" "剩余时间预算不足 45 秒，已安全拒绝进入版本切换阶段"
+  err "升级剩余预算不足，已安全中止（未发生版本切换）"
+fi
+
+# 3. 备份全部受管服务配置
 mkdir -p "${INSTALL_DIR}/releases" "${INSTALL_DIR}/data"
 if [ -f /etc/systemd/system/homelab-portal.service ]; then
   PREV_UNIT_BACKUP="${ROLLBACK_META}/homelab-portal.service"
@@ -600,7 +935,7 @@ if [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
   cp -a "${INSTALL_DIR}/docker-compose.yml" "$PREV_COMPOSE_BACKUP"
 fi
 
-# 判断是否确实需要 v1 -> v2 数据迁移
+# 判断是否确实需要 v1 -> v2 数据迁移（在停服之前先完成预检）
 NEEDS_DATA_MIGRATION=0
 if [ -f "${INSTALL_DIR}/data/devices.json" ] && command -v python3 >/dev/null 2>&1; then
   if python3 - "${INSTALL_DIR}/data/devices.json" "${INSTALL_DIR}/data/config.json" <<'PY'
@@ -633,8 +968,12 @@ chmod 755 "${RELEASE_DIR}/scripts/self-update.sh"
 
 if [ "$NEEDS_DATA_MIGRATION" -eq 1 ]; then
   info "检测到需要数据迁移：先停止旧服务确保写落盘，并创建同盘校验副本..."
-  if [ "$PREV_MODE" = "systemd" ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl stop homelab-portal.service || true
+  if [ "$PREV_MODE" = "systemd" ] && [ "$PREV_WAS_ACTIVE" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
+    if ! systemctl stop homelab-portal.service; then
+      write_outcome "not_switched" "停止旧服务失败，已中止数据迁移与版本切换"
+      err "停止 homelab-portal.service 失败，已安全中止"
+    fi
+    STOPPED_PREV_SERVICE=1
   fi
   PERSISTED_DATA_BACKUP="${INSTALL_DIR}/data.pre_upgrade_$(date +%Y%m%d%H%M%S)"
   cp -a "${INSTALL_DIR}/data" "$PERSISTED_DATA_BACKUP"
@@ -645,7 +984,7 @@ SWITCH_STARTED=1
 ln -sfn "$RELEASE_DIR" "${INSTALL_DIR}/current.next"
 mv -Tf "${INSTALL_DIR}/current.next" "${INSTALL_DIR}/current"
 
-# 5. 仅当需要时执行 v1 -> v2 无损迁移（普通 v2->v2 升级不触碰 data 目录）
+# 5. 仅当需要时执行 v1 -> v2 无损迁移
 if [ "$NEEDS_DATA_MIGRATION" -eq 1 ] && command -v python3 >/dev/null 2>&1; then
   info "执行 v1 -> v2 无损数据迁移..."
   DATA_MIGRATED=1
@@ -680,6 +1019,12 @@ else
   fi
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}/data"
 
+  # Root-owned authoritative update state directory (service user has read-only group access 0750, zero write/delete)
+  mkdir -p "$STATE_DIR"
+  chown "root:${SERVICE_USER}" "$STATE_DIR"
+  chmod 0750 "$STATE_DIR"
+
+  [ -f /etc/systemd/system/homelab-portal.service ] || CREATED_MAIN_UNIT=1
   cat > /etc/systemd/system/homelab-portal.service <<EOF
 [Unit]
 Description=Homelab Portal (Tailscale Network Dashboard)
@@ -708,7 +1053,8 @@ ReadWritePaths=${INSTALL_DIR}/data
 WantedBy=multi-user.target
 EOF
 
-  # Controlled oneshot update unit with strict wall-clock timeout
+  # Controlled oneshot update unit with strict wall-clock timeout and root-owned STATE_DIR
+  [ -f /etc/systemd/system/homelab-portal-update.service ] || CREATED_UPDATE_UNIT=1
   cat > /etc/systemd/system/homelab-portal-update.service <<EOF
 [Unit]
 Description=Homelab Portal Controlled Self-Updater
@@ -719,6 +1065,7 @@ Type=oneshot
 User=root
 TimeoutStartSec=300
 Environment="INSTALL_DIR=${INSTALL_DIR}"
+Environment="STATE_DIR=${STATE_DIR}"
 Environment="SERVICE_USER=${SERVICE_USER}"
 Environment="REPO=${REPO}"
 ExecStart=${INSTALL_DIR}/current/scripts/self-update.sh
@@ -731,6 +1078,7 @@ EOF
     printf '%s ALL=(root) NOPASSWD: %s start --no-block homelab-portal-update.service\n' "$SERVICE_USER" "$SYSTEMCTL_BIN" > "$SUDOERS_TMP"
     chmod 0440 "$SUDOERS_TMP"
     if ! command -v visudo >/dev/null 2>&1 || visudo -cf "$SUDOERS_TMP" >/dev/null 2>&1; then
+      [ -f /etc/sudoers.d/homelab-portal-update ] || CREATED_SUDOERS=1
       mv -f "$SUDOERS_TMP" /etc/sudoers.d/homelab-portal-update
       chown root:root /etc/sudoers.d/homelab-portal-update
       chmod 0440 /etc/sudoers.d/homelab-portal-update

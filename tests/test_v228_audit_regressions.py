@@ -133,13 +133,14 @@ class TestV228AuditRegressions(unittest.TestCase):
             app = self._make_app(td_path)
             before_cfg = (td_path / "config.json").read_text(encoding="utf-8")
 
+            crev = app.public_config()["configRevision"]
             # Invalid IPv6 speedtest_url must fail with 400 and leave config.json unchanged
             st, _, data = _dispatch_http(
                 app,
                 "POST",
                 "/api/config",
                 headers={"Origin": "http://127.0.0.1:5005"},
-                body={"internet_monitor": {"speedtest_url": "http://[bad-ipv6/test"}},
+                body={"expectedConfigRevision": crev, "internet_monitor": {"speedtest_url": "http://[bad-ipv6/test"}},
             )
             self.assertEqual(st, 400)
             self.assertFalse(data["ok"])
@@ -151,7 +152,7 @@ class TestV228AuditRegressions(unittest.TestCase):
                 "POST",
                 "/api/config",
                 headers={"Origin": "http://127.0.0.1:5005"},
-                body={"internet_monitor": {"speedtest_schedule_min": 60}},
+                body={"expectedConfigRevision": crev, "internet_monitor": {"speedtest_schedule_min": 60}},
             )
             self.assertEqual(st2, 400)
             self.assertIn("speedtest_schedule_not_supported", str(data2.get("error", "")))
@@ -162,7 +163,7 @@ class TestV228AuditRegressions(unittest.TestCase):
                 "POST",
                 "/api/config",
                 headers={"Origin": "http://127.0.0.1:5005"},
-                body={"probe": {"frontend_poll_sec": True}},
+                body={"expectedConfigRevision": crev, "probe": {"frontend_poll_sec": True}},
             )
             self.assertEqual(st3, 400)
 
@@ -551,17 +552,24 @@ class TestV228AuditRegressions(unittest.TestCase):
         self.assertEqual(rem["publicIpv4"], "203.0.113.5")
         self.assertTrue(rem["lastError"])
 
-    # ---------- E05: Rolling 24h eviction & 48x30min bins ----------
+    # ---------- E05 / P2-06: Deterministic Rolling 24h eviction & 48x30min bins (async refresh isolated) ----------
     def test_e05_rolling_24h_eviction_and_48_bins(self):
         mon = InternetMonitor({})
-        now = datetime.now(timezone.utc)
-        old_ts = (now - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        recent_ts = (now - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fixed_now = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)
+        fixed_epoch = fixed_now.timestamp()
+        old_ts = (fixed_now - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        recent_ts = (fixed_now - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ")
         mon._health_buckets.append({"ts": old_ts, "status": "down", "okCount": 0, "totalCount": 3})
         mon._health_buckets.append({"ts": recent_ts, "status": "ok", "okCount": 3, "totalCount": 3})
-        snap = mon.get_snapshot(force=False)
+        # Isolate the 4 async background triggers and pin wall clock so live sampling cannot race deterministic eviction
+        with mock.patch.object(mon, "_trigger_targets_async"), \
+             mock.patch.object(mon, "_trigger_public_ip_async"), \
+             mock.patch.object(mon, "_trigger_netcheck_async"), \
+             mock.patch.object(mon, "_trigger_remote_agents_async"), \
+             mock.patch("portal.internet.time.time", return_value=fixed_epoch):
+            snap = mon.get_snapshot(force=False)
         h = snap["health"]
-        # 30-hour-old bucket must be evicted!
+        # 30-hour-old bucket must ALWAYS be evicted; exactly 1 recent sample remains
         self.assertEqual(h["sampleCount"], 1)
         self.assertEqual(h["availabilityPct"], 100.0)
         self.assertEqual(len(h["bins48"]), 48)

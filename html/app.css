@@ -2543,12 +2543,6 @@ body[data-motion="standard"] .topo-relay-flow {
 
 .bar-grow-anim {
   transform-origin: left center;
-  animation: barGrow 420ms var(--ease);
-}
-
-@keyframes barGrow {
-  from { transform: scaleX(0); }
-  to   { transform: scaleX(1); }
 }
 
 .donut-anim {
@@ -7254,11 +7248,6 @@ input[type="checkbox"] {
   100% { filter: none; }
 }
 
-@keyframes haloDonutOrbit {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
 @keyframes haloDonutOrbitOnce {
   0%   { transform: rotate(0deg); opacity: 0.9; }
   85%  { transform: rotate(320deg); opacity: 0.6; }
@@ -9211,3 +9200,120 @@ body[data-motion="off"] .presence-offline-chev {
     transform: none !important;
   }
 }
+
+/* ==================== v2.29.13 Zero-Inline-Style Utilities & Native Progress Bars (P2-04) ==================== */
+.u-min-w-0 { min-width: 0; }
+.u-td-muted { color: var(--text-secondary); }
+.u-td-right { text-align: right; }
+.u-card-addr-btn { font-size: 11.5px; }
+.drawer-hero-name { font-weight: 700; font-size: 15px; }
+.drawer-open-btn { margin-top: 8px; }
+.drawer-row-lbl { font-weight: 600; }
+.drawer-row-url { overflow: hidden; text-overflow: ellipsis; }
+.drawer-row-acts { display: flex; gap: 4px; }
+.drawer-edit-btn { flex: 1; }
+.drawer-sub-mb { margin-bottom: 12px; }
+.bar-item-clickable { cursor: pointer; }
+.bar-val-desk { text-align: right; font-size: 11.5px; color: var(--text-secondary); }
+.diag-step-title { font-weight: 600; font-size: 12.5px; }
+.field-mb-8 { margin-bottom: 8px; }
+.field-mb-6 { margin-bottom: 6px; }
+.edit-row-foot { display: flex; justify-content: space-between; align-items: center; }
+.btn-compact-26 { height: 26px; }
+.cmd-empty-box { padding: 20px; text-align: center; }
+.svg-block { display: block; }
+.svg-hidden { display: none; }
+.svg-hit-crosshair { cursor: crosshair; }
+.inet-tip-above { left: 0; top: -32px; }
+.tone-txt-ok { color: var(--st-ok); }
+.tone-txt-err { color: var(--st-err); }
+.tone-txt-relay { color: var(--st-relay); }
+.tone-txt-brand { color: var(--brand); }
+.tone-txt-muted { color: var(--text-muted); }
+.tone-txt-default { color: var(--text); }
+.copy-tmp-ta { position: fixed; opacity: 0; pointer-events: none; }
+.donut-shimmer-hidden { visibility: hidden; }
+
+/* Native <progress> latency bars (zero inline style.width attributes) */
+progress.bar-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  overflow: hidden;
+  transform-origin: left center;
+}
+progress.bar-progress::-webkit-progress-bar {
+  background: transparent;
+  border-radius: 99px;
+}
+progress.bar-progress.bar-fill-tcp {
+  background: transparent;
+}
+progress.bar-progress.bar-fill-tcp::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--halo-blue) 0%, var(--brand) 100%);
+  border-radius: 99px;
+  transition: width 420ms var(--ease-enter);
+}
+progress.bar-progress.bar-fill-tcp::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--halo-blue) 0%, var(--brand) 100%);
+  border-radius: 99px;
+}
+progress.bar-progress.bar-fill-http {
+  background: transparent;
+}
+progress.bar-progress.bar-fill-http::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--halo-mint) 0%, var(--halo-green) 100%);
+  border-radius: 99px;
+  transition: width 420ms var(--ease-enter);
+}
+progress.bar-progress.bar-fill-http::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--halo-mint) 0%, var(--halo-green) 100%);
+  border-radius: 99px;
+}
+
+/* Native <progress> speedtest / upgrade bars */
+progress.inet-speed-fill-prog {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+progress.inet-speed-fill-prog::-webkit-progress-bar {
+  background: var(--bg-soft);
+  border-radius: 99px;
+}
+progress.inet-speed-fill-prog::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--brand) 0%, #38BDF8 100%);
+  border-radius: 99px;
+  transition: width 260ms var(--ease);
+}
+progress.inet-speed-fill-prog::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--brand) 0%, #38BDF8 100%);
+  border-radius: 99px;
+}
+
+/* Unobserved MAC-only terminal state (distinct from checking and offline) */
+.presence-dot.is-unobs {
+  background: var(--text-muted);
+  opacity: 0.65;
+}
+.presence-tile.is-unobs .presence-ico {
+  opacity: 0.72;
+}
+.brand-col-baidu { color: #2932E1; }
+.brand-col-alidns { color: #FF6A00; }
+.brand-col-dnspod { color: #00A4FF; }
+.brand-col-microsoft { color: #0078D4; }
+.brand-col-google { color: #4285F4; }
+.brand-col-cloudflare { color: #F38020; }
+.brand-col-custom { color: var(--text-muted); }

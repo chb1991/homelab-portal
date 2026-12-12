@@ -739,7 +739,13 @@ class InternetMonitor:
             if retrigger:
                 self._trigger_targets_async(force=True)
 
-        threading.Thread(target=_job, name="portal-inet-targets", daemon=True).start()
+        try:
+            t = threading.Thread(target=_job, name="portal-inet-targets", daemon=True)
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                self._targets_running = False
+            print(f"[WARN] Failed to start portal-inet-targets thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     def _trigger_public_ip_async(self, force=False):
         now = time.monotonic()
@@ -786,7 +792,13 @@ class InternetMonitor:
                 with self._lock:
                     self._pubip_running = False
 
-        threading.Thread(target=_job, name="portal-inet-pubip", daemon=True).start()
+        try:
+            t = threading.Thread(target=_job, name="portal-inet-pubip", daemon=True)
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                self._pubip_running = False
+            print(f"[WARN] Failed to start portal-inet-pubip thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     def _trigger_netcheck_async(self, force=False):
         now = time.monotonic()
@@ -815,7 +827,13 @@ class InternetMonitor:
                 with self._lock:
                     self._netcheck_running = False
 
-        threading.Thread(target=_job, name="portal-inet-netcheck", daemon=True).start()
+        try:
+            t = threading.Thread(target=_job, name="portal-inet-netcheck", daemon=True)
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                self._netcheck_running = False
+            print(f"[WARN] Failed to start portal-inet-netcheck thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     @staticmethod
     def _is_private_agent_url(url, allow_nets=None):
@@ -928,7 +946,13 @@ class InternetMonitor:
             if retrigger:
                 self._trigger_remote_agents_async(force=True)
 
-        threading.Thread(target=_job, name="portal-inet-remote", daemon=True).start()
+        try:
+            t = threading.Thread(target=_job, name="portal-inet-remote", daemon=True)
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                self._remote_running = False
+            print(f"[WARN] Failed to start portal-inet-remote thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     @staticmethod
     def _build_48_bins(buckets, now_epoch):
@@ -1162,5 +1186,15 @@ class InternetMonitor:
                     self._speedtest_state["running"] = False
                 self._speed_lock.release()
 
-        threading.Thread(target=_worker, name="portal-speedtest", daemon=True).start()
+        try:
+            t = threading.Thread(target=_worker, name="portal-speedtest", daemon=True)
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                self._speedtest_state["running"] = False
+                self._speedtest_state["stage"] = "error"
+                self._speedtest_state["error"] = f"thread_start_failed:{type(exc).__name__}"
+            self._speed_lock.release()
+            print(f"[WARN] Failed to start portal-speedtest thread: {type(exc).__name__}", file=sys.stderr, flush=True)
+            return False, "speedtest_start_failed"
         return True, "started"

@@ -14,20 +14,30 @@
 ## 一键安装（Debian / Ubuntu / Armbian / fnOS / PVE LXC）
 
 ### 方式 1：原生 systemd 安装（推荐，非 root 运行、零 Docker 依赖、~15MB 内存）
+> 正式版本默认强制校验 `SHA256SUMS` 清单，推荐先核对发布页 `SHA256SUMS` 摘要后再提权执行：
 ```bash
-curl -fsSL https://raw.githubusercontent.com/chb1991/homelab-portal/main/install.sh | sudo bash
+VER="v2.29.13"
+curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
+curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
+grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
+sudo bash /tmp/homelab-install.sh --version="${VER}" --manifest=/tmp/homelab-SHA256SUMS --require-verified
 ```
 
 ### 方式 2：Docker Compose 安装（非 root + `cap_drop: ALL`）
 ```bash
-curl -fsSL https://raw.githubusercontent.com/chb1991/homelab-portal/main/install.sh | sudo bash -s -- --docker
+VER="v2.29.13"
+curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
+curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
+grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
+sudo bash /tmp/homelab-install.sh --docker --version="${VER}" --manifest=/tmp/homelab-SHA256SUMS --require-verified
 ```
 
 ### 常用参数
 - **自定义端口**：`PORT=8080`
-- **固定版本**（默认 `v2.29.12`，可指定 `main` 或任意已发布 Tag）：`--version=v2.29.12`
-- **国内加速**：`GH_PROXY="https://gh-proxy.com/"`（自动执行 SHA-256 完整性校验）
-- **网页一键升级安全前提**：需在服务端配置 `PORTAL_ADMIN_TOKEN`（推荐通过 systemd 环境文件注入，不会写回 `config.json`）并在设置页填写对应管理员口令
+- **固定版本**（默认 `v2.29.13`，正式版默认开启 `--require-verified` 强制校验清单）：`--version=v2.29.13`
+- **管理员固定清单摘要**（适合国内加速环境或离线校验）：`--pinned-manifest-sha256=<SHA256SUMS的SHA256>` 或在宿主机写入 root 只读文件 `/etc/homelab-portal/pinned-manifest.sha256`（每行 `<sha256> <vX.Y.Z>`）
+- **国内加速**：`GH_PROXY="https://gh-proxy.com/"`（所有下载文件均严格校验 SHA-256，本地未变更文件直接增量复用）
+- **网页一键升级安全前提**：需在服务端配置 `PORTAL_ADMIN_TOKEN`（推荐通过 systemd 环境文件注入，不会写回 `config.json`）并在设置页填写对应管理员口令；升级权威状态与日志隔离存放在 root 所有的 `/opt/homelab-portal/update-state`
 - **一键卸载**（默认保留 `data/` 用户数据）：`--uninstall`
 
 ---

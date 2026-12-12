@@ -1,4 +1,4 @@
-const APP_VERSION = "2.29.12";
+const APP_VERSION = "2.29.13";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 
@@ -12,7 +12,7 @@ const CORE_ASSETS = [
   "/asset-map.json"
 ];
 
-// Optional static images: cached best-effort via Promise.allSettled so a single 404 never aborts SW install
+// Optional static images: cached best-effort with per-item & overall budgets so a hanging image never stalls install
 const OPTIONAL_IMAGES = [
   "/icon-192.png",
   "/icon.png",
@@ -52,15 +52,91 @@ const ALLOWED_PATHS = new Set([
 
 const IMAGE_RE = /\.(png|jpg|jpeg|webp|svg|ico)$/i;
 const NAV_TIMEOUT_MS = 4500;
+const INSTALL_CORE_TIMEOUT_MS = 8000;
+const OPT_IMG_TIMEOUT_MS = 2500;
+const OPT_IMG_TOTAL_BUDGET_MS = 6000;
+
+function raceWithTimeout(promise, timeoutMs, ctrl) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try { if (ctrl) ctrl.abort(); } catch {}
+      reject(new Error("sw_timeout"));
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
 
 async function fetchWithAbortTimeout(req, opts, timeoutMs) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  return await raceWithTimeout(fetch(req, { ...opts, signal: ctrl.signal }), timeoutMs, ctrl);
+}
+
+/**
+ * Fetch bounded core shell assets with ONE deadline covering BOTH headers AND full response body reading.
+ * Returns { rawType, status, statusText, headers, bodyBuf, text, response } for 200 responses,
+ * or { rawType, status, response } immediately for non-200 responses (preserving 401/403/5xx semantics).
+ */
+async function fetchBufferedShellWithTimeout(req, opts, timeoutMs) {
+  const ctrl = new AbortController();
+  return await raceWithTimeout((async () => {
+    const res = await fetch(req, { ...opts, signal: ctrl.signal });
+    if (!res) throw new Error("empty_response");
+    if (res.status !== 200) {
+      return { rawType: res.type, status: res.status, response: res };
+    }
+    const bodyBuf = await res.arrayBuffer();
+    const rebuilt = new Response(bodyBuf, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers
+    });
+    return {
+      rawType: res.type,
+      status: res.status,
+      headers: res.headers,
+      bodyBuf,
+      response: rebuilt
+    };
+  })(), timeoutMs, ctrl);
+}
+
+function decodeUtf8Buffer(buf) {
   try {
-    return await fetch(req, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
+    if (typeof TextDecoder === "function") {
+      return new TextDecoder("utf-8").decode(buf);
+    }
+  } catch {}
+  try {
+    return String.fromCharCode(...new Uint8Array(buf));
+  } catch {
+    return "";
   }
+}
+
+function responseMatchesCoreVersion(headers, pathname, bodyBuf) {
+  const getHdr = (name) => (headers && typeof headers.get === "function" ? String(headers.get(name) || "").trim() : "");
+  const hdrVer = getHdr("X-Portal-Version");
+  if (hdrVer && hdrVer !== APP_VERSION) {
+    return false;
+  }
+  const ctype = getHdr("Content-Type").toLowerCase();
+  const isHtml = pathname === "/" || pathname === "/index.html";
+  if (ctype) {
+    if (isHtml && !ctype.includes("text/html")) return false;
+    if (pathname === "/app.js" && !ctype.includes("javascript")) return false;
+    if (pathname === "/app.css" && !ctype.includes("css")) return false;
+    if ((pathname === "/manifest.json" || pathname === "/asset-map.json") && !ctype.includes("json")) return false;
+  }
+  if (isHtml) {
+    const htmlText = decodeUtf8Buffer(bodyBuf);
+    if (!htmlText.includes(`app.js?v=${APP_VERSION}`) || !htmlText.includes(`app.css?v=${APP_VERSION}`)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 async function safeCachePut(cache, key, response) {
@@ -74,22 +150,35 @@ async function safeCachePut(cache, key, response) {
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    // 1. Core shell MUST succeed atomically with fresh no-cache responses
+    // 1. Core shell MUST succeed atomically with fresh, version-verified responses under a bounded deadline
     await Promise.all(CORE_ASSETS.map(async (assetUrl) => {
-      const res = await fetch(assetUrl, { cache: "no-cache" });
-      if (!res || res.status !== 200 || res.type !== "basic") {
+      const assetPath = assetUrl.split("?")[0];
+      const fetched = await fetchBufferedShellWithTimeout(assetUrl, { cache: "no-cache" }, INSTALL_CORE_TIMEOUT_MS);
+      if (!fetched || fetched.status !== 200 || fetched.rawType !== "basic") {
         throw new Error(`core_asset_failed:${assetUrl}`);
       }
-      await cache.put(assetUrl, res);
+      if (!responseMatchesCoreVersion(fetched.headers, assetPath, fetched.bodyBuf)) {
+        throw new Error(`core_asset_version_mismatch:${assetUrl}`);
+      }
+      await cache.put(assetUrl, fetched.response);
     }));
 
-    // 2. Optional images cached best-effort under normalized pathname keys
-    await Promise.allSettled(OPTIONAL_IMAGES.map(async (imgPath) => {
-      const res = await fetch(imgPath);
-      if (res && res.status === 200 && res.type === "basic") {
-        await safeCachePut(cache, imgPath, res);
+    // 2. Optional images cached best-effort with per-image timeout AND bounded total install budget
+    const optStart = Date.now();
+    const imgTasks = Promise.allSettled(OPTIONAL_IMAGES.map(async (imgPath) => {
+      const elapsed = Date.now() - optStart;
+      const budgetLeft = OPT_IMG_TOTAL_BUDGET_MS - elapsed;
+      if (budgetLeft <= 200) return;
+      try {
+        const res = await fetchWithAbortTimeout(imgPath, {}, Math.min(OPT_IMG_TIMEOUT_MS, budgetLeft));
+        if (res && res.status === 200 && res.type === "basic") {
+          await safeCachePut(cache, imgPath, res);
+        }
+      } catch {
+        // Best-effort optional image: fetch on demand later
       }
     }));
+    await raceWithTimeout(imgTasks, OPT_IMG_TOTAL_BUDGET_MS + 300, null).catch(() => {});
 
     await self.skipWaiting();
   })());
@@ -124,7 +213,7 @@ self.addEventListener("fetch", (event) => {
       const cached = await cache.match(url.pathname);
       if (cached) return cached;
       try {
-        const net = await fetch(req);
+        const net = await fetchWithAbortTimeout(req, {}, NAV_TIMEOUT_MS);
         if (net && net.status === 200 && net.type === "basic") {
           event.waitUntil(safeCachePut(cache, url.pathname, net.clone()));
         }
@@ -136,13 +225,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Core HTML/JS/CSS/JSON: network-first with short timeout; fallback strictly inside CACHE_VERSION
+  // Core HTML/JS/CSS/JSON: network-first with full-body timeout + strict version-header verification
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_VERSION);
     const isHtml = url.pathname === "/" || url.pathname === "/index.html";
     const isVersionedCode = url.pathname === "/app.js" || url.pathname === "/app.css";
+    const vParam = url.searchParams.get("v");
     const exactKey = isVersionedCode
-      ? `${url.pathname}?v=${url.searchParams.get("v") || APP_VERSION}`
+      ? `${url.pathname}?v=${vParam || APP_VERSION}`
       : url.pathname;
 
     const matchOwnCache = async () => {
@@ -150,8 +240,6 @@ self.addEventListener("fetch", (event) => {
         return (await cache.match("/")) || (await cache.match("/index.html"));
       }
       if (isVersionedCode) {
-        // Only fall back to this worker's matching versioned asset (never mix old/new shell versions)
-        const vParam = url.searchParams.get("v");
         if (!vParam || vParam === APP_VERSION) {
           return await cache.match(`${url.pathname}?v=${APP_VERSION}`);
         }
@@ -161,25 +249,25 @@ self.addEventListener("fetch", (event) => {
     };
 
     try {
-      const res = await fetchWithAbortTimeout(req, { cache: "no-cache" }, NAV_TIMEOUT_MS);
-      if (res && res.status === 200 && res.type === "basic") {
-        if (isHtml) {
-          // Only cache HTML into this version's cache if it references the same APP_VERSION bundle
-          const copyForCheck = res.clone();
-          const copyForPut = res.clone();
-          event.waitUntil((async () => {
-            try {
-              const htmlText = await copyForCheck.text();
-              if (htmlText.includes(`app.js?v=${APP_VERSION}`) && htmlText.includes(`app.css?v=${APP_VERSION}`)) {
-                await safeCachePut(cache, url.pathname, copyForPut);
-              }
-            } catch {}
-          })());
-        } else if (!isVersionedCode || url.searchParams.get("v") === APP_VERSION) {
-          event.waitUntil(safeCachePut(cache, exactKey, res.clone()));
+      const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, NAV_TIMEOUT_MS);
+      if (fetched && fetched.status === 200 && fetched.rawType === "basic") {
+        const verMatches = responseMatchesCoreVersion(fetched.headers, url.pathname, fetched.bodyBuf);
+        if (verMatches) {
+          if (!isVersionedCode || !vParam || vParam === APP_VERSION) {
+            event.waitUntil(safeCachePut(cache, exactKey, fetched.response.clone()));
+          }
+          return fetched.response;
         }
-        return res;
+        // Version mismatch (server upgraded to version B while old SW A is still controlling an A tab):
+        // NEVER write B's bytes under A's cache key!
+        // For versioned code explicitly requesting ?v=A, serve intact cached A copy if present so HTML A + JS A never mix.
+        if (isVersionedCode && vParam === APP_VERSION) {
+          const ownCached = await matchOwnCache();
+          if (ownCached) return ownCached;
+        }
+        return fetched.response;
       }
+      const res = fetched ? fetched.response : null;
       // Never mask 401/403/4xx authorization errors with cached responses
       if (res && res.status >= 400 && res.status < 500) {
         return res;
@@ -189,7 +277,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await matchOwnCache();
         if (cached) return cached;
       }
-      return res;
+      return res || new Response("Offline", { status: 503, statusText: "Offline" });
     } catch {
       const cached = await matchOwnCache();
       if (cached) return cached;

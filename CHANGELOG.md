@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.29.13 (2026-12-12)
+
+> **独立交叉审计 39 项全量安全、一致性与稳定性专项加固**（基于 `v2.29.12` 完整保留桌面小图标修复，对 GPT 交叉审计报告 5 项 P0、28 项 P1、6 项 P2 逐项源码复核并落盘修复，零第三方依赖、严格 CSP 零内联样式、完全兼容旧版 `devices.json` / `config.json`）
+
+### 1. P0 级数据安全、供应链与脱敏加固（P0-01 ～ P0-05）
+- **设备编辑跨端三方合并防覆盖（P0-01）**：打开编辑弹窗时快照原始设备对象与基准版本号；后台轮询不覆写正在编辑表单的基线；提交时通过 `mergeDeviceEdit()` 执行字段级三方合并（独立字段无损合并、同字段冲突保留本地输入弹窗提示、远端已删除保护）。
+- **全配置表单严格乐观锁（P0-02）**：站点、通知、代理出口、探测目标、在线终端 5 类配置编辑表单各自锁定打开时的 `configRevision`；服务端对 Web 配置写入强制校验 `expectedConfigRevision`，冲突（409）时不覆盖本地输入并提供一键「载入最新」。
+- **多标签页隔离离线草稿（P0-03）**：引入每页 `sessionStorage` 唯一 `TAB_INSTANCE_ID` 与独立 `OWN_DRAFT_KEY`（受控索引上限 5 份），自动迁移旧版单一 `DRAFT_KEY`；单页同步成功仅清理本页草稿，启动自动发现其他标签页残留草稿并提供手动恢复入口。
+- **在线升级独立多提供方共识与固定摘要（P0-04）**：`scripts/self-update.sh` 与 `install.sh` 支持 Tier 0 宿主机 root 固定摘要 (`/etc/homelab-portal/pinned-manifest.sha256` / `--pinned-manifest-sha256`)、Tier 1 官方 GitHub、Tier 2 独立提供方无冲突一致共识（`cdn.jsdelivr.net` 与 `fastly.jsdelivr.net` 合并为 1 票 `jsdelivr`，重复镜像去重，任意冲突/平票即返回 `manifest_conflict` 中止）。
+- **控制器 URL 凭据拦截与 IPv6 统一脱敏（P0-05 / P1-28）**：提取公共 `redact_url_userinfo()` 完整保留 IPv6 `[host]` 方括号并安全处理畸形 URL；Web 写入禁止 `controllerUrl` 内嵌 `user:pass@`，旧配置启动自动剥离不泄露至 `/api/config`、`/api/status`、`/api/config/export`；`clearProxyAuth` 仅清除认证保留原主机与端口。
+
+### 2. 一致性、存储恢复、并发与终端探测（P1-01 ～ P1-14、P1-25、P1-27）
+- **请求乱序、导入互斥与紧凑导出（P1-01 ～ P1-03）**：引入 `devicesGetSeq`/`lastConfirmedWriteSeq`/`lastConfirmedWriteRev` 拒绝晚到的旧 `GET`，`inflightSubmitSeq` 去重；导入与备份恢复通过 `enqueueExclusiveDeviceReplace()` 串行互斥；导出改用紧凑 JSON 避免突破 512 KiB 限制，400/超限阻断无意义自动重试。
+- **备份只读恢复与坏配置归一化（P1-04 / P1-05）**：主 `devices.json` 损坏但备份有效且磁盘回写失败时，内存保留恢复数据并进入显式 `storageReadOnly` 只读保护（写入返回 503），不退回空列表或示例；旧 `probe` 坏参数在读取与落盘前通过 `normalize_probe_config()` 归一化。
+- **在线终端四重精度与无损编辑加固（P1-06 ～ P1-10 / P1-27）**：Web 写入严格校验（精确到 1-based 行号）并保留原有 `id`/`site`/`graceSec`；自动 ID 预占已存在 ID 消除碰撞；新增 `is_ip_mac_conflict()` 拦截 DHCP IP 易主误判在线；移除 `PERMANENT` 与 `/proc/net/arp 0x2` 自动续期，仅 `REACHABLE` 确认为活体 ARP；同 ID 换绑清除旧历史；纯 MAC 未发现 IP 时如实展示 `unobserved`（「未观测 / 未发现地址」），`pingAvailable` 未触发前保持 `None`。
+- **探测修订栅栏、线程启动兜底、代理切换与 UTF-8 口令（P1-11 ～ P1-14 / P1-25）**：`ProbeEngine` 新增 `_min_revision` 栅栏防止保存后延迟旧快照覆盖新状态；全后端 9 处线程启动加 `try/except` 防锁/标志永卡；代理端点切换立即清旧状态并在 `finally` 后触发重采；非 ASCII 管理员口令通过 `X-Portal-Token-B64` UTF-8 Base64 传输（拒收双头歧义）；`portal/tailscale.py` 异常路径显式关闭 UDP/Unix 套接字。
+
+### 3. 安装/升级/回滚、Service Worker、UI 与性能（P1-15 ～ P1-24、P1-26、P2-01 ～ P2-06）
+- **升级安全与特权隔离（P1-15 ～ P1-20 / P1-26）**：`install.sh` 正式版默认 `REQUIRE_VERIFIED=1`；高权限升级状态/日志迁至 root 独占写入的 `update-state/` (`0750 root:homelab-portal`)；`systemctl stop` 后若备份失败自动重启并健康校验旧服务；精确区分 `first_install_failed` / `rolled_back_stopped` / 已验健康 `rolled_back`；引入共享 `UPDATE_DEADLINE_EPOCH` 与 `TERM/INT` 回滚 trap；`systemctl show` 单数属性检测排队任务与单元存在性，前端升级轮询强制校验匹配 `taskId` + `state=done` + `outcome=succeeded` + `/api/health` 目标版本；消除 `pipefail + grep -q` SIGPIPE。
+- **SW 版本门禁与前端交互/零内联样式（P1-21 ～ P1-24 / P2-01 ～ P2-06）**：静态响应附带 `X-Portal-Version`，`sw.js` 校验版本与 MIME 且单超时覆盖响应头+完整响应体、限制可选图总预算；延迟条点击实时按 ID 取最新设备、断网/详情弹窗同步在线终端状态、编辑 Google 目标后自动降级不再劫持；趋势图按扣除 padding 后的内容区宽防抖重绘、折叠/隐藏态跳过冗余渲染与直测；替换静态内联样式为原生 `<progress>` 与语义类（空闲态页面 `[style]` 节点为 `0`）；CI 接入 Node/Bash 行为测试与 `SHA256SUMS` 校验，24 小时统计测试解除实时线程竞态。
+
 ## v2.29.12 (2026-12-12)
 
 - **修复桌面端「小图标」模式卡片右侧溢出**：将 `.u-card` 网格列改为 `minmax(0, 1fr) auto` 并将 `.u-card-thumb` 从写死 `width: 164px` 改为 `width: 100%; max-width: 164px`（小图标模式 `max-width: 100%`），同时为小图标标题与元信息增加单行省略并微调操作按钮尺寸，彻底解决右侧 `...`、设备名及 `↗` 贴边偏移问题。
