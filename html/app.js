@@ -2869,7 +2869,7 @@
       trendHost.appendChild(hint);
     } else {
       const ns = "http://www.w3.org/2000/svg";
-      const W = 440, H = 156, padL = 38, padR = 14, padT = 14, padB = 26;
+      const W = 520, H = 166, padL = 40, padR = 14, padT = 16, padB = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const svg = document.createElementNS(ns, "svg");
       svg.setAttribute("width", "100%"); svg.setAttribute("height", String(H)); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -2877,75 +2877,104 @@
       const vals = [];
       if (showSeriesTcp) vals.push(...validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number"));
       if (showSeriesHttp) vals.push(...validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number"));
-      const maxV = Math.max(20, ...vals);
+      const rawMax = Math.max(20, ...vals);
+      const niceSteps = [10, 20, 25, 40, 50, 75, 100, 150, 200, 250, 500, 1000];
+      const targetStep = rawMax / 3;
+      const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
+      const maxV = yStep * 3;
 
-      // Proportional real-timestamp X-axis (falls back cleanly to sequence spacing if timestamps invalid/equal)
-      const tsMsList = validHist.map((h) => (h.ts ? new Date(h.ts).getTime() : NaN));
-      const hasValidTs = tsMsList.every((t) => Number.isFinite(t));
-      const minT = hasValidTs ? tsMsList[0] : 0;
-      const maxT = hasValidTs ? tsMsList[tsMsList.length - 1] : 0;
-      const useRealTimeX = hasValidTs && maxT > minT;
-      const xAt = (i) => useRealTimeX
-        ? (padL + ((tsMsList[i] - minT) / (maxT - minT)) * plotW)
-        : (padL + (i / (validHist.length - 1)) * plotW);
-      const yAt = (v) => padT + plotH - (v / maxV) * plotH;
+      // Evenly-spaced sample-index X-axis avoids cramping bursts next to overnight idle gaps while showing real sample timestamps
+      const xAt = (i) => padL + (i / (validHist.length - 1)) * plotW;
+      const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
-      for (const frac of [0, 0.5, 1]) {
-        const y = padT + plotH - frac * plotH;
+      // Clean rounded Y-axis gridlines (0, step, 2*step, 3*step)
+      for (let g = 0; g <= 3; g++) {
+        const y = padT + plotH - (g / 3) * plotH;
         const gl = document.createElementNS(ns, "line");
         gl.setAttribute("x1", String(padL)); gl.setAttribute("y1", String(y)); gl.setAttribute("x2", String(W - padR)); gl.setAttribute("y2", String(y));
-        gl.setAttribute("stroke", "var(--border-subtle)");
+        gl.setAttribute("stroke", g === 0 ? "var(--border)" : "var(--border-subtle)");
+        if (g > 0) gl.setAttribute("stroke-dasharray", "3 3");
         svg.appendChild(gl);
         const lb = document.createElementNS(ns, "text");
-        lb.setAttribute("x", String(padL - 6)); lb.setAttribute("y", String(y + 3)); lb.setAttribute("text-anchor", "end");
-        lb.setAttribute("fill", "var(--text-muted)"); lb.setAttribute("font-size", "9.5");
-        lb.textContent = `${Math.round(maxV * frac)}`;
+        lb.setAttribute("x", String(padL - 7)); lb.setAttribute("y", String(y + 3.5)); lb.setAttribute("text-anchor", "end");
+        lb.setAttribute("fill", "var(--text-muted)"); lb.setAttribute("font-size", "10");
+        lb.textContent = g === 3 ? `${yStep * g}` : String(yStep * g);
         svg.appendChild(lb);
       }
 
-      // Real time axis labels (start, proportional midpoint, end)
       const fmtT = (msOrIso) => {
         if (msOrIso == null || msOrIso === "") return "";
         const d = new Date(msOrIso);
         if (Number.isNaN(d.getTime())) return "";
         return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
       };
-      if (useRealTimeX) {
-        const axisTicks = [
-          { x: padL, anchor: "start", label: fmtT(minT) },
-          { x: padL + plotW / 2, anchor: "middle", label: fmtT(minT + (maxT - minT) / 2) },
-          { x: padL + plotW, anchor: "end", label: fmtT(maxT) }
-        ];
-        for (const tk of axisTicks) {
-          const tx = document.createElementNS(ns, "text");
-          tx.setAttribute("x", String(tk.x)); tx.setAttribute("y", String(H - 6));
-          tx.setAttribute("text-anchor", tk.anchor);
-          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
-          tx.textContent = tk.label;
-          svg.appendChild(tx);
-        }
-      } else {
-        const tickIdxs = [...new Set([0, Math.floor((validHist.length - 1) / 2), validHist.length - 1])];
-        for (const ti of tickIdxs) {
-          const tx = document.createElementNS(ns, "text");
-          tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
-          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === validHist.length - 1 ? "end" : "middle"));
-          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "9.5");
-          tx.textContent = fmtT(validHist[ti].ts);
-          svg.appendChild(tx);
-        }
+
+      // 4 evenly-distributed real sample timestamps along X-axis
+      const nPts = validHist.length;
+      const tickIdxs = nPts <= 3
+        ? [...new Set([0, nPts - 1])]
+        : [...new Set([0, Math.round((nPts - 1) / 3), Math.round(((nPts - 1) * 2) / 3), nPts - 1])];
+      for (const ti of tickIdxs) {
+        const tx = document.createElementNS(ns, "text");
+        tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
+        tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
+        tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+        tx.textContent = fmtT(validHist[ti].ts);
+        svg.appendChild(tx);
       }
 
+      // Fritsch-Carlson monotone cubic spline (silky smooth curve through every real point, zero overshoot below 0)
+      const mkSmoothSegments = (coords) => {
+        const n = coords.length;
+        if (n < 2) return "";
+        if (n === 2) return `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)} L ${coords[1][0].toFixed(1)} ${coords[1][1].toFixed(1)}`;
+        const dx = [], dy = [], m = [];
+        for (let i = 0; i < n - 1; i++) {
+          dx.push(coords[i + 1][0] - coords[i][0]);
+          dy.push(coords[i + 1][1] - coords[i][1]);
+          m.push(dx[i] ? dy[i] / dx[i] : 0);
+        }
+        const t = new Array(n).fill(0);
+        t[0] = m[0];
+        t[n - 1] = m[n - 2];
+        for (let i = 1; i < n - 1; i++) {
+          if (m[i - 1] * m[i] <= 0) t[i] = 0;
+          else t[i] = (m[i - 1] + m[i]) * 0.5;
+        }
+        for (let i = 0; i < n - 1; i++) {
+          if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+          const a = t[i] / m[i], b = t[i + 1] / m[i];
+          const s = a * a + b * b;
+          if (s > 9) {
+            const k = 3 / Math.sqrt(s);
+            t[i] = k * a * m[i];
+            t[i + 1] = k * b * m[i];
+          }
+        }
+        const minY = padT, maxY = padT + plotH;
+        const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+        let d = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+        for (let i = 0; i < n - 1; i++) {
+          const h = dx[i] / 3;
+          const cp1x = coords[i][0] + h;
+          const cp1y = clampY(coords[i][1] + t[i] * h);
+          const cp2x = coords[i + 1][0] - h;
+          const cp2y = clampY(coords[i + 1][1] - t[i + 1] * h);
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1][0].toFixed(1)} ${coords[i + 1][1].toFixed(1)}`;
+        }
+        return d;
+      };
+
       const mkCoords = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? [xAt(i), yAt(h[key])] : null)).filter(Boolean);
-      const mkAreaPath = (coords) => {
+      const mkSmoothAreaPath = (coords) => {
         if (coords.length < 2) return "";
         const baseY = padT + plotH;
         const first = coords[0], last = coords[coords.length - 1];
-        return `M ${first[0].toFixed(1)} ${baseY} ` + coords.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${last[0].toFixed(1)} ${baseY} Z`;
+        return `${mkSmoothSegments(coords)} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
       };
       const animCls = overviewChartAnimated ? "" : "chart-line-anim";
 
-      // Subtle vertical transparent area gradients (UniFi 5-12% top -> 0% bottom)
+      // Soft vertical transparent area gradients (UniFi 16% top -> 0% bottom)
       const defs = document.createElementNS(ns, "defs");
       const mkGrad = (gid, colorVar, topOp) => {
         const lg = document.createElementNS(ns, "linearGradient");
@@ -2959,7 +2988,7 @@
         lg.append(s1, s2);
         return lg;
       };
-      defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.14"), mkGrad("trendGradTcp", "var(--brand)", "0.15"));
+      defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.14"), mkGrad("trendGradTcp", "var(--brand)", "0.16"));
       svg.appendChild(defs);
 
       const appendLatestDot = (coords, colorVar) => {
@@ -2988,13 +3017,14 @@
         const coords = mkCoords("avgHttpMs");
         if (coords.length >= 2) {
           const area = document.createElementNS(ns, "path");
-          area.setAttribute("d", mkAreaPath(coords));
+          area.setAttribute("d", mkSmoothAreaPath(coords));
           area.setAttribute("fill", "url(#trendGradHttp)");
           svg.appendChild(area);
-          const pHttp = document.createElementNS(ns, "polyline");
+          const pHttp = document.createElementNS(ns, "path");
           pHttp.setAttribute("class", animCls);
-          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.65");
-          pHttp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
+          pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.8");
+          pHttp.setAttribute("stroke-linecap", "round"); pHttp.setAttribute("stroke-linejoin", "round");
+          pHttp.setAttribute("d", mkSmoothSegments(coords));
           svg.appendChild(pHttp);
           appendLatestDot(coords, "var(--st-ok)");
         }
@@ -3003,29 +3033,30 @@
         const coords = mkCoords("avgTcpMs");
         if (coords.length >= 2) {
           const area = document.createElementNS(ns, "path");
-          area.setAttribute("d", mkAreaPath(coords));
+          area.setAttribute("d", mkSmoothAreaPath(coords));
           area.setAttribute("fill", "url(#trendGradTcp)");
           svg.appendChild(area);
-          const pTcp = document.createElementNS(ns, "polyline");
+          const pTcp = document.createElementNS(ns, "path");
           pTcp.setAttribute("class", animCls);
-          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.65");
-          pTcp.setAttribute("points", coords.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" "));
+          pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.8");
+          pTcp.setAttribute("stroke-linecap", "round"); pTcp.setAttribute("stroke-linejoin", "round");
+          pTcp.setAttribute("d", mkSmoothSegments(coords));
           svg.appendChild(pTcp);
           appendLatestDot(coords, "var(--brand)");
         }
       }
 
-      // Crosshair & Hover Tooltip (matches nearest sample along proportional X-axis)
+      // Subtle Crosshair & Crisp Hover Dots
       const crosshair = document.createElementNS(ns, "line");
       crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
-      crosshair.setAttribute("stroke", "var(--text-muted)"); crosshair.setAttribute("stroke-dasharray", "3 3");
+      crosshair.setAttribute("stroke", "var(--border-strong)"); crosshair.setAttribute("stroke-dasharray", "3 3");
       crosshair.style.display = "none";
       svg.appendChild(crosshair);
 
       const dotTcp = document.createElementNS(ns, "circle");
-      dotTcp.setAttribute("r", "3.5"); dotTcp.setAttribute("fill", "var(--brand)"); dotTcp.style.display = "none";
+      dotTcp.setAttribute("r", "4"); dotTcp.setAttribute("fill", "var(--brand)"); dotTcp.setAttribute("stroke", "var(--panel)"); dotTcp.setAttribute("stroke-width", "1.8"); dotTcp.style.display = "none";
       const dotHttp = document.createElementNS(ns, "circle");
-      dotHttp.setAttribute("r", "3.5"); dotHttp.setAttribute("fill", "var(--st-ok)"); dotHttp.style.display = "none";
+      dotHttp.setAttribute("r", "4"); dotHttp.setAttribute("fill", "var(--st-ok)"); dotHttp.setAttribute("stroke", "var(--panel)"); dotHttp.setAttribute("stroke-width", "1.8"); dotHttp.style.display = "none";
       svg.append(dotTcp, dotHttp);
 
       const tip = document.createElement("div");

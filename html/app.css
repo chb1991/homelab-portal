@@ -7700,7 +7700,23 @@ body.page-hidden #ovTrendHost .trend-latest-halo,
 }
 
 .chart-tooltip {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 8px 22px rgba(24, 34, 48, 0.12), 0 1px 3px rgba(24, 34, 48, 0.06);
   transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+}
+
+[data-theme="dark"] .chart-tooltip {
+  background: #232A34;
+  color: var(--text);
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
 }
 
 /* 6. Response Latency Bar Chart (Smooth Width Transitions + Same-Hue Gradients + Staggered Growth) */
