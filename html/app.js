@@ -1820,12 +1820,12 @@
       reconnectAttempts = 0;
       const prevEntryType = statusPayload && statusPayload.entry ? statusPayload.entry.accessType : "";
       statusPayload = payload;
+      isStale = false;
       if (payload.presence) {
         presencePayload = payload.presence;
         renderPresenceSection();
         if (payload.presence.refreshing) schedulePresenceFollowup();
       }
-      isStale = false;
       const probedDate = payload.probedAt ? new Date(payload.probedAt) : new Date();
       lastProbedMs = probedDate.getTime() || Date.now();
       lastProbedClock = payload.probedAt
@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.5"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.6"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5944,6 +5944,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.6", "升级「在线终端」为免 root 四层探测引擎（UDP ARP 唤醒 + 米家 MiIO UDP 54321 + 非阻塞 TCP SYN/RST + 显式路径 `ip neigh` / ICMP Ping），解决非 root systemd 环境下 `ping` 无权限导致全员误报离线的问题；同时重排为 UniFi 风格等宽网格微卡片，自动匹配分类图标、在线优先排序并支持点击人数胶囊一键筛选「仅看在线」。"],
         ["v2.29.5", "升级器新增本地 SHA-256 校验增量复用（未变更图片与源码直接复用，无需跨网重下 40+ 静态资源），并在已验签模式下加入 `gh-proxy.com` 备份通道、单文件实时 SHA-256 核验与双轮重试，彻底解决国内网络首次拉取新版本偶发下载失败。"],
         ["v2.29.4", "彻底修复同步成功瞬间因 `dataset` 含连字符键名抛出 `DOMException` 导致顶栏始终误报红点「离线缓存」的 Bug，改用 `WeakMap` 管理动画事件绑定。"],
         ["v2.29.3", "网页一键升级新增国内网络多源交叉校验（SHA256SUMS 至少 2 个独立源字节级一致方采信），彻底解决国内直连 GitHub 超时导致 `trusted_manifest_unavailable` 的问题，同时保持完整 SHA-256 验签。"],
@@ -7933,6 +7934,7 @@
   let presencePayload = null;
   let presenceFollowupTimer = null;
   let presenceCollapsed = localStorage.getItem(PRESENCE_COLLAPSED_KEY) === "1";
+  let presenceOnlineOnly = false;
 
   function applyPresenceCollapsed(collapsed) {
     presenceCollapsed = Boolean(collapsed);
@@ -7949,7 +7951,7 @@
     clearTimeout(presenceFollowupTimer);
     presenceFollowupTimer = setTimeout(() => {
       if (!document.hidden && navigator.onLine) fetchPresence(false, false);
-    }, 2400);
+    }, 1800);
   }
 
   let presenceFollowupCount = 0;
@@ -7959,11 +7961,11 @@
     if (btn) btn.classList.add("spinning");
     if (force) presenceFollowupCount = 0;
     try {
-      const { res, data } = await fetchJsonWithTimeout(force ? "/api/presence?force=1" : "/api/presence", { cache: "no-store" }, 6000, "presence");
+      const { res, data } = await fetchJsonWithTimeout(force ? "/api/presence?force=1" : "/api/presence", { cache: "no-store" }, 6500, "presence");
       if (!res.ok || !data || !data.ok) return;
       presencePayload = data;
       renderPresenceSection();
-      if (data.refreshing && presenceFollowupCount < 3) {
+      if (data.refreshing && presenceFollowupCount < 5) {
         presenceFollowupCount += 1;
         schedulePresenceFollowup();
       } else {
@@ -7973,24 +7975,110 @@
     } catch {
       if (manual) showToast("终端状态刷新失败");
     } finally {
-      if (btn) btn.classList.remove("spinning");
+      if (btn && !(presencePayload && presencePayload.refreshing)) btn.classList.remove("spinning");
     }
+  }
+
+  function inferPresenceIconKey(item) {
+    const cat = String((item && item.category) || "home").toLowerCase();
+    const nm = String((item && item.name) || "").toLowerCase();
+    if (cat && cat !== "home" && cat !== "other") return cat;
+    if (/电脑|pc|laptop|macbook|desktop|笔记本|台式/.test(nm)) return "pc";
+    if (/电视|tv|投影/.test(nm)) return "tv";
+    if (/iphone|ipad|redmi|xiaomi|huawei|oppo|vivo|pixel|手机|平板|watch/.test(nm)) return "phone";
+    if (/音箱|音响|homepod|speaker|soundbox/.test(nm)) return "speaker";
+    if (/插座|插线板|plug/.test(nm)) return "plug";
+    if (/开关|总开|switch/.test(nm)) return "switch";
+    if (/灯|浴霸|light|lamp/.test(nm)) return "light";
+    if (/传感|检测|门磁|sensor/.test(nm)) return "sensor";
+    if (/洗衣|净化|扫地|空调|冰箱|除湿|加湿|热水/.test(nm)) return "appliance";
+    return "home";
+  }
+
+  function createPresenceIconSvg(key) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("width", "15");
+    svg.setAttribute("height", "15");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const add = (tag, attrs) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      svg.appendChild(el);
+    };
+    if (key === "pc") {
+      add("rect", { x: "3", y: "4", width: "18", height: "12", rx: "2" });
+      add("path", { d: "M2 20h20" });
+    } else if (key === "tv") {
+      add("rect", { x: "2", y: "4", width: "20", height: "13", rx: "2" });
+      add("path", { d: "M8 21h8" });
+      add("path", { d: "M12 17v4" });
+    } else if (key === "phone") {
+      add("rect", { x: "6", y: "2", width: "12", height: "20", rx: "2.5" });
+      add("path", { d: "M11 18h2" });
+    } else if (key === "speaker") {
+      add("rect", { x: "6", y: "3", width: "12", height: "18", rx: "3" });
+      add("circle", { cx: "12", cy: "14", r: "3" });
+      add("path", { d: "M12 7h.01" });
+    } else if (key === "plug") {
+      add("path", { d: "M9 3v5" });
+      add("path", { d: "M15 3v5" });
+      add("path", { d: "M7 8h10v3a5 5 0 0 1-10 0V8Z" });
+      add("path", { d: "M12 16v5" });
+    } else if (key === "switch") {
+      add("path", { d: "M12 3v8" });
+      add("path", { d: "M17.66 6.34a8 8 0 1 1-11.32 0" });
+    } else if (key === "light") {
+      add("path", { d: "M9 18h6" });
+      add("path", { d: "M10 21h4" });
+      add("path", { d: "M12 3a6 6 0 0 0-3.5 10.87c.57.42.9 1.07.9 1.78V16h5.2v-.35c0-.71.33-1.36.9-1.78A6 6 0 0 0 12 3Z" });
+    } else if (key === "sensor") {
+      add("circle", { cx: "12", cy: "12", r: "2.5" });
+      add("path", { d: "M8.5 8.5a5 5 0 0 0 0 7" });
+      add("path", { d: "M15.5 8.5a5 5 0 0 1 0 7" });
+      add("path", { d: "M5.6 5.6a9 9 0 0 0 0 12.8" });
+      add("path", { d: "M18.4 5.6a9 9 0 0 1 0 12.8" });
+    } else if (key === "appliance") {
+      add("rect", { x: "4", y: "3", width: "16", height: "18", rx: "2.5" });
+      add("circle", { cx: "12", cy: "13", r: "4" });
+      add("path", { d: "M8 7h2" });
+      add("path", { d: "M15 7h1" });
+    } else {
+      add("path", { d: "M3 10.5 12 3l9 7.5" });
+      add("path", { d: "M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" });
+    }
+    return svg;
   }
 
   function renderPresenceSection() {
     const sec = document.getElementById("presenceSection");
     const host = document.getElementById("presenceHost");
     const badge = document.getElementById("presenceCountBadge");
+    const diagEl = document.getElementById("presenceDiagNote");
+    const refBtn = document.getElementById("presenceRefreshBtn");
     if (!sec || !host || !badge) return;
 
     const p = presencePayload || { total: 0, onlineCount: 0, items: [] };
     const items = Array.isArray(p.items) ? p.items : [];
     const total = items.length;
     const onlineCnt = items.filter((x) => x.online === true).length;
+    const isRefreshing = Boolean(p.refreshing);
+
+    if (refBtn) refBtn.classList.toggle("spinning", isRefreshing);
 
     if (!total) {
+      presenceOnlineOnly = false;
+      badge.className = "presence-count tabular";
       badge.textContent = "未添加终端";
+      badge.disabled = true;
       host.textContent = "";
+      if (diagEl) diagEl.hidden = true;
       const empty = document.createElement("span");
       empty.className = "presence-empty-hint";
       empty.textContent = "点击右侧「管理」一键批量导入电视、小米智能家居、手机等局域网终端。";
@@ -7998,30 +8086,113 @@
       return;
     }
 
-    badge.textContent = isStale ? `${total} 台 · 已过期` : `${onlineCnt} / ${total} 在线`;
+    const canFilter = onlineCnt > 0 && onlineCnt < total;
+    if (!canFilter) presenceOnlineOnly = false;
+    badge.disabled = !canFilter;
+
+    badge.textContent = "";
+    const bDot = document.createElement("span");
+    bDot.className = `presence-badge-dot ${isStale ? "is-unk" : (onlineCnt > 0 ? "is-on" : (isRefreshing ? "is-chk" : "is-off"))}`;
+    const bTxt = document.createElement("span");
+    if (isStale) {
+      bTxt.textContent = `${total} 台 · 已过期`;
+    } else if (isRefreshing && !p.checkedAt) {
+      bTxt.textContent = `探测中 · ${total} 台`;
+    } else if (presenceOnlineOnly) {
+      bTxt.textContent = `仅在线 · ${onlineCnt} / ${total}`;
+    } else {
+      bTxt.textContent = `${onlineCnt} / ${total} 在线`;
+    }
+    badge.append(bDot, bTxt);
+    badge.className = `presence-count tabular${onlineCnt > 0 && !isStale ? " has-online" : ""}${presenceOnlineOnly ? " is-filtered" : ""}${canFilter ? " is-clickable" : ""}`;
+    badge.title = canFilter ? (presenceOnlineOnly ? "点击显示全部终端" : "点击仅显示在线终端") : "当前局域网在线终端统计";
+
     host.textContent = "";
     const sorted = [...items].sort((a, b) => Number(b.online === true) - Number(a.online === true));
-    const methodMap = { arp: "ARP 在线", ping: "Ping 在线", grace: "休眠保持在线", offline: "已离线", checking: "检测中..." };
+    const visible = presenceOnlineOnly ? sorted.filter((x) => x.online === true) : sorted;
 
-    for (const it of sorted) {
-      const pill = document.createElement("button");
-      pill.type = "button";
-      const stateCls = isStale ? "is-unk" : (it.online === true ? "is-on" : (it.online === false ? "is-off" : "is-unk"));
-      pill.className = `presence-pill ${stateCls}`;
-      const dot = document.createElement("span");
-      dot.className = `dot ${stateCls === "is-on" ? "dot-ok" : "dot-unk"}`;
+    const methodMap = {
+      arp: "ARP 在线",
+      ping: "Ping 在线",
+      tcp: "TCP 在线",
+      miio: "米家在线",
+      udp: "UDP 在线",
+      grace: "休眠保持",
+      offline: "已离线",
+      checking: "探测中..."
+    };
+    const shortMethodMap = {
+      arp: "ARP",
+      ping: "Ping",
+      tcp: "TCP",
+      miio: "米家",
+      udp: "UDP",
+      grace: "休眠保持"
+    };
+
+    for (const it of visible) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      const stateCls = isStale
+        ? "is-unk"
+        : (it.online === true ? "is-on" : (it.online === false ? "is-off" : "is-chk"));
+      tile.className = `presence-pill presence-tile ${stateCls}`;
+
+      const icoWrap = document.createElement("span");
+      icoWrap.className = "presence-ico";
+      icoWrap.appendChild(createPresenceIconSvg(inferPresenceIconKey(it)));
+
+      const meta = document.createElement("span");
+      meta.className = "presence-meta";
+
       const nm = document.createElement("span");
       nm.className = "presence-pill-name";
       nm.textContent = it.name;
-      pill.append(dot, nm);
+
+      const sub = document.createElement("span");
+      sub.className = "presence-sub tabular";
+      if (stateCls === "is-on") {
+        const sm = shortMethodMap[it.method] || "在线";
+        if (typeof it.latencyMs === "number") {
+          sub.textContent = `${sm} · ${it.latencyMs}ms`;
+        } else if (it.ip) {
+          const lastOct = it.ip.split(".").pop();
+          sub.textContent = `${sm} · .${lastOct}`;
+        } else {
+          sub.textContent = sm;
+        }
+      } else if (stateCls === "is-chk") {
+        sub.textContent = "探测中...";
+      } else {
+        sub.textContent = it.ip || "离线";
+      }
+      meta.append(nm, sub);
+
+      const dotWrap = document.createElement("span");
+      dotWrap.className = "presence-dot-wrap";
+      const dot = document.createElement("span");
+      dot.className = `presence-dot ${stateCls}`;
+      dotWrap.appendChild(dot);
+
+      tile.append(icoWrap, meta, dotWrap);
 
       const mTxt = methodMap[it.method] || (it.online ? "在线" : "离线");
       const latTxt = typeof it.latencyMs === "number" ? ` · ${it.latencyMs}ms` : "";
       const seenTxt = it.lastSeenAt ? ` · 最近在线 ${new Date(it.lastSeenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
       const detail = `${it.name} · ${mTxt}${latTxt} · ${it.ip || "—"}${it.mac ? ` (${it.mac})` : ""}${seenTxt}`;
-      pill.title = detail;
-      pill.addEventListener("click", () => showToast(detail));
-      host.appendChild(pill);
+      tile.title = detail;
+      tile.addEventListener("click", () => showToast(detail));
+      host.appendChild(tile);
+    }
+
+    if (diagEl) {
+      const diag = p.diag || {};
+      if (!isStale && !isRefreshing && p.checkedAt && onlineCnt === 0 && typeof diag.arpEntries === "number" && diag.arpEntries === 0) {
+        diagEl.textContent = "当前主机未发现局域网邻居，请确认路由器未开启 AP 隔离且主机与终端处于同一局域网段。";
+        diagEl.hidden = false;
+      } else {
+        diagEl.hidden = true;
+      }
     }
   }
 
@@ -8081,7 +8252,8 @@
       if (!name) name = ipM ? ipM[1] : macM[1];
       const lower = name.toLowerCase();
       let category = "home";
-      if (lower.includes("ipad") || lower.includes("iphone") || lower.includes("手机")) category = "phone";
+      if (lower.includes("电脑") || lower.includes("pc") || lower.includes("laptop") || lower.includes("macbook")) category = "pc";
+      else if (lower.includes("ipad") || lower.includes("iphone") || lower.includes("redmi") || lower.includes("手机")) category = "phone";
       else if (lower.includes("电视") || lower.includes("tv")) category = "tv";
       else if (lower.includes("音箱") || lower.includes("soundbox")) category = "speaker";
       else if (lower.includes("灯") || lower.includes("light") || lower.includes("浴霸")) category = "light";
@@ -8158,6 +8330,12 @@
     if (refBtn) refBtn.addEventListener("click", () => fetchPresence(true, true));
     if (mgrBtn) mgrBtn.addEventListener("click", openPresenceModal);
     if (colBtn) colBtn.addEventListener("click", () => applyPresenceCollapsed(!presenceCollapsed));
+    const badgeBtn = document.getElementById("presenceCountBadge");
+    if (badgeBtn) badgeBtn.addEventListener("click", () => {
+      if (badgeBtn.disabled) return;
+      presenceOnlineOnly = !presenceOnlineOnly;
+      renderPresenceSection();
+    });
     if (cancelBtn && modal) cancelBtn.addEventListener("click", () => modal.classList.remove("open"));
     if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
     if (saveBtn) saveBtn.addEventListener("click", savePresenceModal);

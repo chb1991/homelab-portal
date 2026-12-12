@@ -90,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "2.29.5")
+            self.assertEqual(pub["version"], "2.29.6")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(

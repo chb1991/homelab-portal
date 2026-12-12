@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.29.5" />
+  <link rel="stylesheet" href="app.css?v=2.29.6" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -411,7 +411,7 @@
           <div class="presence-head">
             <div class="presence-head-left">
               <span class="presence-title">在线终端</span>
-              <span class="presence-count tabular" id="presenceCountBadge">—</span>
+              <button type="button" class="presence-count tabular" id="presenceCountBadge" title="点击切换仅看在线 / 显示全部">—</button>
             </div>
             <div class="presence-head-actions">
               <button type="button" class="icon-btn presence-ico-btn" id="presenceRefreshBtn" title="刷新终端状态" aria-label="刷新终端状态">
@@ -425,6 +425,7 @@
           </div>
           <div class="presence-body" id="presenceBody">
             <div class="presence-pills" id="presenceHost"></div>
+            <div class="presence-diag-note" id="presenceDiagNote" hidden></div>
           </div>
         </section>
 
@@ -1155,7 +1156,7 @@
   <div class="modal-mask" id="presenceModal" role="dialog" aria-modal="true" aria-labelledby="presenceModalTitle">
     <div class="modal-box presence-modal-box">
       <h3 id="presenceModalTitle">在线终端管理</h3>
-      <p class="setting-desc">仅监测局域网接入与离线状态（Ping + ARP），不影响核心设备服务健康度。</p>
+      <p class="setting-desc">仅监测局域网接入与离线状态（ARP / TCP / 米家协议 / Ping 多层探测），不影响核心设备服务健康度。</p>
       <div class="field mt-10">
         <label for="presenceBatchInput">一键批量导入（粘贴 JSON 或每行「名称 IP MAC」）</label>
         <textarea id="presenceBatchInput" class="presence-textarea mono" rows="4" placeholder="例如：小爱音箱 192.168.31.135 02:11:22:33:44:55"></textarea>
@@ -1187,6 +1188,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.29.5" defer></script>
+  <script src="app.js?v=2.29.6" defer></script>
 </body>
 </html>

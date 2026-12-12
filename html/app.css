@@ -8270,11 +8270,11 @@ body[data-motion="off"] .view-pane.active {
 }
 
 /* ==========================================================================
-   v2.28.0 Compact Online Terminals Strip (LAN Presence — Ping + ARP)
+   v2.29.6 UniFi Micro-Tile Online Terminals Grid (LAN Presence)
    ========================================================================== */
 .presence-section {
   margin-top: 14px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
   background: var(--panel);
@@ -8285,6 +8285,13 @@ body[data-motion="off"] .view-pane.active {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.presence-section.is-collapsed .presence-head {
+  padding-bottom: 0;
+  border-bottom-color: transparent;
 }
 
 .presence-head-left {
@@ -8298,24 +8305,78 @@ body[data-motion="off"] .view-pane.active {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
+  letter-spacing: -0.01em;
 }
 
 .presence-count {
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--text-muted);
+  cursor: default;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.presence-count.has-online {
+  border-color: rgba(22, 163, 109, 0.24);
+  background: rgba(22, 163, 109, 0.08);
+  color: #118056;
+}
+
+[data-theme="dark"] .presence-count.has-online {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(52, 211, 153, 0.11);
+  color: #34D399;
+}
+
+.presence-count.is-clickable {
+  cursor: pointer;
+}
+
+.presence-count.is-clickable:hover {
+  border-color: rgba(22, 163, 109, 0.45);
+}
+
+.presence-count.is-filtered {
+  border-color: rgba(0, 111, 255, 0.36);
+  background: rgba(0, 111, 255, 0.10);
+  color: var(--brand);
+}
+
+.presence-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.presence-badge-dot.is-on {
+  background: #16A36D;
+}
+
+.presence-badge-dot.is-chk {
+  background: var(--brand);
 }
 
 .presence-head-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .presence-ico-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
 }
 
 .presence-section.is-collapsed #presenceCollapseBtn svg {
@@ -8327,55 +8388,193 @@ body[data-motion="off"] .view-pane.active {
 }
 
 .presence-manage-btn {
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   font-size: 12px;
+  border-radius: 7px;
 }
 
 .presence-body {
-  margin-top: 9px;
+  margin-top: 10px;
 }
 
 .presence-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 8px;
+}
+
+.presence-pill,
+.presence-tile {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.presence-pill {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
-  font-size: 12px;
-  font-weight: 500;
   color: var(--text);
+  text-align: left;
   cursor: pointer;
-  max-width: 100%;
-  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease), box-shadow 160ms var(--ease), transform 100ms var(--ease);
 }
 
-.presence-pill:hover {
-  border-color: var(--border-strong);
+.presence-tile:active {
+  transform: scale(0.985);
+}
+
+.presence-tile.is-on {
+  background: var(--panel);
+  border-color: rgba(22, 163, 109, 0.28);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+[data-theme="dark"] .presence-tile.is-on {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.presence-tile.is-on:hover {
+  border-color: rgba(22, 163, 109, 0.52);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
+.presence-tile.is-off {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.presence-tile.is-off:hover {
+  border-color: var(--border);
   background: var(--panel);
 }
 
-.presence-pill.is-off {
+.presence-tile.is-chk,
+.presence-tile.is-unk {
+  border-color: var(--border);
+  background: var(--bg-subtle);
+}
+
+.presence-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.12);
   color: var(--text-muted);
+}
+
+.presence-tile.is-on .presence-ico {
+  background: rgba(22, 163, 109, 0.11);
+  color: #159965;
+}
+
+[data-theme="dark"] .presence-tile.is-on .presence-ico {
+  background: rgba(52, 211, 153, 0.14);
+  color: #34D399;
+}
+
+.presence-tile.is-off .presence-ico {
   opacity: 0.72;
 }
 
+.presence-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
 .presence-pill-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 150px;
+}
+
+.presence-tile.is-on .presence-pill-name {
+  font-weight: 600;
+}
+
+.presence-tile.is-off .presence-pill-name {
+  color: var(--text-muted);
+}
+
+.presence-sub {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.presence-tile.is-on .presence-sub {
+  color: #159965;
+}
+
+[data-theme="dark"] .presence-tile.is-on .presence-sub {
+  color: #34D399;
+}
+
+.presence-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding-left: 2px;
+}
+
+.presence-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #CBD5E1;
+}
+
+[data-theme="dark"] .presence-dot {
+  background: #475569;
+}
+
+.presence-dot.is-on {
+  background: #16A36D;
+  box-shadow: 0 0 0 3px rgba(22, 163, 109, 0.15);
+}
+
+[data-theme="dark"] .presence-dot.is-on {
+  background: #34D399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+
+.presence-dot.is-chk {
+  background: var(--brand);
+  box-shadow: 0 0 0 3px rgba(0, 111, 255, 0.14);
+}
+
+.presence-diag-note {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 .presence-empty-hint {
+  grid-column: 1 / -1;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -8436,12 +8635,41 @@ body[data-motion="off"] .view-pane.active {
 @media (max-width: 959px) {
   .presence-section {
     margin-top: 10px;
-    padding: 9px 11px;
+    padding: 10px 12px;
   }
 
-  .presence-pill {
-    padding: 4px 9px;
-    font-size: 11.5px;
+  .presence-head {
+    padding-bottom: 8px;
+  }
+
+  .presence-body {
+    margin-top: 8px;
+  }
+
+  .presence-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .presence-tile {
+    min-height: 44px;
+    padding: 6px 8px;
+    gap: 7px;
+    border-radius: 9px;
+  }
+
+  .presence-ico {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+
+  .presence-pill-name {
+    font-size: 12px;
+  }
+
+  .presence-sub {
+    font-size: 10px;
   }
 
   .presence-edit-row {

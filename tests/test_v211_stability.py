@@ -39,7 +39,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.29.5")
+                self.assertTrue(app.public_config()["version"] == "2.29.6")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -374,6 +374,67 @@ class TestV211Stability(unittest.TestCase):
             self.assertEqual(snap["total"], 2)
             # Ensure install.sh includes portal/presence.py
             self.assertIn('"portal/presence.py"', (repo / "install.sh").read_text(encoding="utf-8"))
+
+    def test_v2296_presence_four_layer_zero_priv_detection(self):
+        from unittest import mock
+        import portal.presence as pres
+
+        # 1. ip neigh parser handles extra tokens, zero MAC, and ranks REACHABLE > STALE
+        sample = (
+            "192.168.31.71 dev end0 lladdr e0:37:bf:2d:d2:24 used 5/0/5 STALE\n"
+            "192.168.31.71 dev end0 lladdr e0:37:bf:2d:d2:24 used 1/0/1 REACHABLE\n"
+            "192.168.31.99 dev end0 lladdr 00:00:00:00:00:00 INCOMPLETE\n"
+        )
+        by_mac, by_ip = pres.parse_ip_neigh_output(sample)
+        self.assertEqual(by_mac["E0:37:BF:2D:D2:24"]["state"], "REACHABLE")
+        self.assertEqual(by_ip["192.168.31.71"]["state"], "REACHABLE")
+        self.assertNotIn("00:00:00:00:00:00", by_mac)
+
+        # 2. Even when `ping` fails with permission denied (non-root systemd),
+        #    MiIO, TCP SYN/RST, and fresh L2 ARP must accurately detect online devices!
+        cfg = {
+            "lan_clients": [
+                {"id": "c_miio", "name": "客厅吸顶灯", "ip": "192.168.31.101", "mac": "02:11:11:11:11:01", "category": "light"},
+                {"id": "c_tcp", "name": "华硕电脑", "ip": "192.168.2.20", "mac": "02:11:11:11:11:02", "category": "pc"},
+                {"id": "c_arp", "name": "iPhone 17", "ip": "192.168.31.212", "mac": "02:11:11:11:11:03", "category": "phone"},
+                {"id": "c_off", "name": "离线插座", "ip": "192.168.31.250", "mac": "02:11:11:11:11:04", "category": "plug"},
+            ]
+        }
+        mon = pres.PresenceMonitor(cfg)
+        arp_calls = {"n": 0}
+
+        def fake_read_arp():
+            arp_calls["n"] += 1
+            if arp_calls["n"] == 1:
+                return {}, {}
+            # After UDP/TCP nudge, iPhone answered L2 ARP!
+            return (
+                {"02:11:11:11:11:03": {"ip": "192.168.31.212", "mac": "02:11:11:11:11:03", "state": "REACHABLE"}},
+                {"192.168.31.212": {"ip": "192.168.31.212", "mac": "02:11:11:11:11:03", "state": "REACHABLE"}},
+            )
+
+        with (
+            mock.patch.object(pres, "read_arp_table", side_effect=fake_read_arp),
+            mock.patch.object(pres, "udp_nudge_and_miio_batch", return_value={"c_miio": ("miio", 7)}),
+            mock.patch.object(pres, "tcp_liveness_batch", return_value={"c_tcp": (True, 14)}),
+            mock.patch.object(pres, "_ping_once_detailed", return_value=(False, None, True)),
+        ):
+            mon._run_probe()
+
+        snap = mon.get_snapshot(force=False)
+        by_id = {x["id"]: x for x in snap["items"]}
+        self.assertEqual(snap["onlineCount"], 3)
+        self.assertTrue(by_id["c_miio"]["online"])
+        self.assertEqual(by_id["c_miio"]["method"], "miio")
+        self.assertEqual(by_id["c_miio"]["latencyMs"], 7)
+        self.assertTrue(by_id["c_tcp"]["online"])
+        self.assertEqual(by_id["c_tcp"]["method"], "tcp")
+        self.assertTrue(by_id["c_arp"]["online"])
+        self.assertEqual(by_id["c_arp"]["method"], "arp")
+        self.assertFalse(by_id["c_off"]["online"])
+        self.assertEqual(by_id["c_off"]["method"], "offline")
+        self.assertFalse(snap["diag"]["pingAvailable"])
+        self.assertEqual(snap["diag"]["arpEntries"], 1)
 
 
 if __name__ == "__main__":
