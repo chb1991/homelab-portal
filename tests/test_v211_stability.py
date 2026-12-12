@@ -39,7 +39,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.29.13")
+                self.assertTrue(app.public_config()["version"] == "2.29.14")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -329,9 +329,12 @@ class TestV211Stability(unittest.TestCase):
         self.assertIn('id="mobInetDown"', index_html)
         self.assertIn("inet-rate-val down", index_html)
         self.assertIn("inet-rate-val up", index_html)
-        self.assertIn('id="cardSizePopover"', index_html)
+        self.assertIn('id="cardSizeSeg"', index_html)
         self.assertIn("applyCardSizeMode", app_js)
+        self.assertIn("getDevicePhotoScaleClass", app_js)
         self.assertIn('body[data-card-size="sm"]', app_css)
+        self.assertIn(".dev-photo-scale-120", app_css)
+        self.assertIn("haloRecoverPulse", app_css)
 
     def test_v228_lan_presence_arp_parser_sanitization_and_grace(self):
         from portal.presence import PresenceMonitor, parse_ip_neigh_output, sanitize_lan_clients

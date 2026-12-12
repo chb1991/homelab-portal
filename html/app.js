@@ -936,11 +936,24 @@
     return getDeviceThumbInfo(dev).src;
   }
 
+  const prevDeviceToneMap = new Map();
+
+  function getDevicePhotoScaleClass(src) {
+    const s = String(src || "").toLowerCase();
+    if (s.includes("synology-ds220-plus")) return "dev-photo-scale-90";
+    if (s.includes("fnos-oect")) return "dev-photo-scale-120";
+    if (s.includes("jdcloud-ax1800-pro") || s.includes("zte-ax3000")) return "dev-photo-scale-110";
+    return "dev-photo-scale-100";
+  }
+
   function buildThumbNode(dev, cls = "dev-thumb", size = 20) {
     const wrap = document.createElement("div");
     const info = getDeviceThumbInfo(dev);
     wrap.className = `${cls} ${info.isFallback ? "is-fallback-icon" : "is-product-photo"}`;
     const img = document.createElement("img");
+    if (!info.isFallback) {
+      img.className = getDevicePhotoScaleClass(info.src);
+    }
     img.src = (typeof info.src === "string" && info.src.startsWith("devices/") && !info.src.includes("?"))
       ? `${info.src}?v=2269`
       : info.src;
@@ -1249,9 +1262,7 @@
     cardSizeMode = ["lg", "md", "sm"].includes(size) ? size : "md";
     localStorage.setItem(CARD_SIZE_KEY, cardSizeMode);
     document.body.dataset.cardSize = cardSizeMode;
-    const lbl = document.getElementById("cardSizeBtnText");
-    if (lbl) lbl.textContent = CARD_SIZE_LABELS[cardSizeMode] || "中图标";
-    document.querySelectorAll("#cardSizePopover .size-menu-item").forEach((b) => {
+    document.querySelectorAll("#cardSizeSeg .size-seg-btn").forEach((b) => {
       const hit = b.dataset.cardSize === cardSizeMode;
       b.classList.toggle("active", hit);
       b.setAttribute("aria-checked", hit ? "true" : "false");
@@ -2041,7 +2052,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.13"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.14"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2364,8 +2375,9 @@
     const probes = (statusPayload && statusPayload.probes) || {};
     const isMob = window.innerWidth < 960;
     const entryType = detectPortalEntry().accessType;
+    // Exclude cardSizeMode from render signature: size switching is pure CSS (zero DOM rebuild!)
     const sig = JSON.stringify([
-      revision, editSeq, currentSite, searchQuery, layoutMode, cardSizeMode, sortMode ? 1 : 0,
+      revision, editSeq, currentSite, searchQuery, layoutMode, sortMode ? 1 : 0,
       selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0, isStale ? 1 : 0,
       visibleCols,
       list.map((d) => {
@@ -2402,8 +2414,8 @@
 
     const isMobile = window.innerWidth < 960;
     document.getElementById("colPickerBtn").hidden = isMobile || layoutMode === "card";
-    const sizeBtn = document.getElementById("cardSizeBtn");
-    if (sizeBtn) sizeBtn.hidden = isMobile || layoutMode !== "card";
+    const sizeSeg = document.getElementById("cardSizeSeg");
+    if (sizeSeg) sizeSeg.hidden = isMobile || layoutMode !== "card";
 
     if (layoutMode === "card") {
       renderDeviceCards(host, list);
@@ -2996,6 +3008,7 @@
     // Card body itself is a direct 1-click launch anchor!
     const card = document.createElement("a");
     card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "");
+    card.dataset.devId = dev.id;
     card.href = launch.url;
     card.target = "_blank";
     card.rel = "noopener noreferrer";
@@ -3044,14 +3057,26 @@
     const title = document.createElement("div");
     title.className = "u-card-title";
     title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+    title.title = dev.name;
 
     const meta = document.createElement("div");
     meta.className = "u-card-meta";
     meta.textContent = `${dev.site} · ${launch.serviceName || ICON_LABELS[dev.icon] || "设备"}`;
+    meta.title = meta.textContent;
 
-    const status = makeStatusInline(svc.tone, svc.label);
-    status.title = svc.label;
-    status.setAttribute("aria-label", `服务状态：${svc.label}`);
+    const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
+    const status = makeStatusInline(svc.tone, cardStatusLabel);
+    status.title = cardStatusLabel;
+    status.setAttribute("aria-label", `服务状态：${cardStatusLabel}`);
+
+    const prevTone = prevDeviceToneMap.get(dev.id);
+    if ((prevTone === "err" || prevTone === "relay") && svc.tone === "ok" && motionLevel !== "off") {
+      card.classList.add("halo-recovered");
+      card.addEventListener("animationend", () => card.classList.remove("halo-recovered"), { once: true });
+    }
+    if (svc.tone === "ok" || svc.tone === "err" || svc.tone === "relay") {
+      prevDeviceToneMap.set(dev.id, svc.tone);
+    }
 
     card.append(head, title, meta, status);
 
@@ -5974,30 +5999,18 @@
       e.stopPropagation();
       colPop.hidden = !colPop.hidden;
     });
-    const sizeBtn = document.getElementById("cardSizeBtn");
-    const sizePop = document.getElementById("cardSizePopover");
-    if (sizeBtn && sizePop) {
-      sizeBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        colPop.hidden = true;
-        sizePop.hidden = !sizePop.hidden;
-        sizeBtn.setAttribute("aria-expanded", sizePop.hidden ? "false" : "true");
-      });
-      sizePop.querySelectorAll(".size-menu-item").forEach((item) => {
-        item.addEventListener("click", (e) => {
+    const sizeSeg = document.getElementById("cardSizeSeg");
+    if (sizeSeg) {
+      sizeSeg.querySelectorAll(".size-seg-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          applyCardSizeMode(item.dataset.cardSize);
-          sizePop.hidden = true;
-          sizeBtn.setAttribute("aria-expanded", "false");
+          colPop.hidden = true;
+          applyCardSizeMode(btn.dataset.cardSize);
         });
       });
     }
     document.addEventListener("click", (e) => {
       if (!colPop.hidden && !colPop.contains(e.target) && e.target.id !== "colPickerBtn") colPop.hidden = true;
-      if (sizePop && !sizePop.hidden && !sizePop.contains(e.target) && !sizeBtn.contains(e.target)) {
-        sizePop.hidden = true;
-        sizeBtn.setAttribute("aria-expanded", "false");
-      }
     });
 
     document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
@@ -6363,6 +6376,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.14", "PC 端设备管理区域 UI/UX 精修：大/中/小图标重构为容器宽度自适应三模式（大图标 3 列 240px 展示态显示在线标签、中图标 3～6 列均衡默认态、小图标 840px+ 满 6 列解决 5+1 孤立行）；新增预定义图片光学缩放补偿类（90%～120%）与深浅色自然投影；工具栏升级紧凑三段式尺寸切换且切换零 DOM 重建；细分标准/增强档 Halo 动效并新增状态恢复一次性绿光。"],
         ["v2.29.13", "交叉审计 39 项全量安全、一致性与稳定性加固：设备三方字段合并与跨端冲突保护、全配置表单严格乐观锁、多标签页隔离草稿、升级独立多提供商验签与特权状态目录隔离、控制器 URL 脱敏与 UTF-8 口令编码、ARP/IP-MAC 防冲突探测、SW 严格版本门禁与原生进度条零内联样式。"],
         ["v2.29.12", "修复桌面端「小图标」模式下 `.u-card-thumb` 固定 `width: 164px` 撑破卡片内部网格导致右侧 `...`、标题与 `↗` 箭头贴边溢出的 UI 问题。"],
         ["v2.29.11", "修复 PC 端「响应趋势」折线图在宽屏下固定 `viewBox=520` 无法随容器自适应拉满宽度的问题（改为按容器实际宽度动态绘制并监听窗口/侧栏尺寸变化）；同时修复 PC 端「响应耗时」进度条因 `.mob-collapsed *` 全局暂停 `bar-grow-anim` 动画而被冻结在 `scaleX(0)` 导致首屏空白不显示进度条的 Bug。"],

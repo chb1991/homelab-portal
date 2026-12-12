@@ -1005,5 +1005,33 @@ await test("P2-01/P2-02: getTrendContentWidth deducts padding; applyPresenceOffl
   assert.equal(lsWrites, 1, "User toggle writes localStorage once");
 });
 
+/* ==================== 16. v2.29.14 Desktop lg/md/sm Cards, Optical Scale Classes & Zero-Rebuild Switch ==================== */
+await test("v2.29.14: Optical scale classes, 3-segment size switcher & zero DOM rebuild on size change", () => {
+  const fnSrc = extractFn(APP_JS, "getDevicePhotoScaleClass") + "\n({ getDevicePhotoScaleClass })";
+  const { getDevicePhotoScaleClass } = vm.runInNewContext(fnSrc, { String });
+  assert.equal(getDevicePhotoScaleClass("devices/synology-ds220-plus.webp"), "dev-photo-scale-90");
+  assert.equal(getDevicePhotoScaleClass("devices/xiaomi-be6500-pro.webp"), "dev-photo-scale-100");
+  assert.equal(getDevicePhotoScaleClass("devices/brother-dcp-1519.webp"), "dev-photo-scale-100");
+  assert.equal(getDevicePhotoScaleClass("devices/jdcloud-ax1800-pro.webp"), "dev-photo-scale-110");
+  assert.equal(getDevicePhotoScaleClass("devices/zte-ax3000.webp"), "dev-photo-scale-110");
+  assert.equal(getDevicePhotoScaleClass("devices/fnos-oect.webp"), "dev-photo-scale-120");
+  assert.equal(getDevicePhotoScaleClass("data:image/webp;base64,AAA"), "dev-photo-scale-100");
+
+  // HTML 3-segment switcher & CSS contracts
+  assert.ok(HTML.includes('id="cardSizeSeg"'), "Missing 3-segment #cardSizeSeg switcher");
+  assert.ok(!HTML.includes('id="cardSizePopover"'), "Legacy dropdown popover should be removed");
+  assert.ok(CSS.includes("@container (min-width: 840px)"), "Small mode must hit 6 columns by 840px container width");
+  assert.ok(CSS.includes("--dev-thumb-w: 144px;") && CSS.includes("--dev-thumb-h: 112px;"), "lg mode 144x112 photo box");
+  assert.ok(CSS.includes("--dev-thumb-w: 112px;") && CSS.includes("--dev-thumb-h: 88px;"), "md mode 112x88 photo box");
+  assert.ok(CSS.includes("--dev-thumb-w: 76px;") && CSS.includes("--dev-thumb-h: 56px;"), "sm mode 76x56 photo box");
+  assert.ok(CSS.includes("@keyframes haloRecoverPulse"), "One-time recovery pulse keyframe");
+
+  // renderDevices signature must NOT include cardSizeMode so switching lg/md/sm never rebuilds DOM
+  const renderDevSrc = extractFn(APP_JS, "renderDevices");
+  const sigMatch = renderDevSrc.match(/const sig = JSON\.stringify\(\[([\s\S]*?)\]\);/);
+  assert.ok(sigMatch, "renderDevices signature block missing");
+  assert.ok(!sigMatch[1].includes("cardSizeMode"), "cardSizeMode must be excluded from renderDevices sig to avoid DOM rebuild");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
