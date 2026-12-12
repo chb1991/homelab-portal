@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.29.2 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v2.29.3 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.29.2}"
+REF="${REF:-v2.29.3}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -336,14 +336,9 @@ build_file_url() {
   esac
 }
 
-# 构建候选镜像源（仅保留通过版本预检的镜像，禁止使用预检失败的镜像）
+# 构建候选镜像源（仅保留通过版本预检的镜像；在 --require-verified 模式下所有文件均强制通过 SHA256SUMS 哈希核验）
 CANDIDATE_MIRRORS=()
-if [ "$REQUIRE_VERIFIED" -eq 1 ]; then
-  CANDIDATE_MIRRORS+=("direct")
-  if [ -n "$GH_PROXY" ]; then
-    CANDIDATE_MIRRORS+=("$GH_PROXY")
-  fi
-elif [ -n "$GH_PROXY" ]; then
+if [ -n "$GH_PROXY" ]; then
   CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "jsdelivr" "fastly-jsdelivr")
 else
   CANDIDATE_MIRRORS+=("direct" "jsdelivr" "fastly-jsdelivr")

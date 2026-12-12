@@ -1,4 +1,4 @@
-const APP_VERSION = "2.29.2";
+const APP_VERSION = "2.29.3";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 

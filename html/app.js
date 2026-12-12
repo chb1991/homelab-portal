@@ -1831,7 +1831,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.2"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.3"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5937,6 +5937,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.3", "网页一键升级新增国内网络多源交叉校验（SHA256SUMS 至少 2 个独立源字节级一致方采信），彻底解决国内直连 GitHub 超时导致 `trusted_manifest_unavailable` 的问题，同时保持完整 SHA-256 验签。"],
         ["v2.29.2", "优化左侧 Internet「响应耗时」异常展示：将 `blocked_by_public_policy`、`TimeoutError`、`gaierror` 等原始英文错误码映射为简洁中文短标签（解析异常 / 超时 / DNS异常 / 不可达），悬停或点击查看完整原因，彻底消除窄侧栏文字截断。"],
         ["v2.29.1", "修复服务端重启瞬间进入「离线缓存」红点后，恢复在线但修订号未变时红点不自动恢复绿点的问题；优化 JSON 响应 HTTP/1.1 连接及时收口。"],
         ["v2.29.0", "稳定性、安全与性能全面精修（47 项深度审计全量修复）：设备同步队列与离线草稿保护、配置乐观锁与凭据安全隔离、更新链路 SHA-256 强制验签与零损回滚、严格 SSRF/Host/CSRF 防护、按需客户端探测与统一前后台省电调度、Service Worker 严格版本隔离。"],

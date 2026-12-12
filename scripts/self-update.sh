@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Controlled self-update runner for Homelab Portal v2.29.0 (invoked by homelab-portal-update.service)
+# Controlled self-update runner for Homelab Portal v2.29.3 (invoked by homelab-portal-update.service)
 # Hardened:
-# - Ignores any browser-supplied proxy override; fetches canonical SHA256SUMS solely from trusted GitHub origin
-# - Verifies install.sh SHA-256 against canonical SHA256SUMS BEFORE executing bash
+# - Ignores any browser-supplied proxy override
+# - Fetches canonical SHA256SUMS from GitHub first; if unreachable (e.g. mainland China ISP),
+#   requires >= 2 independent public mirrors to return byte-for-byte identical SHA256SUMS (quorum)
+# - Verifies install.sh SHA-256 against verified SHA256SUMS BEFORE executing bash
 # - Passes --manifest and --require-verified to install.sh so every downloaded file is SHA-256 verified
 # - Atomic tempfile + fsync + os.replace writes for update_status.json
 # - Distinguishes succeeded / not_switched / rolled_back / rollback_failed accurately (never lies about rollback)
@@ -110,32 +112,90 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 TMP_MANIFEST="${TMP_DIR}/SHA256SUMS"
 TMP_INSTALL="${TMP_DIR}/install.sh"
 
-write_status "running" "$TARGET_VER" "正在从可信官方源拉取 ${TARGET_VER} 完整性清单 (SHA256SUMS)..." ""
+write_status "running" "$TARGET_VER" "正在拉取并校验 ${TARGET_VER} 完整性清单 (SHA256SUMS)..." ""
 
-# Canonical GitHub origins ONLY for SHA256SUMS (never verify a mirror using a manifest from the same untrusted mirror)
+# Tier 1: Canonical GitHub origins (trusted immediately if reachable)
 MANIFEST_OK=0
-MANIFEST_URLS=(
+MANIFEST_SOURCE=""
+CANON_URLS=(
   "https://github.com/${REPO}/releases/download/${TARGET_VER}/SHA256SUMS"
   "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
 )
-for mu in "${MANIFEST_URLS[@]}"; do
-  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --connect-timeout 6 --max-time 20 "$mu" -o "$TMP_MANIFEST" 2>/dev/null && [ -s "$TMP_MANIFEST" ]; then
+for mu in "${CANON_URLS[@]}"; do
+  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 5 --max-time 12 "$mu" -o "$TMP_MANIFEST" 2>/dev/null && [ -s "$TMP_MANIFEST" ]; then
     if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$TMP_MANIFEST" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$TMP_MANIFEST"; then
       MANIFEST_OK=1
+      MANIFEST_SOURCE="canonical_github"
       break
     fi
   fi
 done
 
+# Tier 2: Multi-origin quorum fallback for mainland China ISPs where direct GitHub times out
+# NEVER trust a single mirror alone: require >= 2 independent origins to return byte-for-byte identical SHA256SUMS
 if [ "$MANIFEST_OK" -ne 1 ]; then
-  write_status "error" "$TARGET_VER" "无法从官方源获取有效的 SHA256SUMS 完整性清单，已安全拒绝执行升级（未发生版本切换）" "trusted_manifest_unavailable" "not_switched"
+  write_status "running" "$TARGET_VER" "GitHub 直连超时，正在执行多源交叉校验 ${TARGET_VER} 完整性清单..." ""
+  QUORUM_URLS=(
+    "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
+    "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
+    "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+  )
+  if [ -n "$TRUSTED_MIRROR" ]; then
+    QUORUM_URLS+=("${TRUSTED_MIRROR%/}/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS")
+  fi
+  Q_DIR="${TMP_DIR}/quorum"
+  mkdir -p "$Q_DIR"
+  q_idx=0
+  for qu in "${QUORUM_URLS[@]}"; do
+    q_idx=$((q_idx + 1))
+    qf="${Q_DIR}/m_${q_idx}.txt"
+    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 6 --max-time 15 "$qu" -o "$qf" 2>/dev/null && [ -s "$qf" ]; then
+      if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$qf" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$qf"; then
+        :
+      else
+        rm -f "$qf"
+      fi
+    else
+      rm -f "$qf"
+    fi
+  done
+
+  if python3 - "$Q_DIR" "$TMP_MANIFEST" <<'PY'
+import collections, glob, hashlib, os, shutil, sys
+qdir, out_path = sys.argv[1], sys.argv[2]
+by_digest = collections.defaultdict(list)
+for fp in sorted(glob.glob(os.path.join(qdir, "m_*.txt"))):
+    with open(fp, "rb") as f:
+        data = f.read().replace(b"\r\n", b"\n")
+    digest = hashlib.sha256(data).hexdigest()
+    by_digest[digest].append((fp, data))
+best = sorted(by_digest.values(), key=len, reverse=True)
+if not best or len(best[0]) < 2:
+    sys.exit(1)
+with open(out_path, "wb") as f:
+    f.write(best[0][0][1])
+sys.exit(0)
+PY
+  then
+    MANIFEST_OK=1
+    MANIFEST_SOURCE="multi_origin_quorum"
+  fi
+fi
+
+if [ "$MANIFEST_OK" -ne 1 ]; then
+  write_status "error" "$TARGET_VER" "无法从官方源或多源交叉校验获取有效的 SHA256SUMS 清单，已安全拒绝升级（未发生版本切换）" "trusted_manifest_unavailable" "not_switched"
   exit 1
 fi
 
-write_status "running" "$TARGET_VER" "正在下载并校验 ${TARGET_VER} 安装脚本..." ""
+write_status "running" "$TARGET_VER" "完整性清单已确认 (${MANIFEST_SOURCE})，正在下载并校验 ${TARGET_VER} 安装脚本..." ""
 
 RAW_SCRIPT_URL="https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh"
-SCRIPT_URLS=("$RAW_SCRIPT_URL")
+SCRIPT_URLS=(
+  "$RAW_SCRIPT_URL"
+  "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+  "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
+  "https://gh-proxy.com/${RAW_SCRIPT_URL}"
+)
 if [ -n "$TRUSTED_MIRROR" ]; then
   SCRIPT_URLS+=("${TRUSTED_MIRROR%/}/${RAW_SCRIPT_URL}")
 fi

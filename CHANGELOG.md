@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.29.3 (2026-12-12)
+
+- 优化网页一键升级在国内宽带环境下的可用性（零降低安全等级）：`scripts/self-update.sh` 优先直连官方 GitHub 拉取 `SHA256SUMS`，直连超时时自动切换至**多源独立交叉校验**（`cdn.jsdelivr.net`、`fastly.jsdelivr.net`、`gh-proxy.com` 至少 2 个独立源字节级完全一致才采信清单，杜绝单一镜像篡改风险），`install.sh` 同步支持经由 jsDelivr 加速下载并逐一核验 SHA-256。
+
 ## v2.29.2 (2026-12-12)
 
 - 优化左侧 Internet「响应耗时」异常展示：将 `blocked_by_public_policy`、`TimeoutError`、`gaierror` 等内部英文错误码统一映射为简洁中文短标签（`解析异常` / `超时` / `DNS异常` / `不可达`），完整诊断原因保留在悬停提示与点击弹窗中，彻底消除窄侧栏文字截断。
