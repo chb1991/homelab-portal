@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .internet import InternetMonitor
 from .notify import Notifier
+from .presence import PresenceMonitor
 from .probe import ProbeEngine
 from .proxy_egress import ProxyEgressMonitor
 from .security import (
@@ -75,6 +76,7 @@ class PortalApp:
         self.probe = ProbeEngine(self.config, data_dir=data_dir, notifier=self.notifier)
         self.internet = InternetMonitor(self.config, data_dir=data_dir)
         self.proxy_egress = ProxyEgressMonitor(self.config)
+        self.presence = PresenceMonitor(self.config)
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
@@ -125,6 +127,7 @@ class PortalApp:
                 ],
                 "notifications": self.notifier.public_settings(),
                 "proxyEgress": self.proxy_egress.public_settings(),
+                "lanClients": list(cfg.get("lan_clients") or []),
                 "probe": {
                     "timeoutSec": float(probe.get("timeout_sec", 2.0)),
                     "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
@@ -146,6 +149,7 @@ class PortalApp:
             self.internet.update_config(new_cfg)
             self.notifier.update_config(new_cfg)
             self.proxy_egress.update_config(new_cfg)
+            self.presence.update_config(new_cfg)
         return self.public_config()
 
     def allow_force_refresh(self):
@@ -436,6 +440,13 @@ def make_handler(app: PortalApp):
                     self.send_json(500, {"ok": False, "error": type(exc).__name__})
                 return
 
+            if path == "/api/presence":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                force = want_force and app.allow_force_refresh()
+                self.send_json(200, app.presence.get_snapshot(force=force))
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -457,6 +468,7 @@ def make_handler(app: PortalApp):
                     "probes": probes,
                     "events": events,
                     "history": app.probe.get_trend(),
+                    "presence": app.presence.get_snapshot(force=force),
                     "config": app.public_config(),
                 })
                 return

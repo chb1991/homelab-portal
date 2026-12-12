@@ -26,6 +26,7 @@ DEFAULT_CONFIG = {
     "subtitle": "家庭网络与 Tailscale 设备控制台",
     "local_site": "",
     "sites": [],
+    "lan_clients": [],
     "probe": {
         "timeout_sec": 2.0,
         "cache_ttl_sec": 10,
@@ -150,6 +151,9 @@ def save_config_updates(config_path, current_config, updates):
         new_cfg["local_site"] = sanitize_text(updates["local_site"], 40)
     if "sites" in updates:
         new_cfg["sites"] = validate_sites_list(updates["sites"])
+    if "lan_clients" in updates:
+        from .presence import sanitize_lan_clients
+        new_cfg["lan_clients"] = sanitize_lan_clients(updates["lan_clients"])
     if isinstance(updates.get("probe"), dict):
         p = dict(new_cfg.get("probe") or {})
         up = updates["probe"]

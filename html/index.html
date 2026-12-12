@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.27.0" />
+  <link rel="stylesheet" href="app.css?v=2.28.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -405,6 +405,28 @@
 
           <div id="devicesHost"></div>
         </div>
+
+        <!-- Compact Online Terminals Strip (TV / Smart Home / Phones — Presence Only) -->
+        <section class="presence-section" id="presenceSection" aria-label="在线终端">
+          <div class="presence-head">
+            <div class="presence-head-left">
+              <span class="presence-title">在线终端</span>
+              <span class="presence-count tabular" id="presenceCountBadge">—</span>
+            </div>
+            <div class="presence-head-actions">
+              <button type="button" class="icon-btn presence-ico-btn" id="presenceRefreshBtn" title="刷新终端状态" aria-label="刷新终端状态">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              </button>
+              <button type="button" class="btn btn-secondary presence-manage-btn" id="presenceManageBtn">管理</button>
+              <button type="button" class="icon-btn presence-ico-btn" id="presenceCollapseBtn" title="展开 / 收起在线终端" aria-label="展开或收起在线终端" aria-expanded="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="presence-body" id="presenceBody">
+            <div class="presence-pills" id="presenceHost"></div>
+          </div>
+        </section>
 
         <!-- Mobile On-Demand Overview Toggle -->
         <button type="button" class="mob-ov-toggle" id="mobOvToggleBtn" aria-expanded="false">
@@ -1120,6 +1142,27 @@
     </div>
   </div>
 
+  <!-- Online Terminals Manage & Batch Import Modal -->
+  <div class="modal-mask" id="presenceModal" role="dialog" aria-modal="true" aria-labelledby="presenceModalTitle">
+    <div class="modal-box presence-modal-box">
+      <h3 id="presenceModalTitle">在线终端管理</h3>
+      <p class="setting-desc">仅监测局域网接入与离线状态（Ping + ARP），不影响核心设备服务健康度。</p>
+      <div class="field mt-10">
+        <label for="presenceBatchInput">一键批量导入（粘贴 JSON 或每行「名称 IP MAC」）</label>
+        <textarea id="presenceBatchInput" class="presence-textarea mono" rows="4" placeholder="例如：小爱音箱 192.168.31.135 02:11:22:33:44:55"></textarea>
+        <div class="presence-batch-bar">
+          <button type="button" class="btn btn-secondary" id="presenceBatchImportBtn">解析并导入</button>
+          <button type="button" class="btn btn-ghost" id="presenceAddRowBtn">+ 添加一行</button>
+        </div>
+      </div>
+      <div class="presence-editor-list" id="presenceEditorList"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="presenceCancelBtn">取消</button>
+        <button type="button" class="btn btn-primary" id="presenceSaveBtn">保存终端</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Device Context Menu -->
   <div class="ctx-menu" id="devContextMenu" role="menu" hidden></div>
 
@@ -1135,6 +1178,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.27.0" defer></script>
+  <script src="app.js?v=2.28.0" defer></script>
 </body>
 </html>

@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.27.0}"
+REF="${REF:-v2.28.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -175,6 +175,7 @@ FILES=(
   "portal/storage.py"
   "portal/tailscale.py"
   "portal/probe.py"
+  "portal/presence.py"
   "portal/internet.py"
   "portal/proxy_egress.py"
   "portal/notify.py"

@@ -8297,3 +8297,187 @@ body[data-motion="off"] .view-pane.active {
     display: none;
   }
 }
+
+/* ==========================================================================
+   v2.28.0 Compact Online Terminals Strip (LAN Presence — Ping + ARP)
+   ========================================================================== */
+.presence-section {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+
+.presence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.presence-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.presence-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.presence-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.presence-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.presence-ico-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.presence-section.is-collapsed #presenceCollapseBtn svg {
+  transform: rotate(-90deg);
+}
+
+#presenceCollapseBtn svg {
+  transition: transform 160ms var(--ease);
+}
+
+.presence-manage-btn {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.presence-body {
+  margin-top: 9px;
+}
+
+.presence-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.presence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  max-width: 100%;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.presence-pill:hover {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+
+.presence-pill.is-off {
+  color: var(--text-muted);
+  opacity: 0.72;
+}
+
+.presence-pill-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.presence-empty-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.presence-modal-box {
+  max-width: 600px;
+}
+
+.presence-textarea {
+  width: 100%;
+  min-height: 82px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.presence-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.presence-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 10px;
+  padding-right: 2px;
+}
+
+.presence-edit-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.25fr 84px 28px;
+  gap: 6px;
+  align-items: center;
+}
+
+.presence-edit-row input,
+.presence-edit-row select {
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  min-width: 0;
+}
+
+@media (max-width: 959px) {
+  .presence-section {
+    margin-top: 10px;
+    padding: 9px 11px;
+  }
+
+  .presence-pill {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  .presence-edit-row {
+    grid-template-columns: 1fr 1fr;
+    padding: 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: var(--bg-subtle);
+  }
+}

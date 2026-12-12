@@ -38,7 +38,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.27.0")
+                self.assertTrue(app.public_config()["version"] == "2.28.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -329,6 +329,48 @@ class TestV211Stability(unittest.TestCase):
         self.assertIn('id="cardSizePopover"', index_html)
         self.assertIn("applyCardSizeMode", app_js)
         self.assertIn('body[data-card-size="sm"]', app_css)
+
+    def test_v228_lan_presence_arp_parser_sanitization_and_grace(self):
+        from portal.presence import PresenceMonitor, parse_ip_neigh_output, sanitize_lan_clients
+
+        # 1. Sanitization rejects public/invalid IPs and normalizes MAC
+        cleaned = sanitize_lan_clients([
+            {"name": "小爱音箱", "ip": "192.168.31.135", "mac": "02-11-22-33-44-55", "category": "speaker"},
+            {"name": "公网非法", "ip": "8.8.8.8", "mac": ""},
+            {"name": "iPad", "ip": "192.168.31.153", "mac": "02:aa:bb:cc:dd:ee", "category": "phone"},
+        ])
+        self.assertEqual(len(cleaned), 2)
+        self.assertEqual(cleaned[0]["mac"], "02:11:22:33:44:55")
+        self.assertEqual(cleaned[1]["graceSec"], 300)
+
+        # 2. ARP neighbor parser handles ip neigh show output
+        sample = (
+            "192.168.31.135 dev end0 lladdr 02:11:22:33:44:55 REACHABLE\n"
+            "192.168.31.200 dev end0 lladdr 02:aa:bb:cc:dd:ee DELAY\n"
+            "192.168.31.59 dev end0 FAILED\n"
+        )
+        by_mac, by_ip = parse_ip_neigh_output(sample)
+        self.assertEqual(by_mac["02:11:22:33:44:55"]["state"], "REACHABLE")
+        self.assertEqual(by_mac["02:AA:BB:CC:DD:EE"]["ip"], "192.168.31.200")
+        self.assertEqual(by_ip["192.168.31.59"]["state"], "FAILED")
+
+        # 3. Config persistence via PortalApp.update_runtime_config
+        repo = pathlib.Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            app = PortalApp(
+                html_dir=str(repo / "html"),
+                data_file=str(td_path / "devices.json"),
+                config_file=str(td_path / "config.json"),
+                ts_sock="/nonexistent/tailscaled.sock",
+                example_devices_file=str(repo / "devices.example.json"),
+            )
+            pub = app.update_runtime_config({"lan_clients": cleaned})
+            self.assertEqual(len(pub["lanClients"]), 2)
+            snap = app.presence.get_snapshot(force=False)
+            self.assertEqual(snap["total"], 2)
+            # Ensure install.sh includes portal/presence.py
+            self.assertIn('"portal/presence.py"', (repo / "install.sh").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

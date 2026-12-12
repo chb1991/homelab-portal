@@ -40,6 +40,7 @@
   const DEFAULT_HOME_MODULES = [
     { id: "pinned", label: "常用设备", visible: true },
     { id: "devices", label: "全部设备", visible: true },
+    { id: "presence", label: "在线终端", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
     { id: "kpi", label: "核心统计指标", visible: true },
     { id: "donut", label: "服务健康环形图", visible: true },
@@ -336,6 +337,7 @@
     const modNodes = {
       pinned: document.getElementById("pinnedSection"),
       devices: document.getElementById("allDevicesSection"),
+      presence: document.getElementById("presenceSection"),
       kpi: document.getElementById("modKpi"),
       donut: document.getElementById("modDonut"),
       trend: document.getElementById("modTrend"),
@@ -378,11 +380,13 @@
       );
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
       const devOrd = map.get("devices") ? map.get("devices").order : 1;
-      const inetOrd = map.get("internet") ? map.get("internet").order : 2;
+      const presOrd = map.get("presence") ? map.get("presence").order : 2;
+      const inetOrd = map.get("internet") ? map.get("internet").order : 3;
       const topBlocks = [
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("recentSection")], ord: Math.min(pinOrd, devOrd) + 0.5 },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
+        { els: [document.getElementById("presenceSection")], ord: presOrd },
         { els: [document.getElementById("mobileInetCard")], ord: inetOrd },
         { els: [document.getElementById("mobOvToggleBtn"), ovSec], ord: ovOrd }
       ].sort((a, b) => a.ord - b.ord);
@@ -1345,6 +1349,11 @@
 
       clearTimeout(reconnectTimer); reconnectTimer = null;
       statusPayload = payload;
+      if (payload.presence) {
+        presencePayload = payload.presence;
+        renderPresenceSection();
+        if (payload.presence.refreshing) schedulePresenceFollowup();
+      }
       isStale = false;
       const probedDate = payload.probedAt ? new Date(payload.probedAt) : new Date();
       lastProbedMs = probedDate.getTime() || Date.now();
@@ -5262,6 +5271,7 @@
       clearInterval(proxyClientTimer); proxyClientTimer = null;
       clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
       clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
+      clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
       for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
       inflightCtrls.clear();
     });
@@ -6767,6 +6777,258 @@
     body.appendChild(note);
   }
 
+  /* ==================== LAN Presence (Online Terminals) ==================== */
+  const PRESENCE_COLLAPSED_KEY = "homelab_presence_collapsed_v1";
+  let presencePayload = null;
+  let presenceFollowupTimer = null;
+  let presenceCollapsed = localStorage.getItem(PRESENCE_COLLAPSED_KEY) === "1";
+
+  function applyPresenceCollapsed(collapsed) {
+    presenceCollapsed = Boolean(collapsed);
+    localStorage.setItem(PRESENCE_COLLAPSED_KEY, presenceCollapsed ? "1" : "0");
+    const sec = document.getElementById("presenceSection");
+    const body = document.getElementById("presenceBody");
+    const btn = document.getElementById("presenceCollapseBtn");
+    if (sec) sec.classList.toggle("is-collapsed", presenceCollapsed);
+    if (body) body.hidden = presenceCollapsed;
+    if (btn) btn.setAttribute("aria-expanded", presenceCollapsed ? "false" : "true");
+  }
+
+  function schedulePresenceFollowup() {
+    clearTimeout(presenceFollowupTimer);
+    presenceFollowupTimer = setTimeout(() => {
+      if (!document.hidden && navigator.onLine) fetchPresence(false, false);
+    }, 2400);
+  }
+
+  async function fetchPresence(force = false, manual = false) {
+    const btn = document.getElementById("presenceRefreshBtn");
+    if (btn) btn.classList.add("spinning");
+    try {
+      const res = await fetchWithTimeout(force ? "/api/presence?force=1" : "/api/presence", { cache: "no-store" }, 6000, "presence");
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!data || !data.ok) return;
+      presencePayload = data;
+      renderPresenceSection();
+      if (data.refreshing) schedulePresenceFollowup();
+      if (manual) showToast("在线终端状态已刷新");
+    } catch {
+      if (manual) showToast("终端状态刷新失败");
+    } finally {
+      if (btn) btn.classList.remove("spinning");
+    }
+  }
+
+  function renderPresenceSection() {
+    const sec = document.getElementById("presenceSection");
+    const host = document.getElementById("presenceHost");
+    const badge = document.getElementById("presenceCountBadge");
+    if (!sec || !host || !badge) return;
+
+    const p = presencePayload || { total: 0, onlineCount: 0, items: [] };
+    const items = Array.isArray(p.items) ? p.items : [];
+    const total = items.length;
+    const onlineCnt = items.filter((x) => x.online === true).length;
+
+    if (!total) {
+      badge.textContent = "未添加终端";
+      host.textContent = "";
+      const empty = document.createElement("span");
+      empty.className = "presence-empty-hint";
+      empty.textContent = "点击右侧「管理」一键批量导入电视、小米智能家居、手机等局域网终端。";
+      host.appendChild(empty);
+      return;
+    }
+
+    badge.textContent = isStale ? `${total} 台 · 已过期` : `${onlineCnt} / ${total} 在线`;
+    host.textContent = "";
+    const sorted = [...items].sort((a, b) => Number(b.online === true) - Number(a.online === true));
+    const methodMap = { arp: "ARP 在线", ping: "Ping 在线", grace: "休眠保持在线", offline: "已离线", checking: "检测中..." };
+
+    for (const it of sorted) {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      const stateCls = isStale ? "is-unk" : (it.online === true ? "is-on" : (it.online === false ? "is-off" : "is-unk"));
+      pill.className = `presence-pill ${stateCls}`;
+      const dot = document.createElement("span");
+      dot.className = `dot ${stateCls === "is-on" ? "dot-ok" : "dot-unk"}`;
+      const nm = document.createElement("span");
+      nm.className = "presence-pill-name";
+      nm.textContent = it.name;
+      pill.append(dot, nm);
+
+      const mTxt = methodMap[it.method] || (it.online ? "在线" : "离线");
+      const latTxt = typeof it.latencyMs === "number" ? ` · ${it.latencyMs}ms` : "";
+      const seenTxt = it.lastSeenAt ? ` · 最近在线 ${new Date(it.lastSeenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+      const detail = `${it.name} · ${mTxt}${latTxt} · ${it.ip || "—"}${it.mac ? ` (${it.mac})` : ""}${seenTxt}`;
+      pill.title = detail;
+      pill.addEventListener("click", () => showToast(detail));
+      host.appendChild(pill);
+    }
+  }
+
+  function buildPresenceEditorRow(item = {}) {
+    const row = document.createElement("div");
+    row.className = "presence-edit-row";
+    const inName = document.createElement("input");
+    inName.type = "text"; inName.className = "pe-name"; inName.placeholder = "名称"; inName.maxLength = 48;
+    inName.value = item.name || "";
+    const inIp = document.createElement("input");
+    inIp.type = "text"; inIp.className = "pe-ip mono"; inIp.placeholder = "IP (192.168.31.x)"; inIp.maxLength = 32;
+    inIp.value = item.ip || "";
+    const inMac = document.createElement("input");
+    inMac.type = "text"; inMac.className = "pe-mac mono"; inMac.placeholder = "MAC (可选)"; inMac.maxLength = 24;
+    inMac.value = item.mac || "";
+    const selCat = document.createElement("select");
+    selCat.className = "pe-cat";
+    for (const [val, lbl] of [["home", "家电"], ["tv", "电视"], ["phone", "手机/平板"], ["speaker", "音箱"], ["light", "灯具"], ["plug", "插座"], ["sensor", "传感器"], ["switch", "开关"], ["pc", "电脑"], ["other", "其他"]]) {
+      const opt = document.createElement("option");
+      opt.value = val; opt.textContent = lbl;
+      if ((item.category || "home") === val) opt.selected = true;
+      selCat.appendChild(opt);
+    }
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "icon-btn"; del.title = "删除"; del.textContent = "×";
+    del.addEventListener("click", () => row.remove());
+    row.append(inName, inIp, inMac, selCat, del);
+    return row;
+  }
+
+  function parsePresenceBatchText(text) {
+    const trimmed = String(text || "").trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.lan_clients) ? parsed.lan_clients : [parsed]);
+        return arr.filter((x) => x && x.name && (x.ip || x.mac)).map((x) => ({
+          name: String(x.name).trim(),
+          ip: String(x.ip || "").trim(),
+          mac: String(x.mac || "").trim().toUpperCase(),
+          category: String(x.category || "home").trim().toLowerCase(),
+          graceSec: x.graceSec || x.grace_sec
+        }));
+      } catch {}
+    }
+    const out = [];
+    const ipRe = /\b(\d{1,3}(?:\.\d{1,3}){3})\b/;
+    const macRe = /\b([0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})\b/;
+    for (const line of trimmed.split(/\r?\n/)) {
+      const ln = line.trim();
+      if (!ln || ln.startsWith("#")) continue;
+      const ipM = ln.match(ipRe);
+      const macM = ln.match(macRe);
+      if (!ipM && !macM) continue;
+      let name = ln.replace(ipRe, "").replace(macRe, "").replace(/[,，|\t]+/g, " ").trim();
+      if (!name) name = ipM ? ipM[1] : macM[1];
+      const lower = name.toLowerCase();
+      let category = "home";
+      if (lower.includes("ipad") || lower.includes("iphone") || lower.includes("手机")) category = "phone";
+      else if (lower.includes("电视") || lower.includes("tv")) category = "tv";
+      else if (lower.includes("音箱") || lower.includes("soundbox")) category = "speaker";
+      else if (lower.includes("灯") || lower.includes("light") || lower.includes("浴霸")) category = "light";
+      else if (lower.includes("插座") || lower.includes("插线板") || lower.includes("plug")) category = "plug";
+      else if (lower.includes("开关") || lower.includes("switch")) category = "switch";
+      else if (lower.includes("检测") || lower.includes("sensor")) category = "sensor";
+      out.push({ name, ip: ipM ? ipM[1] : "", mac: macM ? macM[1].toUpperCase().replace(/-/g, ":") : "", category });
+    }
+    return out;
+  }
+
+  function openPresenceModal() {
+    const listEl = document.getElementById("presenceEditorList");
+    const batchEl = document.getElementById("presenceBatchInput");
+    if (!listEl) return;
+    listEl.textContent = "";
+    if (batchEl) batchEl.value = "";
+    const current = (publicConfig && Array.isArray(publicConfig.lanClients)) ? publicConfig.lanClients : [];
+    for (const item of current) listEl.appendChild(buildPresenceEditorRow(item));
+    document.getElementById("presenceModal").classList.add("open");
+  }
+
+  function collectPresenceEditorRows() {
+    const listEl = document.getElementById("presenceEditorList");
+    if (!listEl) return [];
+    const out = [];
+    listEl.querySelectorAll(".presence-edit-row").forEach((r) => {
+      const name = (r.querySelector(".pe-name").value || "").trim();
+      const ip = (r.querySelector(".pe-ip").value || "").trim();
+      const mac = (r.querySelector(".pe-mac").value || "").trim().toUpperCase().replace(/-/g, ":");
+      const category = r.querySelector(".pe-cat").value || "home";
+      if (name && (ip || mac)) {
+        out.push({ name, ip, mac, category, graceSec: category === "phone" ? 300 : 120 });
+      }
+    });
+    return out;
+  }
+
+  async function savePresenceModal() {
+    const items = collectPresenceEditorRows();
+    try {
+      const res = await fetchWithTimeout("/api/config", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ lan_clients: items })
+      }, 6000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        showToast(`保存失败：${data.error || res.status}`);
+        return;
+      }
+      if (data.config) publicConfig = data.config;
+      document.getElementById("presenceModal").classList.remove("open");
+      showToast(`已保存 ${items.length} 台在线终端，正在探测...`);
+      fetchPresence(true, false);
+    } catch {
+      showToast("保存请求失败");
+    }
+  }
+
+  function bindPresenceEvents() {
+    const refBtn = document.getElementById("presenceRefreshBtn");
+    const mgrBtn = document.getElementById("presenceManageBtn");
+    const colBtn = document.getElementById("presenceCollapseBtn");
+    const modal = document.getElementById("presenceModal");
+    const cancelBtn = document.getElementById("presenceCancelBtn");
+    const saveBtn = document.getElementById("presenceSaveBtn");
+    const addRowBtn = document.getElementById("presenceAddRowBtn");
+    const batchBtn = document.getElementById("presenceBatchImportBtn");
+    if (refBtn) refBtn.addEventListener("click", () => fetchPresence(true, true));
+    if (mgrBtn) mgrBtn.addEventListener("click", openPresenceModal);
+    if (colBtn) colBtn.addEventListener("click", () => applyPresenceCollapsed(!presenceCollapsed));
+    if (cancelBtn && modal) cancelBtn.addEventListener("click", () => modal.classList.remove("open"));
+    if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+    if (saveBtn) saveBtn.addEventListener("click", savePresenceModal);
+    if (addRowBtn) addRowBtn.addEventListener("click", () => {
+      const listEl = document.getElementById("presenceEditorList");
+      if (listEl) listEl.appendChild(buildPresenceEditorRow({}));
+    });
+    if (batchBtn) batchBtn.addEventListener("click", () => {
+      const batchEl = document.getElementById("presenceBatchInput");
+      const listEl = document.getElementById("presenceEditorList");
+      if (!batchEl || !listEl) return;
+      const parsed = parsePresenceBatchText(batchEl.value);
+      if (!parsed.length) {
+        showToast("未识别到有效设备（需包含名称 + IP 或 MAC）");
+        return;
+      }
+      const existing = collectPresenceEditorRows();
+      const seenKeys = new Set(existing.map((x) => (x.mac || x.ip).toUpperCase()));
+      let added = 0;
+      for (const item of parsed) {
+        const key = (item.mac || item.ip).toUpperCase();
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        listEl.appendChild(buildPresenceEditorRow(item));
+        added++;
+      }
+      batchEl.value = "";
+      showToast(added ? `已解析导入 ${added} 台终端，点击「保存终端」生效` : "这些终端已在列表中");
+    });
+    applyPresenceCollapsed(presenceCollapsed);
+  }
+
   // Re-detect client egress on NetworkInformation change (visibility/online/pagehide consolidated above)
   if (navigator.connection && typeof navigator.connection.addEventListener === "function") {
     navigator.connection.addEventListener("change", scheduleClientEgressOnNetChange);
@@ -6807,6 +7069,8 @@
   applyHomeLayout();
   renderColumnPicker();
   bindEvents();
+  bindPresenceEvents();
+  renderPresenceSection();
   registerServiceWorker();
   loadAssetMap();
   refreshActiveViews();
