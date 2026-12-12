@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.29.11 (2026-12-12)
+
+- **修复 PC 端「响应趋势」折线图宽屏无法自适应问题**：不再写死 `viewBox="0 0 520 166"` 与 `max-height: 215px`，改为读取 `#ovTrendHost` 实际容器宽度动态绘制 1:1 比例 SVG（同时接入 `ResizeObserver` 与窗口缩放监听，拖拽浏览器或收起/展开左侧栏均实时撑满整张卡片，宽屏自动增加时间轴刻度并改用 `pathLength="100"` 防止长曲线裁切）。
+- **修复 PC 端「响应耗时」默认加载后不显示进度条问题**：将 `.mob-collapsed * { animation-play-state: paused }` 严格限定在移动端媒体查询（`max-width: 959px`）内，并禁止 `.offscreen-paused` 将 `.bar-grow-anim` / `.chart-line-anim` 冻结在 `scaleX(0)` / 隐藏态，彻底消除首次打开页面柱状图进度条空白的 Bug。
+
 ## v2.29.10 (2026-12-12)
 
 - 取消顶部工具栏的 `Tailscale ↗` 快捷外链入口并清理对应冗余样式（保留左侧 Internet 面板中的 Tailscale 状态与入口）。

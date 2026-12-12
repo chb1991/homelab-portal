@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.10"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.11"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -3334,6 +3334,9 @@
   }
 
   /* ==================== Overview View (Real Data Only) ==================== */
+  let lastTrendRenderW = 0;
+  let trendResizeTimer = null;
+
   function renderOverview() {
     const ovSec = document.getElementById("homeOverviewSection");
     if (ovSec && (ovSec.hidden || (window.innerWidth < 960 && ovSec.classList.contains("mob-collapsed")))) {
@@ -3512,7 +3515,12 @@
       trendHost.appendChild(hint);
     } else {
       const ns = "http://www.w3.org/2000/svg";
-      const W = 520, H = 166, padL = 40, padR = 14, padT = 16, padB = 26;
+      const measuredW = Math.round(trendHost.getBoundingClientRect().width || trendHost.clientWidth || 0);
+      const isDeskTrend = window.innerWidth >= 960;
+      const W = Math.max(320, Math.min(1800, measuredW > 40 ? measuredW : (isDeskTrend ? 880 : 360)));
+      const H = isDeskTrend ? 186 : 166;
+      const padL = 40, padR = 14, padT = 16, padB = 26;
+      lastTrendRenderW = W;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const svg = document.createElementNS(ns, "svg");
       svg.setAttribute("width", "100%"); svg.setAttribute("height", String(H)); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -3552,11 +3560,14 @@
         return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
       };
 
-      // 4 evenly-distributed real sample timestamps along X-axis
+      // Evenly-distributed real sample timestamps along X-axis (scales from 4 ticks on mobile up to 6 on wide PC)
       const nPts = validHist.length;
-      const tickIdxs = nPts <= 3
+      const maxTicks = W >= 960 ? 6 : (W >= 640 ? 5 : 4);
+      const tickIdxs = nPts <= 2
         ? [...new Set([0, nPts - 1])]
-        : [...new Set([0, Math.round((nPts - 1) / 3), Math.round(((nPts - 1) * 2) / 3), nPts - 1])];
+        : [...new Set(Array.from({ length: Math.min(maxTicks, nPts) }, (_, k) =>
+            Math.round((k * (nPts - 1)) / (Math.min(maxTicks, nPts) - 1))
+          ))];
       for (const ti of tickIdxs) {
         const tx = document.createElementNS(ns, "text");
         tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
@@ -3615,7 +3626,8 @@
         const first = coords[0], last = coords[coords.length - 1];
         return `${mkSmoothSegments(coords)} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
       };
-      const animCls = overviewChartAnimated ? "" : "chart-line-anim";
+      const trendPaused = trendHost.classList.contains("offscreen-paused") || motionLevel === "off" || motionLevel === "light";
+      const animCls = (overviewChartAnimated || trendPaused) ? "" : "chart-line-anim";
 
       // Soft vertical transparent area gradients (UniFi 16% top -> 0% bottom)
       const defs = document.createElementNS(ns, "defs");
@@ -3664,7 +3676,8 @@
           area.setAttribute("fill", "url(#trendGradHttp)");
           svg.appendChild(area);
           const pHttp = document.createElementNS(ns, "path");
-          pHttp.setAttribute("class", animCls);
+          pHttp.setAttribute("pathLength", "100");
+          if (animCls) pHttp.setAttribute("class", animCls);
           pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.8");
           pHttp.setAttribute("stroke-linecap", "round"); pHttp.setAttribute("stroke-linejoin", "round");
           pHttp.setAttribute("d", mkSmoothSegments(coords));
@@ -3680,7 +3693,8 @@
           area.setAttribute("fill", "url(#trendGradTcp)");
           svg.appendChild(area);
           const pTcp = document.createElementNS(ns, "path");
-          pTcp.setAttribute("class", animCls);
+          pTcp.setAttribute("pathLength", "100");
+          if (animCls) pTcp.setAttribute("class", animCls);
           pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.8");
           pTcp.setAttribute("stroke-linecap", "round"); pTcp.setAttribute("stroke-linejoin", "round");
           pTcp.setAttribute("d", mkSmoothSegments(coords));
@@ -3830,7 +3844,8 @@
       const barWrap = document.createElement("div");
       barWrap.className = "bar-chart";
       barWrap.dataset.barSig = barSig;
-      const barAnim = overviewChartAnimated ? "" : " bar-grow-anim";
+      const barPaused = barHost.classList.contains("offscreen-paused") || motionLevel === "off" || motionLevel === "light";
+      const barAnim = (overviewChartAnimated || barPaused) ? "" : " bar-grow-anim";
       for (const d of sortedDevs) {
         const p = probes[d.id] || {};
         const item = document.createElement("div");
@@ -5944,6 +5959,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.11", "修复 PC 端「响应趋势」折线图在宽屏下固定 `viewBox=520` 无法随容器自适应拉满宽度的问题（改为按容器实际宽度动态绘制并监听窗口/侧栏尺寸变化）；同时修复 PC 端「响应耗时」进度条因 `.mob-collapsed *` 全局暂停 `bar-grow-anim` 动画而被冻结在 `scaleX(0)` 导致首屏空白不显示进度条的 Bug。"],
         ["v2.29.10", "取消桌面顶部工具栏的 `Tailscale ↗` 快捷外链入口并清理对应冗余样式，保留左侧 Internet 面板内的 Tailscale 状态与入口，顶栏更简洁清爽。"],
         ["v2.29.9", "「在线终端」专项 UI/UX 精修：PC 端采用容器自适应 3～6 列（默认 5 列）50px 中性卡片，手机端独立采用固定 4 列垂直微卡片网格（62px 高、320px～430px 全宽度等宽安全）并将离线设备收纳至底部可记忆折叠区；升级 14 类低饱和度语义设备图标、移动端更多菜单、点击查看终端详情弹窗及原地 DOM 增量更新。"],
         ["v2.29.8", "左侧 Internet「响应耗时」中的 Google 目标改为由当前访问设备网络直测 `https://www.google.com/generate_204`，连 OpenWrt / 代理网络时实时显示绿色延迟，直连国内网络时简洁显示「不可达 / 超时」，不再受服务端国内 DNS 污染拦截影响；点击 Google 图标可随时重测。"],
@@ -6146,6 +6162,7 @@
           renderDevices(true);
           renderRecentSection();
           renderPresenceSection();
+          renderOverview();
         } else if (activeTab === "topology") {
           renderTopology();
         }
@@ -6153,6 +6170,20 @@
         reconcileInternetPolling();
       }, 150);
     });
+
+    if (typeof ResizeObserver === "function") {
+      const trendEl = document.getElementById("ovTrendHost");
+      if (trendEl) {
+        const ro = new ResizeObserver((entries) => {
+          const w = entries[0] && entries[0].contentRect ? Math.round(entries[0].contentRect.width) : 0;
+          if (w > 40 && Math.abs(w - lastTrendRenderW) >= 16 && activeTab === "devices") {
+            clearTimeout(trendResizeTimer);
+            trendResizeTimer = setTimeout(() => renderOverview(), 120);
+          }
+        });
+        ro.observe(trendEl);
+      }
+    }
 
     const offlineRetryBtn = document.getElementById("offlineRetryBtn");
     if (offlineRetryBtn) {

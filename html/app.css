@@ -233,10 +233,23 @@ body[data-motion="off"] *::after {
 }
 
 .offscreen-paused *,
-.mob-collapsed *,
 .topo-paused .topo-dot-flow,
 .topo-paused .topo-relay-flow {
   animation-play-state: paused !important;
+}
+
+@media (max-width: 959px) {
+  .mob-collapsed * {
+    animation-play-state: paused !important;
+  }
+}
+
+.offscreen-paused .bar-grow-anim,
+.offscreen-paused .chart-line-anim {
+  animation: none !important;
+  transform: none !important;
+  stroke-dasharray: none !important;
+  stroke-dashoffset: 0 !important;
 }
 
 /* Tier 2 (light): keep click/menu/drawer/nav; disable chart draw & continuous topology/traffic motion */
@@ -2519,8 +2532,8 @@ body[data-motion="standard"] .topo-relay-flow {
 }
 
 .chart-line-anim {
-  stroke-dasharray: 1200;
-  stroke-dashoffset: 1200;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
   animation: drawLine 650ms var(--ease) forwards;
 }
 
@@ -5775,9 +5788,9 @@ input[type="checkbox"] {
 
 /* Chart Line & Bar Visual Refinement */
 #ovTrendHost svg {
+  display: block;
   width: 100%;
   height: auto;
-  max-height: 215px;
 }
 
 #ovTrendHost svg path[fill="none"] {
@@ -7600,8 +7613,7 @@ body[data-motion="off"] svg[data-donut-svg="1"] .donut-ok-shimmer {
 }
 
 body.page-hidden svg[data-donut-svg="1"] .donut-ok-shimmer,
-#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer,
-.mob-collapsed svg[data-donut-svg="1"] .donut-ok-shimmer {
+#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer {
   animation-play-state: paused !important;
 }
 
@@ -7622,9 +7634,15 @@ body[data-motion="off"] #ovTrendHost .trend-latest-halo {
 }
 
 body.page-hidden #ovTrendHost .trend-latest-halo,
-#view-devices:not(.active) #ovTrendHost .trend-latest-halo,
-.mob-collapsed #ovTrendHost .trend-latest-halo {
+#view-devices:not(.active) #ovTrendHost .trend-latest-halo {
   animation-play-state: paused !important;
+}
+
+@media (max-width: 959px) {
+  .mob-collapsed svg[data-donut-svg="1"] .donut-ok-shimmer,
+  .mob-collapsed #ovTrendHost .trend-latest-halo {
+    animation-play-state: paused !important;
+  }
 }
 
 .svc-edit-row.is-invalid input {
@@ -7862,11 +7880,16 @@ body[data-motion="off"] .u-card,
 body[data-motion="off"] #pinnedHost .u-card,
 body[data-motion="off"] .u-card.u-card-enter .u-card-thumb img,
 body[data-motion="off"] .bar-grow-anim,
+body[data-motion="off"] .chart-line-anim,
 body[data-motion="light"] .u-card,
 body[data-motion="light"] #pinnedHost .u-card,
 body[data-motion="light"] .u-card.u-card-enter .u-card-thumb img,
-body[data-motion="light"] .bar-grow-anim {
+body[data-motion="light"] .bar-grow-anim,
+body[data-motion="light"] .chart-line-anim {
   animation: none !important;
+  transform: none !important;
+  stroke-dasharray: none !important;
+  stroke-dashoffset: 0 !important;
 }
 
 body[data-motion="off"] .inet-rate-val.halo-rate-flash,

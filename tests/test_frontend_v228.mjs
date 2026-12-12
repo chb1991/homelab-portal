@@ -136,7 +136,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
     if (mode === "install") {
       if (u.pathname.endsWith("brother-dcp-1519.webp")) return mkBasic("Not Found", { status: 404 });
       if (u.pathname === "/" || u.pathname === "/index.html") {
-        return mkBasic('<link href="app.css?v=2.29.10"><script src="app.js?v=2.29.10">', { status: 200 });
+        return mkBasic('<link href="app.css?v=2.29.11"><script src="app.js?v=2.29.11">', { status: 200 });
       }
       return mkBasic("ok-asset", { status: 200 });
     }
@@ -157,7 +157,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   await env.fireActivate();
   assert.equal(env.getState().claimed, true);
   assert.equal(env.store.has("homelab-portal-v2.27.0"), false, "Old cache should be deleted");
-  assert.equal(env.store.has("homelab-portal-v2.29.10"), true, "Current cache should exist");
+  assert.equal(env.store.has("homelab-portal-v2.29.11"), true, "Current cache should exist");
 
   // API requests must bypass SW completely
   const apiRes = await env.fireFetch("http://192.168.10.10:5005/api/status");
@@ -178,10 +178,10 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
 
   // 503 during restart MUST fall back to own matching cache
   mode = "503";
-  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.10");
+  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.11");
   assert.equal(fb.response.status, 200);
 
-  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.10 JS!
+  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.11 JS!
   const badVer = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.99.0");
   assert.equal(badVer.response.status, 503);
 });
@@ -533,6 +533,13 @@ await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 
   assert.ok(HTML.includes('id="presenceOfflineWrap"'));
   assert.ok(HTML.includes('id="presenceMoreMenu"'));
   assert.ok(HTML.includes('id="presenceDetailModal"'));
+
+  // v2.29.11: Responsive trend SVG width + .mob-collapsed paused scoped to mobile only + offscreen bars never stuck at scaleX(0)
+  assert.ok(APP_JS.includes("let lastTrendRenderW = 0;"));
+  assert.ok(APP_JS.includes("ResizeObserver"));
+  assert.ok(APP_JS.includes('setAttribute("pathLength", "100")'));
+  assert.ok(CSS.includes(".offscreen-paused .bar-grow-anim"));
+  assert.ok(!CSS.includes("max-height: 215px;"), "Trend SVG must not clamp width via max-height: 215px");
 });
 
 console.log(`\nFrontend v2.29.9 tests summary: ${passed} passed, ${failed} failed.`);
