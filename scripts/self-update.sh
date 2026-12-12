@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Controlled self-update runner for Homelab Portal v2.29.11 (invoked by homelab-portal-update.service)
+# Controlled self-update runner for Homelab Portal v2.29.12 (invoked by homelab-portal-update.service)
 # Hardened:
 # - Ignores any browser-supplied proxy override
 # - Fetches canonical SHA256SUMS from GitHub first; if unreachable (e.g. mainland China ISP),

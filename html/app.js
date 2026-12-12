@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.11"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.12"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5959,6 +5959,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.12", "修复桌面端「小图标」模式下 `.u-card-thumb` 固定 `width: 164px` 撑破卡片内部网格导致右侧 `...`、标题与 `↗` 箭头贴边溢出的 UI 问题。"],
         ["v2.29.11", "修复 PC 端「响应趋势」折线图在宽屏下固定 `viewBox=520` 无法随容器自适应拉满宽度的问题（改为按容器实际宽度动态绘制并监听窗口/侧栏尺寸变化）；同时修复 PC 端「响应耗时」进度条因 `.mob-collapsed *` 全局暂停 `bar-grow-anim` 动画而被冻结在 `scaleX(0)` 导致首屏空白不显示进度条的 Bug。"],
         ["v2.29.10", "取消桌面顶部工具栏的 `Tailscale ↗` 快捷外链入口并清理对应冗余样式，保留左侧 Internet 面板内的 Tailscale 状态与入口，顶栏更简洁清爽。"],
         ["v2.29.9", "「在线终端」专项 UI/UX 精修：PC 端采用容器自适应 3～6 列（默认 5 列）50px 中性卡片，手机端独立采用固定 4 列垂直微卡片网格（62px 高、320px～430px 全宽度等宽安全）并将离线设备收纳至底部可记忆折叠区；升级 14 类低饱和度语义设备图标、移动端更多菜单、点击查看终端详情弹窗及原地 DOM 增量更新。"],
