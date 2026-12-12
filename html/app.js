@@ -1353,6 +1353,18 @@
         }
         const desiredMs = getConfiguredPollMs();
         if (desiredMs !== activePollMs) startPolling(desiredMs);
+        const peCfg = getProxyEgressConfig();
+        if (peCfg.enabled) {
+          if (!proxyEgressPayload || !proxyEgressPayload.enabled) {
+            fetchProxyEgress(false, false);
+          }
+          if ((peCfg.mode || "client") === "client" && !proxyClientTimer) {
+            startProxyEgressScheduler();
+          }
+        } else if (proxyEgressPayload && proxyEgressPayload.enabled) {
+          proxyEgressPayload = { ok: true, enabled: false };
+          renderProxyEgress();
+        }
       } else {
         setOfflineBanner(false);
       }
@@ -6744,9 +6756,13 @@
     startInetPolling();
   }
   loadDevicesFromServer().then(() => {
-    refreshStatus(false, false);
-    fetchProxyEgress(false, false);
-    startProxyEgressScheduler();
+    refreshStatus(false, false).finally(() => {
+      const peCfg = getProxyEgressConfig();
+      if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
+        fetchProxyEgress(false, false);
+      }
+      startProxyEgressScheduler();
+    });
     startPolling(30000);
     setTimeout(() => checkForUpdates(false, true), 3500);
   });
