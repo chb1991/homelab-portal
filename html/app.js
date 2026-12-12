@@ -1831,7 +1831,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.0"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.1"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -1860,10 +1860,13 @@
         setOfflineBanner(false);
       }
 
-      // Recover unsynced local draft even when browser stayed online during brief Portal downtime (A02)
+      // Recover unsynced local draft OR recover stuck offline-cache/err state once server is reachable again
       if (hasLocalDraft() && !saveQueueRunning) {
         retryExistingDraft();
-      } else if (typeof payload.revision === "number" && payload.revision > revision && !hasLocalDraft()) {
+      } else if (
+        !hasLocalDraft()
+        && ((typeof payload.revision === "number" && payload.revision > revision) || lastSyncTone === "err" || lastSyncTone === "unk")
+      ) {
         await loadDevicesFromServer();
       }
 
@@ -4558,6 +4561,8 @@
     document.getElementById("adminTokenInput").value = getAdminToken();
     document.getElementById("rememberTokenCheck").checked = Boolean(localStorage.getItem(TOKEN_LOCAL_KEY));
     if (publicConfig) {
+      const tokRow = document.getElementById("tokenRow");
+      if (tokRow) tokRow.hidden = !publicConfig.authRequired;
       document.getElementById("cfgTitleInput").value = publicConfig.title || "Homelab";
       document.getElementById("cfgLocalSiteInput").value = publicConfig.localSite || "";
       renderSitesEditor(publicConfig.sites || []);
@@ -5691,6 +5696,7 @@
         showToast("口令已更新");
       }
       if (hasLocalDraft()) retryExistingDraft();
+      else if (lastSyncTone === "err" || lastSyncTone === "unk") loadDevicesFromServer().then(() => refreshStatus(false, false));
     });
 
     const saveNotifyConfig = async (opts = {}) => {
@@ -5931,6 +5937,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.1", "修复服务端重启瞬间进入「离线缓存」红点后，恢复在线但修订号未变时红点不自动恢复绿点的问题；优化 JSON 响应 HTTP/1.1 连接及时收口。"],
         ["v2.29.0", "稳定性、安全与性能全面精修（47 项深度审计全量修复）：设备同步队列与离线草稿保护、配置乐观锁与凭据安全隔离、更新链路 SHA-256 强制验签与零损回滚、严格 SSRF/Host/CSRF 防护、按需客户端探测与统一前后台省电调度、Service Worker 严格版本隔离。"],
         ["v2.28.0", "新增轻量「在线终端（LAN Presence）」局域网在线/离线状态检测与一键批量导入。"],
         ["v2.27.0", "优化暗色模式设备产品图片融合效果、代理出口排版统一与响应式图表细节。"],
@@ -6199,6 +6206,7 @@
       if (isInternetVisible()) fetchInternetSnapshot(false, false);
       scheduleClientEgressOnNetChange(true);
       if (hasLocalDraft()) retryExistingDraft();
+      else if (lastSyncTone === "err" || lastSyncTone === "unk") loadDevicesFromServer().then(() => refreshStatus(false, false));
     });
     window.addEventListener("offline", () => {
       isStale = true;

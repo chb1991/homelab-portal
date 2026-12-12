@@ -294,6 +294,7 @@ def make_handler(app: PortalApp):
                 self.send_header("Content-Encoding", "gzip")
                 self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.close_connection = True
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
             self.end_headers()
