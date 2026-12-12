@@ -5313,13 +5313,19 @@ input[type="checkbox"] {
   background: var(--bg);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  padding: 9px 10px;
+  padding: 7px 9px;
+}
+
+.ipe-hero-loc {
+  font-size: 12px;
+  margin-bottom: 4px;
 }
 
 .ipe-hero-ip {
-  font-size: 19px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
 }
 
 [data-theme="dark"] .isp-badge:has(svg) {
@@ -7074,16 +7080,21 @@ input[type="checkbox"] {
   filter: none;
 }
 
-/* Dark mode: soft radial-lit cool-platinum studio pedestal keeps all 6 hardware silhouettes crisp & natural */
+/* Dark mode: seamless radial studio spotlight blends white WebP backgrounds invisibly into dark cards */
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
-  width: 148px;
+  width: 100%;
   height: 98px;
-  border-radius: 10px;
-  background: radial-gradient(ellipse 84% 76% at 50% 46%, #EFF3F8 0%, #D7DFEA 100%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.58);
-  padding: 5px 10px;
+  border-radius: 0;
+  background: radial-gradient(
+    ellipse 54% 58% at 50% 52%,
+    rgba(176, 194, 218, 0.44) 0%,
+    rgba(120, 138, 164, 0.16) 54%,
+    transparent 84%
+  );
+  border: none;
+  box-shadow: none;
+  padding: 4px 8px;
 }
 
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
@@ -7091,16 +7102,22 @@ input[type="checkbox"] {
   max-width: 132px;
   max-height: 88px;
   mix-blend-mode: multiply;
-  filter: none;
+  filter: contrast(1.06) brightness(1.08);
 }
 
 @media (max-width: 959px) {
   [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
   [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
-    width: 114px;
+    width: 100%;
     height: 66px;
-    border-radius: 8px;
-    padding: 4px 8px;
+    border-radius: 0;
+    padding: 2px 6px;
+    background: radial-gradient(
+      ellipse 56% 60% at 50% 52%,
+      rgba(176, 194, 218, 0.44) 0%,
+      rgba(120, 138, 164, 0.16) 54%,
+      transparent 84%
+    );
   }
   [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
   [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
@@ -7112,9 +7129,9 @@ input[type="checkbox"] {
 @media (min-width: 1680px) {
   [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
   [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
-    width: 162px;
+    width: 100%;
     height: 110px;
-    padding: 6px 12px;
+    padding: 4px 10px;
   }
   [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
   [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
@@ -7124,8 +7141,8 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
-  background: #E4E9F0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.46) 0%, rgba(120, 138, 164, 0.18) 62%, transparent 94%);
+  border: none;
   border-radius: 8px;
   padding: 4px;
 }
@@ -7134,12 +7151,12 @@ input[type="checkbox"] {
   width: 34px;
   height: 34px;
   mix-blend-mode: multiply;
-  filter: none;
+  filter: contrast(1.06) brightness(1.08);
 }
 
 [data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo {
-  background: #E4E9F0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.46) 0%, rgba(120, 138, 164, 0.18) 62%, transparent 94%);
+  border: none;
   border-radius: 8px;
   padding: 4px;
 }
@@ -7148,12 +7165,12 @@ input[type="checkbox"] {
   width: 32px;
   height: 32px;
   mix-blend-mode: multiply;
-  filter: none;
+  filter: contrast(1.06) brightness(1.08);
 }
 
 [data-theme="dark"] .drawer-hero-img.is-product-photo {
-  background: #E4E9F0;
-  border-color: rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.48) 0%, rgba(120, 138, 164, 0.18) 64%, transparent 96%);
+  border-color: var(--border);
   padding: 5px;
 }
 
@@ -7161,12 +7178,12 @@ input[type="checkbox"] {
   width: 52px;
   height: 52px;
   mix-blend-mode: multiply;
-  filter: none;
+  filter: contrast(1.06) brightness(1.08);
 }
 
 [data-theme="dark"] .cmd-item-thumb.is-product-photo {
-  background: #E4E9F0;
-  border-color: rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.48) 0%, rgba(120, 138, 164, 0.18) 64%, transparent 96%);
+  border-color: var(--border);
   padding: 3px;
 }
 
@@ -7174,7 +7191,7 @@ input[type="checkbox"] {
   width: 22px;
   height: 22px;
   mix-blend-mode: multiply;
-  filter: none;
+  filter: contrast(1.06) brightness(1.08);
 }
 
 /* Fallback linear SVG icons: transparent & crisp in both Light and Dark themes */
@@ -7218,8 +7235,9 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .topo-thumb-plate {
-  fill: #E4E9F0;
-  stroke: rgba(255, 255, 255, 0.14);
+  fill: #546072;
+  fill-opacity: 0.42;
+  stroke: rgba(255, 255, 255, 0.08);
   stroke-width: 1;
 }
 
