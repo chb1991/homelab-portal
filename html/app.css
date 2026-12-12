@@ -8282,7 +8282,9 @@ body[data-motion="off"] .view-pane.active {
     font-size: 15px;
   }
 
-  body[data-card-size="sm"] .card-grid {
+  body[data-card-size="sm"] .card-grid,
+  body[data-card-size="sm"] #devicesHost .card-grid,
+  body[data-card-size="sm"] #pinnedHost .card-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }

@@ -2052,7 +2052,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.14"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.15"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -6376,6 +6376,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.15", "修复手机端选择「小图标」时因选择器权重被覆盖仍显示 2 列的问题，现正常一行显示 3 个设备。"],
         ["v2.29.14", "PC 端设备管理区域 UI/UX 精修：大/中/小图标重构为容器宽度自适应三模式（大图标 3 列 240px 展示态显示在线标签、中图标 3～6 列均衡默认态、小图标 840px+ 满 6 列解决 5+1 孤立行）；新增预定义图片光学缩放补偿类（90%～120%）与深浅色自然投影；工具栏升级紧凑三段式尺寸切换且切换零 DOM 重建；细分标准/增强档 Halo 动效并新增状态恢复一次性绿光。"],
         ["v2.29.13", "交叉审计 39 项全量安全、一致性与稳定性加固：设备三方字段合并与跨端冲突保护、全配置表单严格乐观锁、多标签页隔离草稿、升级独立多提供商验签与特权状态目录隔离、控制器 URL 脱敏与 UTF-8 口令编码、ARP/IP-MAC 防冲突探测、SW 严格版本门禁与原生进度条零内联样式。"],
         ["v2.29.12", "修复桌面端「小图标」模式下 `.u-card-thumb` 固定 `width: 164px` 撑破卡片内部网格导致右侧 `...`、标题与 `↗` 箭头贴边溢出的 UI 问题。"],
