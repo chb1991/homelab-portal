@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.9"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.10"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5944,6 +5944,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.10", "取消桌面顶部工具栏的 `Tailscale ↗` 快捷外链入口并清理对应冗余样式，保留左侧 Internet 面板内的 Tailscale 状态与入口，顶栏更简洁清爽。"],
         ["v2.29.9", "「在线终端」专项 UI/UX 精修：PC 端采用容器自适应 3～6 列（默认 5 列）50px 中性卡片，手机端独立采用固定 4 列垂直微卡片网格（62px 高、320px～430px 全宽度等宽安全）并将离线设备收纳至底部可记忆折叠区；升级 14 类低饱和度语义设备图标、移动端更多菜单、点击查看终端详情弹窗及原地 DOM 增量更新。"],
         ["v2.29.8", "左侧 Internet「响应耗时」中的 Google 目标改为由当前访问设备网络直测 `https://www.google.com/generate_204`，连 OpenWrt / 代理网络时实时显示绿色延迟，直连国内网络时简洁显示「不可达 / 超时」，不再受服务端国内 DNS 污染拦截影响；点击 Google 图标可随时重测。"],
         ["v2.29.7", "「在线终端」新增单设备多 IP / 多 MAC 跨网段漫游探测（适配在 OpenWrt 与主路由器间随时切换的电脑、手机、电视及 iOS 私有无线地址），在线时自动显示当前活跃网段地址；批量导入支持按名称/MAC 自动合并新 IP 与 MAC。"],

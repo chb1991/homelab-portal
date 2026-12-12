@@ -382,29 +382,6 @@ body[data-motion="standard"] .topo-relay-flow {
   white-space: nowrap;
 }
 
-.topbar-ts-link {
-  display: none;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--r-btn);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease);
-}
-
-.topbar-ts-link:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-soft);
-}
-
 .topbar-center {
   flex: 1;
   max-width: 360px;
@@ -583,7 +560,6 @@ body[data-motion="standard"] .topo-relay-flow {
 
 @media (min-width: 960px) {
   .topbar-site { display: inline-flex; }
-  .topbar-ts-link { display: inline-flex; }
   .topbar-center { display: block; }
   #mobileSearchToggle { display: none; }
   .inet-mobile-trigger { display: none !important; }
@@ -4731,22 +4707,6 @@ input[type="checkbox"] {
   color: var(--text-secondary);
 }
 
-.topbar-ts-link {
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 6px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  transition: border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
-}
-
-.topbar-ts-link:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-soft);
-}
-
 .global-search {
   height: 32px;
   padding: 0 10px;
@@ -6015,19 +5975,6 @@ input[type="checkbox"] {
 .topbar-site {
   border-color: transparent;
   background: var(--bg-subtle);
-}
-
-.topbar-ts-link {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
-  transition: background-color var(--motion-hover) var(--ease), color var(--motion-hover) var(--ease);
-}
-
-.topbar-ts-link:hover {
-  border-color: transparent;
-  background: var(--brand-soft);
-  color: var(--brand);
 }
 
 .sync-indicator {
