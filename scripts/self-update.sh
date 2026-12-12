@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Controlled self-update runner for Homelab Portal v2.29.3 (invoked by homelab-portal-update.service)
+# Controlled self-update runner for Homelab Portal v2.29.5 (invoked by homelab-portal-update.service)
 # Hardened:
 # - Ignores any browser-supplied proxy override
 # - Fetches canonical SHA256SUMS from GitHub first; if unreachable (e.g. mainland China ISP),
@@ -149,7 +149,7 @@ if [ "$MANIFEST_OK" -ne 1 ]; then
   for qu in "${QUORUM_URLS[@]}"; do
     q_idx=$((q_idx + 1))
     qf="${Q_DIR}/m_${q_idx}.txt"
-    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --connect-timeout 6 --max-time 15 "$qu" -o "$qf" 2>/dev/null && [ -s "$qf" ]; then
+    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --retry-connrefused --connect-timeout 8 --max-time 20 "$qu" -o "$qf" 2>/dev/null && [ -s "$qf" ]; then
       if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+install\.sh$' "$qf" && grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$qf"; then
         :
       else

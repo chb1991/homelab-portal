@@ -357,6 +357,12 @@ class TestV228AuditRegressions(unittest.TestCase):
         self.assertNotIn('rm -rf "${INSTALL_DIR}/data"', install_sh)
         self.assertIn("TimeoutStartSec=300", install_sh)
         self.assertIn("EXPECTED_VER", install_sh)
+        # v2.29.5: Unix LF only (no CRLF), verified local SHA-256 reuse, and per-file SHA-256 mirror failover
+        self.assertNotIn(b"\r\n", (REPO_ROOT / "install.sh").read_bytes())
+        self.assertNotIn(b"\r\n", (REPO_ROOT / "scripts" / "self-update.sh").read_bytes())
+        self.assertIn("NEED_FILES=()", install_sh)
+        self.assertIn("sha256sum", install_sh)
+        self.assertIn("https://gh-proxy.com/", install_sh)
         # Verify SHA256SUMS matches current working tree
         res = subprocess.run(
             [sys.executable, str(REPO_ROOT / "scripts" / "gen-checksums.py"), "--verify"],

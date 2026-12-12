@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.29.4 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v2.29.5 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.29.4}"
+REF="${REF:-v2.29.5}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 PORT="${PORT:-5005}"
 GH_PROXY="${GH_PROXY:-}"
@@ -336,29 +336,6 @@ build_file_url() {
   esac
 }
 
-# 构建候选镜像源（仅保留通过版本预检的镜像；在 --require-verified 模式下所有文件均强制通过 SHA256SUMS 哈希核验）
-CANDIDATE_MIRRORS=()
-if [ -n "$GH_PROXY" ]; then
-  CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "jsdelivr" "fastly-jsdelivr")
-else
-  CANDIDATE_MIRRORS+=("direct" "jsdelivr" "fastly-jsdelivr")
-fi
-
-# 去重
-MIRRORS=()
-for m in "${CANDIDATE_MIRRORS[@]}"; do
-  if [ -z "$m" ]; then continue; fi
-  dup=0
-  if [ "${#MIRRORS[@]}" -gt 0 ]; then
-    for ex in "${MIRRORS[@]}"; do
-      if [ "$ex" = "$m" ]; then dup=1; break; fi
-    done
-  fi
-  if [ "$dup" -eq 0 ]; then
-    MIRRORS+=("$m")
-  fi
-done
-
 EXPECTED_VER="${REF#v}"
 IS_SEMVER_REF=0
 if printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -387,61 +364,166 @@ if [ "$REQUIRE_VERIFIED" -eq 1 ] && { [ -z "$EFFECTIVE_MANIFEST" ] || [ ! -s "$E
   err "缺少可信 SHA256SUMS 发布清单，已安全中止（未发生版本切换）"
 fi
 
-# 预探测镜像：仅保留通过版本校验的镜像进入下载列表
-ORDERED_MIRRORS=()
-for m in "${MIRRORS[@]}"; do
-  probe_url="$(build_file_url "$m" "VERSION")"
-  got_ver="$(curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time 8 "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
-  if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
-    ORDERED_MIRRORS+=("$m")
+# 增量本地复用：若已持有可信 SHA256SUMS 清单且存在旧版本目录，对 SHA-256 完全一致的未变更文件直接本地复用，大幅减少跨网下载次数
+NEED_FILES=()
+REUSED_COUNT=0
+if [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ] && [ -n "$PREV_TARGET" ] && [ -d "$PREV_TARGET" ] && command -v python3 >/dev/null 2>&1; then
+  REUSE_OUT="$(python3 - "$EFFECTIVE_MANIFEST" "$PREV_TARGET" "$STAGING_DIR" "${FILES[@]}" <<'PY'
+import hashlib, os, shutil, sys
+manifest_path, prev_dir, stage_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+files = sys.argv[4:]
+expected = {}
+with open(manifest_path, "r", encoding="utf-8") as f:
+    for line in f:
+        parts = line.strip().split()
+        if len(parts) == 2 and len(parts[0]) == 64:
+            expected[parts[1]] = parts[0].lower()
+reused = 0
+needed = []
+for rel in files:
+    want = expected.get(rel)
+    src = os.path.join(prev_dir, rel)
+    if want and os.path.isfile(src):
+        try:
+            h = hashlib.sha256()
+            with open(src, "rb") as fh:
+                for chunk in iter(lambda: fh.read(65536), b""):
+                    h.update(chunk)
+            if h.hexdigest().lower() == want:
+                dst = os.path.join(stage_dir, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(src, dst)
+                reused += 1
+                continue
+        except OSError:
+            pass
+    needed.append(rel)
+print(reused)
+for rel in needed:
+    print(rel)
+PY
+)" || REUSE_OUT=""
+  if [ -n "$REUSE_OUT" ]; then
+    REUSED_COUNT="$(printf '%s\n' "$REUSE_OUT" | sed -n '1p')"
+    while IFS= read -r line; do
+      if [ -n "$line" ]; then
+        NEED_FILES+=("$line")
+      fi
+    done < <(printf '%s\n' "$REUSE_OUT" | tail -n +2)
+  else
+    NEED_FILES=("${FILES[@]}")
   fi
-done
-
-if [ "${#ORDERED_MIRRORS[@]}" -eq 0 ]; then
-  write_outcome "not_switched" "无可用且版本匹配的下载镜像源"
-  err "没有通过版本校验的可用下载源（期望 ${REF}），请检查网络后重试"
+else
+  NEED_FILES=("${FILES[@]}")
 fi
-info "已通过版本预检的下载源: ${ORDERED_MIRRORS[*]}"
 
-download_one() {
-  local rel="$1"
-  local dst="${STAGING_DIR}/${rel}"
-  mkdir -p "$(dirname "$dst")"
-  for m in "${ORDERED_MIRRORS[@]}"; do
-    local url
-    url="$(build_file_url "$m" "$rel")"
-    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --connect-timeout 6 --max-time 25 "$url" -o "$dst" 2>/dev/null && [ -s "$dst" ]; then
-      return 0
+if [ "$REUSED_COUNT" -gt 0 ]; then
+  info "本地 SHA-256 校验复用 ${REUSED_COUNT} 个未变更文件，需网络下载 ${#NEED_FILES[@]} 个文件"
+fi
+
+if [ "${#NEED_FILES[@]}" -gt 0 ]; then
+  # 构建候选镜像源（仅保留通过版本预检的镜像；当存在可信 SHA256SUMS 时允许加入 gh-proxy.com 作为额外备份通道，每个文件均强制通过 SHA-256 核验）
+  CANDIDATE_MIRRORS=()
+  if [ -n "$GH_PROXY" ]; then
+    CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "jsdelivr" "fastly-jsdelivr")
+  else
+    CANDIDATE_MIRRORS+=("direct" "jsdelivr" "fastly-jsdelivr")
+  fi
+  if [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ]; then
+    CANDIDATE_MIRRORS+=("https://gh-proxy.com/")
+  fi
+
+  # 去重
+  MIRRORS=()
+  for m in "${CANDIDATE_MIRRORS[@]}"; do
+    if [ -z "$m" ]; then continue; fi
+    dup=0
+    if [ "${#MIRRORS[@]}" -gt 0 ]; then
+      for ex in "${MIRRORS[@]}"; do
+        if [ "$ex" = "$m" ]; then dup=1; break; fi
+      done
+    fi
+    if [ "$dup" -eq 0 ]; then
+      MIRRORS+=("$m")
     fi
   done
-  warn "文件下载失败: ${rel}"
-  return 1
-}
 
-info "正在并发下载源码与静态资源 (${#FILES[@]} 个文件，3 并发)..."
-DL_PIDS=()
-DL_FAIL=0
-MAX_JOBS=3
-for rel in "${FILES[@]}"; do
-  download_one "$rel" &
-  DL_PIDS+=("$!")
-  if [ "${#DL_PIDS[@]}" -ge "$MAX_JOBS" ]; then
-    if ! wait "${DL_PIDS[0]}"; then
+  # 预探测镜像：仅保留通过版本校验的镜像进入下载列表
+  ORDERED_MIRRORS=()
+  for m in "${MIRRORS[@]}"; do
+    probe_url="$(build_file_url "$m" "VERSION")"
+    got_ver="$(curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 6 --max-time 10 "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
+    if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
+      ORDERED_MIRRORS+=("$m")
+    fi
+  done
+
+  if [ "${#ORDERED_MIRRORS[@]}" -eq 0 ]; then
+    write_outcome "not_switched" "无可用且版本匹配的下载镜像源"
+    err "没有通过版本校验的可用下载源（期望 ${REF}），请检查网络后重试"
+  fi
+  info "已通过版本预检的下载源: ${ORDERED_MIRRORS[*]}"
+
+  download_one() {
+    local rel="$1"
+    local dst="${STAGING_DIR}/${rel}"
+    local part="${dst}.part"
+    local want_sha=""
+    mkdir -p "$(dirname "$dst")"
+    if [ -n "${EFFECTIVE_MANIFEST:-}" ] && [ -s "${EFFECTIVE_MANIFEST:-}" ]; then
+      want_sha="$(awk -v target="$rel" 'NF==2 && $2==target { print tolower($1); exit }' "$EFFECTIVE_MANIFEST" 2>/dev/null || true)"
+    fi
+    local round m url got_sha
+    for round in 1 2; do
+      for m in "${ORDERED_MIRRORS[@]}"; do
+        url="$(build_file_url "$m" "$rel")"
+        rm -f "$part"
+        if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 2 --retry-delay 1 --retry-connrefused --connect-timeout 8 --max-time 30 "$url" -o "$part" 2>/dev/null && [ -s "$part" ]; then
+          if [ -n "$want_sha" ] && command -v sha256sum >/dev/null 2>&1; then
+            got_sha="$(sha256sum "$part" | awk '{print tolower($1)}')"
+            if [ "$got_sha" != "$want_sha" ]; then
+              rm -f "$part"
+              continue
+            fi
+          fi
+          mv -f "$part" "$dst"
+          return 0
+        fi
+        rm -f "$part"
+      done
+      if [ "$round" -eq 1 ]; then
+        sleep 1
+      fi
+    done
+    warn "文件下载失败: ${rel}"
+    return 1
+  }
+
+  info "正在下载变更源码与静态资源 (${#NEED_FILES[@]} 个文件，2 并发，自动双轮重试)..."
+  DL_PIDS=()
+  DL_FAIL=0
+  MAX_JOBS=2
+  for rel in "${NEED_FILES[@]}"; do
+    download_one "$rel" &
+    DL_PIDS+=("$!")
+    if [ "${#DL_PIDS[@]}" -ge "$MAX_JOBS" ]; then
+      if ! wait "${DL_PIDS[0]}"; then
+        DL_FAIL=1
+      fi
+      DL_PIDS=("${DL_PIDS[@]:1}")
+    fi
+  done
+  for pid in "${DL_PIDS[@]}"; do
+    if ! wait "$pid"; then
       DL_FAIL=1
     fi
-    DL_PIDS=("${DL_PIDS[@]:1}")
-  fi
-done
-for pid in "${DL_PIDS[@]}"; do
-  if ! wait "$pid"; then
-    DL_FAIL=1
-  fi
-done
-[ "$DL_FAIL" -eq 0 ] || err "部分文件下载失败，请检查网络后重试"
+  done
+  [ "$DL_FAIL" -eq 0 ] || err "部分文件下载失败，请检查网络后重试"
+fi
 for rel in "${FILES[@]}"; do
   [ -s "${STAGING_DIR}/${rel}" ] || err "下载文件为空: ${rel}"
 done
-info "全部 ${#FILES[@]} 个文件下载完成"
+info "全部 ${#FILES[@]} 个文件就绪（本地复用 ${REUSED_COUNT}，网络下载 ${#NEED_FILES[@]}）"
 
 # 严格比对下载的 VERSION 与目标 REF（绝不用下载结果覆盖期望版本号）
 DOWNLOADED_VER="$(tr -d ' \r\n' < "${STAGING_DIR}/VERSION")"

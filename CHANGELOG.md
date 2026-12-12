@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.29.5 (2026-12-12)
+
+- `install.sh` 新增增量本地 SHA-256 复用：当已通过官方源或多源交叉校验获取 `SHA256SUMS` 时，自动将旧版本目录中 SHA-256 完全一致的未变更文件（设备图片、品牌图标与未改动的源码）直接本地复用，升级时仅需跨网下载少量变更文件，大幅缩短耗时并避免国内宽带突发并发触发 CDN 限流或冷缓存超时。
+- `install.sh` 在已持有可信 `SHA256SUMS` 清单时新增 `gh-proxy.com` 作为独立备份下载通道，下载改为 2 并发、单文件实时 `sha256sum` 校验、异常自动切换下一镜像及双轮重试（`--retry-connrefused`）。
+- 完整包含 `v2.29.4` 对 `triggerCssFlash()` `DOMException` 导致顶栏误报红点「离线缓存」的根因修复，从 `v2.29.3` 可直接网页一键升级至 `v2.29.5`。
+
 ## v2.29.4 (2026-12-12)
 
 - 彻底修复同步成功后顶栏误报红点「离线缓存」的根因：`triggerCssFlash()` 原使用 `el.dataset["bound_halo-sync-ok"]` 触发 HTML `DOMStringMap` 连字符键名 `DOMException: SyntaxError`，异常冒泡进 `loadDevicesFromServer()` 的 `catch` 分支导致同步成功被误判为离线缓存；现改用 `WeakMap` + `Set` 安全记录动画事件绑定并新增严格回归测试。
