@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.7"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.8"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5944,6 +5944,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.8", "左侧 Internet「响应耗时」中的 Google 目标改为由当前访问设备网络直测 `https://www.google.com/generate_204`，连 OpenWrt / 代理网络时实时显示绿色延迟，直连国内网络时简洁显示「不可达 / 超时」，不再受服务端国内 DNS 污染拦截影响；点击 Google 图标可随时重测。"],
         ["v2.29.7", "「在线终端」新增单设备多 IP / 多 MAC 跨网段漫游探测（适配在 OpenWrt 与主路由器间随时切换的电脑、手机、电视及 iOS 私有无线地址），在线时自动显示当前活跃网段地址；批量导入支持按名称/MAC 自动合并新 IP 与 MAC。"],
         ["v2.29.6", "升级「在线终端」为免 root 四层探测引擎（UDP ARP 唤醒 + 米家 MiIO UDP 54321 + 非阻塞 TCP SYN/RST + 显式路径 `ip neigh` / ICMP Ping），解决非 root systemd 环境下 `ping` 无权限导致全员误报离线的问题；同时重排为 UniFi 风格等宽网格微卡片，自动匹配分类图标、在线优先排序并支持点击人数胶囊一键筛选「仅看在线」。"],
         ["v2.29.5", "升级器新增本地 SHA-256 校验增量复用（未变更图片与源码直接复用，无需跨网重下 40+ 静态资源），并在已验签模式下加入 `gh-proxy.com` 备份通道、单文件实时 SHA-256 核验与双轮重试，彻底解决国内网络首次拉取新版本偶发下载失败。"],
@@ -6098,6 +6099,7 @@
     }
     startProxyEgressScheduler();
     scheduleClientEgressOnNetChange(fromBfCache);
+    probeClientGoogle(fromBfCache);
     if (activeSpeedtestStartedAt && !inetSpeedPollTimer) {
       scheduleSpeedtestPoll(600);
     }
@@ -6218,6 +6220,7 @@
       refreshStatus(true, false);
       if (isInternetVisible()) fetchInternetSnapshot(false, false);
       scheduleClientEgressOnNetChange(true);
+      probeClientGoogle(true);
       if (hasLocalDraft()) retryExistingDraft();
       else if (lastSyncTone === "err" || lastSyncTone === "unk") loadDevicesFromServer().then(() => refreshStatus(false, false));
     });
@@ -6248,6 +6251,7 @@
         networkGen += 1;
         clientAutoFallback = {};
         scheduleClientEgressOnNetChange(true);
+        probeClientGoogle(true);
       });
     }
   }
@@ -6336,6 +6340,7 @@
       if (data.ok) {
         internetPayload = data;
         renderInternetSidebar();
+        probeClientGoogle(force);
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "互联网状态已刷新");
         const ref = data.refreshing || {};
         if ((ref.targets || ref.publicIp || ref.netcheck || ref.remote) && inetFollowupCount < 3) {
@@ -6831,7 +6836,80 @@
     return { short: "不可达", detail: `连接异常 (${raw})` };
   }
 
+  const clientGoogleProbe = {
+    checked: false,
+    probing: false,
+    ok: false,
+    ms: null,
+    checkedAt: 0,
+    error: "",
+    seq: 0
+  };
+  let lastInetTargetsArgs = null;
+
+  function isGoogleTarget(t) {
+    if (!t) return false;
+    const brand = String(t.brand || "").toLowerCase();
+    const host = String(t.host || "").toLowerCase();
+    return brand === "google" || /(^|\.)google\.com$/.test(host);
+  }
+
+  function hasConfiguredGoogleTarget() {
+    const targets = (internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [];
+    const saved = (publicConfig && publicConfig.internetMonitor && Array.isArray(publicConfig.internetMonitor.targets))
+      ? publicConfig.internetMonitor.targets : [];
+    return targets.some(isGoogleTarget) || saved.some(isGoogleTarget);
+  }
+
+  function renderInternetTargetsOnlySafe() {
+    if (!lastInetTargetsArgs) return;
+    renderInternetTargets(lastInetTargetsArgs.isLocal, lastInetTargetsArgs.targets, lastInetTargetsArgs.remoteData);
+  }
+
+  async function probeClientGoogle(force = false) {
+    if (document.hidden || !navigator.onLine) return;
+    if (!hasConfiguredGoogleTarget()) return;
+    const now = Date.now();
+    if (!force && clientGoogleProbe.probing) return;
+    if (!force && clientGoogleProbe.checked && (now - clientGoogleProbe.checkedAt) < 30000) return;
+
+    const mySeq = ++clientGoogleProbe.seq;
+    clientGoogleProbe.probing = true;
+    if (!clientGoogleProbe.checked) renderInternetTargetsOnlySafe();
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const t0 = performance.now();
+    try {
+      await fetch(`https://www.google.com/generate_204?_t=${now}`, {
+        mode: "no-cors",
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal: ctrl.signal
+      });
+      if (mySeq !== clientGoogleProbe.seq) return;
+      clientGoogleProbe.ok = true;
+      clientGoogleProbe.ms = Math.max(1, Math.round(performance.now() - t0));
+      clientGoogleProbe.error = "";
+    } catch (err) {
+      if (mySeq !== clientGoogleProbe.seq) return;
+      clientGoogleProbe.ok = false;
+      clientGoogleProbe.ms = null;
+      clientGoogleProbe.error = (err && err.name === "AbortError") ? "timeout" : "unreachable";
+    } finally {
+      clearTimeout(timer);
+      if (mySeq === clientGoogleProbe.seq) {
+        clientGoogleProbe.checked = true;
+        clientGoogleProbe.probing = false;
+        clientGoogleProbe.checkedAt = Date.now();
+        renderInternetTargetsOnlySafe();
+      }
+    }
+  }
+
   function renderInternetTargets(isLocal, targets, remoteData) {
+    lastInetTargetsArgs = { isLocal, targets, remoteData };
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
     const tList = document.getElementById("inetTargetsList");
     const tTip = document.getElementById("inetTargetTip");
@@ -6854,10 +6932,35 @@
         item.type = "button";
         item.className = "inet-target-chip";
         const bInfo = BRAND_BADGES[t.brand] || BRAND_BADGES.custom;
-        const metricTxt = t.metric || "TCP 建连";
-        const errInfo = t.ok ? null : formatInetTargetError(t.error);
-        const valTxt = t.ok ? `${t.ms} ms` : errInfo.detail;
-        const detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
+        const isGoogleClient = isGoogleTarget(t);
+        let shortTxt = "";
+        let detailTxt = "";
+        let toneCls = "err";
+
+        if (isGoogleClient) {
+          if (!clientGoogleProbe.checked) {
+            shortTxt = "检测中";
+            toneCls = "relay";
+            detailTxt = `${t.name} · ${t.host} · 当前网络直测 (HTTPS) · 检测中...`;
+          } else if (clientGoogleProbe.ok) {
+            shortTxt = `${clientGoogleProbe.ms}ms`;
+            toneCls = "ok";
+            detailTxt = `${t.name} · ${t.host} · 当前网络直测 (HTTPS) · ${clientGoogleProbe.ms} ms（点击重测）`;
+          } else {
+            const isTo = clientGoogleProbe.error === "timeout";
+            shortTxt = isTo ? "超时" : "不可达";
+            toneCls = "relay";
+            detailTxt = `${t.name} · ${t.host} · 当前网络直测 (HTTPS) · ${isTo ? "连接超时" : "当前网络未连通"}（点击重测）`;
+          }
+        } else {
+          const metricTxt = t.metric || "TCP 建连";
+          const errInfo = t.ok ? null : formatInetTargetError(t.error);
+          const valTxt = t.ok ? `${t.ms} ms` : errInfo.detail;
+          shortTxt = t.ok ? `${t.ms}ms` : errInfo.short;
+          toneCls = t.ok ? "ok" : (t.critical === false ? "relay" : "err");
+          detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
+        }
+
         item.title = detailTxt;
         item.setAttribute("aria-label", detailTxt);
 
@@ -6888,8 +6991,8 @@
         }
 
         const val = document.createElement("span");
-        val.className = "inet-target-ms mono " + (t.ok ? "ok" : (t.critical === false ? "relay" : "err"));
-        val.textContent = t.ok ? `${t.ms}ms` : errInfo.short;
+        val.className = "inet-target-ms mono " + toneCls;
+        val.textContent = shortTxt;
 
         item.append(ico, val);
         item.addEventListener("pointerenter", () => {
@@ -6900,7 +7003,10 @@
           tTip.style.top = "-32px";
         });
         item.addEventListener("pointerleave", () => { if (tTip) tTip.hidden = true; });
-        item.addEventListener("click", () => showToast(detailTxt));
+        item.addEventListener("click", () => {
+          showToast(detailTxt);
+          if (isGoogleClient) probeClientGoogle(true);
+        });
         tList.appendChild(item);
       }
     }
