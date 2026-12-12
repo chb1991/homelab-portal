@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.29.8" />
+  <link rel="stylesheet" href="app.css?v=2.29.9" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -406,25 +406,43 @@
           <div id="devicesHost"></div>
         </div>
 
-        <!-- Compact Online Terminals Strip (TV / Smart Home / Phones — Presence Only) -->
+        <!-- Compact Online Terminals Module (UniFi / Apple Native Micro-Grid) -->
         <section class="presence-section" id="presenceSection" aria-label="在线终端">
           <div class="presence-head">
             <div class="presence-head-left">
               <span class="presence-title">在线终端</span>
-              <button type="button" class="presence-count tabular" id="presenceCountBadge" title="点击切换仅看在线 / 显示全部">—</button>
+              <button type="button" class="presence-count tabular" id="presenceCountBadge" title="当前局域网在线终端统计">—</button>
             </div>
             <div class="presence-head-actions">
               <button type="button" class="icon-btn presence-ico-btn" id="presenceRefreshBtn" title="刷新终端状态" aria-label="刷新终端状态">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
               </button>
               <button type="button" class="btn btn-secondary presence-manage-btn" id="presenceManageBtn">管理</button>
+              <div class="presence-more-wrap">
+                <button type="button" class="icon-btn presence-ico-btn presence-more-btn" id="presenceMoreBtn" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
+                </button>
+                <div class="presence-more-menu" id="presenceMoreMenu" role="menu" hidden>
+                  <button type="button" class="presence-menu-item" id="presenceMenuManageBtn" role="menuitem">管理终端与导入</button>
+                  <button type="button" class="presence-menu-item" id="presenceMenuOfflineBtn" role="menuitem" hidden>展开离线设备</button>
+                  <button type="button" class="presence-menu-item" id="presenceMenuRefreshBtn" role="menuitem">立即重新探测</button>
+                </div>
+              </div>
               <button type="button" class="icon-btn presence-ico-btn" id="presenceCollapseBtn" title="展开 / 收起在线终端" aria-label="展开或收起在线终端" aria-expanded="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
             </div>
           </div>
           <div class="presence-body" id="presenceBody">
-            <div class="presence-pills" id="presenceHost"></div>
+            <div class="presence-grid presence-pills" id="presenceHost"></div>
+            <div class="presence-offline-wrap" id="presenceOfflineWrap" hidden>
+              <button type="button" class="presence-offline-toggle" id="presenceOfflineToggleBtn" aria-expanded="false">
+                <span class="presence-offline-dot" aria-hidden="true"></span>
+                <span class="presence-offline-label tabular" id="presenceOfflineLabel">离线设备</span>
+                <svg class="presence-offline-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="presence-grid presence-offline-grid" id="presenceOfflineHost" hidden></div>
+            </div>
             <div class="presence-diag-note" id="presenceDiagNote" hidden></div>
           </div>
         </section>
@@ -1173,6 +1191,27 @@
     </div>
   </div>
 
+  <!-- Online Terminal Detail Modal -->
+  <div class="modal-mask" id="presenceDetailModal" role="dialog" aria-modal="true" aria-labelledby="presenceDetailTitle">
+    <div class="modal-box presence-detail-box">
+      <div class="presence-detail-head">
+        <div class="presence-detail-title-wrap">
+          <span class="presence-ico presence-detail-ico" id="presenceDetailIco"></span>
+          <div class="presence-detail-name-col">
+            <h3 id="presenceDetailTitle">终端详情</h3>
+            <span class="presence-detail-status tabular" id="presenceDetailStatus">—</span>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="presenceDetailCloseX" aria-label="关闭">×</button>
+      </div>
+      <div class="presence-detail-kv" id="presenceDetailBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="presenceDetailEditBtn">管理终端</button>
+        <button type="button" class="btn btn-primary" id="presenceDetailOkBtn">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Device Context Menu -->
   <div class="ctx-menu" id="devContextMenu" role="menu" hidden></div>
 
@@ -1188,6 +1227,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.29.8" defer></script>
+  <script src="app.js?v=2.29.9" defer></script>
 </body>
 </html>

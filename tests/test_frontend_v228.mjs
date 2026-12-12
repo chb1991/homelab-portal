@@ -136,7 +136,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
     if (mode === "install") {
       if (u.pathname.endsWith("brother-dcp-1519.webp")) return mkBasic("Not Found", { status: 404 });
       if (u.pathname === "/" || u.pathname === "/index.html") {
-        return mkBasic('<link href="app.css?v=2.29.8"><script src="app.js?v=2.29.8">', { status: 200 });
+        return mkBasic('<link href="app.css?v=2.29.9"><script src="app.js?v=2.29.9">', { status: 200 });
       }
       return mkBasic("ok-asset", { status: 200 });
     }
@@ -157,7 +157,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   await env.fireActivate();
   assert.equal(env.getState().claimed, true);
   assert.equal(env.store.has("homelab-portal-v2.27.0"), false, "Old cache should be deleted");
-  assert.equal(env.store.has("homelab-portal-v2.29.8"), true, "Current cache should exist");
+  assert.equal(env.store.has("homelab-portal-v2.29.9"), true, "Current cache should exist");
 
   // API requests must bypass SW completely
   const apiRes = await env.fireFetch("http://192.168.10.10:5005/api/status");
@@ -178,10 +178,10 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
 
   // 503 during restart MUST fall back to own matching cache
   mode = "503";
-  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.8");
+  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.9");
   assert.equal(fb.response.status, 200);
 
-  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.8 JS!
+  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.9 JS!
   const badVer = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.99.0");
   assert.equal(badVer.response.status, 503);
 });
@@ -492,5 +492,48 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   assert.ok(HTML.includes('id="clearProxyAuthBtn"'));
 });
 
-console.log(`\nFrontend v2.29.0 tests summary: ${passed} passed, ${failed} failed.`);
+/* ==================== 7. v2.29.9 Online Terminals UI/UX Contracts & Icon Precedence ==================== */
+await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 col & Mobile 4-col CSS contracts", () => {
+  const idx = APP_JS.indexOf("function inferPresenceIconKey(");
+  assert.ok(idx > 0, "Missing inferPresenceIconKey");
+  let depth = 0, end = APP_JS.indexOf("{", idx);
+  for (; end < APP_JS.length; end++) {
+    if (APP_JS[end] === "{") depth++;
+    else if (APP_JS[end] === "}") { depth--; if (depth === 0) break; }
+  }
+  const fnSrc = APP_JS.slice(idx, end + 1);
+  const ctx = vm.createContext({});
+  vm.runInContext(fnSrc, ctx);
+  const infer = ctx.inferPresenceIconKey;
+  assert.equal(infer({ name: "电脑插座", category: "home" }), "plug");
+  assert.equal(infer({ name: "卧室空调插座", category: "home" }), "plug");
+  assert.equal(infer({ name: "弱电功耗总开关", category: "switch" }), "switch");
+  assert.equal(infer({ name: "扫地机器人", category: "home" }), "vacuum");
+  assert.equal(infer({ name: "美的洗衣机", category: "home" }), "washer");
+  assert.equal(infer({ name: "空气净化器", category: "home" }), "purifier");
+  assert.equal(infer({ name: "客厅空调", category: "home" }), "ac");
+  assert.equal(infer({ name: "iPad", category: "phone" }), "tablet");
+  assert.equal(infer({ name: "iPhone 17", category: "phone" }), "phone");
+  assert.equal(infer({ name: "华硕电脑", category: "pc" }), "pc");
+  assert.equal(infer({ name: "MiTV4", category: "tv" }), "tv");
+  assert.equal(infer({ name: "小爱音箱", category: "speaker" }), "speaker");
+  assert.equal(infer({ name: "客厅吸顶灯", category: "light" }), "light");
+
+  // In-place DOM patching & persisted offline collapse
+  assert.ok(APP_JS.includes("const presenceTileMap = new Map();"));
+  assert.ok(APP_JS.includes("function reconcilePresenceGrid("));
+  assert.ok(APP_JS.includes("PRESENCE_OFFLINE_EXPANDED_KEY"));
+  assert.ok(APP_JS.includes("function openPresenceDetailModal("));
+
+  // CSS PC container-adaptive 3-6 cols + Mobile strict 4-column grid + balanced braces
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "CSS braces must be balanced");
+  assert.ok(CSS.includes("container-name: presence-grid;"));
+  assert.ok(CSS.includes("grid-template-columns: repeat(5, minmax(0, 1fr));"));
+  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr)) !important;"));
+  assert.ok(HTML.includes('id="presenceOfflineWrap"'));
+  assert.ok(HTML.includes('id="presenceMoreMenu"'));
+  assert.ok(HTML.includes('id="presenceDetailModal"'));
+});
+
+console.log(`\nFrontend v2.29.9 tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
