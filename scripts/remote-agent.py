@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """
-Homelab Portal Ultra-Lightweight Remote Site Agent (Python 3 stdlib only, zero dependencies).
+Homelab Portal Ultra-Lightweight Remote Site Agent (v2.29.0, Python 3 stdlib only, zero dependencies).
 Run on a remote site node (e.g. Synology NAS / OpenWrt / Linux) bound to its Tailscale IP:
   python3 remote-agent.py --host 100.x.x.x --port 5006 [--token YOUR_TOKEN]
 Exposes read-only GET /api/agent/internet for Homelab Portal to pull real remote ISP telemetry.
+
+Improvements in v2.29.0:
+- Non-blocking Stale-While-Revalidate (SWR) snapshot (< 2ms response, never trips Portal 3s timeout)
+- True parallel IPv4 + IPv6 fetching (futures submitted together before awaiting)
+- Constant-time UTF-8 token authentication
 """
 
 import argparse
 import concurrent.futures
+import hmac
 import http.server
 import ipaddress
 import json
@@ -116,11 +122,41 @@ class Collector:
         self._ip_at = 0.0
         self._targets = []
         self._tgt_at = 0.0
+        self._refreshing = False
+
+    def _refresh_bg(self, need_ip, need_tgt):
+        try:
+            if need_ip:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+                    # Submit both IPv4 & IPv6 before awaiting so queries execute truly in parallel
+                    f4 = ex.submit(_fetch_ip, V4_URLS, 4)
+                    f6 = ex.submit(_fetch_ip, V6_URLS, 6)
+                    v4 = f4.result()
+                    v6 = f6.result()
+                with self._lock:
+                    if v4:
+                        self._v4 = v4
+                    if v6:
+                        self._v6 = v6
+                    self._ip_at = time.monotonic()
+
+            if need_tgt:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+                    res = list(ex.map(_probe_tcp, TARGETS))
+                with self._lock:
+                    self._targets = res
+                    self._tgt_at = time.monotonic()
+        finally:
+            with self._lock:
+                self._refreshing = False
 
     def snapshot(self):
         iface, gw = _read_gateway()
         nic, rx, tx = _read_nic(iface)
         now = time.monotonic()
+        spawn = False
+        need_ip = False
+        need_tgt = False
         with self._lock:
             if nic and rx is not None:
                 self._iface = nic
@@ -130,31 +166,15 @@ class Collector:
                         self._down_mbps = round(((rx - self._last_rx) * 8) / dt / 1_000_000, 2)
                         self._up_mbps = round(((tx - self._last_tx) * 8) / dt / 1_000_000, 2)
                 self._last_rx, self._last_tx, self._last_ts = rx, tx, now
-            need_ip = (now - self._ip_at) > 300
-            need_tgt = (now - self._tgt_at) > 30
-
-        if need_ip:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
-                v4 = ex.submit(_fetch_ip, V4_URLS, 4).result()
-                v6 = ex.submit(_fetch_ip, V6_URLS, 6).result()
-            with self._lock:
-                if v4:
-                    self._v4 = v4
-                if v6:
-                    self._v6 = v6
-                self._ip_at = time.monotonic()
-
-        if need_tgt:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-                res = list(ex.map(_probe_tcp, TARGETS))
-            with self._lock:
-                self._targets = res
-                self._tgt_at = time.monotonic()
-
-        with self._lock:
-            return {
+            need_ip = (self._ip_at == 0.0) or ((now - self._ip_at) > 300.0)
+            need_tgt = (self._tgt_at == 0.0) or ((now - self._tgt_at) > 30.0)
+            if (need_ip or need_tgt) and not self._refreshing:
+                self._refreshing = True
+                spawn = True
+            snap = {
                 "ok": True,
                 "collectedAt": _now_iso(),
+                "refreshing": self._refreshing,
                 "hostname": socket.gethostname(),
                 "hostUptimeSec": _read_uptime(),
                 "gatewayDetected": gw,
@@ -170,6 +190,11 @@ class Collector:
                 "targets": list(self._targets),
             }
 
+        if spawn:
+            threading.Thread(target=self._refresh_bg, args=(need_ip, need_tgt), daemon=True).start()
+
+        return snap
+
 
 def main():
     ap = argparse.ArgumentParser(description="Homelab Portal Remote Read-Only Site Agent")
@@ -179,12 +204,13 @@ def main():
     args = ap.parse_args()
 
     col = Collector()
+    expected_auth = f"Bearer {args.token}".encode("utf-8") if args.token else b""
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if args.token:
-                auth = (self.headers.get("Authorization") or "").strip()
-                if auth != f"Bearer {args.token}":
+            if expected_auth:
+                supplied = (self.headers.get("Authorization") or "").strip().encode("utf-8")
+                if not hmac.compare_digest(supplied, expected_auth):
                     self.send_response(401)
                     self.end_headers()
                     return

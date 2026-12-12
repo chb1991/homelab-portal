@@ -1,15 +1,16 @@
-"""OpenWrt Proxy Egress telemetry collector (Python 3 stdlib only).
+"""OpenWrt Proxy Egress telemetry collector (v2.29.0, Python 3 stdlib only).
 
 Read-only telemetry for OpenWrt proxy gateways (OpenClash / Mihomo / HTTP / SOCKS5):
-- Resolves nested Clash/Mihomo selector groups via External Controller REST API
+- Resolves nested Clash/Mihomo selector groups via External Controller REST API (no redirects, unredirected auth)
 - Queries egress IPv4/IPv6 EXCLUSIVELY through OpenWrt's configured proxy path
-  (supports both HTTP CONNECT and RFC 1928 SOCKS5 with remote DNS in pure stdlib)
-- Looks up HTTPS IP geolocation with 24h per-IP cache and fallback provider
+  (RFC 1928 SOCKS5 with exact-length TCP short-read loop + http.client.HTTPResponse parsing)
+- Looks up HTTPS IP geolocation with 24h per-IP cache and public-policy SSRF protection
 - Strict private/Tailscale validation on controllerUrl and proxyUrl (no SSRF)
+- Generation fencing so config changes discard stale in-flight refreshes
 - Never exposes controllerSecret or proxy credentials in API responses or logs
-- Shared server-side cache: 30s node TTL, 300s egress IP TTL, coalesced refresh on node change
 """
 
+import http.client
 import ipaddress
 import json
 import socket
@@ -17,12 +18,16 @@ import ssl
 import struct
 import threading
 import time
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .security import is_private_or_tailscale_ip
+from .security import (
+    is_ip_allowed_for_policy,
+    is_private_or_tailscale_ip,
+    parse_networks,
+    safe_http_request,
+)
 
 NODE_TTL_SEC = 30.0
 EGRESS_TTL_SEC = 300.0
@@ -49,8 +54,8 @@ def country_code_to_flag(code):
     return chr(0x1F1E6 + ord(c[0]) - ord("A")) + chr(0x1F1E6 + ord(c[1]) - ord("A"))
 
 
-def validate_internal_service_url(raw_url, allowed_schemes=("http", "https")):
-    """Validate that a controller or proxy URL targets a private/Tailscale/loopback IP only."""
+def validate_internal_service_url(raw_url, allowed_schemes=("http", "https"), allow_nets=None):
+    """Validate that a controller or proxy URL targets an allowed private/Tailscale IP only."""
     u = (raw_url or "").strip()
     if not u:
         return ""
@@ -65,14 +70,13 @@ def validate_internal_service_url(raw_url, allowed_schemes=("http", "https")):
     port = parsed.port
     if port is not None and not (1 <= port <= 65535):
         raise ValueError("invalid_url_port")
-    # Strict private/Tailscale IP check (prevents SSRF to public hosts or cloud metadata)
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         raise ValueError("host_must_be_private_ip")
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
         raise ValueError("forbidden_special_ip")
-    if not is_private_or_tailscale_ip(str(ip)):
+    if not is_ip_allowed_for_policy(str(ip), "private", allow_nets=allow_nets):
         raise ValueError("host_not_private_or_tailscale")
     return u.rstrip("/")
 
@@ -116,7 +120,6 @@ def resolve_proxy_chain(proxies_map, preferred_group=""):
         start_group = ""
 
     if not start_group:
-        # Auto-pick common primary selector names first
         for cand in ("PROXY", "Proxy", "节点选择", "代理选择", "手动切换", "手动选择", "OpenClash", "GLOBAL"):
             entry = proxies_map.get(cand)
             if isinstance(entry, dict) and str(entry.get("type") or "").lower() in GROUP_TYPES:
@@ -165,8 +168,21 @@ def resolve_proxy_chain(proxies_map, preferred_group=""):
     }
 
 
+def _recv_exact(sock, n):
+    """Read exactly n bytes from a stream socket, handling TCP short reads & EOF strictly."""
+    if n <= 0:
+        return b""
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise RuntimeError("socks5_eof")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
 def _socks5_https_get(proxy_url, target_url, timeout=4.5):
-    """Minimal RFC 1928 SOCKS5 (remote DNS ATYP=0x03) HTTP/HTTPS GET in Python stdlib."""
+    """RFC 1928 SOCKS5 (remote DNS ATYP=0x03) HTTP/HTTPS GET with short-read & stdlib HTTPResponse parsing."""
     p = urlparse(proxy_url)
     t = urlparse(target_url)
     p_host = p.hostname
@@ -177,100 +193,96 @@ def _socks5_https_get(proxy_url, target_url, timeout=4.5):
 
     raw_sock = socket.create_connection((p_host, p_port), timeout=timeout)
     raw_sock.settimeout(timeout)
+    active_conn = raw_sock
+    http_resp = None
     try:
         has_auth = bool(p.username or p.password)
         if has_auth:
             raw_sock.sendall(b"\x05\x02\x00\x02")
         else:
             raw_sock.sendall(b"\x05\x01\x00")
-        resp = raw_sock.recv(2)
-        if len(resp) < 2 or resp[0] != 5:
+
+        resp = _recv_exact(raw_sock, 2)
+        if resp[0] != 5:
             raise RuntimeError("socks5_invalid_greeting")
         method = resp[1]
         if method == 0x02:
             u = (p.username or "").encode("utf-8")[:255]
             pw = (p.password or "").encode("utf-8")[:255]
             raw_sock.sendall(bytes([1, len(u)]) + u + bytes([len(pw)]) + pw)
-            auth_resp = raw_sock.recv(2)
-            if len(auth_resp) < 2 or auth_resp[1] != 0:
+            auth_resp = _recv_exact(raw_sock, 2)
+            if auth_resp[1] != 0:
                 raise RuntimeError("socks5_auth_failed")
         elif method != 0x00:
             raise RuntimeError("socks5_no_acceptable_auth")
 
         host_b = t_host.encode("idna")
+        if len(host_b) > 255:
+            raise RuntimeError("socks5_host_too_long")
         req = b"\x05\x01\x00\x03" + bytes([len(host_b)]) + host_b + struct.pack("!H", t_port)
         raw_sock.sendall(req)
-        hdr = raw_sock.recv(4)
-        if len(hdr) < 4 or hdr[0] != 5 or hdr[1] != 0:
-            raise RuntimeError(f"socks5_connect_err_{hdr[1] if len(hdr) >= 2 else 'eof'}")
+
+        hdr = _recv_exact(raw_sock, 4)
+        if hdr[0] != 5 or hdr[1] != 0:
+            raise RuntimeError(f"socks5_connect_err_{hdr[1]}")
         atyp = hdr[3]
         if atyp == 1:
-            raw_sock.recv(6)
+            _recv_exact(raw_sock, 6)
         elif atyp == 3:
-            ln = raw_sock.recv(1)
-            if ln:
-                raw_sock.recv(ln[0] + 2)
+            ln = _recv_exact(raw_sock, 1)
+            _recv_exact(raw_sock, ln[0] + 2)
         elif atyp == 4:
-            raw_sock.recv(18)
+            _recv_exact(raw_sock, 18)
+        else:
+            raise RuntimeError(f"socks5_invalid_atyp_{atyp}")
 
-        conn = raw_sock
         if t.scheme == "https":
             ctx = ssl.create_default_context()
-            conn = ctx.wrap_socket(raw_sock, server_hostname=t_host)
-            conn.settimeout(timeout)
+            active_conn = ctx.wrap_socket(raw_sock, server_hostname=t_host)
+            active_conn.settimeout(timeout)
 
+        host_hdr = f"{t_host}:{t_port}" if (t.port is not None) else t_host
         http_req = (
             f"GET {t_path} HTTP/1.1\r\n"
-            f"Host: {t_host}\r\n"
+            f"Host: {host_hdr}\r\n"
             f"User-Agent: Homelab-Portal/ProxyEgress\r\n"
             f"Accept: application/json, text/plain, */*\r\n"
             f"Connection: close\r\n\r\n"
         ).encode("ascii")
-        conn.sendall(http_req)
-        chunks = []
-        total = 0
-        while total < 32768:
-            part = conn.recv(4096)
-            if not part:
-                break
-            chunks.append(part)
-            total += len(part)
-        raw_http = b"".join(chunks)
-        sep = raw_http.find(b"\r\n\r\n")
-        if sep < 0:
-            raise RuntimeError("invalid_http_response")
-        status_line = raw_http[:raw_http.find(b"\r\n")].decode("latin1", errors="ignore")
-        if " 200 " not in status_line and not status_line.endswith(" 200"):
-            raise RuntimeError(f"http_status_{status_line[:24]}")
-        body = raw_http[sep + 4:]
-        if b"transfer-encoding: chunked" in raw_http[:sep].lower():
-            # Decode simple chunked body
-            out = bytearray()
-            idx = 0
-            while idx < len(body):
-                nl = body.find(b"\r\n", idx)
-                if nl < 0:
-                    break
-                sz_str = body[idx:nl].split(b";")[0].strip()
-                if not sz_str:
-                    break
-                sz = int(sz_str, 16)
-                if sz == 0:
-                    break
-                out.extend(body[nl + 2:nl + 2 + sz])
-                idx = nl + 2 + sz + 2
-            body = bytes(out)
+        active_conn.sendall(http_req)
+
+        http_resp = http.client.HTTPResponse(active_conn, method="GET")
+        http_resp.begin()
+        if http_resp.status != 200:
+            raise RuntimeError(f"http_status_{http_resp.status}")
+        body = http_resp.read(32768)
         return body.decode("utf-8", errors="replace").strip()
     finally:
-        try:
-            raw_sock.close()
-        except Exception:
-            pass
+        if http_resp is not None:
+            try:
+                http_resp.close()
+            except Exception:
+                pass
+        if active_conn is not None:
+            try:
+                active_conn.close()
+            except Exception:
+                pass
+        if raw_sock is not None and raw_sock is not active_conn:
+            try:
+                raw_sock.close()
+            except Exception:
+                pass
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("redirect_blocked")
 
 
 def _http_proxy_get(proxy_url, target_url, timeout=4.5):
     handler = urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
-    opener = urllib.request.build_opener(handler)
+    opener = urllib.request.build_opener(handler, _NoRedirectHandler())
     req = urllib.request.Request(
         target_url,
         headers={
@@ -305,12 +317,14 @@ class ProxyEgressMonitor:
     def __init__(self, config):
         self._lock = threading.Lock()
         self._refreshing = False
+        self._config_gen = 1
         self._node_checked_at = 0.0
         self._egress_checked_at = 0.0
         self._last_error_at = 0.0
 
         self._geo_cache = {}  # ip -> (monotonic_ts, geo_dict)
-        self._geo_rate_window = []  # monotonic timestamps for lightweight rate limiting
+        self._geo_rate_window = []
+        self._allow_nets = parse_networks(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"])
         self._state = self._empty_state()
         self._cfg = {}
         self.update_config(config)
@@ -357,6 +371,10 @@ class ProxyEgressMonitor:
 
     def update_config(self, config):
         raw = (config or {}).get("proxy_egress") or {}
+        sec = (config or {}).get("security") or {}
+        allow_nets = parse_networks(sec.get("allow_probe_cidrs") or [
+            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"
+        ])
         mode = str(raw.get("mode") or "client").strip().lower()
         if mode not in ("client", "openwrt_proxy"):
             mode = "client"
@@ -387,18 +405,22 @@ class ProxyEgressMonitor:
         except ValueError:
             cleaned["clientCidrs"] = []
         try:
-            cleaned["controllerUrl"] = validate_internal_service_url(raw.get("controllerUrl") or "", ("http", "https"))
+            cleaned["controllerUrl"] = validate_internal_service_url(
+                raw.get("controllerUrl") or "", ("http", "https"), allow_nets=allow_nets
+            )
         except ValueError:
             cleaned["controllerUrl"] = ""
         try:
             cleaned["proxyUrl"] = validate_internal_service_url(
-                raw.get("proxyUrl") or "", ("http", "https", "socks5", "socks5h")
+                raw.get("proxyUrl") or "", ("http", "https", "socks5", "socks5h"), allow_nets=allow_nets
             )
         except ValueError:
             cleaned["proxyUrl"] = ""
 
         with self._lock:
+            self._allow_nets = allow_nets
             self._cfg = cleaned
+            self._config_gen += 1
             self._node_checked_at = 0.0
             self._egress_checked_at = 0.0
             if not cleaned["enabled"] or (not cleaned["controllerUrl"] and not cleaned["proxyUrl"]):
@@ -407,6 +429,14 @@ class ProxyEgressMonitor:
     def public_settings(self):
         with self._lock:
             c = dict(self._cfg)
+            raw_pu = c.get("proxyUrl", "")
+            has_proxy_auth = False
+            if raw_pu:
+                try:
+                    pu_p = urlparse(raw_pu)
+                    has_proxy_auth = bool(pu_p.username or pu_p.password)
+                except ValueError:
+                    has_proxy_auth = False
             return {
                 "enabled": c.get("enabled", False),
                 "mode": c.get("mode", "client"),
@@ -417,7 +447,8 @@ class ProxyEgressMonitor:
                 "controllerUrl": c.get("controllerUrl", ""),
                 "controllerSecretConfigured": bool(c.get("controllerSecret")),
                 "selectorGroup": c.get("selectorGroup", ""),
-                "proxyUrl": self._redact_proxy_url(c.get("proxyUrl", "")),
+                "proxyUrl": self._redact_proxy_url(raw_pu),
+                "proxyAuthConfigured": has_proxy_auth,
             }
 
     def lookup_public_geo(self, raw_ip):
@@ -430,7 +461,6 @@ class ProxyEgressMonitor:
             cached = self._geo_cache.get(ip)
             if cached and (now - cached[0]) < GEO_TTL_SEC:
                 return {"ok": True, "ip": ip, "cached": True, "geo": dict(cached[1])}
-            # Rate limit uncached external GeoIP queries (max 15 / 60s)
             self._geo_rate_window = [t for t in self._geo_rate_window if (now - t) < 60.0]
             if len(self._geo_rate_window) >= 15:
                 raise RuntimeError("geoip_rate_limited")
@@ -470,19 +500,27 @@ class ProxyEgressMonitor:
         return {"onOpenWrt": False, "reason": "unmatched", "matchedCidr": ""}
 
     def _query_controller(self, controller_url, secret, selector_group):
-        req = urllib.request.Request(
+        with self._lock:
+            allow_nets = list(self._allow_nets)
+        status, _, raw = safe_http_request(
             f"{controller_url}/proxies",
+            policy="private",
+            allow_nets=allow_nets,
+            method="GET",
             headers={
                 "User-Agent": "Homelab-Portal/ProxyEgress",
                 "Accept": "application/json",
-                **({"Authorization": f"Bearer {secret}"} if secret else {}),
             },
+            auth_header=(f"Bearer {secret}" if secret else None),
+            timeout=3.0,
+            max_bytes=262144,
+            allow_redirects=False,
         )
-        with urllib.request.urlopen(req, timeout=3.0) as resp:
-            data = json.loads(resp.read(262144).decode("utf-8", errors="replace"))
+        if status != 200:
+            raise RuntimeError(f"controller_http_{status}")
+        data = json.loads(raw.decode("utf-8", errors="replace"))
         proxies_map = data.get("proxies") if isinstance(data, dict) else None
-        resolved = resolve_proxy_chain(proxies_map, selector_group)
-        return resolved
+        return resolve_proxy_chain(proxies_map, selector_group)
 
     def _fetch_via_proxy(self, proxy_url, target_url, timeout=4.5):
         scheme = urlparse(proxy_url).scheme.lower()
@@ -510,7 +548,6 @@ class ProxyEgressMonitor:
             except Exception as exc:
                 last_err = type(exc).__name__
 
-        # Best-effort IPv6 via same OpenWrt proxy path
         try:
             body6 = self._fetch_via_proxy(proxy_url, DEFAULT_PROBE_V6, timeout=3.0)
             ipv6 = _parse_ip_from_body(body6, 6)
@@ -535,61 +572,69 @@ class ProxyEgressMonitor:
                 return dict(cached[1])
 
         geo = None
-        # Primary HTTPS GeoIP: ipwho.is
         try:
-            req = urllib.request.Request(
+            status, _, raw = safe_http_request(
                 f"https://ipwho.is/{ip}",
+                policy="public",
+                method="GET",
                 headers={"User-Agent": "Homelab-Portal/ProxyEgress", "Accept": "application/json"},
+                timeout=3.5,
+                max_bytes=32768,
+                allow_redirects=False,
             )
-            with urllib.request.urlopen(req, timeout=3.5) as resp:
-                d = json.loads(resp.read(32768).decode("utf-8", errors="replace"))
-            if isinstance(d, dict) and d.get("success", True) is not False and d.get("country"):
-                conn = d.get("connection") or {}
-                cc = str(d.get("country_code") or "").upper()
-                asn_num = conn.get("asn")
-                geo = {
-                    "country": str(d.get("country") or ""),
-                    "countryCode": cc,
-                    "flag": country_code_to_flag(cc),
-                    "city": str(d.get("city") or d.get("region") or ""),
-                    "isp": str(conn.get("isp") or ""),
-                    "org": str(conn.get("org") or conn.get("isp") or ""),
-                    "asn": f"AS{asn_num}" if asn_num else "",
-                    "ipType": str(d.get("type") or ""),
-                    "provider": "ipwho.is",
-                    "note": "归属地 / 推测机房位置（来自第三方 GeoIP，非物理机房验证）",
-                }
-        except Exception:
-            geo = None
-
-        # Fallback HTTPS GeoIP: ipinfo.io
-        if not geo:
-            try:
-                req = urllib.request.Request(
-                    f"https://ipinfo.io/{ip}/json",
-                    headers={"User-Agent": "Homelab-Portal/ProxyEgress", "Accept": "application/json"},
-                )
-                with urllib.request.urlopen(req, timeout=3.5) as resp:
-                    d = json.loads(resp.read(32768).decode("utf-8", errors="replace"))
-                if isinstance(d, dict) and d.get("country"):
-                    cc = str(d.get("country") or "").upper()
-                    org_raw = str(d.get("org") or "").strip()
-                    asn = ""
-                    org_name = org_raw
-                    if org_raw.startswith("AS") and " " in org_raw:
-                        asn, org_name = org_raw.split(" ", 1)
+            if status == 200:
+                d = json.loads(raw.decode("utf-8", errors="replace"))
+                if isinstance(d, dict) and d.get("success", True) is not False and d.get("country"):
+                    conn = d.get("connection") or {}
+                    cc = str(d.get("country_code") or "").upper()
+                    asn_num = conn.get("asn")
                     geo = {
-                        "country": cc,
+                        "country": str(d.get("country") or ""),
                         "countryCode": cc,
                         "flag": country_code_to_flag(cc),
                         "city": str(d.get("city") or d.get("region") or ""),
-                        "isp": org_name,
-                        "org": org_name,
-                        "asn": asn,
-                        "ipType": "",
-                        "provider": "ipinfo.io",
+                        "isp": str(conn.get("isp") or ""),
+                        "org": str(conn.get("org") or conn.get("isp") or ""),
+                        "asn": f"AS{asn_num}" if asn_num else "",
+                        "ipType": str(d.get("type") or ""),
+                        "provider": "ipwho.is",
                         "note": "归属地 / 推测机房位置（来自第三方 GeoIP，非物理机房验证）",
                     }
+        except Exception:
+            geo = None
+
+        if not geo:
+            try:
+                status, _, raw = safe_http_request(
+                    f"https://ipinfo.io/{ip}/json",
+                    policy="public",
+                    method="GET",
+                    headers={"User-Agent": "Homelab-Portal/ProxyEgress", "Accept": "application/json"},
+                    timeout=3.5,
+                    max_bytes=32768,
+                    allow_redirects=False,
+                )
+                if status == 200:
+                    d = json.loads(raw.decode("utf-8", errors="replace"))
+                    if isinstance(d, dict) and d.get("country"):
+                        cc = str(d.get("country") or "").upper()
+                        org_raw = str(d.get("org") or "").strip()
+                        asn = ""
+                        org_name = org_raw
+                        if org_raw.startswith("AS") and " " in org_raw:
+                            asn, org_name = org_raw.split(" ", 1)
+                        geo = {
+                            "country": cc,
+                            "countryCode": cc,
+                            "flag": country_code_to_flag(cc),
+                            "city": str(d.get("city") or d.get("region") or ""),
+                            "isp": org_name,
+                            "org": org_name,
+                            "asn": asn,
+                            "ipType": "",
+                            "provider": "ipinfo.io",
+                            "note": "归属地 / 推测机房位置（来自第三方 GeoIP，非物理机房验证）",
+                        }
             except Exception:
                 geo = None
 
@@ -600,9 +645,12 @@ class ProxyEgressMonitor:
                 self._geo_cache[ip] = (time.monotonic(), dict(geo))
         return geo
 
-    def _refresh_bg(self, force_egress=False, local_wan_ipv4=""):
+    def _refresh_bg(self, force_egress=False, local_wan_ipv4="", job_gen=None):
+        retrigger = False
         try:
             with self._lock:
+                if job_gen is None:
+                    job_gen = self._config_gen
                 cfg = dict(self._cfg)
                 prev_node = self._state["controller"].get("node", "")
                 prev_egress_at = self._egress_checked_at
@@ -612,7 +660,8 @@ class ProxyEgressMonitor:
 
             if not cfg.get("enabled") or (not cfg.get("controllerUrl") and not cfg.get("proxyUrl")):
                 with self._lock:
-                    self._state = self._empty_state()
+                    if job_gen == self._config_gen:
+                        self._state = self._empty_state()
                 return
 
             now = time.monotonic()
@@ -649,6 +698,9 @@ class ProxyEgressMonitor:
                     geo_res = self._lookup_geo(egress_res.get("ipv4") or egress_res.get("ipv6"))
 
             with self._lock:
+                if job_gen != self._config_gen:
+                    retrigger = bool(self._cfg.get("enabled") and (self._cfg.get("controllerUrl") or self._cfg.get("proxyUrl")))
+                    return
                 st = json.loads(json.dumps(self._state))
                 self._node_checked_at = time.monotonic()
 
@@ -683,7 +735,6 @@ class ProxyEgressMonitor:
                     else:
                         self._last_error_at = time.monotonic()
 
-                # Determine honest status without faking or collapsing errors
                 egress_ok = bool(st["egress"].get("ipv4") or st["egress"].get("ipv6"))
                 egress_failed_now = bool(egress_res is not None and egress_res.get("error"))
                 ctrl_failed_now = bool(cfg.get("controllerUrl") and not ctrl_ok)
@@ -735,9 +786,13 @@ class ProxyEgressMonitor:
             with self._lock:
                 self._refreshing = False
 
+        if retrigger:
+            self.get_snapshot(force=True, local_wan_ipv4=local_wan_ipv4)
+
     def get_snapshot(self, client_ip="", force=False, local_wan_ipv4=""):
         det = self.detect_client_on_openwrt(client_ip)
         start_bg = False
+        job_gen = 0
         now = time.monotonic()
 
         with self._lock:
@@ -751,6 +806,7 @@ class ProxyEgressMonitor:
                 error_cooldown_ok = (now - self._last_error_at) >= STALE_RETRY_SEC
                 if force or (error_cooldown_ok and (node_stale or egress_stale)):
                     self._refreshing = True
+                    job_gen = self._config_gen
                     start_bg = True
             snap = json.loads(json.dumps(self._state))
             refreshing = self._refreshing
@@ -758,7 +814,8 @@ class ProxyEgressMonitor:
         if start_bg:
             threading.Thread(
                 target=self._refresh_bg,
-                kwargs={"force_egress": bool(force), "local_wan_ipv4": local_wan_ipv4},
+                kwargs={"force_egress": bool(force), "local_wan_ipv4": local_wan_ipv4, "job_gen": job_gen},
+                name="portal-proxy-egress",
                 daemon=True,
             ).start()
 

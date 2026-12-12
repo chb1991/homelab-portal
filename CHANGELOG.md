@@ -1,8 +1,35 @@
 # Changelog
 
+## v2.29.0 (2026-12-12)
+
+> **稳定性、安全性、性能与可靠性专项升级**（逐项复核并修复 47 项源码深度审计问题 + 2 项独立复核新增发现，100% 兼容 `v2.27.0`/`v2.28.0` 现有 `config.json` / `devices.json` 数据结构）
+
+### 1. 数据一致性与同步可靠（A01–A13）
+- **连续编辑防丢与离线草稿保护（A01/A02/A08）**：引入单调 `editSeq` 串行保存队列；在途 `POST /api/devices` 期间产生新编辑时不再清草稿或覆写本地新数据，自动以服务端新版本号续传；启动首帧优先恢复 `DRAFT_KEY`，区分 `enqueueSave()`（新编辑）与 `retryExistingDraft()`（草稿重试），并修复可读不可写（`QuotaExceededError`）存储降级回退。
+- **配置前置校验与多端乐观锁（A03/A07/F04）**：`validate_and_merge_config()` 在落盘前完整校验 URL、端口、CIDR、整数/浮点边界并拒绝 `bool`/`NaN`/`Inf` 及未实现的非零 `speedtest_schedule_min`；新增 `config_revision` 并发锁（冲突返回 `409 config_revision_conflict` + `latestConfig`）；非核心采集器异常初始化降级不阻断服务启动。
+- **凭据安全保留与目标解绑（A06）**：站点编辑新增远端节点令牌独立输入框与清除选项，URL 不变时后端自动保留旧 `agentToken`，变更 `agentUrl` 或 `controllerUrl` 自动清空旧密钥防止凭据误发；代理地址 `proxyUrl` 仅在显式编辑或清除时覆盖凭据。
+- **统一设备目标解析与渲染失效（A04/A05）**：抽离 `resolveDeviceTarget()` / `resolveLaunchUrl()` 作为桌面表格、卡片、手机列表、置顶、抽屉、长按菜单、右键菜单、全局搜索与复制动作的唯一地址来源，远程入口默认服务自动重写源站；渲染签名纳入 `editSeq`、实际 `launch.url/key`、服务列表与自定义图键，点击动态按 ID 取最新设备对象。
+- **备份数值排序与导入安全提交（A09/A10/A11/A12/A13）**：备份按 `(timestamp, ms, int(revision))` 数值倒序（修复 `r10 < r9`），主文件缺失或损坏均优先从备份恢复且保留 `.corrupt` 副本；导入兼容纯数组、`{devices}` 及整包导出三种格式并在预校验全部通过、服务端确认成功后才替换内存列表；图片压缩加竞态序号与保存按钮锁；`copyText()` 返回真实布尔状态且连点不丢原按钮文本；保存设备完整保留 `assetKey`、服务 `id`/`icon` 并对残缺服务行标红阻断。
+
+### 2. 安全纵深加固（C01–C06）
+- **凭据零外泄与环境变量隔离（C01/C02）**：`/api/status`、`/api/config`、`/api/config/export` 不再返回原始 `barkUrl` / `webhookUrl`（仅返回 `barkConfigured` / `webhookConfigured`）；`PORTAL_ADMIN_TOKEN` / `PORTAL_READ_ONLY` / `PORTAL_PRIVATE_ONLY` 与磁盘基线彻底分离，保存其他配置绝不将环境变量口令写回 `config.json`。
+- **UTF-8 口令、结构化 Host/CSRF 与目的分级 SSRF（C03/C04/C05/C06）**：口令比较统一 UTF-8 字节 `hmac.compare_digest`；`Host` 改结构化解析并执行 `allowed_hosts` 校验；`check_same_origin()` 校验协议/主机/端口三元组，缺失 `Origin`/`Referer` 时强制校验已配置非空口令；新增 `safe_http_request()` 按 `public` / `private` / `notify` 三级策略防 DNS 重绑定、阻断云元数据与跨站重定向凭据泄露；开启 IP 隐私遮挡后，Tooltip、Toast 与按钮提示均不再暴露明文 IP。
+
+### 3. 自更新供应链、回滚与 PWA（B01–B07）
+- **强制管理员口令与 SHA-256 验签（B01/B02/B03/B04）**：网页自更新强制要求服务器配置 `PORTAL_ADMIN_TOKEN` 并拒绝浏览器传入自定义 `ghProxy`；`self-update.sh` 仅从官方 GitHub 拉取 `SHA256SUMS` 并用 Python `hashlib.sha256` 校验 `install.sh` 与全部文件；正常升级绝不触碰 `data/`，失败回滚采用移出隔离而非先 `rm -rf`，异常回滚时保留全部备份并如实回报 `succeeded` / `not_switched` / `rolled_back` / `rollback_failed`；自更新服务设置 `TimeoutStartSec=300`、精确识别 `activating`/`deactivating` 互斥并采用 16KB 尾部日志读取；前端串行轮询并验证 `taskId` 与 `/api/health` 版本一致后再刷新。
+- **Service Worker 严格版本隔离与 PWA 状态提示（B05/B06/B07）**：拆分核心壳（原子安装）与可选图标（`Promise.allSettled` 最佳努力）；全程限定 `caches.open(CACHE_VERSION)` 杜绝跨版本混用；图片命中缓存零冗余回源；不遮盖 401/403，5xx 优雅降级至同版缓存；设置页明确展示当前上下文的 PWA/SW 实际状态与 Tailscale Serve HTTPS 建议。
+
+### 4. 性能、并发与移动端省电（D01–D08、E01–E09、F01–F03）
+- **按需客户端探测与统一生命周期（D01/D02/D03/D05）**：移除首页周期性客户端整组设备 `no-cors` 探测（改为进入「诊断」页或切换地址偏好时按需触发，并发 ≤ 2、60s TTL、HEAD 优先）；移动端折叠态流量轮询降至 30s，消除启动重复 `/api/internet` 请求与隐藏模块轮询；`fetchJsonWithTimeout` 将超时覆盖至响应体读取与 JSON 解析；统一 `suspendBackgroundTasks()` / `resumeForegroundTasks()` 并支持 iOS Safari BFCache `pageshow`。
+- **测速/GeoIP/渲染与动效收口（D04/D06/D07/D08/F01–F03）**：测速改为串行 `setTimeout` + 90s 上限 + 保留上次结果同时展示本次错误；GeoIP 失败不延长旧缓存有效期（60s 退避）；移动端默认 `standard` 动效（不自动落盘），健康条预建 48 槽 + 单事件委托，移除 5 处死 CSS/重复规则并拆分 `bindEvents()` 与 `renderInternetSidebar()`；修复隐藏置顶区后重新弹出问题。
+- **后端并发与采集正确性（E01–E09）**：`ProbeEngine` 引入代际栅栏（`generation`）防旧探测污染新修订并支持 `/api/status` 非阻塞快速返回；按域独立强刷节流（`status`/`internet`/`proxy`/`presence`）；远端采集失败保留旧值并诚实标记 `ok=false, stale=true`，`remote-agent.py` 真并发采集 IPv4/IPv6；Internet 健康历史按 24 小时滚动淘汰并聚合为真实 48×30 分钟时间桶 `bins48`；服务端并发信号量前置到线程创建前（满载直接返回 503 不启线程），通知改有界队列（max 64）+ 单工作线程；SOCKS5 实现 `_recv_exact` 完整处理 TCP 短读；趋势与健康落盘移出主锁改由独立 `_io_lock` 执行。
+
+### 5. 在线终端模块加固
+- 为「在线终端（`portal/presence.py`）」补齐代际栅栏（`generation`）与 `expectedConfigRevision` 乐观锁防并发回写，并优化旧版布局升级后 `presence` 默认位于「全部设备」之后。
+
 ## v2.28.0 (2026-12-12)
 
-- 新增轻量「在线终端（LAN Presence）」功能（`portal/presence.py` + 首页紧凑状态胶囊条）：支持监测小米路由下电视、小米智能家居、手机/平板等非 Web 设备的局域网在线/离线状态（Linux ARP 邻居表 `ip neigh` + 限流 Ping 双重探测、MAC 跨 DHCP 追踪、手机休眠宽容防抖、独立于核心设备不污染服务健康度）。
+- 新增轻量「在线终端（LAN Presence）」功能（`portal/presence.py` + 首页紧凑状态胶囊条）：支持监测局域网电视、智能家居、手机/平板等非 Web 设备的在线/离线状态（Linux ARP 邻居表 `ip neigh` + 限流 Ping 双重探测、MAC 跨 DHCP 追踪、休眠宽容防抖、独立于核心设备不污染服务健康度）。
 - 内置「在线终端管理」与**一键批量粘贴导入**（支持粘贴 JSON 或 `名称 IP MAC` 多行文本直接写入本地 `config.json`）。
 
 ## v2.27.0 (2026-12-12)

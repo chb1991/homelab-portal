@@ -8,11 +8,12 @@ from portal.updater import PortalUpdater
 
 
 class TestV211Stability(unittest.TestCase):
-    def test_sw_network_first_no_cache_and_ignore_search(self):
+    def test_sw_network_first_no_cache_and_strict_version_scope(self):
         repo = pathlib.Path(__file__).resolve().parent.parent
         sw_text = (repo / "html" / "sw.js").read_text(encoding="utf-8")
         self.assertIn('cache: "no-cache"', sw_text)
-        self.assertIn("ignoreSearch: true", sw_text)
+        self.assertIn("caches.open(CACHE_VERSION)", sw_text)
+        self.assertNotIn("caches.match(", sw_text)
         self.assertIn('"/api/"', sw_text)
 
     def test_health_degraded_not_counted_as_100_percent(self):
@@ -38,7 +39,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.28.0")
+                self.assertTrue(app.public_config()["version"] == "2.29.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -73,7 +74,9 @@ class TestV211Stability(unittest.TestCase):
         routes = re.findall(r'if path == "([^"]+)":([\s\S]*?)(?=if path == "|self\.send_json\(404)', post_part)
         self.assertGreaterEqual(len(routes), 8)
         for route_path, block in routes:
-            self.assertIn("self._guard_write()", block, f"POST {route_path} missing _guard_write()")
+            self.assertIn("self._guard_write(", block, f"POST {route_path} missing _guard_write()")
+            if route_path == "/api/update/apply":
+                self.assertIn("require_admin_token=True", block)
 
     def test_v217_remote_tailscale_entry_and_schema(self):
         import json

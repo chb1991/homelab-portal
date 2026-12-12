@@ -180,6 +180,7 @@ class PresenceMonitor:
     def __init__(self, config):
         self._lock = threading.Lock()
         self._refreshing = False
+        self._generation = 1
         self._cache_ttl = 30.0
         self._last_checked_mono = 0.0
         self._checked_at = ""
@@ -202,17 +203,21 @@ class PresenceMonitor:
             valid_ids = {c["id"] for c in clients}
             self._results = {k: v for k, v in self._results.items() if k in valid_ids}
             self._last_seen = {k: v for k, v in self._last_seen.items() if k in valid_ids}
+            self._generation += 1
             self._last_checked_mono = 0.0
 
-    def _run_probe(self):
+    def _run_probe(self, job_gen=None):
         with self._lock:
+            if job_gen is None:
+                job_gen = self._generation
             clients = list(self._clients)
             allow_nets = list(self._allow_nets)
         if not clients:
             with self._lock:
-                self._results = {}
-                self._checked_at = _now_iso()
-                self._last_checked_mono = time.monotonic()
+                if job_gen == self._generation:
+                    self._results = {}
+                    self._checked_at = _now_iso()
+                    self._last_checked_mono = time.monotonic()
             return
 
         by_mac, by_ip = read_arp_table()
@@ -251,6 +256,8 @@ class PresenceMonitor:
         new_results = {}
 
         with self._lock:
+            if job_gen != self._generation:
+                return
             for c in clients:
                 cid = c["id"]
                 info = pre_state[cid]
@@ -300,12 +307,14 @@ class PresenceMonitor:
 
     def get_snapshot(self, force=False):
         spawn = False
+        job_gen = 0
         now = time.monotonic()
         with self._lock:
             clients = list(self._clients)
             stale = (now - self._last_checked_mono) >= self._cache_ttl or self._last_checked_mono == 0.0
             if clients and (force or stale) and not self._refreshing:
                 self._refreshing = True
+                job_gen = self._generation
                 spawn = True
             items = []
             for c in clients:
@@ -331,11 +340,11 @@ class PresenceMonitor:
         if spawn:
             def _bg():
                 try:
-                    self._run_probe()
+                    self._run_probe(job_gen=job_gen)
                 finally:
                     with self._lock:
                         self._refreshing = False
-            threading.Thread(target=_bg, daemon=True).start()
+            threading.Thread(target=_bg, name="portal-presence-bg", daemon=True).start()
 
         online_count = sum(1 for x in items if x["online"] is True)
         return {

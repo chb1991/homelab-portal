@@ -1,21 +1,25 @@
 """
-Server-side dual-layer probe engine (v2.0.1):
+Server-side dual-layer probe engine (v2.29.0):
 - Strict separation of TCP reachability vs HTTP service health vs TLS error vs Auth (401/403) vs Policy-Blocked vs Timeout
 - HEAD -> GET fallback for devices that reject HEAD (405/501/protocol error)
 - Configurable verify_tls (default False for LAN self-signed certs)
 - Multi-URL per-device probing (lan / tailscale / magicdns / custom / fallback)
-- Cache keyed by device revision + URL; automatic stale cleanup on edit/delete
-- First transient failure marked 'checking_retry', consecutive >= fail_threshold marked 'service_unreachable'
-- Actual probedAt timestamp preserved separately from API response time
+- Generation-fenced cache keyed by (generation, revision, URLs) — invalidated jobs never backfill or leak across revisions
+- Non-blocking Stale-While-Revalidate + non-blocking cold/forced probe support for /api/status
+- Off-lock trend disk persistence with per-file I/O lock and rate-limited failure warnings
+- Notification dispatch strictly outside probe locks via bounded Notifier queue
 """
 
 import collections
 import concurrent.futures
 import http.client
+import inspect
 import json
 import os
 import socket
 import ssl
+import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -63,7 +67,7 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
             path,
             headers={
                 "Host": parsed.netloc,
-                "User-Agent": "HomelabPortal/2.2.0",
+                "User-Agent": "HomelabPortal/2.29.0",
                 "Accept": "*/*",
                 "Connection": "close",
             },
@@ -177,7 +181,6 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
             retry_sock = socket.socket(chosen_family, socket.SOCK_STREAM)
             retry_sock.settimeout(rem2)
             retry_sock.connect((resolved_ip, port))
-            # Measure TCP & HTTP on the exact same connection so timings are never mixed across sockets
             tcp_ms = max(1, round((time.monotonic() - t_retry) * 1000))
             status, http_ms, http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
             retry_sock = None
@@ -221,20 +224,28 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
 
 
 class ProbeEngine:
-    """Cached, revision-aware, single-flight, bounded-concurrency probe engine."""
+    """Cached, generation-fenced, revision-aware, bounded-concurrency probe engine."""
 
     def __init__(self, config, data_dir=None, notifier=None):
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
         self._inflight_event = None
+        self._inflight_key = None
+        self._inflight_gen = -1
+        self._generation = 1
         self._cached_at = 0.0
         self._cached_key = None
+        self._cached_gen = 0
         self._cached_results = {}
         self._probed_at_iso = ""
         self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState}
         self._events = []
         self._trend = collections.deque(maxlen=48)
+        self._trend_seq = 0
+        self._saved_trend_seq = 0
         self._data_dir = str(data_dir) if data_dir else ""
         self._last_trend_save = 0.0
+        self._last_io_warn = 0.0
         self._notifier = notifier
         self.update_config(config)
         self._load_persisted_trend()
@@ -258,28 +269,54 @@ class ProbeEngine:
         except Exception:
             pass
 
-    def _save_persisted_trend_locked(self, force=False):
+    def _write_trend_file(self, snapshot, seq, force=False):
         fpath = self._trend_file()
         if not fpath:
             return
-        now = time.monotonic()
-        if not force and (now - self._last_trend_save) < 120.0:
-            return
-        self._last_trend_save = now
+        with self._io_lock:
+            now = time.monotonic()
+            if not force:
+                if seq <= self._saved_trend_seq:
+                    return
+                if self._last_trend_save > 0 and (now - self._last_trend_save) < 120.0:
+                    return
+            try:
+                os.makedirs(self._data_dir, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(prefix=".probe_trend_", suffix=".tmp", dir=self._data_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        json.dump(snapshot, f, ensure_ascii=False)
+                    os.replace(tmp, fpath)
+                except Exception:
+                    try:
+                        if os.path.exists(tmp):
+                            os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+                self._saved_trend_seq = max(self._saved_trend_seq, seq)
+                self._last_trend_save = time.monotonic()
+            except Exception as exc:
+                if (now - self._last_io_warn) >= 300.0:
+                    self._last_io_warn = now
+                    print(f"[WARN] Failed to persist probe_trend.json: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+    def _save_persisted_trend_locked(self, force=False):
+        """Backwards-compatible helper (used by legacy tests); prefers off-lock writes via flush()."""
         snapshot = list(self._trend)
-        try:
-            os.makedirs(self._data_dir, exist_ok=True)
-            tmp = f"{fpath}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(snapshot, f, ensure_ascii=False)
-            os.replace(tmp, fpath)
-        except Exception:
-            pass
+        self._trend_seq += 1
+        seq = self._trend_seq
+        # Avoid holding self._lock when called outside lock; if called with lock, write atomically via _io_lock
+        self._write_trend_file(snapshot, seq, force=force)
 
     def flush(self):
         with self._lock:
-            if self._trend:
-                self._save_persisted_trend_locked(force=True)
+            if not self._trend:
+                return
+            snapshot = list(self._trend)
+            self._trend_seq += 1
+            seq = self._trend_seq
+        self._write_trend_file(snapshot, seq, force=True)
 
     def get_trend(self):
         with self._lock:
@@ -295,91 +332,247 @@ class ProbeEngine:
             self.fail_threshold = max(1, int(probe_cfg.get("fail_threshold", 2)))
             self.verify_tls = bool(probe_cfg.get("verify_tls", False))
             self.allow_probe_nets = parse_networks(sec_cfg.get("allow_probe_cidrs") or [])
-            # Invalidate cache on config change
+            self._generation += 1
             self._cached_key = None
+            self._cached_at = 0.0
+            old_ev = self._inflight_event
+            self._inflight_event = None
+            self._inflight_key = None
+            self._inflight_gen = -1
+            if old_ev is not None:
+                old_ev.set()
 
     def invalidate(self):
         with self._lock:
+            self._generation += 1
             self._cached_key = None
             self._cached_at = 0.0
+            old_ev = self._inflight_event
+            self._inflight_event = None
+            self._inflight_key = None
+            self._inflight_gen = -1
+            if old_ev is not None:
+                old_ev.set()
 
-    @staticmethod
-    def _build_cache_key(devices, revision):
-        return (revision, tuple((d["id"], d["url"], tuple(sorted((d.get("urls") or {}).items()))) for d in devices))
+    def _build_cache_key(self, devices, revision, generation):
+        return (
+            generation,
+            revision,
+            tuple((d["id"], d["url"], tuple(sorted((d.get("urls") or {}).items()))) for d in devices),
+        )
 
-    def get_probes(self, devices, revision=0, force=False):
-        now = time.monotonic()
-        cache_key = self._build_cache_key(devices, revision)
-        wait_event = None
-        spawn_bg = False
+    def _invoke_run_probes(self, devices, job_gen):
+        """Invoke _run_probes supporting both native (devices, job_gen) and monkeypatched 1-arg test stubs."""
+        fn = self._run_probes
+        try:
+            sig = inspect.signature(fn)
+            params = list(sig.parameters.values())
+            accepts_gen = len(params) >= 2 or any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+        except (TypeError, ValueError):
+            accepts_gen = True
+        if accepts_gen:
+            return fn(devices, job_gen)
+        return fn(devices)
 
-        with self._lock:
-            has_matching_cache = (self._cached_key == cache_key and bool(self._cached_results))
-            if not force and has_matching_cache:
-                if (now - self._cached_at) < self.cache_ttl_sec:
-                    return dict(self._cached_results), list(self._events), self._probed_at_iso
-                # Stale-While-Revalidate: return cached snapshot immediately (<1ms) & refresh asynchronously
-                if self._inflight_event is None:
-                    self._inflight_event = threading.Event()
-                    spawn_bg = True
-                snap = (dict(self._cached_results), list(self._events), self._probed_at_iso)
-                if not spawn_bg:
-                    return snap
-            else:
-                if self._inflight_event is not None:
-                    wait_event = self._inflight_event
-                else:
-                    self._inflight_event = threading.Event()
-
-        if spawn_bg:
-            devs_copy = list(devices)
-
-            def _bg_refresh():
-                try:
-                    results, probed_iso = self._run_probes(devs_copy)
-                    with self._lock:
+    def _spawn_bg_job(self, devs_copy, cache_key, job_gen, my_event):
+        def _bg_refresh():
+            try:
+                results, probed_iso = self._invoke_run_probes(devs_copy, job_gen)
+                with self._lock:
+                    if job_gen == self._generation:
                         self._cached_results = results
                         self._cached_key = cache_key
+                        self._cached_gen = job_gen
                         self._cached_at = time.monotonic()
                         self._probed_at_iso = probed_iso
-                finally:
-                    with self._lock:
-                        ev = self._inflight_event
+            except Exception:
+                pass
+            finally:
+                with self._lock:
+                    if self._inflight_event is my_event:
                         self._inflight_event = None
-                        if ev is not None:
-                            ev.set()
+                        self._inflight_key = None
+                        self._inflight_gen = -1
+                    my_event.set()
 
-            threading.Thread(target=_bg_refresh, daemon=True).start()
+        threading.Thread(target=_bg_refresh, name="portal-probe-bg", daemon=True).start()
+
+    def get_probes_state(self, devices, revision=0, force=False, non_blocking=True):
+        """
+        Generation-safe probe retrieval:
+        - non_blocking=True (HTTP /api/status): never blocks on cold start or forced refresh;
+          returns matching cache immediately or empty pending map + refreshing=True while background job runs.
+        - Never returns results from an invalidated generation or mismatched device revision.
+        """
+        now = time.monotonic()
+        wait_event = None
+        spawn_bg = False
+        my_event = None
+
+        with self._lock:
+            gen = self._generation
+            cache_key = self._build_cache_key(devices, revision, gen)
+            has_matching_cache = (
+                self._cached_gen == gen
+                and self._cached_key == cache_key
+                and (bool(self._cached_results) or not devices)
+            )
+
+            if not force and has_matching_cache:
+                age = now - self._cached_at
+                if age < self.cache_ttl_sec:
+                    return {
+                        "probes": dict(self._cached_results),
+                        "events": list(self._events),
+                        "probedAt": self._probed_at_iso,
+                        "refreshing": self._inflight_event is not None,
+                        "generation": gen,
+                        "stale": False,
+                    }
+                # Stale-While-Revalidate: return immediately & spawn single background refresh
+                if self._inflight_event is None or self._inflight_gen != gen or self._inflight_key != cache_key:
+                    my_event = threading.Event()
+                    self._inflight_event = my_event
+                    self._inflight_key = cache_key
+                    self._inflight_gen = gen
+                    spawn_bg = True
+                snap = {
+                    "probes": dict(self._cached_results),
+                    "events": list(self._events),
+                    "probedAt": self._probed_at_iso,
+                    "refreshing": True,
+                    "generation": gen,
+                    "stale": True,
+                }
+            elif non_blocking:
+                # Cold start or forced refresh in non-blocking API mode
+                if self._inflight_event is None or self._inflight_gen != gen or self._inflight_key != cache_key:
+                    my_event = threading.Event()
+                    self._inflight_event = my_event
+                    self._inflight_key = cache_key
+                    self._inflight_gen = gen
+                    spawn_bg = True
+                snap = {
+                    "probes": dict(self._cached_results) if has_matching_cache else {},
+                    "events": list(self._events),
+                    "probedAt": self._probed_at_iso if has_matching_cache else "",
+                    "refreshing": True,
+                    "generation": gen,
+                    "stale": not has_matching_cache,
+                }
+            else:
+                # Synchronous mode (direct calls / unit tests)
+                if (
+                    self._inflight_event is not None
+                    and self._inflight_gen == gen
+                    and self._inflight_key == cache_key
+                ):
+                    wait_event = self._inflight_event
+                else:
+                    my_event = threading.Event()
+                    self._inflight_event = my_event
+                    self._inflight_key = cache_key
+                    self._inflight_gen = gen
+                snap = None
+
+        if spawn_bg:
+            self._spawn_bg_job(list(devices), cache_key, gen, my_event)
+            return snap
+
+        if non_blocking and snap is not None:
             return snap
 
         if wait_event is not None:
             wait_event.wait(timeout=self.timeout_sec + 3.0)
             with self._lock:
-                return dict(self._cached_results), list(self._events), self._probed_at_iso
+                if self._cached_gen == gen and self._cached_key == cache_key:
+                    return {
+                        "probes": dict(self._cached_results),
+                        "events": list(self._events),
+                        "probedAt": self._probed_at_iso,
+                        "refreshing": self._inflight_event is not None,
+                        "generation": gen,
+                        "stale": False,
+                    }
+                # Mismatch after wake (e.g., invalidated mid-flight): return pending and enqueue fresh bg job
+                cur_gen = self._generation
+                cur_key = self._build_cache_key(devices, revision, cur_gen)
+                if self._inflight_event is None or self._inflight_gen != cur_gen or self._inflight_key != cur_key:
+                    new_ev = threading.Event()
+                    self._inflight_event = new_ev
+                    self._inflight_key = cur_key
+                    self._inflight_gen = cur_gen
+                else:
+                    new_ev = None
+            if new_ev is not None:
+                self._spawn_bg_job(list(devices), cur_key, cur_gen, new_ev)
+            return {
+                "probes": {},
+                "events": list(self._events),
+                "probedAt": "",
+                "refreshing": True,
+                "generation": cur_gen,
+                "stale": True,
+            }
 
         try:
-            results, probed_iso = self._run_probes(devices)
+            results, probed_iso = self._invoke_run_probes(list(devices), gen)
             with self._lock:
-                self._cached_results = results
-                self._cached_key = cache_key
-                self._cached_at = time.monotonic()
-                self._probed_at_iso = probed_iso
-                return dict(self._cached_results), list(self._events), self._probed_at_iso
+                if gen == self._generation:
+                    self._cached_results = results
+                    self._cached_key = cache_key
+                    self._cached_gen = gen
+                    self._cached_at = time.monotonic()
+                    self._probed_at_iso = probed_iso
+                    return {
+                        "probes": dict(self._cached_results),
+                        "events": list(self._events),
+                        "probedAt": self._probed_at_iso,
+                        "refreshing": False,
+                        "generation": gen,
+                        "stale": False,
+                    }
+                # Generation changed while probing: do NOT commit stale results!
+                return {
+                    "probes": {},
+                    "events": list(self._events),
+                    "probedAt": "",
+                    "refreshing": True,
+                    "generation": self._generation,
+                    "stale": True,
+                }
         finally:
             with self._lock:
-                ev = self._inflight_event
-                self._inflight_event = None
-                if ev is not None:
-                    ev.set()
+                if self._inflight_event is my_event:
+                    self._inflight_event = None
+                    self._inflight_key = None
+                    self._inflight_gen = -1
+                if my_event is not None:
+                    my_event.set()
 
-    def _run_probes(self, devices):
+    def get_probes(self, devices, revision=0, force=False):
+        """Backwards-compatible tuple return (results, events, probed_at)."""
+        st = self.get_probes_state(devices, revision=revision, force=force, non_blocking=False)
+        return st["probes"], st["events"], st["probedAt"]
+
+    def _run_probes(self, devices, job_gen=None):
         probed_iso = _now_iso()
+        with self._lock:
+            if job_gen is None:
+                job_gen = self._generation
+            allow_nets = list(self.allow_probe_nets)
+            timeout_sec = self.timeout_sec
+            verify_tls = self.verify_tls
+            max_workers = self.max_workers
+            fail_threshold = self.fail_threshold
+
         if not devices:
             with self._lock:
-                self._history.clear()
+                if job_gen == self._generation:
+                    self._history.clear()
             return {}, probed_iso
 
-        # Collect unique (url) targets across all devices' primary + alternate URLs
+        # Collect unique URLs across devices (primary + alternate URLs)
         unique_urls = set()
         active_history_keys = set()
         for dev in devices:
@@ -392,10 +585,10 @@ class ProbeEngine:
                     active_history_keys.add((dev["id"], u))
 
         url_results = {}
-        workers = min(self.max_workers, len(unique_urls))
+        workers = min(max_workers, len(unique_urls))
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             fut_map = {
-                pool.submit(probe_single_target, u, self.allow_probe_nets, self.timeout_sec, self.verify_tls): u
+                pool.submit(probe_single_target, u, allow_nets, timeout_sec, verify_tls): u
                 for u in unique_urls
             }
             for fut in concurrent.futures.as_completed(fut_map):
@@ -410,8 +603,16 @@ class ProbeEngine:
                     }
 
         final = {}
+        pending_notifies = []
+        trend_snapshot = None
+        trend_seq = 0
+        force_save = False
+
         with self._lock:
-            # Clean up deleted/changed device history entries
+            # Fence check: if config/devices invalidated while probing, discard stale commit completely
+            if job_gen != self._generation:
+                return {}, probed_iso
+
             for stale_key in list(self._history.keys()):
                 if stale_key not in active_history_keys:
                     del self._history[stale_key]
@@ -431,24 +632,22 @@ class ProbeEngine:
                     if prev_state == "service_unreachable":
                         self._record_event(dev["name"], "recovered", probed_iso)
                         if self._notifier:
-                            self._notifier.notify_event("recovered", dev["name"], dev.get("site", ""), "服务已恢复正常")
+                            pending_notifies.append(("recovered", dev["name"], dev.get("site", ""), "服务已恢复正常", did))
                 elif res.get("serviceState") == "policy_blocked":
                     state = "policy_blocked"
                 else:
                     hist["fails"] += 1
-                    if hist["fails"] >= self.fail_threshold:
+                    if hist["fails"] >= fail_threshold:
                         state = "service_unreachable"
                         if hist["lastState"] in ("reachable", "checking_retry"):
                             self._record_event(dev["name"], "unreachable", probed_iso)
                             if self._notifier:
-                                self._notifier.notify_event("offline", dev["name"], dev.get("site", ""), res.get("error") or "连续探测失败")
+                                pending_notifies.append(("offline", dev["name"], dev.get("site", ""), res.get("error") or "连续探测失败", did))
                     else:
-                        # First transient failure: do NOT immediately declare unreachable!
                         state = "checking_retry"
 
                 hist["lastState"] = state
 
-                # Per-URL probe map for smart address selection & backup recommendation
                 url_probes = {}
                 for k in ALLOWED_URL_KEYS:
                     u = (dev.get("urls") or {}).get(k)
@@ -482,7 +681,6 @@ class ProbeEngine:
                     "urlProbes": url_probes,
                 }
 
-            # Record lightweight real probe snapshot for trend charts (zero fake data)
             tcp_vals = [v["tcpMs"] for v in final.values() if isinstance(v.get("tcpMs"), (int, float))]
             http_vals = [v["httpMs"] for v in final.values() if isinstance(v.get("httpMs"), (int, float))]
             healthy_cnt = sum(1 for v in final.values() if v.get("healthy"))
@@ -493,7 +691,19 @@ class ProbeEngine:
                 "avgTcpMs": round(sum(tcp_vals) / len(tcp_vals), 1) if tcp_vals else None,
                 "avgHttpMs": round(sum(http_vals) / len(http_vals), 1) if http_vals else None,
             })
-            self._save_persisted_trend_locked(force=(len(self._trend) <= 2))
+            self._trend_seq += 1
+            trend_seq = self._trend_seq
+            trend_snapshot = list(self._trend)
+            force_save = len(self._trend) <= 2
+
+        # Perform notifications and disk I/O strictly OUTSIDE self._lock
+        if self._notifier and pending_notifies:
+            for ev_type, d_name, d_site, d_detail, d_id in pending_notifies:
+                self._notifier.notify_event(ev_type, d_name, d_site, d_detail, device_id=d_id)
+
+        if trend_snapshot is not None:
+            self._write_trend_file(trend_snapshot, trend_seq, force=force_save)
+
         return final, probed_iso
 
     def _record_event(self, device_name, kind, ts):

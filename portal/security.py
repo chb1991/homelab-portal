@@ -1,9 +1,14 @@
-"""Security helpers: strict CIDR matching, URL/SSRF validation, CSRF, Host & token auth."""
+"""Security helpers: strict CIDR matching, URL/SSRF/redirect validation, CSRF, Host & token auth."""
 
 import hmac
+import http.client
 import ipaddress
 import re
-from urllib.parse import urlparse
+import socket
+import ssl
+import urllib.error
+import urllib.request
+from urllib.parse import urljoin, urlparse
 
 TAILSCALE_V4_NET = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_V6_NET = ipaddress.ip_network("fd7a:115c:a1e0::/48")
@@ -33,6 +38,11 @@ BLOCKED_PROBE_NETS = [
     ipaddress.ip_network("::ffff:169.254.0.0/112"),
 ]
 
+LOOPBACK_NETS = [
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+]
+
 ALLOWED_ICONS = {
     "nas", "router", "server", "wifi", "app",
     "switch", "camera", "home", "mac", "printer", "docker", "shield",
@@ -41,12 +51,13 @@ ALLOWED_COLORS = {
     "c-blue", "c-violet", "c-teal", "c-amber", "c-rose",
     "c-indigo", "c-green", "c-slate",
 }
+ALLOWED_ASSET_KEY_RE = re.compile(r"^[\w\u4e00-\u9fff .+-]{1,64}$")
 IMAGE_DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$")
 ALLOWED_URL_KEYS = ("lan", "tailscale", "magicdns", "custom", "fallback")
 MAX_DEVICES = 200
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
-HOST_HEADER_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]{1,255}$")
+HOSTNAME_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 
 def normalize_ip(raw_ip):
@@ -96,25 +107,136 @@ def is_private_or_tailscale_ip(ip_str):
     return ip_in_networks(ip_str, DEFAULT_PRIVATE_NETS)
 
 
+def is_public_routable_ip(ip_str):
+    """Return True strictly for globally routable public IPv4/IPv6 addresses."""
+    norm = normalize_ip(ip_str)
+    if not norm:
+        return False
+    try:
+        addr = ipaddress.ip_address(norm)
+    except ValueError:
+        return False
+    if (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    ):
+        return False
+    if ip_in_networks(norm, BLOCKED_PROBE_NETS) or is_private_or_tailscale_ip(norm):
+        return False
+    return True
+
+
+def is_blocked_special_ip(ip_str):
+    norm = normalize_ip(ip_str)
+    if not norm:
+        return True
+    try:
+        addr = ipaddress.ip_address(norm)
+    except ValueError:
+        return True
+    if addr.is_multicast or addr.is_unspecified or addr.is_link_local:
+        return True
+    return ip_in_networks(norm, BLOCKED_PROBE_NETS)
+
+
+def is_valid_hostname(host):
+    """Validate an IP literal or RFC-style hostname (supports single-label LAN/Tailscale hosts)."""
+    if not host or not isinstance(host, str) or len(host) > 253:
+        return False
+    h = host.strip()
+    if not h or CTRL_CHAR_RE.search(h):
+        return False
+    if normalize_ip(h):
+        return True
+    trimmed = h[:-1] if h.endswith(".") else h
+    if not trimmed or ".." in trimmed:
+        return False
+    labels = trimmed.split(".")
+    return all(bool(HOSTNAME_LABEL_RE.match(lbl)) for lbl in labels)
+
+
+def parse_host_header(host_header):
+    """
+    Strictly parse an HTTP Host header into (canonical_host_lower, port_or_None).
+    Returns None if malformed, invalid port, or containing illegal characters.
+    """
+    if not host_header or not isinstance(host_header, str):
+        return None
+    h = host_header.strip()
+    if not h or len(h) > 255 or CTRL_CHAR_RE.search(h) or " " in h or "/" in h or "@" in h:
+        return None
+    port = None
+    if h.startswith("["):
+        end = h.find("]")
+        if end <= 1:
+            return None
+        host_part = h[1:end]
+        rest = h[end + 1:]
+        norm_v6 = normalize_ip(host_part)
+        if not norm_v6 or ":" not in norm_v6:
+            return None
+        if rest:
+            if not rest.startswith(":") or not rest[1:].isdigit():
+                return None
+            port = int(rest[1:])
+            if not (1 <= port <= 65535):
+                return None
+        return norm_v6.lower(), port
+    if ":" in h:
+        if h.count(":") > 1:
+            # Bare IPv6 without brackets is invalid in HTTP Host header
+            return None
+        host_part, port_str = h.rsplit(":", 1)
+        if not port_str.isdigit():
+            return None
+        port = int(port_str)
+        if not (1 <= port <= 65535):
+            return None
+    else:
+        host_part = h
+    if not is_valid_hostname(host_part):
+        return None
+    norm_ip = normalize_ip(host_part)
+    return (norm_ip.lower() if norm_ip else host_part.lower().rstrip(".")), port
+
+
+def is_valid_host_header(host_header, allowed_hosts=None, allow_loopback=True):
+    parsed = parse_host_header(host_header)
+    if parsed is None:
+        return False
+    host_only, port = parsed
+    if not allowed_hosts:
+        return True
+    if allow_loopback and host_only in ("127.0.0.1", "::1", "localhost"):
+        return True
+    for raw in allowed_hosts:
+        cand = parse_host_header(str(raw or "").strip())
+        if cand is None:
+            continue
+        c_host, c_port = cand
+        if c_host == host_only and (c_port is None or c_port == port):
+            return True
+    return False
+
+
 def classify_portal_entry(host_header, client_ip):
     """Honestly classify Portal entry strictly from Host header and resolved client IP."""
     raw_host = (host_header or "").strip()
-    hostname = raw_host
-    if hostname.startswith("["):
-        end = hostname.find("]")
-        hostname = hostname[1:end] if end > 0 else hostname
-    elif ":" in hostname:
-        hostname = hostname.rsplit(":", 1)[0]
-    hostname_l = hostname.lower()
+    parsed = parse_host_header(raw_host)
+    hostname_l = parsed[0] if parsed else ""
 
-    host_is_ts = is_tailscale_ip(hostname) or hostname_l.endswith(".ts.net")
+    host_is_ts = is_tailscale_ip(hostname_l) or hostname_l.endswith(".ts.net")
     client_is_ts = is_tailscale_ip(client_ip)
 
     host_is_lan = False
     if hostname_l == "localhost":
         host_is_lan = True
     else:
-        norm_h = normalize_ip(hostname)
+        norm_h = normalize_ip(hostname_l)
         if norm_h and is_private_or_tailscale_ip(norm_h) and not is_tailscale_ip(norm_h):
             host_is_lan = True
 
@@ -141,15 +263,6 @@ def classify_portal_entry(host_header, client_ip):
         "hostIsTailscale": False,
         "clientIsTailscale": False,
     }
-
-
-def is_valid_host_header(host_header):
-    if not host_header or not isinstance(host_header, str):
-        return False
-    h = host_header.strip()
-    if CTRL_CHAR_RE.search(h):
-        return False
-    return bool(HOST_HEADER_RE.match(h))
 
 
 def resolve_client_ip(peer_ip, headers, trusted_proxies):
@@ -182,8 +295,21 @@ def resolve_client_ip(peer_ip, headers, trusted_proxies):
     return direct
 
 
-def is_valid_http_url(url_str):
-    """Strict URL check: http/https only, no control chars, no embedded userinfo, valid port & hostname."""
+def resolve_request_scheme(peer_ip, headers, trusted_proxies, is_tls=False):
+    """Determine effective request scheme without trusting spoofed X-Forwarded-Proto."""
+    if is_tls:
+        return "https"
+    direct = normalize_ip(peer_ip)
+    trusted_nets = parse_networks(trusted_proxies)
+    if direct and trusted_nets and ip_in_networks(direct, trusted_nets):
+        xfp = (headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if xfp in ("http", "https"):
+            return xfp
+    return "http"
+
+
+def is_valid_http_url(url_str, allow_userinfo=False):
+    """Strict URL check: http/https only, no control chars, valid port & hostname."""
     if not isinstance(url_str, str):
         return False
     s = url_str.strip()
@@ -195,9 +321,9 @@ def is_valid_http_url(url_str):
         return False
     if parsed.scheme not in ("http", "https"):
         return False
-    if parsed.username is not None or parsed.password is not None:
+    if not allow_userinfo and (parsed.username is not None or parsed.password is not None):
         return False
-    if not parsed.hostname or CTRL_CHAR_RE.search(parsed.hostname):
+    if not parsed.hostname or not is_valid_hostname(parsed.hostname):
         return False
     try:
         port = parsed.port
@@ -225,43 +351,248 @@ def is_allowed_probe_ip(ip_str, allow_probe_nets):
     return any(addr.version == net.version and addr in net for net in allow_probe_nets)
 
 
-def check_same_origin(headers):
-    """CSRF defense for state-changing POST requests."""
-    host = (headers.get("Host") or "").strip().lower()
-    if not is_valid_host_header(host):
+def is_ip_allowed_for_policy(ip_str, policy, allow_nets=None):
+    """
+    Purpose-specific outbound destination IP validation:
+      - 'public'  : globally routable public IPs only (internet probes, speedtest, public IP/GeoIP)
+      - 'private' : explicitly allowed private/Tailscale CIDRs (device probes, agents, OpenWrt controller)
+      - 'notify'  : public or private notification target, NEVER metadata/link-local/multicast/loopback
+    """
+    norm = normalize_ip(ip_str)
+    if not norm or is_blocked_special_ip(norm):
         return False
+    if policy == "public":
+        return is_public_routable_ip(norm)
+    if policy == "private":
+        nets = allow_nets if allow_nets is not None else DEFAULT_PRIVATE_NETS
+        return is_allowed_probe_ip(norm, nets)
+    if policy == "notify":
+        if ip_in_networks(norm, LOOPBACK_NETS):
+            return False
+        return is_public_routable_ip(norm) or is_private_or_tailscale_ip(norm)
+    return False
+
+
+def resolve_and_validate_host(host, port, policy, allow_nets=None):
+    """
+    Resolve DNS once and verify EVERY returned IP matches the outbound policy.
+    Returns (chosen_family, resolved_ip, all_ips) or raises ValueError on policy violation.
+    """
+    if not is_valid_hostname(host):
+        raise ValueError("invalid_host")
+    if not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError("invalid_port")
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise ValueError("dns_empty")
+    chosen_family = None
+    resolved_ip = None
+    all_ips = []
+    for family, _, _, _, sockaddr in infos:
+        cand = sockaddr[0]
+        if not is_ip_allowed_for_policy(cand, policy, allow_nets=allow_nets):
+            raise ValueError(f"blocked_by_{policy}_policy")
+        all_ips.append(cand)
+        if resolved_ip is None:
+            chosen_family = family
+            resolved_ip = cand
+    return chosen_family, resolved_ip, all_ips
+
+
+def safe_http_request(
+    url,
+    *,
+    policy="public",
+    allow_nets=None,
+    method="GET",
+    headers=None,
+    body=None,
+    timeout=5.0,
+    max_bytes=65536,
+    allow_redirects=False,
+    max_redirects=3,
+    verify_tls=True,
+    auth_header=None,
+):
+    """
+    Purpose-scoped, DNS-rebinding-resistant HTTP/HTTPS client using Python stdlib only:
+    - Validates EVERY DNS result against policy before TCP connect
+    - Connects directly to the validated IP while preserving TLS SNI & certificate hostname check
+    - Never forwards Authorization headers across redirects (blocks redirects by default)
+    - Re-validates every redirect hop when allow_redirects=True
+    Returns (status_code, response_headers_dict, body_bytes).
+    """
+    current_url = str(url or "").strip()
+    cur_method = method.upper()
+    cur_body = body
+    initial_origin = None
+
+    for hop in range(max_redirects + 1):
+        if not is_valid_http_url(current_url):
+            raise ValueError("invalid_url")
+        parsed = urlparse(current_url)
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname
+        port = parsed.port or (443 if scheme == "https" else 80)
+        origin = (scheme, host.lower(), port)
+        if initial_origin is None:
+            initial_origin = origin
+
+        family, resolved_ip, _ = resolve_and_validate_host(host, port, policy, allow_nets=allow_nets)
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+
+        req_headers = {"Host": parsed.netloc, "Connection": "close"}
+        if headers:
+            for k, v in headers.items():
+                if str(k).lower() == "authorization":
+                    continue
+                req_headers[k] = v
+        # Only attach credentials on the exact initial authorized origin
+        if auth_header and origin == initial_origin:
+            req_headers["Authorization"] = auth_header
+
+        raw_sock = None
+        conn = None
+        try:
+            raw_sock = socket.socket(family, socket.SOCK_STREAM)
+            raw_sock.settimeout(timeout)
+            raw_sock.connect((resolved_ip, port))
+            if scheme == "https":
+                ctx = ssl.create_default_context()
+                if not verify_tls:
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+                raw_sock = None
+                conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+                conn.sock = tls_sock
+            else:
+                conn = http.client.HTTPConnection(host, port, timeout=timeout)
+                conn.sock = raw_sock
+                raw_sock = None
+
+            conn.request(cur_method, path, body=cur_body, headers=req_headers)
+            resp = conn.getresponse()
+            status = resp.status
+            resp_hdrs = {k.lower(): v for k, v in resp.getheaders()}
+            if status in (301, 302, 303, 307, 308):
+                loc = resp_hdrs.get("location", "").strip()
+                resp.read(256)
+                if not allow_redirects or not loc or hop >= max_redirects:
+                    if not allow_redirects:
+                        raise ValueError("redirect_blocked")
+                    raise ValueError("too_many_redirects")
+                current_url = urljoin(current_url, loc)
+                if status == 303 or (status in (301, 302) and cur_method == "POST"):
+                    cur_method = "GET"
+                    cur_body = None
+                continue
+
+            data = resp.read(max_bytes) if max_bytes is not None else resp.read()
+            return status, resp_hdrs, data
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except Exception:
+                    pass
+
+    raise ValueError("too_many_redirects")
+
+
+def _normalize_origin_triplet(url_str):
+    try:
+        p = urlparse(url_str)
+    except ValueError:
+        return None
+    scheme = (p.scheme or "").lower()
+    if scheme not in ("http", "https") or not p.hostname:
+        return None
+    try:
+        port = p.port
+    except ValueError:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    elif not (1 <= port <= 65535):
+        return None
+    norm_ip = normalize_ip(p.hostname)
+    host = norm_ip.lower() if norm_ip else p.hostname.lower().rstrip(".")
+    return (scheme, host, port)
+
+
+def check_same_origin(headers, expected_scheme=None, configured_token=""):
+    """
+    CSRF defense for state-changing POST requests:
+    - Validates Host structure
+    - Compares normalized (scheme, host, effective_port) triplet for Origin/Referer
+    - When Origin and Referer are both absent, requires a configured AND matching non-empty admin token
+    """
+    raw_host = (headers.get("Host") or "").strip()
+    parsed_host = parse_host_header(raw_host)
+    if parsed_host is None:
+        return False
+    req_host, req_port = parsed_host
+
+    def _matches_host(triplet):
+        if triplet is None:
+            return False
+        t_scheme, t_host, t_port = triplet
+        if expected_scheme and t_scheme != expected_scheme:
+            return False
+        eff_req_port = req_port if req_port is not None else (443 if t_scheme == "https" else 80)
+        return t_host == req_host and t_port == eff_req_port
+
     origin = (headers.get("Origin") or "").strip()
     if origin:
-        try:
-            parsed = urlparse(origin)
-            return parsed.scheme in ("http", "https") and parsed.netloc.lower() == host
-        except ValueError:
-            return False
+        return _matches_host(_normalize_origin_triplet(origin))
+
     referer = (headers.get("Referer") or "").strip()
     if referer:
-        try:
-            parsed = urlparse(referer)
-            return parsed.scheme in ("http", "https") and parsed.netloc.lower() == host
-        except ValueError:
-            return False
-    if headers.get("X-Portal-Token") or headers.get("Authorization"):
+        return _matches_host(_normalize_origin_triplet(referer))
+
+    # No Origin/Referer: only permit verified non-empty API token (never mere header presence)
+    tok = (configured_token or "").strip()
+    if tok and check_admin_token(headers, tok):
         return True
     return False
 
 
+def is_valid_admin_token_value(token):
+    """Ensure configured admin token contains no control chars (ASCII printable recommended)."""
+    if not isinstance(token, str):
+        return False
+    t = token.strip()
+    if not t:
+        return True
+    if len(t) > 256 or CTRL_CHAR_RE.search(t):
+        return False
+    return True
+
+
 def check_admin_token(headers, configured_token):
-    """Constant-time token check."""
-    token = (configured_token or "").strip()
+    """Constant-time token check safe against non-ASCII input (UTF-8 bytes comparison)."""
+    token = str(configured_token or "").strip()
     if not token:
         return True
-    supplied = (headers.get("X-Portal-Token") or "").strip()
+    supplied = str(headers.get("X-Portal-Token") or "").strip()
     if not supplied:
-        auth = (headers.get("Authorization") or "").strip()
+        auth = str(headers.get("Authorization") or "").strip()
         if auth.lower().startswith("bearer "):
             supplied = auth[7:].strip()
     if not supplied:
         return False
-    return hmac.compare_digest(supplied, token)
+    try:
+        return hmac.compare_digest(supplied.encode("utf-8"), token.encode("utf-8"))
+    except Exception:
+        return False
 
 
 def sanitize_text(val, max_len):
@@ -301,6 +632,10 @@ def sanitize_device(raw, index=0):
     if color not in ALLOWED_COLORS:
         color = "c-blue"
 
+    asset_key = sanitize_text(raw.get("assetKey") or raw.get("asset_key") or "", 64)
+    if asset_key and not ALLOWED_ASSET_KEY_RE.match(asset_key):
+        asset_key = ""
+
     preferred_url = sanitize_text(
         raw.get("preferredUrl") or raw.get("preferred_url") or raw.get("access_mode") or "auto", 24
     )
@@ -325,7 +660,7 @@ def sanitize_device(raw, index=0):
     if image and not IMAGE_DATA_URI_RE.match(image):
         image = ""
 
-    # Optional multi-service entrypoints per device (e.g. DSM / Photos / Drive / Docker / LuCI)
+    # Optional multi-service entrypoints per device (preserve id & icon metadata)
     raw_services = raw.get("services") if isinstance(raw.get("services"), list) else []
     services = []
     seen_default = False
@@ -353,7 +688,7 @@ def sanitize_device(raw, index=0):
             "isDefault": is_def,
         })
 
-    return {
+    out = {
         "id": dev_id,
         "name": name,
         "desc": desc,
@@ -373,6 +708,9 @@ def sanitize_device(raw, index=0):
         "pinned": pinned,
         "note": note,
     }
+    if asset_key:
+        out["assetKey"] = asset_key
+    return out
 
 
 def validate_devices_list(items):
@@ -394,10 +732,39 @@ def validate_devices_list(items):
     return cleaned
 
 
-def validate_sites_list(sites):
-    """Validate user-editable site/CIDR/router bindings."""
+def _url_target_identity(url_str):
+    """Return normalized (scheme, host, port, path) for comparing credential destination."""
+    s = (url_str or "").strip()
+    if not s:
+        return None
+    try:
+        p = urlparse(s)
+        scheme = p.scheme.lower()
+        host = (p.hostname or "").lower()
+        port = p.port or (443 if scheme == "https" else (80 if scheme == "http" else None))
+        return (scheme, host, port, (p.path or "").rstrip("/"))
+    except ValueError:
+        return None
+
+
+def validate_sites_list(sites, existing_sites=None, allow_probe_nets=None):
+    """
+    Validate user-editable site/CIDR/router bindings.
+    Preserves existing agentToken when omitted and agentUrl target has not changed;
+    never forwards old agentToken when agentUrl points to a different target.
+    """
     if not isinstance(sites, list) or len(sites) > 32:
         raise ValueError("sites must be a list (max 32)")
+
+    prev_by_id = {}
+    prev_by_name = {}
+    for ps in existing_sites or []:
+        if isinstance(ps, dict):
+            if ps.get("id"):
+                prev_by_id[str(ps["id"])] = ps
+            if ps.get("name"):
+                prev_by_name[str(ps["name"])] = ps
+
     cleaned = []
     seen = set()
     for idx, s in enumerate(sites):
@@ -409,7 +776,11 @@ def validate_sites_list(sites):
         sid = sanitize_text(s.get("id") or f"site_{idx + 1}", 40)
         if not ID_RE.match(sid) or sid in seen:
             sid = f"site_{idx + 1}"
+            while sid in seen:
+                idx += 1
+                sid = f"site_{idx + 1}"
         seen.add(sid)
+
         raw_cidrs = s.get("cidrs") or []
         if not isinstance(raw_cidrs, list):
             raise ValueError(f"sites[{idx}].cidrs must be a list")
@@ -424,14 +795,46 @@ def validate_sites_list(sites):
                 raise ValueError(f"invalid CIDR in sites[{idx}]: {cs}")
         hint = sanitize_text(s.get("router_hostname_hint"), 64)
         raw_inet = s.get("internet") if isinstance(s.get("internet"), dict) else {}
+
+        gateway = sanitize_text(raw_inet.get("gateway"), 64)
+        if gateway and not normalize_ip(gateway):
+            raise ValueError(f"invalid gateway IP in sites[{idx}]: {gateway}")
+
+        agent_url = str(raw_inet.get("agentUrl") or "").strip()
+        if agent_url:
+            if not is_valid_http_url(agent_url):
+                raise ValueError(f"invalid agentUrl in sites[{idx}]")
+            ap = urlparse(agent_url)
+            ahost = normalize_ip(ap.hostname or "")
+            if not ahost or not is_ip_allowed_for_policy(ahost, "private", allow_nets=allow_probe_nets):
+                raise ValueError(f"agentUrl in sites[{idx}] must be an allowed private or Tailscale IP")
+
+        prev_site = prev_by_id.get(sid) or prev_by_name.get(name)
+        prev_inet = (prev_site.get("internet") or {}) if isinstance(prev_site, dict) else {}
+        prev_agent_url = str(prev_inet.get("agentUrl") or "").strip()
+        prev_token = str(prev_inet.get("agentToken") or "").strip()
+
+        clear_tok = bool(raw_inet.get("clearAgentToken", False))
+        has_new_tok = "agentToken" in raw_inet and str(raw_inet.get("agentToken") or "").strip() != ""
+        if clear_tok or not agent_url:
+            agent_token = ""
+        elif has_new_tok:
+            agent_token = sanitize_text(raw_inet.get("agentToken"), 128)
+        else:
+            # Preserve stored token ONLY if agentUrl target identity is unchanged
+            if prev_token and _url_target_identity(agent_url) == _url_target_identity(prev_agent_url):
+                agent_token = prev_token
+            else:
+                agent_token = ""
+
         inet = {
             "isp": sanitize_text(raw_inet.get("isp"), 40),
             "ispCode": sanitize_text(raw_inet.get("ispCode"), 16).lower(),
             "plan": sanitize_text(raw_inet.get("plan"), 24),
-            "gateway": sanitize_text(raw_inet.get("gateway"), 64),
+            "gateway": normalize_ip(gateway) if gateway else "",
             "routerModel": sanitize_text(raw_inet.get("routerModel"), 48),
-            "agentUrl": sanitize_text(raw_inet.get("agentUrl"), 200),
-            "agentToken": sanitize_text(raw_inet.get("agentToken"), 128),
+            "agentUrl": agent_url[:200],
+            "agentToken": agent_token,
         }
         cleaned.append({
             "id": sid,

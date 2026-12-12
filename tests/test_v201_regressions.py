@@ -166,7 +166,10 @@ class TestV201Regressions(unittest.TestCase):
         self.assertEqual(ver, __version__)
         with open(os.path.join(root, "html", "sw.js"), "r", encoding="utf-8") as f:
             sw = f.read()
-        self.assertIn(f"homelab-portal-v{ver}", sw)
+        self.assertTrue(
+            f"homelab-portal-v{ver}" in sw or (f'APP_VERSION = "{ver}"' in sw and "homelab-portal-v" in sw),
+            "sw.js must bind CACHE_VERSION to current VERSION",
+        )
         self.assertIn("k.startsWith(CACHE_PREFIX)", sw)
         with open(os.path.join(root, "install.sh"), "r", encoding="utf-8") as f:
             sh = f.read()

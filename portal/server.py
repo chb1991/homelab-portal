@@ -1,9 +1,12 @@
 """
-Homelab Portal HTTP Server v2.0.1 (Python 3 stdlib only):
-- Request socket timeout + bounded concurrency semaphore
-- Strict Host header, CSP, CSRF same-origin, optional admin_token, fail-closed config
-- Mandatory expectedRevision on all write & backup restore endpoints
-- Site/CIDR config edit API + safe security warning logging (never logs secrets)
+Homelab Portal HTTP Server v2.29.0 (Python 3 stdlib only):
+- Pre-thread bounded concurrency semaphore (rejects saturation BEFORE spawning request threads)
+- Request socket timeout + isolated non-core collector degradation on startup
+- Strict Host header, CSP, scheme-aware CSRF same-origin, UTF-8 safe admin_token, fail-closed config
+- Mandatory expectedRevision on device writes/backup restores + configRevision optimistic locking
+- Per-module force-refresh throttling (status / internet / proxy / presence) + forceApplied indicator
+- Non-blocking SWR /api/status with probeRefreshing & probeGeneration
+- Mandatory non-empty admin_token & host-trusted source policy for POST /api/update/apply
 """
 
 import gzip
@@ -31,9 +34,11 @@ from .security import (
     is_private_or_tailscale_ip,
     is_valid_host_header,
     resolve_client_ip,
+    resolve_request_scheme,
 )
 from .storage import (
     ConfigIntegrityError,
+    ConfigRevisionConflictError,
     DeviceStore,
     RevisionConflictError,
     load_config,
@@ -67,16 +72,49 @@ class PortalApp:
         self.html_dir = os.path.abspath(html_dir)
         self.config_file = config_file
         self.config = load_config(config_file)
+        self.degraded_modules = {}
         if self.config.get("_meta", {}).get("corrupted"):
             _sec_log("config_corrupted_fail_closed", self.config["_meta"].get("error", "parse_error"))
         self.store = DeviceStore(data_file, example_file=example_devices_file)
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         data_dir = os.path.dirname(os.path.abspath(data_file))
-        self.notifier = Notifier(self.config)
-        self.probe = ProbeEngine(self.config, data_dir=data_dir, notifier=self.notifier)
-        self.internet = InternetMonitor(self.config, data_dir=data_dir)
-        self.proxy_egress = ProxyEgressMonitor(self.config)
-        self.presence = PresenceMonitor(self.config)
+
+        # Non-core monitoring collectors degrade independently on bad optional config so device access NEVER crashes
+        try:
+            self.notifier = Notifier(self.config)
+        except Exception as exc:
+            self.degraded_modules["notifier"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"notifier={type(exc).__name__}")
+            self.notifier = Notifier({})
+
+        try:
+            self.probe = ProbeEngine(self.config, data_dir=data_dir, notifier=self.notifier)
+        except Exception as exc:
+            self.degraded_modules["probe"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"probe={type(exc).__name__}")
+            self.probe = ProbeEngine({}, data_dir=data_dir, notifier=self.notifier)
+
+        try:
+            self.internet = InternetMonitor(self.config, data_dir=data_dir)
+        except Exception as exc:
+            self.degraded_modules["internet"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"internet={type(exc).__name__}")
+            self.internet = InternetMonitor({}, data_dir=data_dir)
+
+        try:
+            self.proxy_egress = ProxyEgressMonitor(self.config)
+        except Exception as exc:
+            self.degraded_modules["proxy_egress"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"proxy_egress={type(exc).__name__}")
+            self.proxy_egress = ProxyEgressMonitor({})
+
+        try:
+            self.presence = PresenceMonitor(self.config)
+        except Exception as exc:
+            self.degraded_modules["presence"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"presence={type(exc).__name__}")
+            self.presence = PresenceMonitor({})
+
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
@@ -85,7 +123,7 @@ class PortalApp:
         )
         self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
-        self._last_force_at = 0.0
+        self._last_force_by_scope = {}
         self._req_sem = threading.BoundedSemaphore(32)
         self._gz_lock = threading.Lock()
         self._gz_cache = {}
@@ -100,64 +138,77 @@ class PortalApp:
         except Exception:
             pass
 
+    def _public_config_locked(self):
+        cfg = self.config
+        sec = cfg.get("security") or {}
+        probe = cfg.get("probe") or {}
+        meta = cfg.get("_meta") or {}
+        return {
+            "app": "homelab-portal",
+            "version": __version__,
+            "configRevision": int(cfg.get("config_revision", 1)),
+            "title": cfg.get("title", "Homelab Portal"),
+            "subtitle": cfg.get("subtitle", ""),
+            "localSite": cfg.get("local_site", ""),
+            "sites": [
+                {
+                    "id": s.get("id", ""),
+                    "name": s.get("name", ""),
+                    "cidrs": list(s.get("cidrs") or []),
+                    "router_hostname_hint": s.get("router_hostname_hint", ""),
+                    "internet": {
+                        **{k: v for k, v in (s.get("internet") or {}).items() if k != "agentToken"},
+                        "agentTokenConfigured": bool((s.get("internet") or {}).get("agentToken")),
+                    },
+                }
+                for s in (cfg.get("sites") or [])
+            ],
+            "internetMonitor": self.internet.public_settings(),
+            "notifications": self.notifier.public_settings(),
+            "proxyEgress": self.proxy_egress.public_settings(),
+            "lanClients": list(cfg.get("lan_clients") or []),
+            "probe": {
+                "timeoutSec": float(probe.get("timeout_sec", 2.0)),
+                "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
+                "failThreshold": int(probe.get("fail_threshold", 2)),
+                "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
+                "verifyTls": bool(probe.get("verify_tls", False)),
+            },
+            "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
+            "readOnly": bool(sec.get("read_only", False)),
+            "authRequired": bool((sec.get("admin_token") or "").strip()),
+            "configCorrupted": bool(meta.get("corrupted", False)),
+            "degradedModules": dict(self.degraded_modules),
+        }
+
     def public_config(self):
         with self._config_lock:
-            cfg = self.config
-            sec = cfg.get("security") or {}
-            probe = cfg.get("probe") or {}
-            meta = cfg.get("_meta") or {}
-            return {
-                "app": "homelab-portal",
-                "version": __version__,
-                "title": cfg.get("title", "Homelab Portal"),
-                "subtitle": cfg.get("subtitle", ""),
-                "localSite": cfg.get("local_site", ""),
-                "sites": [
-                    {
-                        "id": s.get("id", ""),
-                        "name": s.get("name", ""),
-                        "cidrs": list(s.get("cidrs") or []),
-                        "router_hostname_hint": s.get("router_hostname_hint", ""),
-                        "internet": {
-                            **{k: v for k, v in (s.get("internet") or {}).items() if k != "agentToken"},
-                            "agentTokenConfigured": bool((s.get("internet") or {}).get("agentToken")),
-                        },
-                    }
-                    for s in (cfg.get("sites") or [])
-                ],
-                "notifications": self.notifier.public_settings(),
-                "proxyEgress": self.proxy_egress.public_settings(),
-                "lanClients": list(cfg.get("lan_clients") or []),
-                "probe": {
-                    "timeoutSec": float(probe.get("timeout_sec", 2.0)),
-                    "cacheTtlSec": int(probe.get("cache_ttl_sec", 10)),
-                    "failThreshold": int(probe.get("fail_threshold", 2)),
-                    "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
-                    "verifyTls": bool(probe.get("verify_tls", False)),
-                },
-                "frontendPollSec": int(probe.get("frontend_poll_sec", 30)),
-                "readOnly": bool(sec.get("read_only", False)),
-                "authRequired": bool((sec.get("admin_token") or "").strip()),
-                "configCorrupted": bool(meta.get("corrupted", False)),
-            }
+            return self._public_config_locked()
 
-    def update_runtime_config(self, updates):
+    def update_runtime_config(self, updates, expected_config_revision=None):
         with self._config_lock:
-            new_cfg = save_config_updates(self.config_file, self.config, updates)
+            new_cfg = save_config_updates(
+                self.config_file,
+                self.config,
+                updates,
+                expected_config_revision=expected_config_revision,
+            )
             self.config = new_cfg
             self.probe.update_config(new_cfg)
             self.internet.update_config(new_cfg)
             self.notifier.update_config(new_cfg)
             self.proxy_egress.update_config(new_cfg)
             self.presence.update_config(new_cfg)
-        return self.public_config()
+            return self._public_config_locked()
 
-    def allow_force_refresh(self):
+    def allow_force_refresh(self, scope="status"):
+        """Independent per-module force-refresh throttling so concurrent refreshes never starve each other."""
         now = time.monotonic()
         with self._force_lock:
-            if now - self._last_force_at < 2.0:
+            last = self._last_force_by_scope.get(scope, 0.0)
+            if now - last < 2.0:
                 return False
-            self._last_force_at = now
+            self._last_force_by_scope[scope] = now
             return True
 
 
@@ -181,23 +232,24 @@ def make_handler(app: PortalApp):
                 pass
 
         def handle(self):
-            if not app._req_sem.acquire(blocking=False):
-                _sec_log("concurrency_limit_reached")
-                return
             try:
                 super().handle()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
                 pass
-            finally:
-                app._req_sem.release()
 
         def _client_ip(self):
             trusted = (app.config.get("security") or {}).get("trusted_proxies") or []
             return resolve_client_ip(self.client_address[0], self.headers, trusted)
 
+        def _request_scheme(self):
+            trusted = (app.config.get("security") or {}).get("trusted_proxies") or []
+            is_tls = hasattr(self.request, "getpeercert")
+            return resolve_request_scheme(self.client_address[0], self.headers, trusted, is_tls=is_tls)
+
         def _validate_host(self):
             host = self.headers.get("Host") or ""
-            if not is_valid_host_header(host):
+            allowed_hosts = (app.config.get("security") or {}).get("allowed_hosts") or []
+            if not is_valid_host_header(host, allowed_hosts=allowed_hosts, allow_loopback=True):
                 _sec_log("invalid_host_header")
                 self.send_json(400, {"ok": False, "error": "invalid_host"})
                 return False
@@ -339,17 +391,30 @@ def make_handler(app: PortalApp):
             except Exception:
                 return None, "malformed JSON"
 
-        def _guard_write(self):
+        def _guard_write(self, require_admin_token=False):
             sec = app.config.get("security") or {}
             if sec.get("read_only", False):
                 _sec_log("write_blocked_read_only")
                 self.send_json(403, {"ok": False, "error": "read_only_mode"})
                 return False
-            if not check_same_origin(self.headers):
+            cfg_token = str(sec.get("admin_token") or "").strip()
+            if require_admin_token and not cfg_token:
+                _sec_log("privileged_action_denied_no_admin_token")
+                self.send_json(403, {
+                    "ok": False,
+                    "error": "admin_token_required_for_update",
+                    "message": "网页在线升级必须先在服务端配置非空管理员口令 (admin_token / PORTAL_ADMIN_TOKEN)",
+                })
+                return False
+            if not check_same_origin(
+                self.headers,
+                expected_scheme=self._request_scheme(),
+                configured_token=cfg_token,
+            ):
                 _sec_log("csrf_origin_rejected")
                 self.send_json(403, {"ok": False, "error": "csrf_origin_mismatch"})
                 return False
-            if not check_admin_token(self.headers, sec.get("admin_token", "")):
+            if not check_admin_token(self.headers, cfg_token):
                 _sec_log("admin_token_rejected")
                 self.send_json(401, {"ok": False, "error": "unauthorized"})
                 return False
@@ -399,7 +464,12 @@ def make_handler(app: PortalApp):
             if path == "/api/update/check":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
-                self.send_json(200, app.updater.check_update(force=want_force))
+                sec = app.config.get("security") or {}
+                info = app.updater.check_update(
+                    force=want_force,
+                    admin_token_configured=bool(str(sec.get("admin_token") or "").strip()),
+                )
+                self.send_json(200, info)
                 return
 
             if path == "/api/update/status":
@@ -413,17 +483,19 @@ def make_handler(app: PortalApp):
             if path == "/api/internet":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
-                force = want_force and app.allow_force_refresh()
-                self.send_json(200, {"ok": True, **app.internet.get_snapshot(force=force)})
+                force = want_force and app.allow_force_refresh("internet")
+                self.send_json(200, {"ok": True, "forceApplied": force, **app.internet.get_snapshot(force=force)})
                 return
 
             if path == "/api/proxy-egress":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
-                force = want_force and app.allow_force_refresh()
+                force = want_force and app.allow_force_refresh("proxy")
                 cip = self._client_ip()
                 wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
-                self.send_json(200, app.proxy_egress.get_snapshot(client_ip=cip, force=force, local_wan_ipv4=wan_v4))
+                snap = app.proxy_egress.get_snapshot(client_ip=cip, force=force, local_wan_ipv4=wan_v4)
+                snap["forceApplied"] = force
+                self.send_json(200, snap)
                 return
 
             if path == "/api/geoip":
@@ -443,32 +515,43 @@ def make_handler(app: PortalApp):
             if path == "/api/presence":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
-                force = want_force and app.allow_force_refresh()
-                self.send_json(200, app.presence.get_snapshot(force=force))
+                force = want_force and app.allow_force_refresh("presence")
+                snap = app.presence.get_snapshot(force=force)
+                snap["forceApplied"] = force
+                self.send_json(200, snap)
                 return
 
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
-                force = want_force and app.allow_force_refresh()
+                force = want_force and app.allow_force_refresh("status")
                 cip = self._client_ip()
                 snap = app.store.get_snapshot()
                 ts_info = app.ts.analyze(cip, app.config, force=force)
-                probes, events, probed_at = app.probe.get_probes(snap["devices"], revision=snap["revision"], force=force)
+                probe_state = app.probe.get_probes_state(
+                    snap["devices"],
+                    revision=snap["revision"],
+                    force=force,
+                    non_blocking=True,
+                )
                 entry_info = classify_portal_entry(self.headers.get("Host", ""), cip)
                 self.send_json(200, {
                     "ok": True,
                     "app": "homelab-portal",
                     "version": __version__,
                     "revision": snap["revision"],
-                    "probedAt": probed_at,
+                    "probedAt": probe_state["probedAt"],
+                    "probeRefreshing": probe_state["refreshing"],
+                    "probeGeneration": probe_state["generation"],
+                    "probeStale": probe_state["stale"],
+                    "forceApplied": force,
                     "respondedAt": datetime.now(timezone.utc).isoformat(),
                     "entry": entry_info,
                     "tailscale": ts_info,
-                    "probes": probes,
-                    "events": events,
+                    "probes": probe_state["probes"],
+                    "events": probe_state["events"],
                     "history": app.probe.get_trend(),
-                    "presence": app.presence.get_snapshot(force=force),
+                    "presence": app.presence.get_snapshot(force=False),
                     "config": app.public_config(),
                 })
                 return
@@ -498,7 +581,7 @@ def make_handler(app: PortalApp):
                     return
                 items = body.get("devices")
                 expected_rev = body.get("expectedRevision")
-                if not isinstance(expected_rev, int):
+                if isinstance(expected_rev, bool) or not isinstance(expected_rev, int):
                     self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
                     return
                 try:
@@ -526,9 +609,18 @@ def make_handler(app: PortalApp):
                 if err or not isinstance(body, dict):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
+                expected_crev = body.get("expectedConfigRevision")
                 try:
-                    pub = app.update_runtime_config(body)
+                    pub = app.update_runtime_config(body, expected_config_revision=expected_crev)
                     self.send_json(200, {"ok": True, "config": pub})
+                except ConfigRevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "config_revision_conflict",
+                        "currentConfigRevision": exc.current_revision,
+                        "expectedConfigRevision": exc.expected_revision,
+                        "latestConfig": app.public_config(),
+                    })
                 except (ValueError, ConfigIntegrityError) as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except Exception:
@@ -543,7 +635,7 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": err or "backup name required"})
                     return
                 expected_rev = body.get("expectedRevision")
-                if not isinstance(expected_rev, int):
+                if isinstance(expected_rev, bool) or not isinstance(expected_rev, int):
                     self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
                     return
                 try:
@@ -580,25 +672,43 @@ def make_handler(app: PortalApp):
                 if not self._guard_write():
                     return
                 payload, err = self._read_json_body()
-                if err:
-                    self.send_json(400, {"ok": False, "error": err})
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
+                expected_crev = payload.get("expectedConfigRevision")
                 try:
-                    pub = app.update_runtime_config({"internet_monitor": {"targets": payload.get("targets")}})
+                    pub = app.update_runtime_config(
+                        {"internet_monitor": {"targets": payload.get("targets")}},
+                        expected_config_revision=expected_crev,
+                    )
                     self.send_json(200, {"ok": True, "config": pub, "internet": app.internet.get_snapshot(force=True)})
-                except Exception as exc:
+                except ConfigRevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "config_revision_conflict",
+                        "currentConfigRevision": exc.current_revision,
+                        "expectedConfigRevision": exc.expected_revision,
+                        "latestConfig": app.public_config(),
+                    })
+                except (ValueError, ConfigIntegrityError) as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "targets_save_error"})
                 return
 
             if path == "/api/config/proxy-egress":
                 if not self._guard_write():
                     return
                 payload, err = self._read_json_body()
-                if err:
-                    self.send_json(400, {"ok": False, "error": err})
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
+                expected_crev = payload.get("expectedConfigRevision")
                 try:
-                    pub = app.update_runtime_config({"proxy_egress": payload})
+                    pub = app.update_runtime_config(
+                        {"proxy_egress": payload},
+                        expected_config_revision=expected_crev,
+                    )
                     cip = self._client_ip()
                     wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
                     self.send_json(200, {
@@ -606,7 +716,15 @@ def make_handler(app: PortalApp):
                         "config": pub,
                         "proxyEgress": app.proxy_egress.get_snapshot(client_ip=cip, force=True, local_wan_ipv4=wan_v4),
                     })
-                except ValueError as exc:
+                except ConfigRevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "config_revision_conflict",
+                        "currentConfigRevision": exc.current_revision,
+                        "expectedConfigRevision": exc.expected_revision,
+                        "latestConfig": app.public_config(),
+                    })
+                except (ValueError, ConfigIntegrityError) as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except Exception as exc:
                     self.send_json(500, {"ok": False, "error": type(exc).__name__})
@@ -616,33 +734,37 @@ def make_handler(app: PortalApp):
                 if not self._guard_write():
                     return
                 payload, err = self._read_json_body()
-                if err:
-                    self.send_json(400, {"ok": False, "error": err})
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
-                ok, msg = app.notifier.send_test(
-                    bark_url=payload.get("barkUrl") if "barkUrl" in payload else None,
-                    webhook_url=payload.get("webhookUrl") if "webhookUrl" in payload else None,
-                )
+                # When input is empty/omitted, pass None so Notifier uses stored server credentials without leaking them
+                raw_bark = payload.get("barkUrl") if ("barkUrl" in payload and str(payload.get("barkUrl") or "").strip()) else None
+                raw_hook = payload.get("webhookUrl") if ("webhookUrl" in payload and str(payload.get("webhookUrl") or "").strip()) else None
+                ok, msg = app.notifier.send_test(bark_url=raw_bark, webhook_url=raw_hook)
                 self.send_json(200 if ok else 400, {"ok": ok, "message": msg})
                 return
 
             if path == "/api/update/apply":
-                if not self._guard_write():
+                # Privileged root self-update MUST require a configured non-empty admin token
+                if not self._guard_write(require_admin_token=True):
                     return
                 payload, err = self._read_json_body()
-                if err:
-                    self.send_json(400, {"ok": False, "error": err})
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
                 try:
                     ver = payload.get("version") or ""
-                    proxy = payload.get("ghProxy") if "ghProxy" in payload else app.updater.default_proxy
-                    st = app.updater.start_update(ver, gh_proxy=proxy)
+                    # Reject browser-supplied custom proxy override for root-privileged updater
+                    if payload.get("ghProxy"):
+                        raise ValueError("custom_proxy_not_allowed_from_web")
+                    st = app.updater.start_update(ver)
                     self.send_json(202, {"ok": True, **st})
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except RuntimeError as exc:
-                    code = 409 if str(exc) == "update_already_running" else 400
-                    self.send_json(code, {"ok": False, "error": str(exc)})
+                    msg = str(exc)
+                    code = 409 if msg == "update_already_running" else 403 if msg in ("self_update_not_enabled", "trusted_manifest_required") else 400
+                    self.send_json(code, {"ok": False, "error": msg})
                 except Exception as exc:
                     self.send_json(500, {"ok": False, "error": type(exc).__name__})
                 return
@@ -660,6 +782,47 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     request_queue_size = 64
 
+    def __init__(self, server_address, RequestHandlerClass, req_sem=None):
+        self._req_sem = req_sem or threading.BoundedSemaphore(32)
+        super().__init__(server_address, RequestHandlerClass)
+
+    def process_request(self, request, client_address):
+        """Enforce bounded concurrency BEFORE spawning a request thread."""
+        if not self._req_sem.acquire(blocking=False):
+            _sec_log("concurrency_limit_reached")
+            try:
+                body = b'{"ok":false,"error":"server_busy"}'
+                resp = (
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Type: application/json; charset=utf-8\r\n"
+                    b"Connection: close\r\n"
+                    + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+                    + body
+                )
+                request.sendall(resp)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+
+        t = threading.Thread(
+            target=self.process_request_thread,
+            args=(request, client_address),
+            daemon=self.daemon_threads,
+        )
+        try:
+            t.start()
+        except Exception:
+            self._req_sem.release()
+            self.shutdown_request(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._req_sem.release()
+
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
         if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
@@ -668,7 +831,11 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def create_server(host="0.0.0.0", port=5005, app=None):
-    return ThreadingHTTPServer((host, port), make_handler(app))
+    return ThreadingHTTPServer(
+        (host, port),
+        make_handler(app),
+        req_sem=(app._req_sem if app is not None else None),
+    )
 
 
 def main():

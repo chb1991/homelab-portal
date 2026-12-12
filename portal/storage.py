@@ -1,27 +1,45 @@
 """
 Thread-safe JSON storage for devices and runtime config:
 - Fail-closed security loading (corrupted config.json enters safe read-only fallback instead of downgrading)
-- Revision optimistic locking (mandatory expectedRevision on writes & backup restores)
+- Strict separation of disk config vs runtime env overrides (PORTAL_ADMIN_TOKEN never written back to disk)
+- Side-effect-free pre-write config validation + config_revision optimistic locking
+- Revision optimistic locking (mandatory expectedRevision on device writes & backup restores)
 - Independent temp file + fsync + os.replace atomic writes
-- Automatic rolling backups (last 10 snapshots) + corruption auto-recovery
+- Numeric-revision-sorted rolling backups (last 10 snapshots) + corruption/missing auto-recovery
 - v1 -> v2 lossless migration (devices + derived sites config without overwriting existing valid config)
 """
 
+import copy
 import ipaddress
 import json
+import math
 import os
+import re
+import shutil
+import sys
 import tempfile
 import threading
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from .security import sanitize_text, validate_devices_list, validate_sites_list
+from .security import (
+    is_ip_allowed_for_policy,
+    is_valid_admin_token_value,
+    is_valid_http_url,
+    normalize_ip,
+    parse_networks,
+    sanitize_text,
+    validate_devices_list,
+    validate_sites_list,
+)
 
 SCHEMA_VERSION = 2
 MAX_BACKUPS = 10
+BACKUP_NAME_RE = re.compile(r"^devices_(\d{8}T\d{6}Z)_r(\d+)_(\d{1,6})\.json$")
 
 DEFAULT_CONFIG = {
+    "config_revision": 1,
     "title": "Homelab Portal",
     "subtitle": "家庭网络与 Tailscale 设备控制台",
     "local_site": "",
@@ -38,6 +56,7 @@ DEFAULT_CONFIG = {
     "security": {
         "private_only": True,
         "trusted_proxies": ["127.0.0.1", "::1"],
+        "allowed_hosts": [],
         "admin_token": "",
         "read_only": False,
         "allow_probe_cidrs": [
@@ -58,17 +77,21 @@ class RevisionConflictError(Exception):
         self.expected_revision = expected_revision
 
 
+class ConfigRevisionConflictError(RevisionConflictError):
+    pass
+
+
 class ConfigIntegrityError(Exception):
     pass
 
 
 def _deep_merge(base, override):
-    result = dict(base)
+    result = copy.deepcopy(base)
     for k, v in (override or {}).items():
         if isinstance(v, dict) and isinstance(result.get(k), dict):
             result[k] = _deep_merge(result[k], v)
         else:
-            result[k] = v
+            result[k] = copy.deepcopy(v)
     return result
 
 
@@ -91,11 +114,89 @@ def _atomic_write_json(path, payload):
         raise
 
 
+def _strict_int(val, name, lo, hi):
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name} must be an integer")
+    if isinstance(val, float) and (not math.isfinite(val) or not val.is_integer()):
+        raise ValueError(f"{name} must be an integer")
+    try:
+        iv = int(val)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be an integer")
+    if iv < lo or iv > hi:
+        raise ValueError(f"{name} must be between {lo} and {hi}")
+    return iv
+
+
+def _strict_float(val, name, lo, hi):
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name} must be a number")
+    try:
+        fv = float(val)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number")
+    if not math.isfinite(fv) or fv < lo or fv > hi:
+        raise ValueError(f"{name} must be between {lo} and {hi}")
+    return fv
+
+
+def _endpoint_key(url_str):
+    s = (url_str or "").strip()
+    if not s:
+        return None
+    try:
+        p = urlparse(s)
+        scheme = p.scheme.lower()
+        host = (p.hostname or "").lower()
+        port = p.port or (443 if scheme == "https" else (80 if scheme == "http" else (1080 if scheme.startswith("socks5") else None)))
+        return (scheme, host, port)
+    except ValueError:
+        return None
+
+
+def _redact_url_userinfo(url_str):
+    if not url_str:
+        return ""
+    try:
+        p = urlparse(url_str)
+        if p.username or p.password:
+            host = p.hostname or ""
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
+            port = f":{p.port}" if p.port else ""
+            return f"{p.scheme}://{host}{port}{p.path or ''}".rstrip("/")
+    except ValueError:
+        pass
+    return url_str.rstrip("/")
+
+
+def apply_env_overrides(disk_cfg):
+    """Apply environment security overrides onto a deep copy without mutating the disk baseline."""
+    runtime_cfg = copy.deepcopy(disk_cfg)
+    sec = runtime_cfg.setdefault("security", {})
+    env_token = os.environ.get("PORTAL_ADMIN_TOKEN")
+    if env_token is not None and env_token.strip():
+        tok = env_token.strip()
+        if is_valid_admin_token_value(tok):
+            sec["admin_token"] = tok
+    if os.environ.get("PORTAL_READ_ONLY", "").lower() in ("1", "true", "yes"):
+        sec["read_only"] = True
+    if os.environ.get("PORTAL_PRIVATE_ONLY", "").lower() in ("0", "false", "no"):
+        sec["private_only"] = False
+    runtime_cfg["_meta"] = {
+        "corrupted": False,
+        "error": "",
+        "diskConfig": copy.deepcopy(disk_cfg),
+    }
+    return runtime_cfg
+
+
 def load_config(config_path):
     """
     Load runtime config.json with FAIL-CLOSED security behavior:
-    If config.json exists but is corrupted or invalid, do NOT silently downgrade security;
-    force private_only=True, read_only=True, and mark configCorrupted=True for diagnostics.
+    - If config.json exists but is corrupted or invalid, do NOT silently downgrade security;
+      force private_only=True, read_only=True, and mark configCorrupted=True for diagnostics.
+    - Keep disk baseline separate from runtime environment overrides so env tokens are never persisted.
     """
     raw = {}
     corrupted = False
@@ -111,114 +212,242 @@ def load_config(config_path):
                 raise ConfigIntegrityError("security section must be a JSON object")
             if "sites" in loaded and not isinstance(loaded["sites"], list):
                 raise ConfigIntegrityError("sites section must be a JSON list")
+            sec_raw = loaded.get("security") or {}
+            if "admin_token" in sec_raw and not is_valid_admin_token_value(sec_raw.get("admin_token")):
+                raise ConfigIntegrityError("security.admin_token contains invalid control characters")
             raw = loaded
         except Exception as exc:
             corrupted = True
             corrupt_error = str(exc)
             raw = {}
 
-    cfg = _deep_merge(DEFAULT_CONFIG, raw)
-    cfg["_meta"] = {"corrupted": corrupted, "error": corrupt_error}
+    disk_cfg = _deep_merge(DEFAULT_CONFIG, raw)
+    crev = disk_cfg.get("config_revision", 1)
+    if not isinstance(crev, int) or isinstance(crev, bool) or crev < 1:
+        disk_cfg["config_revision"] = 1
 
     if corrupted:
-        # Fail-closed: never silently weaken access control when config is damaged
+        cfg = copy.deepcopy(disk_cfg)
         cfg["security"]["private_only"] = True
         cfg["security"]["read_only"] = True
+        cfg["_meta"] = {"corrupted": True, "error": corrupt_error, "diskConfig": {}}
         return cfg
 
-    if os.environ.get("PORTAL_ADMIN_TOKEN"):
-        cfg["security"]["admin_token"] = os.environ["PORTAL_ADMIN_TOKEN"].strip()
-    if os.environ.get("PORTAL_READ_ONLY", "").lower() in ("1", "true", "yes"):
-        cfg["security"]["read_only"] = True
-    if os.environ.get("PORTAL_PRIVATE_ONLY", "").lower() in ("0", "false", "no"):
-        cfg["security"]["private_only"] = False
-    return cfg
+    return apply_env_overrides(disk_cfg)
 
 
-def save_config_updates(config_path, current_config, updates):
-    """Persist user-editable non-secret config fields (title, subtitle, local_site, sites, probe)."""
-    if current_config.get("_meta", {}).get("corrupted"):
+def validate_and_merge_config(current_config, updates, expected_config_revision=None):
+    """
+    Pure, side-effect-free validation and merge for user-editable config fields.
+    Always merges into the clean disk baseline (never writing env overrides back to disk).
+    Raises ValueError / ConfigRevisionConflictError / ConfigIntegrityError BEFORE any disk I/O.
+    """
+    meta = current_config.get("_meta") or {}
+    if meta.get("corrupted"):
         raise ConfigIntegrityError("cannot save over corrupted config; fix config.json manually first")
+    if not isinstance(updates, dict):
+        raise ValueError("config updates must be a JSON object")
 
-    new_cfg = {k: v for k, v in current_config.items() if k != "_meta"}
+    disk_base = meta.get("diskConfig")
+    if isinstance(disk_base, dict) and disk_base:
+        new_cfg = copy.deepcopy(disk_base)
+    else:
+        new_cfg = {k: copy.deepcopy(v) for k, v in current_config.items() if k != "_meta"}
+
+    cur_rev = new_cfg.get("config_revision", 1)
+    if not isinstance(cur_rev, int) or isinstance(cur_rev, bool) or cur_rev < 1:
+        cur_rev = 1
+
+    if expected_config_revision is not None:
+        if isinstance(expected_config_revision, bool) or not isinstance(expected_config_revision, int):
+            raise ValueError("expectedConfigRevision must be an integer")
+        if expected_config_revision != cur_rev:
+            raise ConfigRevisionConflictError(cur_rev, expected_config_revision)
+
+    allow_probe_nets = parse_networks((new_cfg.get("security") or {}).get("allow_probe_cidrs") or [])
+
     if "title" in updates:
         t = sanitize_text(updates["title"], 60)
-        if t:
-            new_cfg["title"] = t
+        if not t:
+            raise ValueError("title cannot be empty")
+        new_cfg["title"] = t
     if "subtitle" in updates:
         new_cfg["subtitle"] = sanitize_text(updates["subtitle"], 100)
     if "local_site" in updates:
         new_cfg["local_site"] = sanitize_text(updates["local_site"], 40)
     if "sites" in updates:
-        new_cfg["sites"] = validate_sites_list(updates["sites"])
+        new_cfg["sites"] = validate_sites_list(
+            updates["sites"],
+            existing_sites=new_cfg.get("sites") or [],
+            allow_probe_nets=allow_probe_nets,
+        )
     if "lan_clients" in updates:
         from .presence import sanitize_lan_clients
         new_cfg["lan_clients"] = sanitize_lan_clients(updates["lan_clients"])
-    if isinstance(updates.get("probe"), dict):
-        p = dict(new_cfg.get("probe") or {})
+
+    if "probe" in updates:
         up = updates["probe"]
+        if not isinstance(up, dict):
+            raise ValueError("probe must be an object")
+        p = copy.deepcopy(new_cfg.get("probe") or {})
         if "timeout_sec" in up:
-            p["timeout_sec"] = max(0.5, min(10.0, float(up["timeout_sec"])))
+            p["timeout_sec"] = _strict_float(up["timeout_sec"], "probe.timeout_sec", 0.5, 10.0)
         if "frontend_poll_sec" in up:
-            p["frontend_poll_sec"] = max(10, min(300, int(up["frontend_poll_sec"])))
+            p["frontend_poll_sec"] = _strict_int(up["frontend_poll_sec"], "probe.frontend_poll_sec", 10, 300)
         if "verify_tls" in up:
-            p["verify_tls"] = bool(up["verify_tls"])
+            if not isinstance(up["verify_tls"], bool):
+                raise ValueError("probe.verify_tls must be a boolean")
+            p["verify_tls"] = up["verify_tls"]
         new_cfg["probe"] = p
-    if isinstance(updates.get("internet_monitor"), dict):
-        im = dict(new_cfg.get("internet_monitor") or {})
+
+    if "internet_monitor" in updates:
         uim = updates["internet_monitor"]
+        if not isinstance(uim, dict):
+            raise ValueError("internet_monitor must be an object")
+        im = copy.deepcopy(new_cfg.get("internet_monitor") or {})
         if "targets" in uim:
-            from .internet import sanitize_internet_targets
-            im["targets"] = sanitize_internet_targets(uim["targets"])
+            from .internet import validate_internet_targets
+            im["targets"] = validate_internet_targets(uim["targets"])
         if "speedtest_url" in uim:
-            im["speedtest_url"] = sanitize_text(uim["speedtest_url"], 256)
+            raw_sp = str(uim["speedtest_url"] or "").strip()
+            if raw_sp:
+                if not is_valid_http_url(raw_sp):
+                    raise ValueError("internet_monitor.speedtest_url must be a valid http/https URL")
+                sp_host = urlparse(raw_sp).hostname or ""
+                norm_sp = normalize_ip(sp_host)
+                if norm_sp and not is_ip_allowed_for_policy(norm_sp, "public"):
+                    raise ValueError("internet_monitor.speedtest_url must target a public host")
+                im["speedtest_url"] = raw_sp[:256]
+            else:
+                im["speedtest_url"] = ""
         if "speedtest_schedule_min" in uim:
-            im["speedtest_schedule_min"] = max(0, min(1440, int(uim["speedtest_schedule_min"])))
+            sched = _strict_int(uim["speedtest_schedule_min"], "internet_monitor.speedtest_schedule_min", 0, 1440)
+            if sched > 0:
+                raise ValueError("speedtest_schedule_not_supported: 低功耗模式暂不支持定时自动测速，请使用手动测速")
+            im["speedtest_schedule_min"] = 0
         new_cfg["internet_monitor"] = im
-    if isinstance(updates.get("notifications"), dict):
-        nc = dict(new_cfg.get("notifications") or {})
+
+    if "notifications" in updates:
         unc = updates["notifications"]
+        if not isinstance(unc, dict):
+            raise ValueError("notifications must be an object")
+        nc = copy.deepcopy(new_cfg.get("notifications") or {})
         if "enabled" in unc:
             nc["enabled"] = bool(unc["enabled"])
-        if "bark_url" in unc:
-            nc["bark_url"] = sanitize_text(unc["bark_url"], 256)
-        if "webhook_url" in unc:
-            nc["webhook_url"] = sanitize_text(unc["webhook_url"], 256)
+        if unc.get("clear_bark_url") or unc.get("clearBarkUrl"):
+            nc["bark_url"] = ""
+        elif "bark_url" in unc:
+            bu = str(unc["bark_url"] or "").strip()
+            if bu:
+                if not is_valid_http_url(bu):
+                    raise ValueError("notifications.bark_url must be a valid http/https URL")
+                bh = normalize_ip(urlparse(bu).hostname or "")
+                if bh and not is_ip_allowed_for_policy(bh, "notify"):
+                    raise ValueError("notifications.bark_url targets a forbidden address")
+                nc["bark_url"] = bu[:256]
+            else:
+                nc["bark_url"] = ""
+        if unc.get("clear_webhook_url") or unc.get("clearWebhookUrl"):
+            nc["webhook_url"] = ""
+        elif "webhook_url" in unc:
+            wu = str(unc["webhook_url"] or "").strip()
+            if wu:
+                if not is_valid_http_url(wu):
+                    raise ValueError("notifications.webhook_url must be a valid http/https URL")
+                wh = normalize_ip(urlparse(wu).hostname or "")
+                if wh and not is_ip_allowed_for_policy(wh, "notify"):
+                    raise ValueError("notifications.webhook_url targets a forbidden address")
+                nc["webhook_url"] = wu[:256]
+            else:
+                nc["webhook_url"] = ""
         if "cooldown_sec" in unc:
-            nc["cooldown_sec"] = max(10, min(3600, int(unc["cooldown_sec"])))
+            nc["cooldown_sec"] = _strict_int(unc["cooldown_sec"], "notifications.cooldown_sec", 10, 3600)
         new_cfg["notifications"] = nc
-    if isinstance(updates.get("proxy_egress"), dict):
-        from .proxy_egress import sanitize_cidrs, validate_internal_service_url, validate_public_ip
-        pe = dict(new_cfg.get("proxy_egress") or {})
+
+    if "proxy_egress" in updates:
         upe = updates["proxy_egress"]
+        if not isinstance(upe, dict):
+            raise ValueError("proxy_egress must be an object")
+        from .proxy_egress import sanitize_cidrs, validate_internal_service_url, validate_public_ip
+
+        pe = copy.deepcopy(new_cfg.get("proxy_egress") or {})
+        prev_ctrl_url = str(pe.get("controllerUrl") or "").strip()
+        prev_proxy_url = str(pe.get("proxyUrl") or "").strip()
+
         if "enabled" in upe:
             pe["enabled"] = bool(upe["enabled"])
         if "mode" in upe:
             m = str(upe["mode"] or "client").strip().lower()
-            pe["mode"] = m if m in ("client", "openwrt_proxy") else "client"
+            if m not in ("client", "openwrt_proxy"):
+                raise ValueError("proxy_egress.mode must be client or openwrt_proxy")
+            pe["mode"] = m
         if "expectedIp" in upe:
             pe["expectedIp"] = validate_public_ip(upe["expectedIp"])
         if "clientIntervalMin" in upe:
-            pe["clientIntervalMin"] = max(1, min(60, int(upe["clientIntervalMin"])))
+            pe["clientIntervalMin"] = _strict_int(upe["clientIntervalMin"], "proxy_egress.clientIntervalMin", 1, 60)
         if "name" in upe:
             pe["name"] = sanitize_text(upe["name"], 40) or "OpenWrt 代理"
         if "clientCidrs" in upe:
             pe["clientCidrs"] = sanitize_cidrs(upe["clientCidrs"])
+
+        ctrl_changed = False
         if "controllerUrl" in upe:
-            pe["controllerUrl"] = validate_internal_service_url(upe["controllerUrl"], ("http", "https"))
-        if "selectorGroup" in upe:
+            new_ctrl = validate_internal_service_url(
+                upe["controllerUrl"], ("http", "https"), allow_nets=allow_probe_nets
+            )
+            ctrl_changed = _endpoint_key(new_ctrl) != _endpoint_key(prev_ctrl_url)
+            pe["controllerUrl"] = new_ctrl
+
+        if upe.get("clearProxyAuth"):
+            pe["proxyUrl"] = _redact_url_userinfo(prev_proxy_url) if "proxyUrl" not in upe else validate_internal_service_url(
+                _redact_url_userinfo(str(upe["proxyUrl"] or "")), ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets
+            )
+        elif "proxyUrl" in upe:
+            raw_pu = str(upe["proxyUrl"] or "").strip()
+            if not raw_pu:
+                pe["proxyUrl"] = ""
+            else:
+                validated_pu = validate_internal_service_url(
+                    raw_pu, ("http", "https", "socks5", "socks5h"), allow_nets=allow_probe_nets
+                )
+                # Preserve existing proxy credentials ONLY if incoming URL matches the redacted form of the exact same target
+                in_p = urlparse(validated_pu)
+                if (
+                    not in_p.username
+                    and not in_p.password
+                    and prev_proxy_url
+                    and _redact_url_userinfo(prev_proxy_url) == validated_pu
+                ):
+                    pe["proxyUrl"] = prev_proxy_url
+                else:
+                    pe["proxyUrl"] = validated_pu
+
+        if upe.get("selectorGroup") is not None and "selectorGroup" in upe:
             pe["selectorGroup"] = sanitize_text(upe["selectorGroup"], 60)
-        if "proxyUrl" in upe:
-            pe["proxyUrl"] = validate_internal_service_url(upe["proxyUrl"], ("http", "https", "socks5", "socks5h"))
+
         if upe.get("clearSecret"):
             pe["controllerSecret"] = ""
         elif "controllerSecret" in upe and str(upe["controllerSecret"] or "").strip():
             pe["controllerSecret"] = str(upe["controllerSecret"]).strip()[:256]
+        elif ctrl_changed:
+            # Never forward an old controllerSecret to a newly changed controller host/port
+            pe["controllerSecret"] = ""
+
         new_cfg["proxy_egress"] = pe
 
-    _atomic_write_json(config_path, new_cfg)
-    new_cfg["_meta"] = {"corrupted": False, "error": ""}
+    new_cfg["config_revision"] = cur_rev + 1
     return new_cfg
+
+
+def save_config_updates(config_path, current_config, updates, expected_config_revision=None):
+    """Validate and atomically persist user-editable config fields, then re-apply runtime env overrides."""
+    disk_cfg = validate_and_merge_config(
+        current_config,
+        updates,
+        expected_config_revision=expected_config_revision,
+    )
+    _atomic_write_json(config_path, disk_cfg)
+    return apply_env_overrides(disk_cfg)
 
 
 def derive_sites_from_v1_devices(devices):
@@ -303,7 +532,7 @@ class DeviceStore:
         if isinstance(raw, dict) and isinstance(raw.get("devices"), list):
             devices = validate_devices_list(raw["devices"])
             rev = raw.get("revision", 1)
-            if not isinstance(rev, int) or rev < 1:
+            if not isinstance(rev, int) or isinstance(rev, bool) or rev < 1:
                 rev = 1
             return {
                 "schema_version": SCHEMA_VERSION,
@@ -321,6 +550,20 @@ class DeviceStore:
             raw = json.load(f)
         return self._parse_payload(raw)
 
+    @staticmethod
+    def _backup_sort_key(path):
+        name = os.path.basename(path)
+        m = BACKUP_NAME_RE.match(name)
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = 0.0
+        if m:
+            stamp, rev_s, ms_s = m.group(1), m.group(2), m.group(3)
+            # Order by timestamp second, millisecond, numeric revision, then mtime (so r10 > r9 in same second!)
+            return (1, stamp, int(ms_s), int(rev_s), mtime, name)
+        return (0, "", 0, 0, mtime, name)
+
     def _list_backups_newest_first(self):
         if not os.path.isdir(self.backup_dir):
             return []
@@ -329,11 +572,23 @@ class DeviceStore:
             for name in os.listdir(self.backup_dir)
             if name.startswith("devices_") and name.endswith(".json")
         ]
-        files.sort(reverse=True)
+        files.sort(key=self._backup_sort_key, reverse=True)
         return files
+
+    def _preserve_corrupt_copy(self):
+        if not os.path.isfile(self.data_file):
+            return
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dst = f"{self.data_file}.corrupt.{stamp}"
+        try:
+            shutil.copy2(self.data_file, dst)
+            print(f"[WARN] Corrupted devices.json preserved at {dst}", file=sys.stderr, flush=True)
+        except OSError as exc:
+            print(f"[WARN] Failed to preserve corrupted devices.json copy: {exc}", file=sys.stderr, flush=True)
 
     def _load_or_recover(self):
         with self._lock:
+            corrupted = False
             try:
                 loaded = self._try_load_file(self.data_file)
                 if loaded is not None:
@@ -343,17 +598,24 @@ class DeviceStore:
                         self._write_backup_locked(loaded)
                         _atomic_write_json(self.data_file, loaded)
                     return
-            except Exception:
-                for bpath in self._list_backups_newest_first():
-                    try:
-                        recovered = self._try_load_file(bpath)
-                        if recovered is not None:
-                            recovered.pop("_migrated", None)
-                            self._state = recovered
-                            _atomic_write_json(self.data_file, recovered)
-                            return
-                    except Exception:
-                        continue
+            except Exception as exc:
+                corrupted = True
+                print(f"[WARN] devices.json unreadable ({type(exc).__name__}), trying rolling backups", file=sys.stderr, flush=True)
+                self._preserve_corrupt_copy()
+
+            # Check rolling backups when main file is EITHER missing OR corrupted
+            for bpath in self._list_backups_newest_first():
+                try:
+                    recovered = self._try_load_file(bpath)
+                    if recovered is not None:
+                        recovered.pop("_migrated", None)
+                        self._state = recovered
+                        _atomic_write_json(self.data_file, recovered)
+                        reason = "corrupted" if corrupted else "missing"
+                        print(f"[INFO] Recovered {reason} devices.json from {os.path.basename(bpath)}", file=sys.stderr, flush=True)
+                        return
+                except Exception:
+                    continue
 
             seeded = None
             if self.example_file and os.path.exists(self.example_file):
@@ -392,11 +654,11 @@ class DeviceStore:
                 "schema_version": self._state["schema_version"],
                 "revision": self._state["revision"],
                 "updated_at": self._state["updated_at"],
-                "devices": [dict(d) for d in self._state["devices"]],
+                "devices": [copy.deepcopy(d) for d in self._state["devices"]],
             }
 
-    def save_devices(self, items, expected_revision):
-        if not isinstance(expected_revision, int):
+    def save_devices(self, items, expected_revision, require_backup=False):
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
             raise ValueError("expectedRevision is required and must be an integer")
         cleaned = validate_devices_list(items)
         with self._lock:
@@ -407,8 +669,10 @@ class DeviceStore:
             if current_rev > 0 and os.path.exists(self.data_file):
                 try:
                     self._write_backup_locked(self._state)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    print(f"[WARN] Rolling backup write failed before save r{current_rev + 1}: {exc}", file=sys.stderr, flush=True)
+                    if require_backup:
+                        raise RuntimeError(f"pre_restore_backup_failed: {exc}")
 
             new_state = {
                 "schema_version": SCHEMA_VERSION,
@@ -433,7 +697,7 @@ class DeviceStore:
             return out
 
     def restore_backup(self, backup_name, expected_revision):
-        if not isinstance(expected_revision, int):
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
             raise ValueError("expectedRevision is required and must be an integer")
         if "/" in backup_name or "\\" in backup_name or not backup_name.startswith("devices_"):
             raise ValueError("invalid backup name")
@@ -443,4 +707,4 @@ class DeviceStore:
         loaded = self._try_load_file(target)
         if loaded is None:
             raise ValueError("backup unreadable")
-        return self.save_devices(loaded["devices"], expected_revision=expected_revision)
+        return self.save_devices(loaded["devices"], expected_revision=expected_revision, require_backup=True)

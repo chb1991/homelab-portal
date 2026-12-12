@@ -233,9 +233,9 @@ body[data-motion="off"] *::after {
 }
 
 .offscreen-paused *,
+.mob-collapsed *,
 .topo-paused .topo-dot-flow,
-.topo-paused .topo-relay-flow,
-.topo-paused .topo-link-active {
+.topo-paused .topo-relay-flow {
   animation-play-state: paused !important;
 }
 
@@ -245,15 +245,14 @@ body[data-motion="light"] .bar-fill-tcp,
 body[data-motion="light"] .bar-fill-http,
 body[data-motion="light"] .topo-dot-flow,
 body[data-motion="light"] .topo-relay-flow,
-body[data-motion="light"] .topo-link-active,
 body[data-motion="light"] .inet-series-slide {
   transition-duration: 0.01ms !important;
   animation: none !important;
 }
 
-/* Tier 3 (standard): keep charts/numbers/status/confirmed-active topology flow; pause traffic slide only */
-body[data-motion="standard"] .topo-link-active {
-  animation: none !important;
+/* Tier 3 (standard): keep restrained transitions & one-shot chart entrances; slow relay dash */
+body[data-motion="standard"] .topo-relay-flow {
+  animation-duration: 4200ms;
 }
 
 /* UniFi Animated Topology Flows (2400ms-3000ms restrained commercial loop) */
@@ -862,12 +861,6 @@ body[data-motion="standard"] .topo-link-active {
 .view-pane { display: none; }
 .view-pane.active {
   display: block;
-  animation: paneFade 150ms var(--ease);
-}
-
-@keyframes paneFade {
-  from { opacity: 0; transform: translateY(3px); }
-  to   { opacity: 1; transform: translateY(0); }
 }
 
 .view-head {
@@ -1017,11 +1010,6 @@ body[data-motion="standard"] .topo-link-active {
   background: var(--panel);
   border: 1px solid var(--border);
   cursor: pointer;
-  transition: border-color var(--dur) var(--ease);
-}
-
-.mob-inet-card:active {
-  border-color: var(--brand);
 }
 
 .mob-inet-top {
@@ -2582,17 +2570,7 @@ body[data-motion="standard"] .topo-link-active {
   align-self: start;
 }
 
-/* Topology Flow & Hover Highlight */
-.topo-link-active {
-  stroke-dasharray: 7 5;
-  animation: topoFlow 1.6s linear infinite;
-}
-
-@keyframes topoFlow {
-  from { stroke-dashoffset: 24; }
-  to   { stroke-dashoffset: 0; }
-}
-
+/* Topology Hover Highlight */
 .topo-dimmed {
   opacity: 0.22 !important;
   transition: opacity 150ms var(--ease);
@@ -5177,9 +5155,6 @@ input[type="checkbox"] {
   letter-spacing: 0;
 }
 
-.inet-rate-val.down { color: var(--inet-down); }
-.inet-rate-val.up   { color: var(--inet-up); }
-
 .inet-traffic-chart {
   height: 64px;
   border-radius: 4px;
@@ -5335,10 +5310,6 @@ input[type="checkbox"] {
 }
 
 /* 6. View Headers & Flat UniFi Panels (No Heavy Shadows) */
-.view-pane.active {
-  animation: paneFade var(--dur-view) var(--ease);
-}
-
 .view-head {
   margin-bottom: 14px;
 }
@@ -6659,10 +6630,6 @@ input[type="checkbox"] {
     display: none;
   }
 
-  .filter-bar .site-tab.active {
-    background: var(--brand-soft);
-  }
-
   .toolbar-right {
     padding-bottom: 0;
   }
@@ -7401,7 +7368,8 @@ input[type="checkbox"] {
     0 3px 14px rgba(8, 119, 237, 0.08),
     0 0 12px rgba(67, 142, 255, 0.15),
     0 0 8px rgba(176, 139, 255, 0.10);
-  animation: haloAngleSpin 5s linear infinite;
+  /* Play 1 smooth entrance orbit then settle cleanly (zero continuous mobile GPU drain) */
+  animation: haloAngleSpin 5s linear 1 forwards;
   transition: box-shadow 220ms var(--ease), transform 100ms var(--ease);
 }
 
@@ -7499,7 +7467,7 @@ body.page-hidden .mob-inet-card,
 .u-card.u-card-enter:nth-child(n+7),
 .u-card.u-card-enter:nth-child(n+7) .u-card-thumb img { animation-delay: 350ms; }
 
-/* Selected / Tapped Device Card Light Halo (100% Rounded Corners on Desktop & Mobile) */
+/* Selected Device Card: crisp static rounded gradient highlight (zero perpetual spin) */
 .u-card.selected,
 #pinnedHost .u-card.selected,
 .u-card.halo-tap-flash,
@@ -7525,7 +7493,11 @@ body.page-hidden .mob-inet-card,
     0 6px 16px rgba(8, 119, 237, 0.12),
     0 0 14px rgba(67, 142, 255, 0.20),
     0 0 8px rgba(176, 139, 255, 0.14);
-  animation: haloAngleSpin 3.6s linear infinite;
+}
+
+.u-card.halo-tap-flash,
+#pinnedHost .u-card.halo-tap-flash {
+  animation: haloAngleSpin 650ms linear 1 forwards;
 }
 
 .u-card.selected .launch-arrow,
@@ -7670,12 +7642,9 @@ svg[data-donut-svg="1"].donut-halo-enter {
 
 svg[data-donut-svg="1"] .donut-ok-shimmer {
   transform-origin: 60px 60px;
-  animation: haloDonutOrbit 5.5s linear infinite;
-  pointer-events: none;
-}
-
-body[data-motion="standard"] svg[data-donut-svg="1"] .donut-ok-shimmer {
+  /* Play on entrance/data change instead of perpetual idle orbit */
   animation: haloDonutOrbitOnce 4.5s ease-out 1 forwards;
+  pointer-events: none;
 }
 
 body[data-motion="light"] svg[data-donut-svg="1"] .donut-ok-shimmer,
@@ -7684,11 +7653,12 @@ body[data-motion="off"] svg[data-donut-svg="1"] .donut-ok-shimmer {
 }
 
 body.page-hidden svg[data-donut-svg="1"] .donut-ok-shimmer,
-#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer {
+#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer,
+.mob-collapsed svg[data-donut-svg="1"] .donut-ok-shimmer {
   animation-play-state: paused !important;
 }
 
-/* 5. Response Trend Chart Halo (Breathing Halo Ring on Latest Sample + Smooth Tooltip) */
+/* 5. Response Trend Chart Halo (Finite Pulse on Latest Sample + Smooth Tooltip) */
 #ovTrendHost .trend-latest-dot {
   filter: drop-shadow(0 0 4px rgba(8, 119, 237, 0.46));
   transition: r 160ms var(--ease), filter 160ms var(--ease);
@@ -7696,10 +7666,6 @@ body.page-hidden svg[data-donut-svg="1"] .donut-ok-shimmer,
 
 #ovTrendHost .trend-latest-halo {
   pointer-events: none;
-  animation: haloTrendPulse 2.8s ease-out infinite;
-}
-
-body[data-motion="standard"] #ovTrendHost .trend-latest-halo {
   animation: haloTrendPulse 2.8s ease-out 2 forwards;
 }
 
@@ -7709,8 +7675,13 @@ body[data-motion="off"] #ovTrendHost .trend-latest-halo {
 }
 
 body.page-hidden #ovTrendHost .trend-latest-halo,
-#view-devices:not(.active) #ovTrendHost .trend-latest-halo {
+#view-devices:not(.active) #ovTrendHost .trend-latest-halo,
+.mob-collapsed #ovTrendHost .trend-latest-halo {
   animation-play-state: paused !important;
+}
+
+.svc-edit-row.is-invalid input {
+  border-color: var(--st-err);
 }
 
 #ovTrendHost circle[data-tip]:hover {
