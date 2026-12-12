@@ -136,7 +136,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
     if (mode === "install") {
       if (u.pathname.endsWith("brother-dcp-1519.webp")) return mkBasic("Not Found", { status: 404 });
       if (u.pathname === "/" || u.pathname === "/index.html") {
-        return mkBasic('<link href="app.css?v=2.29.6"><script src="app.js?v=2.29.6">', { status: 200 });
+        return mkBasic('<link href="app.css?v=2.29.7"><script src="app.js?v=2.29.7">', { status: 200 });
       }
       return mkBasic("ok-asset", { status: 200 });
     }
@@ -157,7 +157,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   await env.fireActivate();
   assert.equal(env.getState().claimed, true);
   assert.equal(env.store.has("homelab-portal-v2.27.0"), false, "Old cache should be deleted");
-  assert.equal(env.store.has("homelab-portal-v2.29.6"), true, "Current cache should exist");
+  assert.equal(env.store.has("homelab-portal-v2.29.7"), true, "Current cache should exist");
 
   // API requests must bypass SW completely
   const apiRes = await env.fireFetch("http://192.168.10.10:5005/api/status");
@@ -178,10 +178,10 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
 
   // 503 during restart MUST fall back to own matching cache
   mode = "503";
-  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.6");
+  const fb = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.29.7");
   assert.equal(fb.response.status, 200);
 
-  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.6 JS!
+  // Mismatched version query (?v=2.99.0) on 503 MUST NOT return v2.29.7 JS!
   const badVer = await env.fireFetch("http://192.168.10.10:5005/app.js?v=2.99.0");
   assert.equal(badVer.response.status, 503);
 });

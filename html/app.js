@@ -1838,7 +1838,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.6"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.7"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5944,6 +5944,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.7", "「在线终端」新增单设备多 IP / 多 MAC 跨网段漫游探测（适配在 OpenWrt 与主路由器间随时切换的电脑、手机、电视及 iOS 私有无线地址），在线时自动显示当前活跃网段地址；批量导入支持按名称/MAC 自动合并新 IP 与 MAC。"],
         ["v2.29.6", "升级「在线终端」为免 root 四层探测引擎（UDP ARP 唤醒 + 米家 MiIO UDP 54321 + 非阻塞 TCP SYN/RST + 显式路径 `ip neigh` / ICMP Ping），解决非 root systemd 环境下 `ping` 无权限导致全员误报离线的问题；同时重排为 UniFi 风格等宽网格微卡片，自动匹配分类图标、在线优先排序并支持点击人数胶囊一键筛选「仅看在线」。"],
         ["v2.29.5", "升级器新增本地 SHA-256 校验增量复用（未变更图片与源码直接复用，无需跨网重下 40+ 静态资源），并在已验签模式下加入 `gh-proxy.com` 备份通道、单文件实时 SHA-256 核验与双轮重试，彻底解决国内网络首次拉取新版本偶发下载失败。"],
         ["v2.29.4", "彻底修复同步成功瞬间因 `dataset` 含连字符键名抛出 `DOMException` 导致顶栏始终误报红点「离线缓存」的 Bug，改用 `WeakMap` 管理动画事件绑定。"],
@@ -8151,20 +8152,24 @@
 
       const sub = document.createElement("span");
       sub.className = "presence-sub tabular";
+      const multiIp = Array.isArray(it.ips) && it.ips.length > 1;
       if (stateCls === "is-on") {
         const sm = shortMethodMap[it.method] || "在线";
-        if (typeof it.latencyMs === "number") {
+        const parts = it.ip ? it.ip.split(".") : [];
+        const shortIp = parts.length === 4 ? (multiIp ? `${parts[2]}.${parts[3]}` : `.${parts[3]}`) : "";
+        if (multiIp && shortIp) {
+          sub.textContent = `${sm} · ${shortIp}`;
+        } else if (typeof it.latencyMs === "number") {
           sub.textContent = `${sm} · ${it.latencyMs}ms`;
-        } else if (it.ip) {
-          const lastOct = it.ip.split(".").pop();
-          sub.textContent = `${sm} · .${lastOct}`;
+        } else if (shortIp) {
+          sub.textContent = `${sm} · ${shortIp}`;
         } else {
           sub.textContent = sm;
         }
       } else if (stateCls === "is-chk") {
         sub.textContent = "探测中...";
       } else {
-        sub.textContent = it.ip || "离线";
+        sub.textContent = multiIp ? `${it.ips.length} 个网段 · 离线` : (it.ip || "离线");
       }
       meta.append(nm, sub);
 
@@ -8179,7 +8184,8 @@
       const mTxt = methodMap[it.method] || (it.online ? "在线" : "离线");
       const latTxt = typeof it.latencyMs === "number" ? ` · ${it.latencyMs}ms` : "";
       const seenTxt = it.lastSeenAt ? ` · 最近在线 ${new Date(it.lastSeenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-      const detail = `${it.name} · ${mTxt}${latTxt} · ${it.ip || "—"}${it.mac ? ` (${it.mac})` : ""}${seenTxt}`;
+      const allIpsTxt = multiIp ? ` [备选: ${it.ips.join(", ")}]` : "";
+      const detail = `${it.name} · ${mTxt}${latTxt} · ${it.ip || "—"}${allIpsTxt}${it.mac ? ` (${it.mac})` : ""}${seenTxt}`;
       tile.title = detail;
       tile.addEventListener("click", () => showToast(detail));
       host.appendChild(tile);
@@ -8203,11 +8209,13 @@
     inName.type = "text"; inName.className = "pe-name"; inName.placeholder = "名称"; inName.maxLength = 48;
     inName.value = item.name || "";
     const inIp = document.createElement("input");
-    inIp.type = "text"; inIp.className = "pe-ip mono"; inIp.placeholder = "IP (192.168.31.x)"; inIp.maxLength = 32;
-    inIp.value = item.ip || "";
+    inIp.type = "text"; inIp.className = "pe-ip mono"; inIp.placeholder = "IP (多网段逗号隔开)"; inIp.maxLength = 128;
+    const ipsArr = Array.isArray(item.ips) && item.ips.length ? item.ips : (item.ip ? [item.ip] : []);
+    inIp.value = ipsArr.join(", ");
     const inMac = document.createElement("input");
-    inMac.type = "text"; inMac.className = "pe-mac mono"; inMac.placeholder = "MAC (可选)"; inMac.maxLength = 24;
-    inMac.value = item.mac || "";
+    inMac.type = "text"; inMac.className = "pe-mac mono"; inMac.placeholder = "MAC (多MAC逗号隔开)"; inMac.maxLength = 96;
+    const macsArr = Array.isArray(item.macs) && item.macs.length ? item.macs : (item.mac ? [item.mac] : []);
+    inMac.value = macsArr.join(", ");
     const selCat = document.createElement("select");
     selCat.className = "pe-cat";
     for (const [val, lbl] of [["home", "家电"], ["tv", "电视"], ["phone", "手机/平板"], ["speaker", "音箱"], ["light", "灯具"], ["plug", "插座"], ["sensor", "传感器"], ["switch", "开关"], ["pc", "电脑"], ["other", "其他"]]) {
@@ -8223,6 +8231,19 @@
     return row;
   }
 
+  function splitMultiTokens(raw, normalizeFn) {
+    const out = [];
+    const seen = new Set();
+    for (const tok of String(raw || "").split(/[,，;\s/|]+/)) {
+      const v = normalizeFn ? normalizeFn(tok.trim()) : tok.trim();
+      if (v && !seen.has(v)) {
+        seen.add(v);
+        out.push(v);
+      }
+    }
+    return out;
+  }
+
   function parsePresenceBatchText(text) {
     const trimmed = String(text || "").trim();
     if (!trimmed) return [];
@@ -8230,26 +8251,32 @@
       try {
         const parsed = JSON.parse(trimmed);
         const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.lan_clients) ? parsed.lan_clients : [parsed]);
-        return arr.filter((x) => x && x.name && (x.ip || x.mac)).map((x) => ({
-          name: String(x.name).trim(),
-          ip: String(x.ip || "").trim(),
-          mac: String(x.mac || "").trim().toUpperCase(),
-          category: String(x.category || "home").trim().toLowerCase(),
-          graceSec: x.graceSec || x.grace_sec
-        }));
+        return arr.filter((x) => x && x.name && (x.ip || x.mac || (Array.isArray(x.ips) && x.ips.length) || (Array.isArray(x.macs) && x.macs.length))).map((x) => {
+          const ips = splitMultiTokens(Array.isArray(x.ips) ? x.ips.join(",") : (x.ip || ""));
+          const macs = splitMultiTokens(Array.isArray(x.macs) ? x.macs.join(",") : (x.mac || ""), (s) => s.toUpperCase().replace(/-/g, ":"));
+          return {
+            name: String(x.name).trim(),
+            ip: ips[0] || "",
+            ips,
+            mac: macs[0] || "",
+            macs,
+            category: String(x.category || "home").trim().toLowerCase(),
+            graceSec: x.graceSec || x.grace_sec
+          };
+        });
       } catch {}
     }
     const out = [];
-    const ipRe = /\b(\d{1,3}(?:\.\d{1,3}){3})\b/;
-    const macRe = /\b([0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})\b/;
+    const ipRe = /\b(\d{1,3}(?:\.\d{1,3}){3})\b/g;
+    const macRe = /\b([0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})\b/g;
     for (const line of trimmed.split(/\r?\n/)) {
       const ln = line.trim();
       if (!ln || ln.startsWith("#")) continue;
-      const ipM = ln.match(ipRe);
-      const macM = ln.match(macRe);
-      if (!ipM && !macM) continue;
-      let name = ln.replace(ipRe, "").replace(macRe, "").replace(/[,，|\t]+/g, " ").trim();
-      if (!name) name = ipM ? ipM[1] : macM[1];
+      const ips = [...new Set([...ln.matchAll(ipRe)].map((m) => m[1]))];
+      const macs = [...new Set([...ln.matchAll(macRe)].map((m) => m[1].toUpperCase().replace(/-/g, ":")))];
+      if (!ips.length && !macs.length) continue;
+      let name = ln.replace(ipRe, "").replace(macRe, "").replace(/[,，;|\t/]+/g, " ").trim();
+      if (!name) name = ips[0] || macs[0];
       const lower = name.toLowerCase();
       let category = "home";
       if (lower.includes("电脑") || lower.includes("pc") || lower.includes("laptop") || lower.includes("macbook")) category = "pc";
@@ -8260,7 +8287,7 @@
       else if (lower.includes("插座") || lower.includes("插线板") || lower.includes("plug")) category = "plug";
       else if (lower.includes("开关") || lower.includes("switch")) category = "switch";
       else if (lower.includes("检测") || lower.includes("sensor")) category = "sensor";
-      out.push({ name, ip: ipM ? ipM[1] : "", mac: macM ? macM[1].toUpperCase().replace(/-/g, ":") : "", category });
+      out.push({ name, ip: ips[0] || "", ips, mac: macs[0] || "", macs, category });
     }
     return out;
   }
@@ -8282,11 +8309,19 @@
     const out = [];
     listEl.querySelectorAll(".presence-edit-row").forEach((r) => {
       const name = (r.querySelector(".pe-name").value || "").trim();
-      const ip = (r.querySelector(".pe-ip").value || "").trim();
-      const mac = (r.querySelector(".pe-mac").value || "").trim().toUpperCase().replace(/-/g, ":");
+      const ips = splitMultiTokens(r.querySelector(".pe-ip").value || "");
+      const macs = splitMultiTokens(r.querySelector(".pe-mac").value || "", (s) => s.toUpperCase().replace(/-/g, ":"));
       const category = r.querySelector(".pe-cat").value || "home";
-      if (name && (ip || mac)) {
-        out.push({ name, ip, mac, category, graceSec: category === "phone" ? 300 : 120 });
+      if (name && (ips.length || macs.length)) {
+        out.push({
+          name,
+          ip: ips[0] || "",
+          ips,
+          mac: macs[0] || "",
+          macs,
+          category,
+          graceSec: category === "phone" ? 300 : 120
+        });
       }
     });
     return out;
@@ -8352,18 +8387,49 @@
         showToast("未识别到有效设备（需包含名称 + IP 或 MAC）");
         return;
       }
-      const existing = collectPresenceEditorRows();
-      const seenKeys = new Set(existing.map((x) => (x.mac || x.ip).toUpperCase()));
+      const rows = Array.from(listEl.querySelectorAll(".presence-edit-row"));
       let added = 0;
+      let merged = 0;
       for (const item of parsed) {
-        const key = (item.mac || item.ip).toUpperCase();
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        listEl.appendChild(buildPresenceEditorRow(item));
-        added++;
+        const itemNameKey = item.name.trim().toLowerCase();
+        const itemMacs = new Set((item.macs || []).map((m) => m.toUpperCase()));
+        let targetRow = null;
+        for (const r of rows) {
+          const rName = (r.querySelector(".pe-name").value || "").trim().toLowerCase();
+          const rMacs = splitMultiTokens(r.querySelector(".pe-mac").value || "", (s) => s.toUpperCase().replace(/-/g, ":"));
+          if (rName === itemNameKey || rMacs.some((m) => itemMacs.has(m))) {
+            targetRow = r;
+            break;
+          }
+        }
+        if (targetRow) {
+          const ipEl = targetRow.querySelector(".pe-ip");
+          const macEl = targetRow.querySelector(".pe-mac");
+          const curIps = splitMultiTokens(ipEl.value || "");
+          const curMacs = splitMultiTokens(macEl.value || "", (s) => s.toUpperCase().replace(/-/g, ":"));
+          const nextIps = [...new Set([...curIps, ...(item.ips || [])])];
+          const nextMacs = [...new Set([...curMacs, ...(item.macs || [])])];
+          if (nextIps.length !== curIps.length || nextMacs.length !== curMacs.length) {
+            ipEl.value = nextIps.join(", ");
+            macEl.value = nextMacs.join(", ");
+            merged++;
+          }
+        } else {
+          const newRow = buildPresenceEditorRow(item);
+          listEl.appendChild(newRow);
+          rows.push(newRow);
+          added++;
+        }
       }
       batchEl.value = "";
-      showToast(added ? `已解析导入 ${added} 台终端，点击「保存终端」生效` : "这些终端已在列表中");
+      if (added || merged) {
+        const parts = [];
+        if (added) parts.push(`新增 ${added} 台`);
+        if (merged) parts.push(`合并多网段 ${merged} 台`);
+        showToast(`已${parts.join("、")}，点击「保存终端」生效`);
+      } else {
+        showToast("这些终端及地址已在列表中");
+      }
     });
     applyPresenceCollapsed(presenceCollapsed);
   }

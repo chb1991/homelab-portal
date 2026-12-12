@@ -39,7 +39,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.29.6")
+                self.assertTrue(app.public_config()["version"] == "2.29.7")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -415,8 +415,8 @@ class TestV211Stability(unittest.TestCase):
 
         with (
             mock.patch.object(pres, "read_arp_table", side_effect=fake_read_arp),
-            mock.patch.object(pres, "udp_nudge_and_miio_batch", return_value={"c_miio": ("miio", 7)}),
-            mock.patch.object(pres, "tcp_liveness_batch", return_value={"c_tcp": (True, 14)}),
+            mock.patch.object(pres, "udp_nudge_and_miio_batch", return_value={("c_miio", "192.168.31.101"): ("miio", 7)}),
+            mock.patch.object(pres, "tcp_liveness_batch", return_value={("c_tcp", "192.168.2.20"): (True, 14)}),
             mock.patch.object(pres, "_ping_once_detailed", return_value=(False, None, True)),
         ):
             mon._run_probe()
@@ -435,6 +435,49 @@ class TestV211Stability(unittest.TestCase):
         self.assertEqual(by_id["c_off"]["method"], "offline")
         self.assertFalse(snap["diag"]["pingAvailable"])
         self.assertEqual(snap["diag"]["arpEntries"], 1)
+
+    def test_v2297_presence_multi_ip_and_multi_mac_roaming(self):
+        from unittest import mock
+        import portal.presence as pres
+
+        cleaned = pres.sanitize_lan_clients([
+            {
+                "id": "roam_phone",
+                "name": "Roaming Phone",
+                "ip": "192.168.31.212, 192.168.10.239, 8.8.8.8",
+                "mac": "02:aa:bb:cc:dd:01, 02-aa-bb-cc-dd-02",
+                "category": "phone",
+            },
+            {
+                "id": "roam_tv",
+                "name": "Roaming TV",
+                "ips": ["192.168.31.71", "192.168.10.121"],
+                "mac": "02:aa:bb:cc:dd:03",
+                "category": "tv",
+            },
+        ])
+        self.assertEqual(cleaned[0]["ips"], ["192.168.31.212", "192.168.10.239"])
+        self.assertEqual(cleaned[0]["macs"], ["02:AA:BB:CC:DD:01", "02:AA:BB:CC:DD:02"])
+        self.assertEqual(cleaned[1]["ips"], ["192.168.31.71", "192.168.10.121"])
+
+        mon = pres.PresenceMonitor({"lan_clients": cleaned})
+        with (
+            mock.patch.object(pres, "read_arp_table", return_value=({}, {})),
+            mock.patch.object(pres, "udp_nudge_and_miio_batch", return_value={("roam_tv", "192.168.10.121"): ("miio", 6)}),
+            mock.patch.object(pres, "tcp_liveness_batch", return_value={("roam_phone", "192.168.10.239"): (True, 9)}),
+            mock.patch.object(pres, "_ping_once_detailed", return_value=(False, None, True)),
+        ):
+            mon._run_probe()
+
+        snap = mon.get_snapshot(force=False)
+        by_id = {x["id"]: x for x in snap["items"]}
+        self.assertEqual(snap["onlineCount"], 2)
+        self.assertTrue(by_id["roam_phone"]["online"])
+        self.assertEqual(by_id["roam_phone"]["ip"], "192.168.10.239")
+        self.assertEqual(by_id["roam_phone"]["ips"], ["192.168.31.212", "192.168.10.239"])
+        self.assertTrue(by_id["roam_tv"]["online"])
+        self.assertEqual(by_id["roam_tv"]["ip"], "192.168.10.121")
+        self.assertEqual(by_id["roam_tv"]["method"], "miio")
 
 
 if __name__ == "__main__":

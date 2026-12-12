@@ -1,6 +1,7 @@
 """
 Lightweight LAN Client Presence Monitor (Python 3 stdlib only, zero root required):
 - Detects online/offline status of non-web LAN devices (TVs, Xiaomi smart home, phones, iPads, PCs, etc.)
+- Supports multi-IP and multi-MAC per terminal for devices roaming across multiple Wi-Fi / VLAN / OpenWrt subnets
 - 4-layer zero-privilege detection:
   1. Unprivileged UDP ARP nudge (port 9) + Xiaomi MiIO discovery (UDP 54321)
   2. Non-blocking multiplexed TCP SYN/RST liveness check (open port SYN+ACK OR active TCP RST ECONNREFUSED)
@@ -28,6 +29,7 @@ from datetime import datetime, timezone
 from .security import is_allowed_probe_ip, parse_networks, sanitize_text
 
 MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}$")
+SPLIT_RE = re.compile(r"[,，;\s/|]+")
 ALLOWED_CATEGORIES = frozenset({"home", "tv", "phone", "speaker", "light", "plug", "sensor", "switch", "pc", "other"})
 NUD_STATES = frozenset({"REACHABLE", "STALE", "DELAY", "PROBE", "FAILED", "INCOMPLETE", "PERMANENT", "NOARP"})
 ACTIVE_ARP_STATES = frozenset({"REACHABLE", "PERMANENT", "DELAY", "PROBE"})
@@ -120,6 +122,33 @@ def validate_lan_ip(raw):
     return ""
 
 
+def _parse_multi_values(list_val, single_val, validator, limit):
+    tokens = []
+    if isinstance(single_val, str) and single_val.strip():
+        tokens.extend(SPLIT_RE.split(single_val.strip()))
+    elif isinstance(single_val, (list, tuple)):
+        for item in single_val:
+            if isinstance(item, str) and item.strip():
+                tokens.extend(SPLIT_RE.split(item.strip()))
+    if isinstance(list_val, (list, tuple)):
+        for item in list_val:
+            if isinstance(item, str) and item.strip():
+                tokens.extend(SPLIT_RE.split(item.strip()))
+    elif isinstance(list_val, str) and list_val.strip():
+        tokens.extend(SPLIT_RE.split(list_val.strip()))
+
+    out = []
+    seen = set()
+    for tok in tokens:
+        v = validator(tok)
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+            if len(out) >= limit:
+                break
+    return out
+
+
 def sanitize_lan_clients(items):
     if not isinstance(items, list):
         raise ValueError("lan_clients must be a list")
@@ -129,9 +158,11 @@ def sanitize_lan_clients(items):
         if not isinstance(raw, dict):
             continue
         name = sanitize_text(raw.get("name") or "", 48)
-        ip = validate_lan_ip(raw.get("ip") or "")
-        mac = normalize_mac(raw.get("mac") or "")
-        if not name or (not ip and not mac):
+        ips = _parse_multi_values(raw.get("ips"), raw.get("ip"), validate_lan_ip, limit=6)
+        macs = _parse_multi_values(raw.get("macs"), raw.get("mac"), normalize_mac, limit=4)
+        ip = ips[0] if ips else ""
+        mac = macs[0] if macs else ""
+        if not name or (not ips and not macs):
             continue
         cat = str(raw.get("category") or "home").strip().lower()
         if cat not in ALLOWED_CATEGORIES:
@@ -152,7 +183,9 @@ def sanitize_lan_clients(items):
             "id": cid,
             "name": name,
             "ip": ip,
+            "ips": ips,
             "mac": mac,
+            "macs": macs,
             "category": cat,
             "site": site,
             "graceSec": grace,
@@ -240,16 +273,17 @@ def udp_nudge_and_miio_batch(targets, allow_nets, timeout=0.38):
     - Forces the Linux kernel to issue L2 ARP requests for every on-link target IP
       without needing root, CAP_NET_RAW, or the `ping` binary.
     - Immediately confirms Xiaomi/Yeelight MiIO devices that answer the 32-byte hello packet.
-    Returns: dict[cid] -> (method, latency_ms) for direct UDP/MiIO responders.
+    targets: list of (target_key, ip)
+    Returns: dict[target_key] -> (method, latency_ms) for direct UDP/MiIO responders.
     """
     results = {}
-    ip_to_cids = {}
+    ip_to_keys = {}
     valid_targets = []
-    for cid, ip in targets:
+    for key, ip in targets:
         if not ip or not is_allowed_probe_ip(ip, allow_nets):
             continue
-        valid_targets.append((cid, ip))
-        ip_to_cids.setdefault(ip, []).append(cid)
+        valid_targets.append((key, ip))
+        ip_to_keys.setdefault(ip, []).append(key)
     if not valid_targets:
         return results
 
@@ -286,14 +320,14 @@ def udp_nudge_and_miio_batch(targets, allow_nets, timeout=0.38):
             except OSError:
                 break
             rip = addr[0] if addr else ""
-            cids = ip_to_cids.get(rip)
-            if not cids:
+            keys = ip_to_keys.get(rip)
+            if not keys:
                 continue
             ms = max(1, round((time.monotonic() - sent_at.get(rip, t_start)) * 1000))
             method = "miio" if (len(data) >= 32 and data[:2] == b"\x21\x31") else "udp"
-            for cid in cids:
-                if cid not in results or method == "miio":
-                    results[cid] = (method, ms)
+            for key in keys:
+                if key not in results or method == "miio":
+                    results[key] = (method, ms)
             if len(results) >= len(valid_targets):
                 break
     except OSError:
@@ -322,31 +356,30 @@ def tcp_liveness_batch(targets, allow_nets, timeout=0.85):
       - 0 (SYN+ACK, port open), OR
       - ECONNREFUSED (TCP RST actively sent by the target's TCP stack).
     Also triggers kernel L2 ARP resolution even if the target silently drops TCP SYN.
-    targets: list of (cid, ip, ports_tuple)
-    Returns: dict[cid] -> (True, latency_ms)
+    targets: list of (target_key, ip, ports_tuple)
+    Returns: dict[target_key] -> (True, latency_ms)
     """
     results = {}
     filtered = []
-    for cid, ip, ports in targets:
+    for key, ip, ports in targets:
         if not ip or not is_allowed_probe_ip(ip, allow_nets):
             continue
-        filtered.append((cid, ip, tuple(ports)[:3]))
+        filtered.append((key, ip, tuple(ports)[:3]))
     if not filtered:
         return results
 
-    # Process in bounded chunks (<= 20 targets = <= 60 sockets) to stay well below FD limits
     chunk_size = 20
     for start in range(0, len(filtered), chunk_size):
         chunk = filtered[start : start + chunk_size]
-        pending = {}  # sock -> (cid, t0)
-        by_cid = {}   # cid -> set(sock)
+        pending = {}  # sock -> (key, t0)
+        by_key = {}   # key -> set(sock)
         try:
             t_batch = time.monotonic()
-            for cid, ip, ports in chunk:
-                if cid in results:
+            for key, ip, ports in chunk:
+                if key in results:
                     continue
                 for port in ports:
-                    if cid in results:
+                    if key in results:
                         break
                     s = None
                     try:
@@ -355,10 +388,9 @@ def tcp_liveness_batch(targets, allow_nets, timeout=0.85):
                         t0 = time.monotonic()
                         rc = s.connect_ex((ip, int(port)))
                         if rc in _ONLINE_TCP_ERRNOS:
-                            results[cid] = (True, max(1, round((time.monotonic() - t0) * 1000)))
+                            results[key] = (True, max(1, round((time.monotonic() - t0) * 1000)))
                             s.close()
-                            # Close any earlier pending sockets for this cid
-                            for prev_s in list(by_cid.pop(cid, ())):
+                            for prev_s in list(by_key.pop(key, ())):
                                 pending.pop(prev_s, None)
                                 try:
                                     prev_s.close()
@@ -366,8 +398,8 @@ def tcp_liveness_batch(targets, allow_nets, timeout=0.85):
                                     pass
                             break
                         if rc in _INPROGRESS_ERRNOS:
-                            pending[s] = (cid, t0)
-                            by_cid.setdefault(cid, set()).add(s)
+                            pending[s] = (key, t0)
+                            by_key.setdefault(key, set()).add(s)
                         else:
                             s.close()
                     except OSError:
@@ -395,8 +427,8 @@ def tcp_liveness_batch(targets, allow_nets, timeout=0.85):
                     meta = pending.pop(s, None)
                     if not meta:
                         continue
-                    cid, t0 = meta
-                    cset = by_cid.get(cid)
+                    key, t0 = meta
+                    cset = by_key.get(key)
                     if cset:
                         cset.discard(s)
                     try:
@@ -407,9 +439,9 @@ def tcp_liveness_batch(targets, allow_nets, timeout=0.85):
                         s.close()
                     except OSError:
                         pass
-                    if so_err in _ONLINE_TCP_ERRNOS and cid not in results:
-                        results[cid] = (True, max(1, round((now_m - t0) * 1000)))
-                        for other_s in list(by_cid.pop(cid, ())):
+                    if so_err in _ONLINE_TCP_ERRNOS and key not in results:
+                        results[key] = (True, max(1, round((now_m - t0) * 1000)))
+                        for other_s in list(by_key.pop(key, ())):
                             pending.pop(other_s, None)
                             try:
                                 other_s.close()
@@ -504,80 +536,134 @@ class PresenceMonitor:
         # Pre-read Linux ARP table
         by_mac_pre, by_ip_pre = read_arp_table()
         pre_state = {}
-        nudge_targets = []
+        nudge_targets = []  # (key, ip) where key = (cid, ip)
 
         for c in clients:
             cid = c["id"]
-            mac = c["mac"]
-            arp_hit = by_mac_pre.get(mac) if mac else None
-            if not arp_hit and c["ip"]:
-                arp_hit = by_ip_pre.get(c["ip"])
-            live_ip = (arp_hit["ip"] if arp_hit else "") or c["ip"]
-            arp_state = arp_hit["state"] if arp_hit else ""
-            pre_state[cid] = {"client": c, "liveIp": live_ip, "arpState": arp_state}
-            if arp_state not in CONFIRMED_ARP_STATES and live_ip:
-                nudge_targets.append((cid, live_ip))
+            macs = c.get("macs") or ([c["mac"]] if c.get("mac") else [])
+            ips = list(c.get("ips") or ([c["ip"]] if c.get("ip") else []))
 
-        # Layer 1: Zero-privilege UDP ARP nudge + Xiaomi MiIO UDP 54321 discovery
-        udp_res = udp_nudge_and_miio_batch(nudge_targets, allow_nets, timeout=0.38) if nudge_targets else {}
+            # Discover any live IP from ARP table via any configured MAC
+            cand_ips = []
+            seen_ip = set()
+            pre_arp_by_ip = {}
+            confirmed_ip = ""
 
-        # Layer 2: Zero-privilege non-blocking TCP SYN/RST liveness probe for remaining unconfirmed targets
+            for m in macs:
+                hit = by_mac_pre.get(m)
+                if hit and hit.get("ip"):
+                    hip = hit["ip"]
+                    if hip not in seen_ip:
+                        seen_ip.add(hip)
+                        cand_ips.append(hip)
+                    pre_arp_by_ip[hip] = hit["state"]
+                    if not confirmed_ip and hit["state"] in CONFIRMED_ARP_STATES:
+                        confirmed_ip = hip
+
+            for ip in ips:
+                if ip not in seen_ip:
+                    seen_ip.add(ip)
+                    cand_ips.append(ip)
+                if ip not in pre_arp_by_ip:
+                    hit = by_ip_pre.get(ip)
+                    if hit:
+                        pre_arp_by_ip[ip] = hit["state"]
+                        if not confirmed_ip and hit["state"] in CONFIRMED_ARP_STATES:
+                            confirmed_ip = ip
+
+            pre_state[cid] = {
+                "client": c,
+                "macs": macs,
+                "candIps": cand_ips,
+                "preArpByIp": pre_arp_by_ip,
+                "confirmedIp": confirmed_ip,
+            }
+            if not confirmed_ip:
+                for ip in cand_ips:
+                    nudge_targets.append(((cid, ip), ip))
+
+        # Layer 1: Zero-privilege UDP ARP nudge + Xiaomi MiIO UDP 54321 discovery across all candidate IPs
+        udp_raw = udp_nudge_and_miio_batch(nudge_targets, allow_nets, timeout=0.38) if nudge_targets else {}
+        udp_by_cid = {}  # cid -> (method, ms, ip)
+        for (cid, ip), (method, ms) in udp_raw.items():
+            if cid not in udp_by_cid or method == "miio":
+                udp_by_cid[cid] = (method, ms, ip)
+
+        # Layer 2: Zero-privilege non-blocking TCP SYN/RST probe for remaining unconfirmed clients
         tcp_targets = []
-        for cid, live_ip in nudge_targets:
-            if cid in udp_res:
+        for (cid, ip), _ in nudge_targets:
+            if cid in udp_by_cid:
                 continue
-            tcp_targets.append((cid, live_ip, _tcp_ports_for_client(pre_state[cid]["client"])))
-        tcp_res = tcp_liveness_batch(tcp_targets, allow_nets, timeout=0.85) if tcp_targets else {}
+            tcp_targets.append(((cid, ip), ip, _tcp_ports_for_client(pre_state[cid]["client"])))
+        tcp_raw = tcp_liveness_batch(tcp_targets, allow_nets, timeout=0.85) if tcp_targets else {}
+        tcp_by_cid = {}  # cid -> (ms, ip)
+        for (cid, ip), (ok, ms) in tcp_raw.items():
+            if ok and cid not in tcp_by_cid:
+                tcp_by_cid[cid] = (ms, ip)
 
         # Mid-check ARP table: any local L2 host that answered ARP during Layer 1/2 is already REACHABLE!
         by_mac_mid, by_ip_mid = read_arp_table() if nudge_targets else (by_mac_pre, by_ip_pre)
 
-        def _arp_confirmed(c, info, b_mac, b_ip):
-            live_ip = info["liveIp"]
-            hit = (b_mac.get(c["mac"]) if c["mac"] else None) or (b_ip.get(live_ip) if live_ip else None)
-            if not hit:
-                return False, live_ip, ""
-            new_ip = hit.get("ip") or live_ip
-            st = hit.get("state") or ""
-            if st in CONFIRMED_ARP_STATES:
-                return True, new_ip, st
-            # Freshly populated MAC entry from absent/FAILED/INCOMPLETE proves target answered L2 ARP
-            if info["arpState"] in ("", "FAILED", "INCOMPLETE") and st in ACTIVE_ARP_STATES and hit.get("mac"):
-                return True, new_ip, st
-            return False, new_ip, st
+        def _arp_confirmed(info, b_mac, b_ip):
+            for m in info["macs"]:
+                hit = b_mac.get(m)
+                if not hit:
+                    continue
+                hip = hit.get("ip") or ""
+                st = hit.get("state") or ""
+                if st in CONFIRMED_ARP_STATES:
+                    return True, hip
+                pre_st = info["preArpByIp"].get(hip, "")
+                if pre_st in ("", "FAILED", "INCOMPLETE") and st in ACTIVE_ARP_STATES and hit.get("mac"):
+                    return True, hip
+            for ip in info["candIps"]:
+                hit = b_ip.get(ip)
+                if not hit:
+                    continue
+                st = hit.get("state") or ""
+                if st in CONFIRMED_ARP_STATES:
+                    return True, ip
+                pre_st = info["preArpByIp"].get(ip, "")
+                if pre_st in ("", "FAILED", "INCOMPLETE") and st in ACTIVE_ARP_STATES and hit.get("mac"):
+                    return True, ip
+            return False, ""
 
-        # Layer 3: Bounded ICMP ping ONLY for devices still not confirmed online
+        # Layer 3: Bounded ICMP ping ONLY for clients still unconfirmed across all candidate IPs
         to_ping = []
         for c in clients:
             cid = c["id"]
-            if cid in udp_res or cid in tcp_res:
+            info = pre_state[cid]
+            if info["confirmedIp"] or cid in udp_by_cid or cid in tcp_by_cid:
                 continue
-            ok_arp, live_ip, _ = _arp_confirmed(c, pre_state[cid], by_mac_mid, by_ip_mid)
-            if not ok_arp and live_ip:
-                to_ping.append((cid, live_ip))
+            ok_arp, _ = _arp_confirmed(info, by_mac_mid, by_ip_mid)
+            if not ok_arp:
+                for ip in info["candIps"]:
+                    to_ping.append(((cid, ip), ip))
 
-        ping_res = {}
+        ping_by_cid = {}  # cid -> (ms, ip)
         ping_available = True
         if to_ping:
-            # Probe first target or run bounded pool; bail gracefully if ping lacks permission
-            first_cid, first_ip = to_ping[0]
+            (first_cid, first_ip), _ = to_ping[0]
             p0_ok, p0_ms, p0_unavail = _ping_once_detailed(first_ip, allow_nets, timeout=1.5)
-            ping_res[first_cid] = (p0_ok, p0_ms)
+            if p0_ok:
+                ping_by_cid[first_cid] = (p0_ms, first_ip)
             if p0_unavail:
                 ping_available = False
             elif len(to_ping) > 1:
-                rest = to_ping[1:]
-                workers = min(6, len(rest))
-                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-                    fut_map = {ex.submit(_ping_once_detailed, ip, allow_nets, 1.5): cid for cid, ip in rest}
-                    for fut, cid in fut_map.items():
-                        try:
-                            ok_i, ms_i, unavail_i = fut.result(timeout=3.0)
-                            ping_res[cid] = (ok_i, ms_i)
-                            if unavail_i:
-                                ping_available = False
-                        except Exception:
-                            ping_res[cid] = (False, None)
+                rest = [item for item in to_ping[1:] if item[0][0] not in ping_by_cid]
+                if rest:
+                    workers = min(6, len(rest))
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+                        fut_map = {ex.submit(_ping_once_detailed, ip, allow_nets, 1.5): key for key, ip in rest}
+                        for fut, (cid, ip) in fut_map.items():
+                            try:
+                                ok_i, ms_i, unavail_i = fut.result(timeout=3.0)
+                                if ok_i and cid not in ping_by_cid:
+                                    ping_by_cid[cid] = (ms_i, ip)
+                                if unavail_i:
+                                    ping_available = False
+                            except Exception:
+                                pass
 
         # Final ARP table read to capture late L2 replies triggered by Layer 3
         by_mac_post, by_ip_post = read_arp_table() if (to_ping and ping_available) else (by_mac_mid, by_ip_mid)
@@ -593,36 +679,40 @@ class PresenceMonitor:
             for c in clients:
                 cid = c["id"]
                 info = pre_state[cid]
-                arp_ok, live_ip, _arp_st = _arp_confirmed(c, info, by_mac_post, by_ip_post)
+                arp_ok, arp_ip = _arp_confirmed(info, by_mac_post, by_ip_post)
 
                 online = False
                 method = "offline"
                 lat_ms = None
+                active_ip = ""
 
-                if cid in udp_res:
+                if cid in udp_by_cid:
                     online = True
-                    method, lat_ms = udp_res[cid]
-                elif cid in tcp_res and tcp_res[cid][0]:
+                    method, lat_ms, active_ip = udp_by_cid[cid]
+                elif cid in tcp_by_cid:
                     online = True
                     method = "tcp"
-                    lat_ms = tcp_res[cid][1]
-                elif cid in ping_res and ping_res[cid][0]:
+                    lat_ms, active_ip = tcp_by_cid[cid]
+                elif cid in ping_by_cid:
                     online = True
                     method = "ping"
-                    lat_ms = ping_res[cid][1]
-                elif arp_ok:
+                    lat_ms, active_ip = ping_by_cid[cid]
+                elif arp_ok or info["confirmedIp"]:
                     online = True
                     method = "arp"
+                    active_ip = arp_ip or info["confirmedIp"]
 
                 if online:
+                    live_ip = active_ip or c["ip"]
                     self._last_seen[cid] = {"mono": now_mono, "iso": now_iso, "ip": live_ip}
                 else:
                     prev_seen = self._last_seen.get(cid)
                     if prev_seen and (now_mono - prev_seen["mono"]) <= c["graceSec"]:
                         online = True
                         method = "grace"
-                        if not live_ip:
-                            live_ip = prev_seen.get("ip", "")
+                        live_ip = prev_seen.get("ip") or c["ip"]
+                    else:
+                        live_ip = c["ip"]
 
                 method_counts[method] = method_counts.get(method, 0) + 1
                 seen_rec = self._last_seen.get(cid)
@@ -630,7 +720,9 @@ class PresenceMonitor:
                     "id": cid,
                     "name": c["name"],
                     "ip": live_ip or c["ip"],
+                    "ips": list(c.get("ips") or ([c["ip"]] if c.get("ip") else [])),
                     "mac": c["mac"],
+                    "macs": list(c.get("macs") or ([c["mac"]] if c.get("mac") else [])),
                     "category": c["category"],
                     "site": c["site"],
                     "online": online,
@@ -669,7 +761,9 @@ class PresenceMonitor:
                         "id": c["id"],
                         "name": c["name"],
                         "ip": c["ip"],
+                        "ips": list(c.get("ips") or ([c["ip"]] if c.get("ip") else [])),
                         "mac": c["mac"],
+                        "macs": list(c.get("macs") or ([c["mac"]] if c.get("mac") else [])),
                         "category": c["category"],
                         "site": c["site"],
                         "online": None,

@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.29.6" />
+  <link rel="stylesheet" href="app.css?v=2.29.7" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -1156,10 +1156,10 @@
   <div class="modal-mask" id="presenceModal" role="dialog" aria-modal="true" aria-labelledby="presenceModalTitle">
     <div class="modal-box presence-modal-box">
       <h3 id="presenceModalTitle">在线终端管理</h3>
-      <p class="setting-desc">仅监测局域网接入与离线状态（ARP / TCP / 米家协议 / Ping 多层探测），不影响核心设备服务健康度。</p>
+      <p class="setting-desc">仅监测局域网接入与离线状态（ARP / TCP / 米家协议 / Ping 多层探测），跨路由器切换的设备可在 IP / MAC 栏用逗号填写多个地址。</p>
       <div class="field mt-10">
-        <label for="presenceBatchInput">一键批量导入（粘贴 JSON 或每行「名称 IP MAC」）</label>
-        <textarea id="presenceBatchInput" class="presence-textarea mono" rows="4" placeholder="例如：小爱音箱 192.168.31.135 02:11:22:33:44:55"></textarea>
+        <label for="presenceBatchInput">一键批量导入（粘贴 JSON 或每行「名称 IP1,IP2 MAC1,MAC2」，同名/同 MAC 自动合并）</label>
+        <textarea id="presenceBatchInput" class="presence-textarea mono" rows="4" placeholder="例如：电视 192.168.31.71,192.168.10.121 02:11:22:33:44:55"></textarea>
         <div class="presence-batch-bar">
           <button type="button" class="btn btn-secondary" id="presenceBatchImportBtn">解析并导入</button>
           <button type="button" class="btn btn-ghost" id="presenceAddRowBtn">+ 添加一行</button>
@@ -1188,6 +1188,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.29.6" defer></script>
+  <script src="app.js?v=2.29.7" defer></script>
 </body>
 </html>
