@@ -1831,7 +1831,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.1"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.2"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5937,6 +5937,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.2", "优化左侧 Internet「响应耗时」异常展示：将 `blocked_by_public_policy`、`TimeoutError`、`gaierror` 等原始英文错误码映射为简洁中文短标签（解析异常 / 超时 / DNS异常 / 不可达），悬停或点击查看完整原因，彻底消除窄侧栏文字截断。"],
         ["v2.29.1", "修复服务端重启瞬间进入「离线缓存」红点后，恢复在线但修订号未变时红点不自动恢复绿点的问题；优化 JSON 响应 HTTP/1.1 连接及时收口。"],
         ["v2.29.0", "稳定性、安全与性能全面精修（47 项深度审计全量修复）：设备同步队列与离线草稿保护、配置乐观锁与凭据安全隔离、更新链路 SHA-256 强制验签与零损回滚、严格 SSRF/Host/CSRF 防护、按需客户端探测与统一前后台省电调度、Service Worker 严格版本隔离。"],
         ["v2.28.0", "新增轻量「在线终端（LAN Presence）」局域网在线/离线状态检测与一键批量导入。"],
@@ -6798,6 +6799,26 @@
     }
   }
 
+  function formatInetTargetError(errCode) {
+    const raw = String(errCode || "").trim();
+    if (!raw || raw === "timeout" || raw === "TimeoutError") {
+      return { short: "超时", detail: "连接超时" };
+    }
+    if (raw === "blocked_by_public_policy") {
+      return { short: "解析异常", detail: "DNS 解析返回非公网地址（可能为 DNS 污染或 Fake-IP），已安全拦截" };
+    }
+    if (raw === "dns_empty" || raw === "dns_failed" || raw === "gaierror") {
+      return { short: "DNS异常", detail: "域名 DNS 解析失败" };
+    }
+    if (raw === "ConnectionRefusedError") {
+      return { short: "拒绝", detail: "目标端口拒绝连接" };
+    }
+    if (raw === "invalid_host" || raw === "invalid_port") {
+      return { short: "配置错", detail: "目标主机或端口配置不合法" };
+    }
+    return { short: "不可达", detail: `连接异常 (${raw})` };
+  }
+
   function renderInternetTargets(isLocal, targets, remoteData) {
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
     const tList = document.getElementById("inetTargetsList");
@@ -6822,7 +6843,8 @@
         item.className = "inet-target-chip";
         const bInfo = BRAND_BADGES[t.brand] || BRAND_BADGES.custom;
         const metricTxt = t.metric || "TCP 建连";
-        const valTxt = t.ok ? `${t.ms} ms` : (t.error || "超时");
+        const errInfo = t.ok ? null : formatInetTargetError(t.error);
+        const valTxt = t.ok ? `${t.ms} ms` : errInfo.detail;
         const detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
         item.title = detailTxt;
         item.setAttribute("aria-label", detailTxt);
@@ -6855,7 +6877,7 @@
 
         const val = document.createElement("span");
         val.className = "inet-target-ms mono " + (t.ok ? "ok" : (t.critical === false ? "relay" : "err"));
-        val.textContent = t.ok ? `${t.ms}ms` : (t.error || "超时");
+        val.textContent = t.ok ? `${t.ms}ms` : errInfo.short;
 
         item.append(ico, val);
         item.addEventListener("pointerenter", () => {
