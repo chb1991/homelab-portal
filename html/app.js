@@ -267,7 +267,6 @@
   let settingsProxyBaseRev = null;
   let inetTargetsBaseRev = null;
   let presenceModalBaseRev = null;
-  let activePresenceDetailId = null;
   const presenceRowOriginMap = new WeakMap();
   let networkGen = 1;
   let reconnectAttempts = 0;
@@ -2052,7 +2051,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.15"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.16"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -6376,6 +6375,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.16", "「在线终端」极简静态状态展示精修：卡片精简为纯静态三元素（分类图标 + 设备原名 + 状态点），移除延迟/IP/来源副文本与点击详情弹窗；手机端固定 4 列（54px 高、24×24 图标底板、11px 名称、5px 右上角状态点），PC 端容器自适应 5～6 列（44px 高）；去重多层边框、顶栏统计改为无边框绿点+`在线/总数`、移动端离线折叠改为无边框轻量文字行并保留展开记忆。"],
         ["v2.29.15", "修复手机端选择「小图标」时因选择器权重被覆盖仍显示 2 列的问题，现正常一行显示 3 个设备。"],
         ["v2.29.14", "PC 端设备管理区域 UI/UX 精修：大/中/小图标重构为容器宽度自适应三模式（大图标 3 列 240px 展示态显示在线标签、中图标 3～6 列均衡默认态、小图标 840px+ 满 6 列解决 5+1 孤立行）；新增预定义图片光学缩放补偿类（90%～120%）与深浅色自然投影；工具栏升级紧凑三段式尺寸切换且切换零 DOM 重建；细分标准/增强档 Halo 动效并新增状态恢复一次性绿光。"],
         ["v2.29.13", "交叉审计 39 项全量安全、一致性与稳定性加固：设备三方字段合并与跨端冲突保护、全配置表单严格乐观锁、多标签页隔离草稿、升级独立多提供商验签与特权状态目录隔离、控制器 URL 脱敏与 UTF-8 口令编码、ARP/IP-MAC 防冲突探测、SW 严格版本门禁与原生进度条零内联样式。"],
@@ -6570,7 +6570,6 @@
         closeContextMenu();
         closePresenceMoreMenu();
         closeCmdPalette();
-        activePresenceDetailId = null;
         editingOriginDevice = null;
         editingBaseRevision = null;
         editingConflictConfirmed = false;
@@ -8735,131 +8734,16 @@
     return svg;
   }
 
-  const PRESENCE_METHOD_MAP = {
-    arp: "局域网 ARP 在线",
-    ping: "ICMP Ping 在线",
-    tcp: "TCP 探测在线",
-    miio: "米家协议在线",
-    udp: "UDP 探测在线",
-    grace: "休眠保持在线",
-    unobserved: "未发现地址（无法判定）",
-    offline: "已离线",
-    checking: "探测中..."
-  };
-  const PRESENCE_SHORT_METHOD = {
-    arp: "ARP",
-    ping: "Ping",
-    tcp: "TCP",
-    miio: "米家",
-    udp: "UDP",
-    grace: "休眠"
-  };
-
-  function closePresenceDetailModal() {
-    const modal = document.getElementById("presenceDetailModal");
-    if (modal) modal.classList.remove("open");
-    activePresenceDetailId = null;
-  }
-
-  function openPresenceDetailModal(rec, openShell = true) {
-    const modal = document.getElementById("presenceDetailModal");
-    const icoEl = document.getElementById("presenceDetailIco");
-    const titleEl = document.getElementById("presenceDetailTitle");
-    const stEl = document.getElementById("presenceDetailStatus");
-    const bodyEl = document.getElementById("presenceDetailBody");
-    if (!modal || !rec || !rec.item) return;
-
-    const it = rec.item;
-    activePresenceDetailId = it.id || null;
-    const isOn = !isStale && it.online === true;
-    const iconKey = rec.iconKey || inferPresenceIconKey(it);
-
-    if (icoEl) {
-      icoEl.className = `presence-ico presence-detail-ico cat-${iconKey}${isOn ? " is-on" : ""}`;
-      icoEl.textContent = "";
-      icoEl.appendChild(createPresenceIconSvg(iconKey));
-    }
-    if (titleEl) titleEl.textContent = it.name || "未知终端";
-    if (stEl) {
-      const mTxt = isStale ? "缓存已过期" : (PRESENCE_METHOD_MAP[it.method] || (isOn ? "在线" : (it.online === null ? "未发现地址" : "已离线")));
-      stEl.textContent = mTxt;
-      stEl.className = `presence-detail-status tabular${isOn ? " is-on" : ""}`;
-    }
-
-    if (bodyEl) {
-      bodyEl.textContent = "";
-      const addRow = (label, valText, copyVal) => {
-        const row = document.createElement("div");
-        row.className = "presence-detail-row";
-        const k = document.createElement("span");
-        k.className = "presence-detail-k";
-        k.textContent = label;
-        const v = document.createElement("span");
-        v.className = "presence-detail-v mono tabular";
-        const spanTxt = document.createElement("span");
-        spanTxt.textContent = valText;
-        v.appendChild(spanTxt);
-        if (copyVal) {
-          const cp = document.createElement("button");
-          cp.type = "button";
-          cp.className = "presence-copy-btn";
-          cp.textContent = "复制";
-          cp.addEventListener("click", () => {
-            copyText(copyVal).then((ok) => showToast(ok ? `已复制 ${copyVal}` : "复制失败"));
-          });
-          v.appendChild(cp);
-        }
-        row.append(k, v);
-        bodyEl.appendChild(row);
-      };
-
-      if (typeof it.latencyMs === "number") {
-        addRow("响应延迟", `${it.latencyMs} ms`);
-      }
-      if (it.ip) {
-        addRow(isOn ? "活跃 IP" : "IP 地址", it.ip, it.ip);
-      }
-      const ips = Array.isArray(it.ips) ? it.ips : [];
-      if (ips.length > 1) {
-        addRow("备选网段", ips.join("\n"));
-      }
-      const macs = Array.isArray(it.macs) && it.macs.length ? it.macs : (it.mac ? [it.mac] : []);
-      if (macs.length) {
-        addRow("MAC 地址", macs.join("\n"), macs[0]);
-      }
-      if (it.lastSeenAt) {
-        const d = new Date(it.lastSeenAt);
-        const tsStr = Number.isNaN(d.getTime())
-          ? it.lastSeenAt
-          : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-        addRow("最近在线", tsStr);
-      }
-    }
-    if (openShell) modal.classList.add("open");
-  }
-
   function createPresenceTileRecord(id) {
-    const el = document.createElement("button");
-    el.type = "button";
+    const el = document.createElement("div");
     el.className = "presence-pill presence-tile is-chk";
     el.dataset.presenceId = id;
 
     const icoWrap = document.createElement("span");
     icoWrap.className = "presence-ico cat-home";
 
-    const meta = document.createElement("span");
-    meta.className = "presence-meta";
-
     const nameEl = document.createElement("span");
     nameEl.className = "presence-pill-name";
-
-    const deskSubEl = document.createElement("span");
-    deskSubEl.className = "presence-sub presence-sub-desk tabular";
-
-    const mobSubEl = document.createElement("span");
-    mobSubEl.className = "presence-sub presence-sub-mob tabular";
-
-    meta.append(nameEl, deskSubEl, mobSubEl);
 
     const dotWrap = document.createElement("span");
     dotWrap.className = "presence-dot-wrap";
@@ -8867,11 +8751,9 @@
     dotEl.className = "presence-dot is-chk";
     dotWrap.appendChild(dotEl);
 
-    el.append(icoWrap, meta, dotWrap);
+    el.append(icoWrap, nameEl, dotWrap);
 
-    const rec = { el, icoWrap, iconKey: "", nameEl, deskSubEl, mobSubEl, dotEl, stateCls: "", item: null, detail: "" };
-    el.addEventListener("click", () => openPresenceDetailModal(rec));
-    return rec;
+    return { el, icoWrap, iconKey: "", nameEl, dotEl, stateCls: "", item: null, ariaLabel: "" };
   }
 
   function patchPresenceTileRecord(rec, it) {
@@ -8899,51 +8781,18 @@
     }
 
     const nameTxt = it.name || "—";
-    if (rec.nameEl.textContent !== nameTxt) rec.nameEl.textContent = nameTxt;
-
-    const multiIp = Array.isArray(it.ips) && it.ips.length > 1;
-    let deskTxt = "";
-    let mobTxt = "";
-    if (stateCls === "is-on") {
-      const sm = PRESENCE_SHORT_METHOD[it.method] || "在线";
-      const hasMs = typeof it.latencyMs === "number";
-      const parts = it.ip ? it.ip.split(".") : [];
-      const shortIp = parts.length === 4 ? (multiIp ? `${parts[2]}.${parts[3]}` : `.${parts[3]}`) : "";
-      if (multiIp && shortIp) {
-        deskTxt = hasMs ? `${sm} · ${shortIp} · ${it.latencyMs}ms` : `${sm} · ${shortIp}`;
-      } else if (hasMs) {
-        deskTxt = `${sm} · ${it.latencyMs}ms`;
-      } else if (shortIp) {
-        deskTxt = `${sm} · ${shortIp}`;
-      } else {
-        deskTxt = sm;
-      }
-      // Mobile: strictly latency only (hide detection source & IP)
-      mobTxt = hasMs ? `${it.latencyMs}ms` : "在线";
-    } else if (stateCls === "is-chk") {
-      deskTxt = "探测中...";
-      mobTxt = "检测中";
-    } else if (stateCls === "is-unobs") {
-      deskTxt = "未发现地址";
-      mobTxt = "未观测";
-    } else if (stateCls === "is-unk") {
-      deskTxt = "已过期";
-      mobTxt = "已过期";
-    } else {
-      deskTxt = "离线";
-      mobTxt = "离线";
+    if (rec.nameEl.textContent !== nameTxt) {
+      rec.nameEl.textContent = nameTxt;
+      rec.el.title = nameTxt;
     }
 
-    if (rec.deskSubEl.textContent !== deskTxt) rec.deskSubEl.textContent = deskTxt;
-    if (rec.mobSubEl.textContent !== mobTxt) rec.mobSubEl.textContent = mobTxt;
-
-    const mTxt = isStale ? "缓存已过期" : (PRESENCE_METHOD_MAP[it.method] || (it.online ? "在线" : (it.online === null ? "未发现地址" : "离线")));
-    const latTxt = typeof it.latencyMs === "number" ? ` · ${it.latencyMs}ms` : "";
-    const detail = `${nameTxt} · ${mTxt}${latTxt}${it.ip ? ` · ${it.ip}` : ""}`;
-    if (rec.detail !== detail) {
-      rec.detail = detail;
-      rec.el.title = detail;
-      rec.el.setAttribute("aria-label", detail);
+    const stLabel = stateCls === "is-on"
+      ? "在线"
+      : (stateCls === "is-chk" ? "探测中" : (stateCls === "is-unk" ? "状态过期" : "离线"));
+    const aria = `${nameTxt}，${stLabel}`;
+    if (rec.ariaLabel !== aria) {
+      rec.ariaLabel = aria;
+      rec.el.setAttribute("aria-label", aria);
     }
   }
 
@@ -8991,8 +8840,7 @@
     if (!total) {
       presenceTileMap.clear();
       badge.className = "presence-count tabular";
-      badge.textContent = "未添加终端";
-      badge.disabled = true;
+      badge.textContent = "未添加";
       host.hidden = false;
       host.textContent = "";
       if (offWrap) offWrap.hidden = true;
@@ -9006,56 +8854,27 @@
       return;
     }
 
-    // Header badge: PC shows "12 在线 · 3 离线", Mobile shows compact "12/15"
-    badge.disabled = true;
+    // Minimal borderless header summary: green dot + "11/15"
     badge.textContent = "";
     const bDot = document.createElement("span");
     bDot.className = `presence-badge-dot ${isStale ? "is-unk" : (onlineCnt > 0 ? "is-on" : (isRefreshing ? "is-chk" : "is-off"))}`;
-    const deskStat = document.createElement("span");
-    deskStat.className = "presence-stat-desk";
-    const mobStat = document.createElement("span");
-    mobStat.className = "presence-stat-mob";
-
+    const statTxt = document.createElement("span");
+    statTxt.className = "presence-stat-val";
     if (isStale) {
-      deskStat.textContent = `${total} 台 · 已过期`;
-      mobStat.textContent = "已过期";
+      statTxt.textContent = "已过期";
     } else if (isRefreshing && !p.checkedAt) {
-      deskStat.textContent = `探测中 · ${total} 台`;
-      mobStat.textContent = "探测中";
+      statTxt.textContent = "探测中";
     } else {
-      const unobsCnt = checkingItems.filter((x) => x.method === "unobserved").length;
-      deskStat.append(document.createTextNode(`${onlineCnt} 在线`));
-      if (offlineCnt > 0) {
-        const sep = document.createElement("span");
-        sep.className = "presence-stat-sep";
-        sep.textContent = "·";
-        const offSpan = document.createElement("span");
-        offSpan.className = "presence-stat-off";
-        offSpan.textContent = `${offlineCnt} 离线`;
-        deskStat.append(sep, offSpan);
-      }
-      if (unobsCnt > 0) {
-        const sep = document.createElement("span");
-        sep.className = "presence-stat-sep";
-        sep.textContent = "·";
-        const unSpan = document.createElement("span");
-        unSpan.className = "presence-stat-off";
-        unSpan.textContent = `${unobsCnt} 未观测`;
-        deskStat.append(sep, unSpan);
-      }
-      mobStat.textContent = `${onlineCnt}/${total}`;
+      statTxt.textContent = `${onlineCnt}/${total}`;
     }
-    badge.append(bDot, deskStat, mobStat);
+    badge.append(bDot, statTxt);
     badge.className = `presence-count tabular${onlineCnt > 0 && !isStale ? " has-online" : ""}`;
     badge.title = isStale
-      ? `离线缓存已过期（共 ${total} 台终端）`
+      ? `状态缓存已过期（共 ${total} 台终端）`
       : `${onlineCnt} 台在线，${offlineCnt} 台离线（共 ${total} 台）`;
 
-    // Skip full tile DOM reconciliation when collapsed or not on devices tab (P2-02),
-    // while still keeping an open detail modal synchronized if active.
-    const detailModal = document.getElementById("presenceDetailModal");
-    const detailOpen = Boolean(detailModal && detailModal.classList.contains("open") && activePresenceDetailId);
-    if ((presenceCollapsed || activeTab !== "devices") && !detailOpen) {
+    // Skip full tile DOM reconciliation when collapsed or not on devices tab (P2-02)
+    if (presenceCollapsed || activeTab !== "devices") {
       return;
     }
 
@@ -9079,54 +8898,41 @@
       return rec.el;
     };
 
-    if (!presenceCollapsed && activeTab === "devices") {
-      const mobileMode = isMobilePresenceViewport();
-      if (!mobileMode) {
-        const ordered = [...onlineItems, ...checkingItems, ...offlineItems];
-        const nodes = ordered.map(getOrPatch);
-        host.hidden = false;
-        reconcilePresenceGrid(host, nodes);
-        if (offWrap) offWrap.hidden = true;
-        if (menuOffBtn) menuOffBtn.hidden = true;
-      } else {
-        const topItems = [...onlineItems, ...checkingItems];
-        const topNodes = topItems.map(getOrPatch);
-        const offNodes = offlineItems.map(getOrPatch);
+    const mobileMode = isMobilePresenceViewport();
+    if (!mobileMode) {
+      const ordered = [...onlineItems, ...checkingItems, ...offlineItems];
+      const nodes = ordered.map(getOrPatch);
+      host.hidden = false;
+      reconcilePresenceGrid(host, nodes);
+      if (offWrap) offWrap.hidden = true;
+      if (menuOffBtn) menuOffBtn.hidden = true;
+    } else {
+      const unobservedItems = checkingItems.filter((x) => x.method === "unobserved");
+      const activeCheckingItems = checkingItems.filter((x) => x.method !== "unobserved");
+      const topItems = [...onlineItems, ...activeCheckingItems];
+      const collapsedItems = [...offlineItems, ...unobservedItems];
+      const topNodes = topItems.map(getOrPatch);
+      const offNodes = collapsedItems.map(getOrPatch);
 
-        host.hidden = topNodes.length === 0;
-        reconcilePresenceGrid(host, topNodes);
+      host.hidden = topNodes.length === 0;
+      reconcilePresenceGrid(host, topNodes);
 
-        if (offWrap && offHost) {
-          if (offNodes.length > 0) {
-            offWrap.hidden = false;
-            offWrap.classList.toggle("is-only-offline", topNodes.length === 0);
-            if (offLabel) offLabel.textContent = `${offNodes.length} 台离线设备`;
-            reconcilePresenceGrid(offHost, offNodes);
-            if (menuOffBtn) {
-              menuOffBtn.hidden = false;
-              menuOffBtn.dataset.offlineCount = String(offNodes.length);
-            }
-            applyPresenceOfflineExpanded(presenceOfflineExpanded, false);
-          } else {
-            offWrap.hidden = true;
-            reconcilePresenceGrid(offHost, []);
-            if (menuOffBtn) menuOffBtn.hidden = true;
+      if (offWrap && offHost) {
+        if (offNodes.length > 0) {
+          offWrap.hidden = false;
+          offWrap.classList.toggle("is-only-offline", topNodes.length === 0);
+          if (offLabel) offLabel.textContent = `${offNodes.length} 台离线设备`;
+          reconcilePresenceGrid(offHost, offNodes);
+          if (menuOffBtn) {
+            menuOffBtn.hidden = false;
+            menuOffBtn.dataset.offlineCount = String(offNodes.length);
           }
+          applyPresenceOfflineExpanded(presenceOfflineExpanded, false);
+        } else {
+          offWrap.hidden = true;
+          reconcilePresenceGrid(offHost, []);
+          if (menuOffBtn) menuOffBtn.hidden = true;
         }
-      }
-    } else if (detailOpen) {
-      const match = items.find((x) => x.id === activePresenceDetailId);
-      if (match) getOrPatch(match);
-    }
-
-    // Keep open presence detail modal synchronized with latest status / roaming IP / copy bindings (P1-23)
-    if (detailOpen) {
-      const curRec = presenceTileMap.get(activePresenceDetailId);
-      if (curRec && curRec.item) {
-        openPresenceDetailModal(curRec, false);
-      } else {
-        closePresenceDetailModal();
-        showToast("该终端已被移除");
       }
     }
 
@@ -9358,17 +9164,6 @@
     const menuRefBtn = document.getElementById("presenceMenuRefreshBtn");
     if (menuRefBtn) menuRefBtn.addEventListener("click", () => { closePresenceMoreMenu(); fetchPresence(true, true); });
 
-    const detailModal = document.getElementById("presenceDetailModal");
-    const detailCloseX = document.getElementById("presenceDetailCloseX");
-    const detailOkBtn = document.getElementById("presenceDetailOkBtn");
-    const detailEditBtn = document.getElementById("presenceDetailEditBtn");
-    if (detailCloseX && detailModal) detailCloseX.addEventListener("click", closePresenceDetailModal);
-    if (detailOkBtn && detailModal) detailOkBtn.addEventListener("click", closePresenceDetailModal);
-    if (detailModal) detailModal.addEventListener("click", (e) => { if (e.target === detailModal) closePresenceDetailModal(); });
-    if (detailEditBtn && detailModal) detailEditBtn.addEventListener("click", () => {
-      closePresenceDetailModal();
-      openPresenceModal();
-    });
     if (cancelBtn && modal) cancelBtn.addEventListener("click", () => modal.classList.remove("open"));
     if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
     if (saveBtn) saveBtn.addEventListener("click", savePresenceModal);

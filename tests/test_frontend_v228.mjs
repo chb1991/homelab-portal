@@ -589,20 +589,23 @@ await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 
   assert.equal(infer({ name: "小爱音箱", category: "speaker" }), "speaker");
   assert.equal(infer({ name: "客厅吸顶灯", category: "light" }), "light");
 
-  // In-place DOM patching & persisted offline collapse
+  // In-place DOM patching, persisted offline collapse & v2.29.16 minimal 3-element static status cards
   assert.ok(APP_JS.includes("const presenceTileMap = new Map();"));
   assert.ok(APP_JS.includes("function reconcilePresenceGrid("));
   assert.ok(APP_JS.includes("PRESENCE_OFFLINE_EXPANDED_KEY"));
-  assert.ok(APP_JS.includes("function openPresenceDetailModal("));
+  assert.ok(!APP_JS.includes("function openPresenceDetailModal("), "Terminal cards must be static status-only (no detail modal)");
+  assert.ok(!APP_JS.includes("presence-sub-desk"), "Terminal cards must not render latency/IP/method subtext");
+  assert.ok(!APP_JS.includes("presence-sub-mob"), "Terminal cards must not render mobile subtext");
 
-  // CSS PC container-adaptive 3-6 cols + Mobile strict 4-column grid + balanced braces
+  // CSS PC container-adaptive 3-6 cols (5-6 cols normal desktop, 44px) + Mobile strict 4-column (54px) + balanced braces
   assert.equal(CSS.split("{").length, CSS.split("}").length, "CSS braces must be balanced");
   assert.ok(CSS.includes("container-name: presence-grid;"));
   assert.ok(CSS.includes("grid-template-columns: repeat(5, minmax(0, 1fr));"));
-  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr)) !important;"));
+  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr));"));
+  assert.ok(CSS.includes("height: 44px;") && CSS.includes("height: 54px;"));
   assert.ok(HTML.includes('id="presenceOfflineWrap"'));
   assert.ok(HTML.includes('id="presenceMoreMenu"'));
-  assert.ok(HTML.includes('id="presenceDetailModal"'));
+  assert.ok(!HTML.includes('id="presenceDetailModal"'), "Static terminal cards must not include detail modal markup");
 
   // v2.29.11+ / P2-01 / P2-04: Responsive trend content-box width + dead code & CSS removed + native <progress> bars
   assert.ok(APP_JS.includes("let lastTrendContentW = 0;"));
