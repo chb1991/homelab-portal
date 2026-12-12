@@ -8084,3 +8084,216 @@ body[data-motion="off"] .view-pane.active {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   v2.27.0 Device Icon Size Switcher (大图标 / 中图标 / 小图标)
+   ========================================================================== */
+.card-size-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+}
+
+.size-popover {
+  min-width: 132px;
+  padding: 5px;
+  right: 76px;
+}
+
+.size-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.size-menu-item:hover {
+  background: var(--hover-neutral);
+}
+
+.size-menu-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.size-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.size-menu-item.active .size-dot {
+  background: var(--brand);
+}
+
+.size-ico {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.size-menu-item.active .size-ico {
+  color: var(--brand);
+}
+
+/* Desktop Large Icons (大图标) */
+@media (min-width: 960px) {
+  body[data-card-size="lg"] .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+    gap: 16px;
+  }
+
+  body[data-card-size="lg"] .u-card,
+  body[data-card-size="lg"] #pinnedHost .u-card {
+    min-height: 228px;
+    padding: 12px 16px 11px;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-thumb,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-thumb {
+    height: 126px;
+    margin: 4px 0 8px;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-thumb img,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-thumb img {
+    max-width: 176px;
+    max-height: 116px;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-title,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-title {
+    font-size: 16px;
+  }
+
+  /* Desktop Small Icons (小图标 — High-Density 6-in-1 Row) */
+  body[data-card-size="sm"] .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 10px;
+  }
+
+  body[data-card-size="sm"] .u-card,
+  body[data-card-size="sm"] #pinnedHost .u-card {
+    min-height: 136px;
+    padding: 7px 10px 7px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-thumb,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb {
+    height: 54px;
+    margin: 0 0 4px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-thumb img,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb img {
+    max-width: 82px;
+    max-height: 48px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-title,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-title {
+    font-size: 13px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-meta,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-meta {
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-foot,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot {
+    padding-top: 5px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-foot .addr-btn,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot .addr-btn {
+    font-size: 11px;
+  }
+}
+
+/* Mobile Large & Small Icon Modes (< 960px) */
+@media (max-width: 959px) {
+  body[data-card-size="lg"] .u-card,
+  body[data-card-size="lg"] #pinnedHost .u-card {
+    min-height: 202px;
+    grid-template-rows: 22px 88px auto auto auto 1fr;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-thumb,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-thumb {
+    height: 88px;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-thumb img,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-thumb img {
+    max-width: 120px;
+    max-height: 80px;
+  }
+
+  body[data-card-size="lg"] .u-card .u-card-title,
+  body[data-card-size="lg"] #pinnedHost .u-card .u-card-title {
+    font-size: 15px;
+  }
+
+  body[data-card-size="sm"] .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  body[data-card-size="sm"] .u-card,
+  body[data-card-size="sm"] #pinnedHost .u-card {
+    min-height: 122px;
+    padding: 7px 7px 6px;
+    grid-template-rows: 18px 46px auto auto auto 1fr;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-thumb,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb {
+    height: 46px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-thumb img,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb img {
+    max-width: 68px;
+    max-height: 42px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-title,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-title {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-meta,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-meta {
+    display: none;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-foot,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot {
+    padding-top: 4px;
+    margin-top: 4px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-foot .addr-btn,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot .addr-btn {
+    font-size: 10px;
+  }
+
+  body[data-card-size="sm"] .u-card .launch-arrow,
+  body[data-card-size="sm"] #pinnedHost .u-card .launch-arrow {
+    display: none;
+  }
+}

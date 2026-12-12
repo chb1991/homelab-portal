@@ -23,6 +23,8 @@
   const RECENT_KEY = "homelab_portal_recent_v1";
   const THEME_KEY = "homelab_portal_theme_mode";
   const LAYOUT_KEY = "homelab_portal_layout_v23";
+  const CARD_SIZE_KEY = "homelab_card_size_v1";
+  const CARD_SIZE_LABELS = { lg: "大图标", md: "中图标", sm: "小图标" };
   const COLS_KEY = "homelab_portal_cols_v22";
   const RAIL_KEY = "homelab_portal_rail_collapsed_v26";
   const ADDR_PREF_KEY = "homelab_portal_addr_pref";
@@ -137,6 +139,7 @@
   let currentSite = "all";
   let searchQuery = "";
   let layoutMode = localStorage.getItem(LAYOUT_KEY) || (window.innerWidth < 960 ? "table" : "card");
+  let cardSizeMode = (["lg", "md", "sm"].includes(localStorage.getItem(CARD_SIZE_KEY)) ? localStorage.getItem(CARD_SIZE_KEY) : "md");
   let tabScrollY = {};
   let suppressNextClickUntil = 0;
   let recentVisits = loadRecentVisits();
@@ -887,6 +890,19 @@
     });
   }
 
+  function applyCardSizeMode(size) {
+    cardSizeMode = ["lg", "md", "sm"].includes(size) ? size : "md";
+    localStorage.setItem(CARD_SIZE_KEY, cardSizeMode);
+    document.body.dataset.cardSize = cardSizeMode;
+    const lbl = document.getElementById("cardSizeBtnText");
+    if (lbl) lbl.textContent = CARD_SIZE_LABELS[cardSizeMode] || "中图标";
+    document.querySelectorAll("#cardSizePopover .size-menu-item").forEach((b) => {
+      const hit = b.dataset.cardSize === cardSizeMode;
+      b.classList.toggle("active", hit);
+      b.setAttribute("aria-checked", hit ? "true" : "false");
+    });
+  }
+
   function applyLayoutMode(mode) {
     layoutMode = mode === "table" ? "table" : "card";
     localStorage.setItem(LAYOUT_KEY, layoutMode);
@@ -1620,6 +1636,8 @@
 
     const isMobile = window.innerWidth < 960;
     document.getElementById("colPickerBtn").hidden = isMobile || layoutMode === "card";
+    const sizeBtn = document.getElementById("cardSizeBtn");
+    if (sizeBtn) sizeBtn.hidden = isMobile || layoutMode !== "card";
 
     if (layoutMode === "card") {
       renderDeviceCards(host, list);
@@ -2017,9 +2035,28 @@
       },
       {
         label: "卡片模式",
-        meta: layoutMode === "card" ? "当前 ✓" : "",
+        meta: layoutMode === "card" ? `当前 ✓ · ${CARD_SIZE_LABELS[cardSizeMode] || "中图标"}` : "",
         accent: layoutMode === "card",
         action: () => applyLayoutMode("card")
+      },
+      { sep: true },
+      {
+        label: "大图标",
+        meta: layoutMode === "card" && cardSizeMode === "lg" ? "当前 ✓" : "",
+        accent: layoutMode === "card" && cardSizeMode === "lg",
+        action: () => { applyCardSizeMode("lg"); if (layoutMode !== "card") applyLayoutMode("card"); }
+      },
+      {
+        label: "中图标",
+        meta: layoutMode === "card" && cardSizeMode === "md" ? "当前 ✓" : "",
+        accent: layoutMode === "card" && cardSizeMode === "md",
+        action: () => { applyCardSizeMode("md"); if (layoutMode !== "card") applyLayoutMode("card"); }
+      },
+      {
+        label: "小图标",
+        meta: layoutMode === "card" && cardSizeMode === "sm" ? "当前 ✓" : "",
+        accent: layoutMode === "card" && cardSizeMode === "sm",
+        action: () => { applyCardSizeMode("sm"); if (layoutMode !== "card") applyLayoutMode("card"); }
       },
       { sep: true },
       {
@@ -4754,8 +4791,30 @@
       e.stopPropagation();
       colPop.hidden = !colPop.hidden;
     });
+    const sizeBtn = document.getElementById("cardSizeBtn");
+    const sizePop = document.getElementById("cardSizePopover");
+    if (sizeBtn && sizePop) {
+      sizeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        colPop.hidden = true;
+        sizePop.hidden = !sizePop.hidden;
+        sizeBtn.setAttribute("aria-expanded", sizePop.hidden ? "false" : "true");
+      });
+      sizePop.querySelectorAll(".size-menu-item").forEach((item) => {
+        item.addEventListener("click", (e) => {
+          e.stopPropagation();
+          applyCardSizeMode(item.dataset.cardSize);
+          sizePop.hidden = true;
+          sizeBtn.setAttribute("aria-expanded", "false");
+        });
+      });
+    }
     document.addEventListener("click", (e) => {
       if (!colPop.hidden && !colPop.contains(e.target) && e.target.id !== "colPickerBtn") colPop.hidden = true;
+      if (sizePop && !sizePop.hidden && !sizePop.contains(e.target) && !sizeBtn.contains(e.target)) {
+        sizePop.hidden = true;
+        sizeBtn.setAttribute("aria-expanded", "false");
+      }
     });
 
     // Drawer close
@@ -6743,6 +6802,7 @@
   } catch {}
   applyThemeMode(getThemeMode());
   applyMotionLevel(motionLevel);
+  applyCardSizeMode(cardSizeMode);
   applyLayoutMode(layoutMode);
   applyHomeLayout();
   renderColumnPicker();
