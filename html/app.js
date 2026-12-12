@@ -645,7 +645,9 @@
     const info = getDeviceThumbInfo(dev);
     wrap.className = `${cls} ${info.isFallback ? "is-fallback-icon" : "is-product-photo"}`;
     const img = document.createElement("img");
-    img.src = info.src;
+    img.src = (typeof info.src === "string" && info.src.startsWith("devices/") && !info.src.includes("?"))
+      ? `${info.src}?v=2268`
+      : info.src;
     img.alt = (dev && dev.name) || "设备";
     img.loading = "lazy";
     img.decoding = "async";

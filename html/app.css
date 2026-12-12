@@ -7069,27 +7069,27 @@ input[type="checkbox"] {
   object-fit: contain;
 }
 
-/* Light mode: seamlessly blend white studio WebP backgrounds onto white/subtle surfaces */
+/* Light mode: true alpha-transparent WebP product photos sit crisply with zero background artifact */
 .u-card .u-card-thumb.is-product-photo img,
 #pinnedHost .u-card .u-card-thumb.is-product-photo img,
 .unifi-table .dev-thumb-box.is-product-photo img,
 .mob-dev-row .dev-thumb.is-product-photo img,
 .drawer-hero-img.is-product-photo img,
 .cmd-item-thumb.is-product-photo img {
-  mix-blend-mode: multiply;
+  mix-blend-mode: normal;
   filter: none;
 }
 
-/* Dark mode: seamless radial studio spotlight blends white WebP backgrounds invisibly into dark cards */
+/* Dark mode: true alpha-transparent WebPs float directly on dark cards over a subtle studio radial glow */
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
   width: 100%;
   height: 98px;
   border-radius: 0;
   background: radial-gradient(
-    ellipse 54% 58% at 50% 52%,
-    rgba(176, 194, 218, 0.44) 0%,
-    rgba(120, 138, 164, 0.16) 54%,
+    ellipse 52% 58% at 50% 54%,
+    rgba(148, 163, 184, 0.22) 0%,
+    rgba(100, 116, 139, 0.08) 56%,
     transparent 84%
   );
   border: none;
@@ -7101,8 +7101,8 @@ input[type="checkbox"] {
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
   max-width: 132px;
   max-height: 88px;
-  mix-blend-mode: multiply;
-  filter: contrast(1.06) brightness(1.08);
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
 }
 
 @media (max-width: 959px) {
@@ -7113,9 +7113,9 @@ input[type="checkbox"] {
     border-radius: 0;
     padding: 2px 6px;
     background: radial-gradient(
-      ellipse 56% 60% at 50% 52%,
-      rgba(176, 194, 218, 0.44) 0%,
-      rgba(120, 138, 164, 0.16) 54%,
+      ellipse 54% 60% at 50% 54%,
+      rgba(148, 163, 184, 0.22) 0%,
+      rgba(100, 116, 139, 0.08) 56%,
       transparent 84%
     );
   }
@@ -7141,7 +7141,7 @@ input[type="checkbox"] {
 }
 
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
-  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.46) 0%, rgba(120, 138, 164, 0.18) 62%, transparent 94%);
+  background: radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.22) 0%, rgba(100, 116, 139, 0.08) 62%, transparent 92%);
   border: none;
   border-radius: 8px;
   padding: 4px;
@@ -7150,12 +7150,12 @@ input[type="checkbox"] {
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo img {
   width: 34px;
   height: 34px;
-  mix-blend-mode: multiply;
-  filter: contrast(1.06) brightness(1.08);
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
 }
 
 [data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo {
-  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.46) 0%, rgba(120, 138, 164, 0.18) 62%, transparent 94%);
+  background: radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.22) 0%, rgba(100, 116, 139, 0.08) 62%, transparent 92%);
   border: none;
   border-radius: 8px;
   padding: 4px;
@@ -7164,12 +7164,12 @@ input[type="checkbox"] {
 [data-theme="dark"] .mob-dev-row .dev-thumb.is-product-photo img {
   width: 32px;
   height: 32px;
-  mix-blend-mode: multiply;
-  filter: contrast(1.06) brightness(1.08);
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
 }
 
 [data-theme="dark"] .drawer-hero-img.is-product-photo {
-  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.48) 0%, rgba(120, 138, 164, 0.18) 64%, transparent 96%);
+  background: radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.24) 0%, rgba(100, 116, 139, 0.08) 64%, transparent 94%);
   border-color: var(--border);
   padding: 5px;
 }
@@ -7177,12 +7177,12 @@ input[type="checkbox"] {
 [data-theme="dark"] .drawer-hero-img.is-product-photo img {
   width: 52px;
   height: 52px;
-  mix-blend-mode: multiply;
-  filter: contrast(1.06) brightness(1.08);
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
 }
 
 [data-theme="dark"] .cmd-item-thumb.is-product-photo {
-  background: radial-gradient(circle at 50% 50%, rgba(176, 194, 218, 0.48) 0%, rgba(120, 138, 164, 0.18) 64%, transparent 96%);
+  background: radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.22) 0%, rgba(100, 116, 139, 0.08) 64%, transparent 94%);
   border-color: var(--border);
   padding: 3px;
 }
@@ -7190,8 +7190,8 @@ input[type="checkbox"] {
 [data-theme="dark"] .cmd-item-thumb.is-product-photo img {
   width: 22px;
   height: 22px;
-  mix-blend-mode: multiply;
-  filter: contrast(1.06) brightness(1.08);
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
 }
 
 /* Fallback linear SVG icons: transparent & crisp in both Light and Dark themes */
