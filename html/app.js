@@ -303,6 +303,10 @@
   let trendRange = "all";
   let barSortMode = "default";
   let overviewChartAnimated = false;
+  const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
+  const ovInView = { kpi: false, donut: false, trend: false, bar: false };
+  const countRafMap = new WeakMap();
+  const TAB_ORDER = { devices: 0, topology: 1, diagnostics: 2, settings: 3 };
   let clientProbesRunning = false;
   let prevAbnormalIds = new Set();
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
@@ -1303,7 +1307,16 @@
     const prevTab = activeTab;
     if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
     activeTab = tab;
-    document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${tab}`));
+    const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
+    document.querySelectorAll(".view-pane").forEach((p) => {
+      const isNext = p.id === `view-${tab}`;
+      p.classList.toggle("active", isNext);
+      p.classList.remove("pane-from-left", "pane-from-right");
+      if (isNext && prevTab !== tab && tabDir !== 0 && motionLevel !== "off") {
+        void p.offsetWidth;
+        p.classList.add(tabDir > 0 ? "pane-from-right" : "pane-from-left");
+      }
+    });
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     if (tab === "devices" && prevTab !== "devices") {
       if (devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
@@ -2051,7 +2064,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.16"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.17"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -3577,6 +3590,138 @@
     return Math.max(0, Math.round(rawW - padX));
   }
 
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function shouldPlayOverviewMotion() {
+    return motionLevel !== "off" && motionLevel !== "light" && !prefersReducedMotion();
+  }
+
+  function animateCountValue(el, targetNum, opts) {
+    if (!el) return;
+    const o = opts || {};
+    const prevRaf = countRafMap.get(el);
+    if (prevRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(prevRaf);
+      countRafMap.delete(el);
+    }
+    const finalNum = Number(targetNum);
+    const format = typeof o.format === "function" ? o.format : (v) => String(v);
+    const write = typeof o.write === "function"
+      ? o.write
+      : (v) => { el.textContent = format(v); };
+
+    if (!Number.isFinite(finalNum) || finalNum <= 0 || !shouldPlayOverviewMotion() || typeof requestAnimationFrame !== "function") {
+      write(Number.isFinite(finalNum) ? Math.round(finalNum) : 0);
+      return;
+    }
+    const duration = Math.max(240, Math.min(700, Number(o.duration) || 480));
+    const startTs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const step = (nowTs) => {
+      const elapsed = Math.max(0, nowTs - startTs);
+      const p = Math.min(1, elapsed / duration);
+      // Smooth cubic ease-out: 1 - (1 - p)^3 (crisp landing, zero bounce jitter)
+      const eased = 1 - Math.pow(1 - p, 3);
+      write(Math.round(finalNum * eased));
+      if (p < 1) {
+        const id = requestAnimationFrame(step);
+        countRafMap.set(el, id);
+      } else {
+        countRafMap.delete(el);
+        write(Math.round(finalNum));
+      }
+    };
+    write(0);
+    const id = requestAnimationFrame(step);
+    countRafMap.set(el, id);
+  }
+
+  function triggerOverviewScrollReveal(key, hostEl) {
+    if (!hostEl || ovScrollPlayed[key]) return;
+    if (key === "kpi") {
+      if (!devices.length || isStale) return;
+      ovScrollPlayed.kpi = true;
+      if (!shouldPlayOverviewMotion()) {
+        hostEl.classList.add("played");
+        return;
+      }
+      const probes = (statusPayload && statusPayload.probes) || {};
+      const sites = [...new Set(devices.map((d) => d.site))];
+      const healthyCount = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+      animateCountValue(document.getElementById("kpiSites"), sites.length, { duration: 420 });
+      animateCountValue(document.getElementById("kpiTotal"), devices.length, { duration: 460 });
+      animateCountValue(document.getElementById("kpiHealthy"), healthyCount, {
+        duration: 500,
+        format: (v) => `${v} / ${devices.length}`
+      });
+      setTimeout(() => hostEl.classList.add("played"), 620);
+      return;
+    }
+    if (key === "donut") {
+      const svgEl = hostEl.querySelector("svg[data-donut-svg='1']");
+      if (!svgEl || !devices.length || isStale) return;
+      ovScrollPlayed.donut = true;
+      if (!shouldPlayOverviewMotion()) {
+        hostEl.classList.add("played");
+        return;
+      }
+      const probes = (statusPayload && statusPayload.probes) || {};
+      const healthyCount = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+      const pct = Math.round((healthyCount / devices.length) * 100);
+      svgEl.classList.remove("donut-halo-enter");
+      void svgEl.offsetWidth;
+      svgEl.classList.add("donut-halo-enter");
+      const pNum = svgEl.querySelector("text[data-role='pct-num']");
+      if (pNum && pNum.firstChild) {
+        animateCountValue(pNum, pct, {
+          duration: 520,
+          write: (v) => { if (pNum.firstChild) pNum.firstChild.nodeValue = String(v); }
+        });
+      }
+      setTimeout(() => {
+        svgEl.classList.remove("donut-halo-enter");
+        hostEl.classList.add("played");
+      }, 950);
+      return;
+    }
+    if (key === "trend") {
+      const lines = hostEl.querySelectorAll("path[data-trend-line='1']");
+      if (!lines.length) return;
+      ovScrollPlayed.trend = true;
+      if (!shouldPlayOverviewMotion()) {
+        hostEl.classList.add("played");
+        return;
+      }
+      lines.forEach((p) => {
+        p.classList.remove("chart-line-anim");
+        p.classList.add("chart-line-anim");
+      });
+      setTimeout(() => {
+        lines.forEach((p) => p.classList.remove("chart-line-anim"));
+        hostEl.classList.add("played");
+      }, 1050);
+      return;
+    }
+    if (key === "bar") {
+      const bars = hostEl.querySelectorAll(".bar-progress");
+      if (!bars.length) return;
+      ovScrollPlayed.bar = true;
+      if (!shouldPlayOverviewMotion()) {
+        hostEl.classList.add("played");
+        return;
+      }
+      bars.forEach((b) => {
+        b.classList.remove("bar-grow-anim");
+        b.classList.add("bar-grow-anim");
+      });
+      setTimeout(() => {
+        bars.forEach((b) => b.classList.remove("bar-grow-anim"));
+        hostEl.classList.add("played");
+      }, 1050);
+    }
+  }
+
   function renderOverview() {
     const ovSec = document.getElementById("homeOverviewSection");
     if (ovSec && (ovSec.hidden || (window.innerWidth < 960 && ovSec.classList.contains("mob-collapsed")))) {
@@ -3713,7 +3858,6 @@
       donutWrap.className = "donut-layout";
       const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 92 : 116, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
-      if (!isStale && motionLevel !== "off") svgEl.classList.add("donut-halo-enter");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
         texts[0].setAttribute("data-role", "pct-num");
@@ -3870,8 +4014,7 @@
           const first = coords[0], last = coords[coords.length - 1];
           return `${mkSmoothSegments(coords)} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
         };
-        const trendPaused = trendHost.classList.contains("offscreen-paused") || motionLevel === "off" || motionLevel === "light";
-        const animCls = (overviewChartAnimated || trendPaused) ? "" : "chart-line-anim";
+        const animCls = "";
 
         const defs = document.createElementNS(ns, "defs");
         const mkGrad = (gid, colorVar, topOp) => {
@@ -3920,6 +4063,7 @@
             svg.appendChild(area);
             const pHttp = document.createElementNS(ns, "path");
             pHttp.setAttribute("pathLength", "100");
+            pHttp.setAttribute("data-trend-line", "1");
             if (animCls) pHttp.setAttribute("class", animCls);
             pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.8");
             pHttp.setAttribute("stroke-linecap", "round"); pHttp.setAttribute("stroke-linejoin", "round");
@@ -3937,6 +4081,7 @@
             svg.appendChild(area);
             const pTcp = document.createElementNS(ns, "path");
             pTcp.setAttribute("pathLength", "100");
+            pTcp.setAttribute("data-trend-line", "1");
             if (animCls) pTcp.setAttribute("class", animCls);
             pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.8");
             pTcp.setAttribute("stroke-linecap", "round"); pTcp.setAttribute("stroke-linejoin", "round");
@@ -4087,8 +4232,7 @@
       const barWrap = document.createElement("div");
       barWrap.className = "bar-chart";
       barWrap.dataset.barSig = barSig;
-      const barPaused = barHost.classList.contains("offscreen-paused") || motionLevel === "off" || motionLevel === "light";
-      const barAnim = (overviewChartAnimated || barPaused) ? "" : " bar-grow-anim";
+      const barAnim = "";
       for (const d of sortedDevs) {
         const p = probes[d.id] || {};
         const devId = d.id;
@@ -4139,6 +4283,20 @@
       barHost.appendChild(barWrap);
     }
     overviewChartAnimated = true;
+
+    // Trigger one-shot scroll reveals immediately if the container is already in viewport (or IO unavailable)
+    const noIO = typeof IntersectionObserver === "undefined";
+    const revealTargets = [
+      ["kpi", document.getElementById("modKpi")],
+      ["donut", donutHost],
+      ["trend", trendHost],
+      ["bar", barHost]
+    ];
+    for (const [k, el] of revealTargets) {
+      if (el && !ovScrollPlayed[k] && (ovInView[k] || noIO)) {
+        triggerOverviewScrollReveal(k, el);
+      }
+    }
   }
 
   /* ==================== Topology View (Hub-and-Spoke UniFi SVG · No Chained Devices) ==================== */
@@ -5586,7 +5744,16 @@
     });
 
     document.querySelectorAll("[data-tab]").forEach((b) => {
-      b.addEventListener("click", () => switchTab(b.dataset.tab));
+      b.addEventListener("click", () => {
+        if (b.classList.contains("mob-tab") && motionLevel !== "off") {
+          b.classList.remove("tapped");
+          void b.offsetWidth;
+          b.classList.add("tapped");
+          clearTimeout(b._tapTimer);
+          b._tapTimer = setTimeout(() => b.classList.remove("tapped"), 420);
+        }
+        switchTab(b.dataset.tab);
+      });
     });
 
     document.getElementById("syncBtn").addEventListener("click", () => {
@@ -5979,6 +6146,33 @@
       for (const oid of ["topoStage", "inetTrafficChart", "ovDonutHost", "ovTrendHost", "ovBarHost", "mobileInetCard"]) {
         const el = document.getElementById(oid);
         if (el) offObs.observe(el);
+      }
+
+      // One-shot scroll-into-view reveal for Overview KPI & Charts (plays ONCE when scrolled into view, then locks .played)
+      const revealMap = new Map([
+        ["modKpi", "kpi"],
+        ["ovDonutHost", "donut"],
+        ["ovTrendHost", "trend"],
+        ["ovBarHost", "bar"]
+      ]);
+      const revealObs = new IntersectionObserver((entries) => {
+        for (const ent of entries) {
+          const key = revealMap.get(ent.target.id);
+          if (!key) continue;
+          if (ent.isIntersecting) {
+            ovInView[key] = true;
+            triggerOverviewScrollReveal(key, ent.target);
+            if (ovScrollPlayed[key]) {
+              revealObs.unobserve(ent.target);
+            }
+          } else {
+            ovInView[key] = false;
+          }
+        }
+      }, { threshold: 0.2 });
+      for (const oid of revealMap.keys()) {
+        const el = document.getElementById(oid);
+        if (el) revealObs.observe(el);
       }
     }
 
@@ -6375,6 +6569,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.17", "动效质感与悬浮材质专项精修（Items 1–5）：概览 KPI 与图表（服务健康环形图、响应趋势折线、响应耗时柱条）升级为 `IntersectionObserver` 滚进视口单次触发并永久锁 `.played`，配合 480ms 顺滑数字计数；新增统一弹簧缓动 `--ease-spring` 与顺滑减速 `--ease-smooth`；手机底部 Dock 升级克制版微弹簧点按（260ms）+ 纯 CSS 轻扩散反馈；4 个主 Tab 切换新增轻方向感横移（±12px / 200ms）；顶部与底部悬浮导航栏升级轻毛玻璃质感（内容卡片保持纯实色，底部防漏字实色延伸区完整保留）。"],
         ["v2.29.16", "「在线终端」极简静态状态展示精修：卡片精简为纯静态三元素（分类图标 + 设备原名 + 状态点），移除延迟/IP/来源副文本与点击详情弹窗；手机端固定 4 列（54px 高、24×24 图标底板、11px 名称、5px 右上角状态点），PC 端容器自适应 5～6 列（44px 高）；去重多层边框、顶栏统计改为无边框绿点+`在线/总数`、移动端离线折叠改为无边框轻量文字行并保留展开记忆。"],
         ["v2.29.15", "修复手机端选择「小图标」时因选择器权重被覆盖仍显示 2 列的问题，现正常一行显示 3 个设备。"],
         ["v2.29.14", "PC 端设备管理区域 UI/UX 精修：大/中/小图标重构为容器宽度自适应三模式（大图标 3 列 240px 展示态显示在线标签、中图标 3～6 列均衡默认态、小图标 840px+ 满 6 列解决 5+1 孤立行）；新增预定义图片光学缩放补偿类（90%～120%）与深浅色自然投影；工具栏升级紧凑三段式尺寸切换且切换零 DOM 重建；细分标准/增强档 Halo 动效并新增状态恢复一次性绿光。"],

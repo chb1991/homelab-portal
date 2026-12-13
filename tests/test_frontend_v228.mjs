@@ -1036,5 +1036,51 @@ await test("v2.29.14: Optical scale classes, 3-segment size switcher & zero DOM 
   assert.ok(!sigMatch[1].includes("cardSizeMode"), "cardSizeMode must be excluded from renderDevices sig to avoid DOM rebuild");
 });
 
+/* ==================== 17. v2.29.17 Scroll-Triggered Charts, Count-Up, Dock Spring, Directional Tabs & Frosted Nav ==================== */
+await test("v2.29.17: Scroll-triggered .played reveal, cubic count-up reduced-motion guard, Dock spring, directional tabs & frosted nav", () => {
+  // 1. Verify animateCountValue writes final value synchronously when motion is light/off or reduced-motion
+  const countSrc = [
+    "const countRafMap = new WeakMap();",
+    "let motionLevel = 'light';",
+    "const window = { matchMedia: () => ({ matches: false }) };",
+    extractFn(APP_JS, "prefersReducedMotion"),
+    extractFn(APP_JS, "shouldPlayOverviewMotion"),
+    extractFn(APP_JS, "animateCountValue"),
+    "({ animateCountValue, setMotion: (m) => { motionLevel = m; } })"
+  ].join("\n");
+  const rafCalls = [];
+  const ctx = vm.runInNewContext(countSrc, {
+    WeakMap, Number, Math, Date,
+    performance: { now: () => 0 },
+    requestAnimationFrame: (cb) => { rafCalls.push(cb); return rafCalls.length; },
+    cancelAnimationFrame: () => {}
+  });
+  const fakeEl = { textContent: "" };
+  ctx.animateCountValue(fakeEl, 100, { format: (v) => `${v}%` });
+  assert.equal(fakeEl.textContent, "100%", "Light motion tier must write final value immediately");
+  assert.equal(rafCalls.length, 0, "Light motion tier must not schedule rAF");
+
+  ctx.setMotion("standard");
+  ctx.animateCountValue(fakeEl, 100, { duration: 480, format: (v) => `${v}%` });
+  assert.equal(fakeEl.textContent, "0%", "Standard motion starts count-up cleanly from 0");
+  assert.equal(rafCalls.length, 1, "Standard motion schedules rAF");
+  // Simulate midpoint (240ms -> p=0.5 -> 1-(0.5)^3 = 0.875 -> 88%)
+  rafCalls[0](240);
+  assert.equal(fakeEl.textContent, "88%");
+  // Simulate end (500ms -> p=1 -> 100%)
+  rafCalls[1](500);
+  assert.equal(fakeEl.textContent, "100%");
+
+  // 2. Static CSS/JS contracts for Items 1–5
+  assert.ok(APP_JS.includes("triggerOverviewScrollReveal") && APP_JS.includes("ovScrollPlayed"), "Scroll reveal controller present");
+  assert.ok(APP_JS.includes("pane-from-right") && APP_JS.includes("pane-from-left") && APP_JS.includes("TAB_ORDER"), "Directional tab transitions present");
+  assert.ok(CSS.includes("--ease-spring:") && CSS.includes("--ease-smooth:"), "Unified spring & smooth easing tokens present");
+  assert.ok(CSS.includes("@keyframes dockTapSpring") && CSS.includes("@keyframes dockTapRipple"), "Dock spring + pure-CSS ripple keyframes present");
+  assert.ok(CSS.includes("@keyframes haloPaneFromRight") && CSS.includes("@keyframes haloPaneFromLeft"), "Directional tab keyframes present");
+  assert.ok(CSS.includes(".played .bar-grow-anim") && CSS.includes(".played .chart-line-anim"), ".played lock rules present");
+  assert.ok(CSS.includes("backdrop-filter: blur(12px) saturate(135%)"), "Light-frosted floating nav bar rule present");
+  assert.ok(CSS.includes(".mobile-tabbar::after") && CSS.includes("height: 140px;"), "Solid bottom overscroll skirt preserved");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
