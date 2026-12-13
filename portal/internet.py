@@ -46,6 +46,22 @@ ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "microsoft", "google", "cloudflar
 DEFAULT_SPEEDTEST_URL = "https://speed.cloudflare.com/__down?bytes=10000000"
 
 
+def _is_client_only_probe_target(t):
+    """Built-in www.google.com / google.com target is verified client-side in browser,
+    so unproxied server-side DNS pollution/blocking must not poison domestic broadband health."""
+    host = str((t or {}).get("host") or "").strip().lower()
+    return host in ("www.google.com", "google.com")
+
+
+def _select_health_targets(items):
+    valid = [r for r in (items or []) if isinstance(r, dict)]
+    crit_domestic = [r for r in valid if r.get("critical", True) and not _is_client_only_probe_target(r)]
+    if crit_domestic:
+        return crit_domestic
+    crit_any = [r for r in valid if r.get("critical", True)]
+    return crit_any if crit_any else valid
+
+
 def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
@@ -484,13 +500,21 @@ class InternetMonitor:
             if not isinstance(data, list):
                 return
             cutoff = time.time() - 86400.0
+            with self._lock:
+                cur_targets = list(self.targets)
+            health_eligible = _select_health_targets(cur_targets)
+            has_optional_probe = len(cur_targets) > len(health_eligible)
             kept = []
             for b in data[-1440:]:
                 if not isinstance(b, dict) or not b.get("ts"):
                     continue
                 ep = _parse_iso_epoch(b["ts"])
-                if ep is not None and ep >= cutoff:
-                    kept.append(b)
+                if ep is None or ep < cutoff:
+                    continue
+                # Drop legacy v1 degraded buckets poisoned by non-critical/client-only targets (e.g. Google)
+                if has_optional_probe and b.get("v", 1) < 2 and b.get("status") == "degraded":
+                    continue
+                kept.append(b)
             with self._lock:
                 self._health_buckets.clear()
                 for b in kept:
@@ -694,14 +718,13 @@ class InternetMonitor:
                             "critical": t["critical"], **res,
                         }
 
-                crit = [r for r in results if r and r.get("critical", True)]
-                crit_ok = sum(1 for r in crit if r["ok"])
-                all_ok = sum(1 for r in results if r and r["ok"])
-                if not crit:
-                    status = "ok" if all_ok > 0 else "down"
-                elif crit_ok == len(crit):
-                    status = "ok" if all_ok == len(results) else "degraded"
-                elif crit_ok > 0:
+                health_targets = _select_health_targets(results)
+                h_ok = sum(1 for r in health_targets if r.get("ok"))
+                if not health_targets:
+                    status = "down"
+                elif h_ok == len(health_targets):
+                    status = "ok"
+                elif h_ok > 0:
                     status = "degraded"
                 else:
                     status = "down"
@@ -723,8 +746,9 @@ class InternetMonitor:
                             self._health_buckets.append({
                                 "ts": iso,
                                 "status": status,
-                                "okCount": all_ok,
-                                "totalCount": len(self._target_results),
+                                "okCount": h_ok,
+                                "totalCount": len(health_targets),
+                                "v": 2,
                             })
                             self._health_seq += 1
                             health_seq = self._health_seq

@@ -2429,7 +2429,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.6"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.7"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -7741,6 +7741,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.7", "修复 Internet Health 长期显示橙色「异常」（约 50%）的后端误判缺陷：非关键目标（`critical: false`）与客户端浏览器直测的 Google 目标不再拉低服务端国内宽带健康度，升级重启后自动清理旧版误判残留槽位（不伪造绿色历史，真实断网与正常记录完整保留），新采样即刻恢复真实绿条。"],
         ["v2.30.6", "Unified Workspace 全平台视觉二次精修：设备页无框紧凑状态条、可隐藏最近访问、三列卡片品牌/型号分行与小卡片精简 IP、在线终端降框减高；网络页融合「网络质量」单卡（响应耗时 + Internet Health 5 态语义修复）与 30px IP/出口行距；服务页重构为 Apple 应用启动台（手机 4 列 / PC 4–8 列自适应）、单行横向分类滚动、精简 SSH 快捷工具与语义图标。"],
         ["v2.30.5", "暗色模式专项 UI 修复：消除暗色模式下手机端小/大图标被固定 66px 覆盖及 `-10px` 负边距导致「重试检测」标签与设备实物图重叠遮挡的问题；修复 `:root` 覆盖暗色 `--brand` 变量的级联冲突，恢复高对比 Apple 暗色蓝（活跃标签、底部导航与主按钮层次分明）；柔化暗色细边框并增强深色硬件轮廓辨识度。"],
         ["v2.30.4", "修复「服务」页快捷工具卡片（全局搜索 / 宽带测速 / 链路诊断）底部中文副标题在 iOS Safari 下被纵向裁切的问题：解除 `.svc-tile` 固定高度压缩，为 `.svc-tile-name` / `.svc-tile-dev` 增加 `flex-shrink: 0` 与充裕行高。"],
@@ -8602,7 +8603,8 @@
     brandWrap.append(badge, txts);
 
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
-    const critTargets = targets.filter((t) => t.critical !== false);
+    const domesticCrit = targets.filter((t) => t.critical !== false && !isBuiltInClientGoogleTarget(t));
+    const critTargets = domesticCrit.length ? domesticCrit : targets.filter((t) => t.critical !== false);
     const critOk = critTargets.length ? critTargets.every((t) => t.ok) : targets.some((t) => t.ok);
     const connTone = isLocal ? (targets.length ? (critOk ? "ok" : "relay") : "unk") : (siteLink ? formatLink(siteLink).tone : "unk");
     const connLbl = isLocal ? (targets.length ? (critOk ? "在线" : "部分异常") : "检测中") : (siteLink ? formatLink(siteLink).label : "未知");

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.30.7 (2026-12-13)
+
+- **修复 Internet Health 长期橙色「异常」（50%）误判**（`portal/internet.py`、`html/app.js`）：
+  - **根因**：旧逻辑在全部国内关键目标（如阿里 DNS）均正常时，仍用 `all_ok == len(results)` 把非关键目标（`critical: false`）及已交由客户端浏览器直测的 `www.google.com` 服务端受阻结果计为 `degraded`，导致国内直连 OECT 每分钟都记录为橙色异常（`50%`）。
+  - **修复**：服务端国内宽带健康度严格依据国内关键目标判定（排除 `critical: false` 与客户端直测的 `www.google.com` / `google.com`，当且仅当关键目标部分或全部失败时才记 `degraded` / `down`）；并在重启加载时自动丢弃旧版 v1 被误判污染的 `degraded` 槽位（绝不伪造绿色历史，保留真实 `ok` / `down` 历史），升级后 1 分钟内即恢复真实绿色健康条。
+
 ## v2.30.6 (2026-12-13)
 
 - **Unified Workspace 全平台视觉二次精修**（`html/index.html`、`html/app.js`、`html/app.css`）：

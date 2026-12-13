@@ -27,6 +27,56 @@ class TestV211Stability(unittest.TestCase):
         self.assertLess(h["availabilityPct"], 100.0)
         self.assertEqual(h["availabilityPct"], 75.0)
 
+    def test_optional_and_client_google_targets_do_not_poison_broadband_health(self):
+        import json
+        from unittest import mock
+        from portal.internet import _select_health_targets
+
+        # 1. Non-critical + client-side www.google.com excluded when domestic critical targets exist
+        cfg = {
+            "internet_monitor": {
+                "targets": [
+                    {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 443, "protocol": "tcp", "critical": True},
+                    {"id": "google", "name": "Google", "brand": "google", "host": "www.google.com", "port": 443, "protocol": "tcp", "critical": True},
+                    {"id": "cf", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
+                ]
+            }
+        }
+        with tempfile.TemporaryDirectory() as td:
+            # Pre-seed legacy v1 poisoned degraded + real ok + real down buckets
+            hf = pathlib.Path(td) / "internet_health.json"
+            hf.write_text(json.dumps([
+                {"ts": "2099-01-01T00:00:00Z", "status": "degraded", "okCount": 1, "totalCount": 2},
+                {"ts": "2099-01-01T00:01:00Z", "status": "ok", "okCount": 2, "totalCount": 2},
+                {"ts": "2099-01-01T00:02:00Z", "status": "down", "okCount": 0, "totalCount": 2},
+                {"ts": "2099-01-01T00:03:00Z", "status": "degraded", "okCount": 1, "totalCount": 2, "v": 2},
+            ]), encoding="utf-8")
+            m = InternetMonitor(cfg, data_dir=td)
+            # Legacy v1 degraded dropped, while ok, down, and v2 degraded survive!
+            statuses = [b["status"] for b in m._health_buckets]
+            self.assertEqual(statuses, ["ok", "down", "degraded"])
+
+            # Verify live probe marks "ok" when AliDNS passes even if Google & Cloudflare fail on server
+            m._health_buckets.clear()
+            m._last_bucket_min = -1
+            def fake_probe(t, timeout=2.2):
+                if t["host"] == "223.5.5.5":
+                    return {"ok": True, "ms": 14, "metric": "TCP 建连", "error": ""}
+                return {"ok": False, "ms": None, "metric": "TCP 建连", "error": "blocked_by_public_policy"}
+            with mock.patch("portal.internet._probe_internet_target", side_effect=fake_probe):
+                m._trigger_targets_async(force=True)
+                import time
+                for _ in range(50):
+                    if not m._targets_running and m._health_buckets:
+                        break
+                    time.sleep(0.02)
+            self.assertEqual(len(m._health_buckets), 1)
+            self.assertEqual(m._health_buckets[0]["status"], "ok")
+            self.assertEqual(m._health_buckets[0]["okCount"], 1)
+            self.assertEqual(m._health_buckets[0]["totalCount"], 1)
+            self.assertEqual(m._health_buckets[0]["v"], 2)
+            self.assertEqual(len(_select_health_targets(cfg["internet_monitor"]["targets"])), 1)
+
     def test_repeated_50_calls_stability(self):
         repo = pathlib.Path(__file__).resolve().parent.parent
         with tempfile.TemporaryDirectory() as td:
@@ -39,7 +89,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.30.6")
+                self.assertTrue(app.public_config()["version"] == "2.30.7")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
