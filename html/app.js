@@ -1400,7 +1400,43 @@
   let lastSyncTone = "unk";
   let lastSyncText = "同步中";
 
+  function syncMobileUpgradeBtn(checking = false) {
+    const btn = document.getElementById("mobileUpgradeBtn");
+    const dot = document.getElementById("mobUpgradeDot");
+    const moreDot = document.getElementById("mobMoreDot");
+    if (moreDot) moreDot.hidden = true;
+    if (!btn) return;
+    const isUpgrading = Boolean(activeUpgradeTaskId);
+    const isCheckingNow = Boolean(checking || updateCheckInFlight || (updateInfo && updateInfo.checking));
+    const hasUpd = Boolean(updateInfo && updateInfo.hasUpdate);
+    const curVer = (publicConfig && publicConfig.version) || (updateInfo && updateInfo.currentVersion) || "";
+    const verLabel = curVer ? `v${curVer}` : "当前版本";
+    btn.classList.toggle("is-upgrading", isUpgrading);
+    btn.classList.toggle("is-checking", !isUpgrading && isCheckingNow);
+    btn.classList.toggle("has-update", !isUpgrading && !isCheckingNow && hasUpd);
+    if (dot) dot.hidden = !(hasUpd && !isUpgrading && !isCheckingNow);
+    if (isUpgrading) {
+      const targetTxt = activeUpgradeTarget ? `至 v${activeUpgradeTarget}` : "";
+      const label = `正在升级服务端${targetTxt}，点击查看进度`;
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    } else if (isCheckingNow) {
+      btn.title = "正在检查服务端新版本...";
+      btn.setAttribute("aria-label", "正在检查服务端新版本");
+    } else if (hasUpd) {
+      const latest = updateInfo.latestTag || `v${updateInfo.latestVersion}`;
+      const label = `发现服务端新版本 ${latest}，点击查看升级`;
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    } else {
+      const label = `版本与服务端升级（${verLabel}）`;
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
+  }
+
   function renderTopbarVersionBtn(checking = false) {
+    syncMobileUpgradeBtn(checking);
     const btn = document.getElementById("syncBtn");
     const dot = document.getElementById("syncDot");
     const txt = document.getElementById("syncText");
@@ -2429,7 +2465,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.7"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.8"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2541,6 +2577,73 @@
       if (mySeq === checkSeq) {
         isChecking = false;
         document.getElementById("globalRefreshBtn").classList.remove("spinning");
+      }
+    }
+  }
+
+  let globalRefreshBusy = false;
+  let globalRefreshSafetyTimer = null;
+
+  async function runContextAwareRefresh() {
+    if (globalRefreshBusy) return;
+    if (!navigator.onLine) {
+      showToast("当前处于离线状态，已保留本地缓存");
+      return;
+    }
+    const mobBtn = document.getElementById("mobileRefreshBtn");
+    globalRefreshBusy = true;
+    if (mobBtn) {
+      mobBtn.classList.add("is-spinning");
+      mobBtn.setAttribute("aria-busy", "true");
+    }
+    let timedOut = false;
+    clearTimeout(globalRefreshSafetyTimer);
+    globalRefreshSafetyTimer = setTimeout(() => {
+      timedOut = true;
+      globalRefreshBusy = false;
+      if (mobBtn) {
+        mobBtn.classList.remove("is-spinning");
+        mobBtn.setAttribute("aria-busy", "false");
+      }
+      showToast("刷新超时，已保留当前页面数据");
+    }, 8500);
+
+    try {
+      const tasks = [];
+      if (activeTab === "devices") {
+        tasks.push(refreshStatus(true, true));
+        if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
+      } else if (activeTab === "network" && networkSubtab === "overview") {
+        tasks.push(fetchInternetSnapshot(true, true));
+        if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
+        tasks.push(refreshStatus(true, false));
+      } else if (activeTab === "network" && networkSubtab === "diagnostics") {
+        // Refresh link snapshot only — never auto-run full diagnostics or Speedtest
+        tasks.push(refreshStatus(true, true));
+      } else if (activeTab === "services") {
+        tasks.push(loadDevicesFromServer(false));
+        tasks.push(refreshStatus(true, true));
+      } else if (activeTab === "settings") {
+        // Refresh read-only system/version/backup/PWA status without overwriting unsaved form edits
+        tasks.push(loadBackupsList(true));
+        tasks.push(checkForUpdates(true, true));
+        renderPwaStatus();
+      } else {
+        tasks.push(refreshStatus(true, true));
+      }
+      await Promise.allSettled(tasks);
+      if (!timedOut && activeTab === "settings") {
+        showToast("系统与版本信息已刷新");
+      }
+    } catch {
+      if (!timedOut) showToast("刷新失败，已保留当前数据");
+    } finally {
+      clearTimeout(globalRefreshSafetyTimer);
+      globalRefreshSafetyTimer = null;
+      globalRefreshBusy = false;
+      if (mobBtn) {
+        mobBtn.classList.remove("is-spinning");
+        mobBtn.setAttribute("aria-busy", "false");
       }
     }
   }
@@ -3168,29 +3271,7 @@
   function openMobileMoreSheet() {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
     const syncText = lastSyncText || "同步中";
-    const items = [];
-    const curVer = (publicConfig && publicConfig.version) || (updateInfo && updateInfo.currentVersion) || "";
-    if (updateInfo && updateInfo.hasUpdate) {
-      items.push({
-        label: `发现新版本 ${updateInfo.latestTag || "v" + updateInfo.latestVersion}`,
-        meta: "立即升级",
-        accent: true,
-        action: () => openUpdateModal()
-      });
-      items.push({ sep: true });
-    } else {
-      items.push({
-        label: "检查软件更新",
-        meta: curVer ? `v${curVer}` : "检测版本",
-        action: () => checkForUpdates(true, false)
-      });
-      items.push({ sep: true });
-    }
-    items.push(
-      {
-        label: "立即刷新网络状态",
-        action: () => { refreshStatus(true, true); fetchInternetSnapshot(true, false); }
-      },
+    const items = [
       {
         label: isDark ? "切换为浅色外观" : "切换为深色外观",
         meta: isDark ? "当前深色" : "当前浅色",
@@ -3204,6 +3285,7 @@
           setGlobalAddrPref(next);
         }
       },
+      { sep: true },
       {
         label: "前往网络中心与测速",
         action: () => switchTab("network", { subtab: "overview" })
@@ -3217,8 +3299,8 @@
         meta: syncText,
         action: () => switchTab("settings")
       }
-    );
-    openMobSheet("更多操作", "快捷工具与系统状态", items);
+    ];
+    openMobSheet("更多操作", "快捷工具与外观设置", items);
   }
 
   function openMobileDisplaySheet() {
@@ -7123,6 +7205,10 @@
       });
     });
 
+    const mobRefBtn = document.getElementById("mobileRefreshBtn");
+    if (mobRefBtn) mobRefBtn.addEventListener("click", () => runContextAwareRefresh());
+    const mobUpdBtn = document.getElementById("mobileUpgradeBtn");
+    if (mobUpdBtn) mobUpdBtn.addEventListener("click", () => openUpdateModal());
     const mobMoreBtn = document.getElementById("mobileMoreBtn");
     if (mobMoreBtn) mobMoreBtn.addEventListener("click", openMobileMoreSheet);
     const mobAddBtn = document.getElementById("mobAddDevBtn");
@@ -7741,6 +7827,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.8", "手机端顶部全局快捷工具栏升级：右侧统一为「刷新 · 升级 · 搜索 · 更多」4 个 20px 无边框快捷图标（44×44px 触控区，320px–430px 零溢出）；全局刷新按当前页智能分派（不触发测速、不整页重载、不覆盖未保存设置）；全局升级按钮同步默认/发现新版本蓝点/检查中/升级中状态并保留原有授权确认，移除更多菜单重复项。"],
         ["v2.30.7", "修复 Internet Health 长期显示橙色「异常」（约 50%）的后端误判缺陷：非关键目标（`critical: false`）与客户端浏览器直测的 Google 目标不再拉低服务端国内宽带健康度，升级重启后自动清理旧版误判残留槽位（不伪造绿色历史，真实断网与正常记录完整保留），新采样即刻恢复真实绿条。"],
         ["v2.30.6", "Unified Workspace 全平台视觉二次精修：设备页无框紧凑状态条、可隐藏最近访问、三列卡片品牌/型号分行与小卡片精简 IP、在线终端降框减高；网络页融合「网络质量」单卡（响应耗时 + Internet Health 5 态语义修复）与 30px IP/出口行距；服务页重构为 Apple 应用启动台（手机 4 列 / PC 4–8 列自适应）、单行横向分类滚动、精简 SSH 快捷工具与语义图标。"],
         ["v2.30.5", "暗色模式专项 UI 修复：消除暗色模式下手机端小/大图标被固定 66px 覆盖及 `-10px` 负边距导致「重试检测」标签与设备实物图重叠遮挡的问题；修复 `:root` 覆盖暗色 `--brand` 变量的级联冲突，恢复高对比 Apple 暗色蓝（活跃标签、底部导航与主按钮层次分明）；柔化暗色细边框并增强深色硬件轮廓辨识度。"],
@@ -7798,6 +7885,8 @@
     const aboutUpdateBtn = document.getElementById("aboutCheckUpdateBtn");
     if (aboutUpdateBtn) aboutUpdateBtn.addEventListener("click", () => checkForUpdates(true, false));
     document.getElementById("updateCloseBtn").addEventListener("click", () => document.getElementById("updateModal").classList.remove("open"));
+    const modalCheckBtn = document.getElementById("updateModalCheckBtn");
+    if (modalCheckBtn) modalCheckBtn.addEventListener("click", () => checkForUpdates(true, false));
     document.getElementById("updateApplyBtn").addEventListener("click", () => startWebUpgrade());
     document.getElementById("updateCopyCmdBtn").addEventListener("click", () => {
       const tag = (updateInfo && updateInfo.latestTag) || "main";
@@ -9376,6 +9465,112 @@
   let upgradeStartedAt = 0;
   let upgradeOrigBtnText = "";
 
+  function isUpdateModalOpen() {
+    const modal = document.getElementById("updateModal");
+    return Boolean(modal && modal.classList.contains("open"));
+  }
+
+  function renderUpdateModalContent() {
+    const kv = document.getElementById("updateSummaryKv");
+    const notesBox = document.getElementById("updateNotesBox");
+    const applyBtn = document.getElementById("updateApplyBtn");
+    const copyBtn = document.getElementById("updateCopyCmdBtn");
+    const checkBtn = document.getElementById("updateModalCheckBtn");
+    const proxyField = document.getElementById("updateProxyField");
+    const hint = document.getElementById("updateModeHint");
+    if (!kv || !applyBtn || !copyBtn || !hint) return;
+
+    const curVer = (updateInfo && updateInfo.currentVersion) || (publicConfig && publicConfig.version) || "2.30.8";
+    const isCheckingNow = Boolean(updateCheckInFlight || (updateInfo && updateInfo.checking));
+    const isUpgrading = Boolean(activeUpgradeTaskId);
+
+    if (checkBtn) {
+      checkBtn.disabled = isCheckingNow || isUpgrading;
+      checkBtn.textContent = isCheckingNow ? "检查中..." : "检查更新";
+    }
+
+    kv.textContent = "";
+    if (!updateInfo) {
+      kv.append(
+        makeKvRow("当前版本", `v${curVer}`),
+        makeKvRow("最新版本", isCheckingNow ? "正在检查..." : "尚未检查"),
+        makeKvRow("更新范围", "Homelab Portal 服务端版本")
+      );
+      if (notesBox) notesBox.hidden = true;
+      if (!isUpgrading) {
+        document.getElementById("updateProgressWrap").hidden = true;
+        applyBtn.disabled = false;
+      }
+      applyBtn.hidden = true;
+      copyBtn.hidden = true;
+      if (proxyField) proxyField.hidden = true;
+      hint.hidden = false;
+      hint.textContent = isCheckingNow
+        ? "正在向服务端查询最新版本信息，请稍候..."
+        : "点击「检查更新」查询最新服务端发行版；PWA 前端缓存更新请在「设置 → PWA 与应用」管理，与普通页面数据刷新相互独立。";
+      return;
+    }
+
+    const latestDisp = isCheckingNow
+      ? "正在检查..."
+      : (updateInfo.latestTag || (updateInfo.latestVersion ? `v${updateInfo.latestVersion}` : `v${curVer}`));
+    kv.append(
+      makeKvRow("当前版本", `v${curVer}`),
+      makeKvRow("最新版本", latestDisp),
+      makeKvRow("部署模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd（支持网页一键升级）" : "原生模式（需先执行一次 SSH 升级授权）"))
+    );
+
+    if (notesBox) {
+      if (updateInfo.releaseNotes) {
+        notesBox.hidden = false;
+        notesBox.textContent = updateInfo.releaseNotes;
+      } else {
+        notesBox.hidden = true;
+      }
+    }
+
+    const tokenBlocked = updateInfo.webUpdateBlockedReason === "admin_token_required_for_update";
+    if (!isUpgrading) {
+      document.getElementById("updateProgressWrap").hidden = true;
+      applyBtn.disabled = false;
+    }
+
+    if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && !tokenBlocked) {
+      applyBtn.hidden = false;
+      if (!isUpgrading) applyBtn.textContent = `立即升级至 ${updateInfo.latestTag}`;
+      copyBtn.hidden = false;
+      if (proxyField) proxyField.hidden = false;
+      hint.hidden = false;
+      hint.textContent = "服务端升级将自动校验 SHA-256 签名并重启服务（期间连接会短暂中断并自动重连恢复），失败自动回滚，保留现有设备与网络配置。";
+    } else if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && tokenBlocked) {
+      applyBtn.hidden = false;
+      applyBtn.disabled = true;
+      applyBtn.textContent = "需先配置管理员口令";
+      copyBtn.hidden = false;
+      if (proxyField) proxyField.hidden = false;
+      hint.hidden = false;
+      hint.textContent = "为防止未授权触发系统升级，需先在服务器配置 PORTAL_ADMIN_TOKEN 并在本页设置中填写管理员口令后，方可启用网页一键升级；也可直接复制下方 SSH 命令手动升级。";
+    } else if (updateInfo.hasUpdate) {
+      applyBtn.hidden = true;
+      copyBtn.hidden = false;
+      if (proxyField) proxyField.hidden = false;
+      hint.hidden = false;
+      hint.textContent = updateInfo.deployMode === "docker"
+        ? "检测到 Docker 部署模式，请复制命令在宿主机执行更新。"
+        : "尚未启用网页一键升级授权，复制下方命令通过 SSH 升级一次后即可支持网页内一键升级。";
+    } else {
+      applyBtn.hidden = true;
+      copyBtn.hidden = true;
+      if (proxyField) proxyField.hidden = true;
+      hint.hidden = false;
+      hint.textContent = isCheckingNow
+        ? "正在向服务端查询最新版本信息，请稍候..."
+        : (updateInfo.error
+          ? `上次检查遇到异常：${updateInfo.error}，可点击「检查更新」重试。`
+          : "服务端当前已是最新版本（PWA 前端资源更新请在「设置 → PWA 与应用」管理）。");
+    }
+  }
+
   async function checkForUpdates(force = false, silent = true) {
     if (!force && silent) {
       if (isRemoteLowPowerMode()) return;
@@ -9390,6 +9585,8 @@
     updateCheckFollowup = null;
     if (force) updateCheckFollowupCount = 0;
     updateCheckInFlight = true;
+    renderTopbarVersionBtn(true);
+    if (isUpdateModalOpen()) renderUpdateModalContent();
     try {
       const { res, data } = await fetchJsonWithTimeout(
         force ? "/api/update/check?force=1" : "/api/update/check",
@@ -9399,7 +9596,9 @@
         true
       );
       if (!res.ok || !data.ok) {
+        updateCheckInFlight = false;
         renderTopbarVersionBtn(false);
+        if (isUpdateModalOpen()) renderUpdateModalContent();
         if (!silent) showToast((data && data.error) ? `检查更新失败：${data.error}` : "检查更新失败，请稍后重试");
         return;
       }
@@ -9412,9 +9611,9 @@
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
       if (badge) badge.hidden = true;
+      updateCheckInFlight = false;
       renderTopbarVersionBtn(Boolean(data.checking));
-      const mobDot = document.getElementById("mobMoreDot");
-      if (mobDot) mobDot.hidden = !data.hasUpdate;
+      if (isUpdateModalOpen()) renderUpdateModalContent();
       if (data.checking) {
         if (force && !silent) showToast("正在检查新版本...");
         if (updateCheckFollowupCount < 5) {
@@ -9427,6 +9626,7 @@
         } else {
           updateCheckFollowupCount = 0;
           renderTopbarVersionBtn(false);
+          if (isUpdateModalOpen()) renderUpdateModalContent();
           if (!silent) showToast("检查更新耗时较长，请稍后重试");
         }
       } else if (!silent) {
@@ -9436,71 +9636,20 @@
       }
     } catch {
       updateCheckFollowupCount = 0;
+      updateCheckInFlight = false;
       renderTopbarVersionBtn(false);
+      if (isUpdateModalOpen()) renderUpdateModalContent();
       if (!silent) showToast("无法连接更新检查接口");
     } finally {
       updateCheckInFlight = false;
+      syncMobileUpgradeBtn(Boolean(updateInfo && updateInfo.checking));
+      if (isUpdateModalOpen()) renderUpdateModalContent();
     }
   }
 
   function openUpdateModal() {
-    if (!updateInfo) {
-      checkForUpdates(true, false);
-      return;
-    }
-    const kv = document.getElementById("updateSummaryKv");
-    kv.textContent = "";
-    kv.append(
-      makeKvRow("当前版本", `v${updateInfo.currentVersion}`),
-      makeKvRow("最新版本", updateInfo.latestTag || `v${updateInfo.latestVersion}`),
-      makeKvRow("部署模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd（支持网页一键升级）" : "原生模式（需先执行一次 SSH 升级授权）"))
-    );
-
-    const notesBox = document.getElementById("updateNotesBox");
-    if (updateInfo.releaseNotes) {
-      notesBox.hidden = false;
-      notesBox.textContent = updateInfo.releaseNotes;
-    } else {
-      notesBox.hidden = true;
-    }
-
-    const applyBtn = document.getElementById("updateApplyBtn");
-    const copyBtn = document.getElementById("updateCopyCmdBtn");
-    const hint = document.getElementById("updateModeHint");
-    const tokenBlocked = updateInfo.webUpdateBlockedReason === "admin_token_required_for_update";
-
-    if (!activeUpgradeTaskId) {
-      document.getElementById("updateProgressWrap").hidden = true;
-      applyBtn.disabled = false;
-    }
-
-    if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && !tokenBlocked) {
-      applyBtn.hidden = false;
-      if (!activeUpgradeTaskId) applyBtn.textContent = `立即升级至 ${updateInfo.latestTag}`;
-      copyBtn.hidden = false;
-      hint.hidden = false;
-      hint.textContent = "升级过程自动校验 SHA-256 签名并执行健康检查，失败自动回滚，保留现有设备与网络配置。";
-    } else if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && tokenBlocked) {
-      applyBtn.hidden = false;
-      applyBtn.disabled = true;
-      applyBtn.textContent = "需先配置管理员口令";
-      copyBtn.hidden = false;
-      hint.hidden = false;
-      hint.textContent = "为防止未授权触发系统升级，需先在服务器配置 PORTAL_ADMIN_TOKEN 并在本页设置中填写管理员口令后，方可启用网页一键升级；也可直接复制下方 SSH 命令手动升级。";
-    } else if (updateInfo.hasUpdate) {
-      applyBtn.hidden = true;
-      copyBtn.hidden = false;
-      hint.hidden = false;
-      hint.textContent = updateInfo.deployMode === "docker"
-        ? "检测到 Docker 部署模式，请复制命令在宿主机执行更新。"
-        : "尚未启用网页一键升级授权，复制下方命令通过 SSH 升级一次后即可支持网页内一键升级。";
-    } else {
-      applyBtn.hidden = true;
-      copyBtn.hidden = true;
-      hint.hidden = false;
-      hint.textContent = "当前已经是最新版本。";
-    }
-
+    renderUpdateModalContent();
+    syncMobileUpgradeBtn(false);
     document.getElementById("updateModal").classList.add("open");
     if (activeUpgradeTaskId && !document.hidden) {
       scheduleUpgradePoll(500, false);
@@ -9554,6 +9703,9 @@
           if (sData.state === "error") {
             statusTerminal = true;
             activeUpgradeTaskId = "";
+            syncMobileUpgradeBtn(false);
+            const chkBtn = document.getElementById("updateModalCheckBtn");
+            if (chkBtn) chkBtn.disabled = false;
             applyBtn.disabled = false;
             applyBtn.textContent = upgradeOrigBtnText || "重试升级";
             if (fill) fill.value = 100;
@@ -9582,6 +9734,7 @@
           statusTerminal = true;
           const doneVer = activeUpgradeTarget;
           activeUpgradeTaskId = "";
+          syncMobileUpgradeBtn(false);
           if (fill) fill.value = 100;
           stepTxt.textContent = `升级成功（v${doneVer}），正在刷新页面...`;
           showToast(`已成功升级至 v${doneVer}`);
@@ -9591,11 +9744,14 @@
       }
     } catch {
       pollFailed = true;
-      stepTxt.textContent = "服务正在切换并重启，等待自动重连...";
+      stepTxt.textContent = "服务正在切换并重启，连接将短暂中断，等待自动重连...";
     }
     if (statusTerminal) return;
     if (elapsedMs >= 240000) {
       activeUpgradeTaskId = "";
+      syncMobileUpgradeBtn(false);
+      const chkBtn = document.getElementById("updateModalCheckBtn");
+      if (chkBtn) chkBtn.disabled = false;
       applyBtn.disabled = true;
       applyBtn.textContent = "待手动刷新核实";
       stepTxt.textContent = "结果待确认：等待超时，请手动刷新页面核实当前版本，切勿重复触发升级。";
@@ -9605,8 +9761,9 @@
   }
 
   async function startWebUpgrade() {
-    if (!updateInfo || !updateInfo.latestTag) return;
+    if (activeUpgradeTaskId || !updateInfo || !updateInfo.latestTag) return;
     const applyBtn = document.getElementById("updateApplyBtn");
+    const chkBtn = document.getElementById("updateModalCheckBtn");
     const progWrap = document.getElementById("updateProgressWrap");
     const fill = document.getElementById("updateProgressFill");
     const stepTxt = document.getElementById("updateStepText");
@@ -9615,9 +9772,10 @@
     upgradeOrigBtnText = applyBtn.textContent;
     applyBtn.disabled = true;
     applyBtn.textContent = "正在升级中...";
+    if (chkBtn) chkBtn.disabled = true;
     progWrap.hidden = false;
     if (fill) fill.value = 18;
-    stepTxt.textContent = `正在启动升级任务（目标 ${updateInfo.latestTag}）...`;
+    stepTxt.textContent = `正在启动服务端升级（目标 ${updateInfo.latestTag}，重启期间连接将短暂中断）...`;
     logPre.hidden = true;
 
     try {
@@ -9629,6 +9787,7 @@
       if (!res.ok || !data.ok) {
         applyBtn.disabled = false;
         applyBtn.textContent = upgradeOrigBtnText;
+        if (chkBtn) chkBtn.disabled = false;
         const msg = data.error === "admin_token_required_for_update"
           ? "服务器未配置管理员口令，网页一键升级已禁用"
           : (res.status === 401 ? "请先在设置中填写管理员口令" : `升级启动失败：${data.error || res.status}`);
@@ -9639,10 +9798,12 @@
       activeUpgradeTaskId = data.taskId || `upd_${Date.now()}`;
       activeUpgradeTarget = updateInfo.latestVersion || updateInfo.latestTag.replace(/^v/, "");
       upgradeStartedAt = Date.now();
+      syncMobileUpgradeBtn(false);
       scheduleUpgradePoll(1200);
     } catch {
       applyBtn.disabled = false;
       applyBtn.textContent = upgradeOrigBtnText;
+      if (chkBtn) chkBtn.disabled = false;
       stepTxt.textContent = "升级请求失败，请检查网络连接。";
     }
   }

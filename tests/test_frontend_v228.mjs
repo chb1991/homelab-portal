@@ -865,6 +865,7 @@ await test("P1-20: pollUpgradeStatusOnce requires matching taskId + state=done +
       };
       const window = { location: { reload: () => { markReload(); } } };
       function scheduleUpgradePoll() {}
+      function syncMobileUpgradeBtn() {}
       function showToast() {}
       ${pollSrc}
       ({ pollUpgradeStatusOnce, getState: () => ({ activeUpgradeTaskId, step: stepEl.textContent }) })
@@ -1312,6 +1313,9 @@ await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/
     "const sessionStorage = { _m: new Map(), getItem(k) { return this._m.get(k) || null; }, setItem(k, v) { this._m.set(k, v); } };",
     "function isRemoteLowPowerMode() { return false; }",
     "function renderTopbarVersionBtn() {}",
+    "function syncMobileUpgradeBtn() {}",
+    "function isUpdateModalOpen() { return false; }",
+    "function renderUpdateModalContent() {}",
     "function openUpdateModal() {}",
     "function showToast(m) { toasts.push(m); }",
     extractFn(APP_JS, "checkForUpdates"),
@@ -1559,6 +1563,171 @@ await test("v2.30.6: Brand/model split, compact IP, concise SSH names, unified N
   assert.ok(CSS.includes(".desk-kbd-hint {\n    display: none;\n  }") || CSS.includes(".desk-kbd-hint {\r\n    display: none;\r\n  }"), "Mobile hides desktop ⌘K hint");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
   assert.ok(APP_JS.includes("scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, topology: true, diagnostics: true })"), "Direct #services boot hydrates after devices load");
+});
+
+/* ==================== 23. v2.30.8 Mobile Global Topbar Quick Actions ==================== */
+await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), context-aware refresh, 4 upgrade states & deduped more sheet", async () => {
+  // 1. HTML order & strict CSP check
+  const idxRef = HTML.indexOf('id="mobileRefreshBtn"');
+  const idxUpd = HTML.indexOf('id="mobileUpgradeBtn"');
+  const idxSch = HTML.indexOf('id="mobileSearchToggle"');
+  const idxMor = HTML.indexOf('id="mobileMoreBtn"');
+  assert.ok(idxRef > 0 && idxUpd > idxRef && idxSch > idxUpd && idxMor > idxSch,
+    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> Search -> More");
+  assert.ok(HTML.includes('id="mobUpgradeDot"'), "Upgrade blue dot element must exist");
+  assert.ok(HTML.includes('id="updateModalCheckBtn"'), "Update modal must expose explicit check-update button");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+  assert.ok(CSS.includes(".topbar-right .mob-top-act") && CSS.includes("width: 44px;") && CSS.includes(".mob-upd-dot"),
+    "CSS must style 44x44 borderless mobile topbar actions and 5.5px blue dot");
+
+  // 2. VM test of syncMobileUpgradeBtn across all 4 states
+  const makeFakeEl = () => {
+    const classes = new Set();
+    const attrs = {};
+    return {
+      hidden: false,
+      title: "",
+      classList: {
+        toggle: (c, f) => (f ? classes.add(c) : classes.delete(c)),
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] || "",
+    };
+  };
+  const updBtn = makeFakeEl();
+  const updDot = makeFakeEl();
+  const moreDot = makeFakeEl();
+  const syncSrc = extractFn(APP_JS, "syncMobileUpgradeBtn");
+  const uCtx = vm.runInNewContext(`
+    let activeUpgradeTaskId = "", activeUpgradeTarget = "", updateCheckInFlight = false, updateInfo = null, publicConfig = { version: "2.30.8" };
+    const document = {
+      getElementById: (id) => id === "mobileUpgradeBtn" ? updBtn : (id === "mobUpgradeDot" ? updDot : (id === "mobMoreDot" ? moreDot : null))
+    };
+    ${syncSrc}
+    ({
+      syncMobileUpgradeBtn,
+      setState: (s) => {
+        if ("taskId" in s) activeUpgradeTaskId = s.taskId;
+        if ("target" in s) activeUpgradeTarget = s.target;
+        if ("inFlight" in s) updateCheckInFlight = s.inFlight;
+        if ("info" in s) updateInfo = s.info;
+      }
+    })
+  `, { updBtn, updDot, moreDot, Boolean });
+
+  // Default state
+  uCtx.syncMobileUpgradeBtn(false);
+  assert.equal(updBtn.classList.contains("has-update"), false);
+  assert.equal(updBtn.classList.contains("is-checking"), false);
+  assert.equal(updBtn.classList.contains("is-upgrading"), false);
+  assert.equal(updDot.hidden, true);
+  assert.equal(moreDot.hidden, true);
+
+  // Has update state -> brand blue + blue dot visible
+  uCtx.setState({ info: { hasUpdate: true, latestTag: "v2.31.0", currentVersion: "2.30.8" } });
+  uCtx.syncMobileUpgradeBtn(false);
+  assert.equal(updBtn.classList.contains("has-update"), true);
+  assert.equal(updDot.hidden, false);
+  assert.equal(moreDot.hidden, true);
+
+  // Checking state -> lightweight loading, dot hidden
+  uCtx.setState({ inFlight: true });
+  uCtx.syncMobileUpgradeBtn(true);
+  assert.equal(updBtn.classList.contains("is-checking"), true);
+  assert.equal(updBtn.classList.contains("has-update"), false);
+  assert.equal(updDot.hidden, true);
+
+  // Upgrading state -> active progress state, dot hidden
+  uCtx.setState({ inFlight: false, taskId: "tsk_1", target: "2.31.0" });
+  uCtx.syncMobileUpgradeBtn(false);
+  assert.equal(updBtn.classList.contains("is-upgrading"), true);
+  assert.equal(updDot.hidden, true);
+
+  // 3. VM test of runContextAwareRefresh across all 5 page contexts + double-click dedupe
+  const calls = [];
+  const refBtn = makeFakeEl();
+  const refSrc = extractFn(APP_JS, "runContextAwareRefresh");
+  let releasePending = null;
+  const rCtx = vm.runInNewContext(`
+    let activeTab = "devices", networkSubtab = "overview", presenceCollapsed = false;
+    let globalRefreshBusy = false, globalRefreshSafetyTimer = null;
+    const navigator = { onLine: true };
+    const document = { getElementById: (id) => id === "mobileRefreshBtn" ? refBtn : null };
+    function getProxyEgressConfig() { return { enabled: true }; }
+    async function refreshStatus(f, m) { calls.push("status:" + f + ":" + m); if (holdStatus) await new Promise((r) => { setRelease(r); }); }
+    async function fetchPresence(f, m) { calls.push("presence:" + f + ":" + m); }
+    async function fetchInternetSnapshot(f, m) { calls.push("internet:" + f + ":" + m); }
+    async function fetchProxyEgress(f, m) { calls.push("egress:" + f + ":" + m); }
+    async function loadDevicesFromServer(f) { calls.push("devices:" + f); }
+    async function loadBackupsList(f) { calls.push("backups:" + f); }
+    async function checkForUpdates(f, s) { calls.push("update:" + f + ":" + s); }
+    function renderPwaStatus() { calls.push("pwa"); }
+    function showToast(m) { calls.push("toast:" + m); }
+    let holdStatus = false;
+    ${refSrc}
+    ({
+      runContextAwareRefresh,
+      setView: (t, st = "overview", hold = false) => { activeTab = t; networkSubtab = st; holdStatus = hold; }
+    })
+  `, {
+    calls, refBtn, Promise, setTimeout, clearTimeout,
+    setRelease: (fn) => { releasePending = fn; }
+  });
+
+  // Never calls Speedtest or location.reload anywhere in runContextAwareRefresh
+  const refSrcNoComments = refSrc.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.equal(/speedtest|location\.reload/i.test(refSrcNoComments), false, "Context-aware refresh must never call Speedtest or location.reload");
+
+  // Devices tab
+  calls.length = 0;
+  rCtx.setView("devices");
+  await rCtx.runContextAwareRefresh();
+  assert.deepEqual(calls, ["status:true:true", "presence:true:false"]);
+  assert.equal(refBtn.classList.contains("is-spinning"), false);
+
+  // Network Overview tab
+  calls.length = 0;
+  rCtx.setView("network", "overview");
+  await rCtx.runContextAwareRefresh();
+  assert.deepEqual(calls, ["internet:true:true", "egress:true:false", "status:true:false"]);
+
+  // Network Diagnostics tab (snapshot only — no full diag, no Speedtest)
+  calls.length = 0;
+  rCtx.setView("network", "diagnostics");
+  await rCtx.runContextAwareRefresh();
+  assert.deepEqual(calls, ["status:true:true"]);
+
+  // Services tab
+  calls.length = 0;
+  rCtx.setView("services");
+  await rCtx.runContextAwareRefresh();
+  assert.deepEqual(calls, ["devices:false", "status:true:true"]);
+
+  // Settings tab (does NOT overwrite settings form)
+  calls.length = 0;
+  rCtx.setView("settings");
+  await rCtx.runContextAwareRefresh();
+  assert.deepEqual(calls, ["backups:true", "update:true:true", "pwa", "toast:系统与版本信息已刷新"]);
+
+  // Double-click dedupe while in-flight
+  calls.length = 0;
+  rCtx.setView("network", "diagnostics", true);
+  const p1 = rCtx.runContextAwareRefresh();
+  const p2 = rCtx.runContextAwareRefresh();
+  assert.equal(refBtn.classList.contains("is-spinning"), true);
+  releasePending();
+  await Promise.all([p1, p2]);
+  assert.deepEqual(calls, ["status:true:true"], "Concurrent refresh clicks must be deduplicated");
+  assert.equal(refBtn.classList.contains("is-spinning"), false);
+
+  // 4. Deduplicated Mobile More Sheet check
+  const moreSrc = extractFn(APP_JS, "openMobileMoreSheet");
+  assert.equal(moreSrc.includes("检查软件更新"), false, "Duplicate update check must be removed from Mobile More sheet");
+  assert.equal(moreSrc.includes("立即刷新网络状态"), false, "Duplicate refresh entry must be removed from Mobile More sheet");
+  assert.ok(moreSrc.includes("切换访问地址模式") && moreSrc.includes("配置同步与备份"), "Non-duplicate tools must remain in Mobile More sheet");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

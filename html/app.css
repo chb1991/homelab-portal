@@ -10550,13 +10550,142 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   }
 }
 
+/* ==========================================================================
+   v2.30.8 Mobile Global Topbar Quick Actions (Refresh / Upgrade / Search / More)
+   ========================================================================== */
+@keyframes mobTopSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.mob-upd-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px var(--panel);
+  pointer-events: none;
+}
+
+@media (max-width: 959px) {
+  .topbar {
+    padding: env(safe-area-inset-top) 4px 0 12px;
+    gap: 6px;
+  }
+
+  .topbar-right {
+    gap: 0;
+  }
+
+  .topbar-right .mob-top-act {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-secondary);
+    border-radius: 10px;
+    position: relative;
+    transition: color 160ms var(--ease), background-color 160ms var(--ease), transform 140ms var(--ease);
+  }
+
+  .topbar-right .mob-top-act:hover {
+    background: transparent;
+    color: var(--text);
+  }
+
+  .topbar-right .mob-top-act:active {
+    background: var(--hover);
+    color: var(--brand);
+    transform: scale(0.94);
+  }
+
+  .topbar-right .mob-top-act svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex-shrink: 0;
+  }
+
+  #mobileRefreshBtn.is-spinning,
+  #mobileUpgradeBtn.has-update,
+  #mobileUpgradeBtn.is-checking,
+  #mobileUpgradeBtn.is-upgrading {
+    color: var(--brand);
+  }
+
+  #mobileRefreshBtn.is-spinning svg {
+    animation: mobTopSpin 760ms linear infinite;
+  }
+
+  #mobileUpgradeBtn.is-checking::after,
+  #mobileUpgradeBtn.is-upgrading::after {
+    content: "";
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.8px solid transparent;
+    border-top-color: var(--brand);
+    border-right-color: var(--brand);
+    pointer-events: none;
+    animation: mobTopSpin 860ms linear infinite;
+  }
+
+  body[data-motion="off"] #mobileRefreshBtn.is-spinning svg,
+  body[data-motion="off"] #mobileUpgradeBtn.is-checking::after,
+  body[data-motion="off"] #mobileUpgradeBtn.is-upgrading::after {
+    animation: none;
+  }
+
+  body[data-motion="off"] .topbar-right .mob-top-act {
+    transition: none;
+  }
+
+  body[data-motion="off"] .topbar-right .mob-top-act:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .topbar {
+    padding: env(safe-area-inset-top) 2px 0 10px;
+    gap: 4px;
+  }
+
+  .topbar .brand-group {
+    gap: 6px;
+  }
+
+  .topbar .brand-title {
+    font-size: 13.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .svc-tile,
   .svc-tile-ico,
   .svc-app-tile,
   .svc-app-ico,
   .inet-site-btn,
-  .diag-tech-chev {
+  .diag-tech-chev,
+  .topbar-right .mob-top-act {
     transition: none;
+  }
+
+  .topbar-right .mob-top-act:active {
+    transform: none;
+  }
+
+  #mobileRefreshBtn.is-spinning svg,
+  #mobileUpgradeBtn.is-checking::after,
+  #mobileUpgradeBtn.is-upgrading::after {
+    animation: none;
   }
 }
