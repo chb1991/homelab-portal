@@ -1513,6 +1513,7 @@
       if (nextSub === "overview") {
         if (window.innerWidth < 960) {
           renderInternetSidebar();
+          requestAnimationFrame(() => renderInternetTrafficOnly());
           if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
         }
         renderOverview();
@@ -2372,7 +2373,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.0"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.1"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5802,7 +5803,7 @@
       for (const dev of devices) {
         if (!dev || !dev.ssh) continue;
         if (q && !`${dev.name} ssh ${dev.ssh}`.toLowerCase().includes(q)) continue;
-        toolTiles.push(buildQuickToolTile(`SSH · ${dev.name}`, dev.ssh.replace(/^ssh\s+/i, ""), "terminal", () => {
+        toolTiles.push(buildQuickToolTile(dev.name, `SSH · ${dev.ssh.replace(/^ssh\s+/i, "")}`, "terminal", () => {
           copyText(dev.ssh).then((ok) => showToast(ok ? `已复制：${dev.ssh}` : "复制失败，请手动复制"));
         }));
       }
@@ -7544,6 +7545,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.1", "手机端视觉细节修复：服务页分类筛选栏改为自动换行完整展示（消除右侧「快捷工具」文字裁切），SSH 快捷工具标题改为设备名防截断；修复移动端网络概览实时速率折线图 SVG 高度与 `viewBox` 比例不匹配导致两侧留白未铺满全宽的问题。"],
         ["v2.30.0", "全平台信息架构重组与 UI/UX 升级：全局一级导航统一升级为「设备 · 网络 · 服务 · 设置」（兼容 `#topology` / `#diagnostics` / `#overview` 旧路由映射）；设备首页轻量化回归核心硬件卡片与紧凑在线终端（手机端去除大面积监控卡片改用单行轻状态摘要）；新建统一「网络」中心并内嵌「网络概览 | 链路诊断」两段式融合视图（PC 端保持默认展开的左侧 Internet 面板不重复复制、拓扑与诊断 62%/38% 并列联动定位异常节点；手机端无重复浮层抽屉，单 DOM 原生嵌入网络概览并仅在该视图活跃时刷新网速，显著降耗）；新增独立「服务」启动台（手机 3 列 / PC 4–6 列自适应网格，100% 复用并向后兼容设备 `services[]` 配置，支持分类/置顶/隐藏/排序/智能远程地址改写与真实 SSH 快捷工具，零虚假服务与零额外后台探测）；系统设置梳理为 6 大清晰分组。"],
         ["v2.29.20", "基于 `v2.29.19` 真实升级日志的 4 项定向优化：`/api/update/check` 新增前端在途请求锁、最多 5 次阶梯跟进上限及服务端 `force=1` 节流（消除 10 秒内 5 次并发/重复检查）；`/api/status?force=1` 增加 1.5s 短窗与并发去重；`/api/backups` 按设备 `revision` + 60s 内存缓存，重复进入设置页零多余请求；Service Worker 将 24 张静态设备图/品牌 SVG 拆分至独立持久桶 `homelab-portal-media-v1`（升级零重下未变更图片），服务端同时为匹配版本 JS/CSS 与图片下发精细缓存头及 `/sw.js` `no-store`。"],
         ["v2.29.19", "专项性能优化与网络连接加固：后端 `portal/server.py` 升级有界 HTTP/1.1 Keep-Alive（软上限 20/32 并发保护、15s 空闲回收、单连接上限 50 次请求、启用 `TCP_NODELAY`、503 拥塞排空缓冲防内核 TCP `RST`），彻底解决升级重载期 47 次短连接爆发与 `LNWGv2TCPPCBHolder -14 Connection reset`；Service Worker 预缓存改为 3 路有界并发消除 30 路并发风暴；前端建立统一无重叠串行 `refreshScheduler`（全面替换 4 处 `setInterval`、自带失败退避与后台一键停用）；在线终端后端缓存 TTL 提升至 `60s`。"],
@@ -8207,12 +8209,12 @@
       return;
     }
     const ns = "http://www.w3.org/2000/svg";
-    const vw = Math.max(240, Math.round((chartHost.clientWidth || 260) - 6));
-    const vh = window.innerWidth < 960 ? 78 : 48;
+    const vw = Math.max(240, Math.round(chartHost.clientWidth || 260));
+    const vh = window.innerWidth < 960 ? 80 : 60;
     if (series.length >= 2) {
       const maxV = Math.max(0.25, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
-      const padL = 3;
-      const padR = 6;
+      const padL = 2;
+      const padR = 4;
       const spanX = Math.max(40, vw - padL - padR);
       const mkPts = (k) => series.map((p, i) => {
         const x = padL + (i / (series.length - 1)) * spanX;
@@ -8266,6 +8268,7 @@
         svg.appendChild(grp);
         chartHost.appendChild(svg);
       }
+      svg.setAttribute("height", String(vh));
       svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
       svg.querySelector("[data-role='up-area']").setAttribute("d", mkArea(upPts));
       svg.querySelector("[data-role='dn-area']").setAttribute("d", mkArea(dnPts));

@@ -9495,7 +9495,11 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     margin: 0;
   }
   .net-mob-inet-slot .inet-traffic-chart {
-    height: 88px;
+    height: 84px;
+  }
+  .net-mob-inet-slot .inet-traffic-chart svg {
+    width: 100%;
+    height: 80px;
   }
   .net-mob-inet-slot .inet-targets {
     display: grid;
@@ -9741,6 +9745,14 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   flex-wrap: wrap;
 }
 
+.svc-filter-bar .site-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 6px;
+  column-gap: 4px;
+  max-width: 100%;
+}
+
 .svc-groups-host {
   display: flex;
   flex-direction: column;
@@ -9926,6 +9938,16 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     flex: 1;
     min-width: 120px;
     height: 36px;
+  }
+  .svc-filter-bar .site-tabs {
+    width: 100%;
+    row-gap: 5px;
+    column-gap: 4px;
+  }
+  .svc-filter-bar .site-tab {
+    padding: 5px 10px;
+    font-size: 12px;
+    min-height: 30px;
   }
   .svc-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
