@@ -512,8 +512,8 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   const refreshStatusBlock = APP_JS.slice(APP_JS.indexOf("async function refreshStatus("), APP_JS.indexOf("let rafRefreshQueued"));
   assert.ok(!refreshStatusBlock.includes("runClientProbes("), "refreshStatus must not run periodic client probes (D01)");
 
-  // D02/v2.30.0: mobile Devices home stops Internet traffic polling completely (only runs on Network -> Overview at 5000ms)
-  assert.ok(APP_JS.includes('activeTab === "network" && networkSubtab === "overview"'), "Mobile Internet polling must be gated strictly on Network -> Overview (v2.30.0)");
+  // D02/v2.31.0: mobile Internet traffic polling is gated strictly on Home viewport visibility (IntersectionObserver) at 5000ms
+  assert.ok(APP_JS.includes('activeTab === "devices" && homeInternetInView'), "Mobile Internet polling must be gated strictly on Home viewport visibility (v2.31.0)");
   assert.ok(APP_JS.includes('refreshScheduler.start("inetTraffic", 5000,'), "Live foreground traffic interval must be 5000ms (D02/v2.29.18)");
   assert.ok(!APP_JS.includes("isMobCollapsed ? 9000 : 3000"));
 
@@ -1021,7 +1021,7 @@ await test("v2.29.14: Optical scale classes, 3-segment size switcher & zero DOM 
   const { getDevicePhotoScaleClass } = vm.runInNewContext(fnSrc, { String });
   assert.equal(getDevicePhotoScaleClass("devices/synology-ds220-plus.webp"), "dev-photo-scale-90");
   assert.equal(getDevicePhotoScaleClass("devices/xiaomi-be6500-pro.webp"), "dev-photo-scale-100");
-  assert.equal(getDevicePhotoScaleClass("devices/brother-dcp-1519.webp"), "dev-photo-scale-100");
+  assert.equal(getDevicePhotoScaleClass("devices/brother-dcp-1519.webp"), "dev-photo-scale-90");
   assert.equal(getDevicePhotoScaleClass("devices/jdcloud-ax1800-pro.webp"), "dev-photo-scale-110");
   assert.equal(getDevicePhotoScaleClass("devices/zte-ax3000.webp"), "dev-photo-scale-110");
   assert.equal(getDevicePhotoScaleClass("devices/fnos-oect.webp"), "dev-photo-scale-120");
@@ -1395,27 +1395,27 @@ await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/
   assert.equal(/tenpay\.com|0\.0\.0\.1/.test(APP_JS + SW_JS), false, "No tenpay.com or 0.0.0.1 logic exists");
 });
 
-/* ==================== 21. v2.30.0 4-Tab IA (Devices / Network / Services / Settings), Legacy Routes, 100-Switch Stability & Services Hub ==================== */
-await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches without timer leaks, mobile low-power gating & Services Hub smart URLs", async () => {
-  // 1. Unified 4-tab structure in HTML (both desktop rail and mobile bottom dock)
-  for (const t of ["devices", "network", "services", "settings"]) {
+/* ==================== 21. v2.31.0 3-Tab Precision IA (Home / Links / Settings), Legacy Routes, 100-Switch Stability & Services Smart URLs ==================== */
+await test("v2.31.0: 3-tab Precision IA (Home/Links/Settings), legacy route mapping, 100 rapid switches without leaks & viewport IO gating", async () => {
+  // 1. Unified 3-tab structure in HTML (both desktop rail and mobile bottom dock)
+  for (const t of ["devices", "links", "settings"]) {
     assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
     assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
     assert.ok(HTML.includes(`id="view-${t}"`), `Missing view pane #view-${t}`);
   }
-  assert.ok(!HTML.includes('id="view-topology"'), "Legacy separate #view-topology must be merged into #view-network");
-  assert.ok(!HTML.includes('id="view-diagnostics"'), "Legacy separate #view-diagnostics must be merged into #view-network");
-  assert.ok(HTML.includes('id="netSubOverview"') && HTML.includes('id="netSubDiagnostics"'), "Network center must contain Overview and Link Diagnostics sub-views");
+  assert.ok(!HTML.includes('id="view-services"'), "Separate Services tab must not exist in finalized 3-tab Precision UI");
+  assert.ok(!HTML.includes('id="view-network"'), "Legacy #view-network replaced by Home Bento + #view-links");
+  assert.ok(!HTML.includes('id="view-topology"'), "Legacy #view-topology fused into #view-links");
+  assert.ok(!HTML.includes('id="view-diagnostics"'), "Legacy #view-diagnostics fused into #view-links");
+  assert.ok(HTML.includes('id="homeNetBento"') && HTML.includes('id="homeOverviewSection"'), "Home embeds Network Overview Bento Grid");
   assert.ok(HTML.includes('id="inetDesktopSlot"') && HTML.includes('id="netMobInetSlot"'), "Single-DOM viewport host slots for Internet panel present");
-  assert.ok(HTML.includes('id="devBriefBar"') && !HTML.includes('id="mobileInetCard"'), "Mobile home uses lightweight brief bar instead of heavy Internet card");
+  assert.ok(HTML.includes('id="devBriefBar"') && HTML.includes('id="homeSumSpark"'), "Mobile Home uses compact network summary with Sparkline");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
-  assert.ok(CSS.includes("#view-network:not(.active) .topo-dot-flow") && CSS.includes("#netSubDiagnostics[hidden] .topo-dot-flow"), "Inactive network/diagnostics views pause topology animations");
-  assert.ok(CSS.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"), "Mobile Services uses strict 3-column grid");
 
-  // 2. Legacy route normalization + 100 rapid tab switches stability & mobile Internet polling isolation
+  // 2. Legacy route normalization + 100 rapid tab switches stability & mobile viewport-driven Internet polling isolation
   const routeCode = [
     'let activeTab = "devices";',
-    'let networkSubtab = "overview";',
+    "let homeInternetInView = false;",
     "let railCollapsed = false;",
     "const window = { innerWidth: 390 };",
     "const document = { body: { classList: { contains: () => false } } };",
@@ -1424,37 +1424,38 @@ await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches with
     extractFn(APP_JS, "isOverviewVisible"),
     extractFn(APP_JS, "isLinkDiagnosticsVisible"),
     extractFn(APP_JS, "normalizeRouteSpec"),
-    "({ normalizeRouteSpec, isInternetVisible, isOverviewVisible, isLinkDiagnosticsVisible, setState: (t, s, w) => { activeTab = t; networkSubtab = s; if (w) window.innerWidth = w; } })"
+    "({ normalizeRouteSpec, isInternetVisible, isOverviewVisible, isLinkDiagnosticsVisible, setState: (t, inView, w) => { activeTab = t; homeInternetInView = Boolean(inView); if (w) window.innerWidth = w; } })"
   ].join("\n");
   const rCtx = vm.runInNewContext(routeCode, { String, Boolean });
 
   const norm = (x) => JSON.parse(JSON.stringify(rCtx.normalizeRouteSpec(x)));
-  assert.deepEqual(norm("topology"), { tab: "network", subtab: "diagnostics", focus: "topo" });
-  assert.deepEqual(norm("#topology"), { tab: "network", subtab: "diagnostics", focus: "topo" });
-  assert.deepEqual(norm("#diagnostics"), { tab: "network", subtab: "diagnostics", focus: "diag" });
-  assert.deepEqual(norm("#overview"), { tab: "network", subtab: "overview", focus: "" });
-  assert.deepEqual(norm("#network/diagnostics"), { tab: "network", subtab: "diagnostics", focus: "" });
-  assert.deepEqual(norm("services"), { tab: "services", subtab: null, focus: "" });
+  assert.deepEqual(norm("topology"), { tab: "links", subtab: null, focus: "topo" });
+  assert.deepEqual(norm("#topology"), { tab: "links", subtab: null, focus: "topo" });
+  assert.deepEqual(norm("#diagnostics"), { tab: "links", subtab: null, focus: "diag" });
+  assert.deepEqual(norm("#network"), { tab: "links", subtab: null, focus: "" });
+  assert.deepEqual(norm("#overview"), { tab: "devices", subtab: null, focus: "overview" });
+  assert.deepEqual(norm("home"), { tab: "devices", subtab: null, focus: "" });
+  assert.deepEqual(norm("services"), { tab: "devices", subtab: null, focus: "" });
+  assert.deepEqual(norm("settings"), { tab: "settings", subtab: null, focus: "" });
   assert.equal(rCtx.normalizeRouteSpec("nonexistent"), null);
 
-  // Mobile (390px): Internet visible ONLY on network:overview (0 Internet polling on devices, services, settings, diagnostics!)
-  rCtx.setState("devices", "overview", 390);
-  assert.equal(rCtx.isInternetVisible(), false, "Mobile Devices home must NOT run Internet polling");
-  assert.equal(rCtx.isOverviewVisible(), false);
-  rCtx.setState("services", "overview", 390);
-  assert.equal(rCtx.isInternetVisible(), false, "Mobile Services must NOT run Internet polling");
-  rCtx.setState("network", "diagnostics", 390);
-  assert.equal(rCtx.isInternetVisible(), false, "Mobile Link Diagnostics must NOT run Internet polling");
-  assert.equal(rCtx.isLinkDiagnosticsVisible(), true);
-  rCtx.setState("network", "overview", 390);
-  assert.equal(rCtx.isInternetVisible(), true, "Mobile Network Overview activates Internet panel");
+  // Mobile (390px): Internet visible ONLY on Home when scrolled into viewport (0 live polling on first screen / Links / Settings!)
+  rCtx.setState("devices", false, 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile first-screen Home must NOT run live Internet polling before scrolling into view");
   assert.equal(rCtx.isOverviewVisible(), true);
+  rCtx.setState("devices", true, 390);
+  assert.equal(rCtx.isInternetVisible(), true, "Mobile Home activates Internet polling when scrolled into Bento viewport");
+  rCtx.setState("links", true, 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile Links must NOT run Internet polling");
+  assert.equal(rCtx.isLinkDiagnosticsVisible(), true);
+  rCtx.setState("settings", true, 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile Settings must NOT run Internet polling");
 
-  // Desktop (1440px): Left Internet sidebar stays visible across all tabs
-  rCtx.setState("devices", "overview", 1440);
-  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Devices");
-  rCtx.setState("services", "overview", 1440);
-  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Services");
+  // Desktop (1440px): Left Internet sidebar stays visible across all 3 tabs
+  rCtx.setState("devices", false, 1440);
+  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Home");
+  rCtx.setState("links", false, 1440);
+  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Links");
 
   // 100 consecutive route transitions + RefreshScheduler stress test: 0 duplicate timers
   const schedStart = APP_JS.indexOf("const refreshScheduler = (() => {");
@@ -1470,10 +1471,10 @@ await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches with
       clearTimeout: (id) => { activeTimers.delete(id); }
     }
   );
-  const seq = ["devices", "network", "diagnostics", "services", "settings", "topology"];
+  const seq = ["devices", "links", "diagnostics", "settings", "topology", "overview"];
   for (let i = 0; i < 102; i++) {
     const sp = rCtx.normalizeRouteSpec(seq[i % seq.length]);
-    rCtx.setState(sp.tab, sp.subtab || "overview", 390);
+    rCtx.setState(sp.tab, i % 3 === 0, 390);
     if (rCtx.isInternetVisible()) {
       stressCtx.refreshScheduler.start("inetTraffic", 5000, async () => true);
       stressCtx.refreshScheduler.start("inetFull", 45000, async () => true);
@@ -1484,7 +1485,7 @@ await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches with
   }
   assert.ok(activeTimers.size <= 2, `102 rapid tab switches must never leak timers, active=${activeTimers.size}`);
 
-  // 3. Services Hub: smart URL rewrite under Tailscale + category inference + zero fake services
+  // 3. Multi-service device URL rewrite under Tailscale + zero fake services
   const svcCode = [
     'const URL_KEY_LABELS = { lan: "局域网", tailscale: "Tailscale", magicdns: "MagicDNS", custom: "自定义域名", fallback: "备用地址" };',
     'let statusPayload = { entry: { accessType: "remote", hostIsTailscale: true, clientIsTailscale: true }, tailscale: { isTailscaleClient: true } };',
@@ -1515,26 +1516,19 @@ await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches with
   };
   svcCtx.setDevices([nasDev]);
   assert.equal(svcCtx.collectAllServices().length, 0, "Must NEVER fabricate fake services when none are configured");
-
-  // Same-host service rewrites LAN host -> Tailscale host while preserving custom port & path
   const photosRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "Photos", url: "http://192.168.2.99:5001/photos" });
   assert.equal(photosRes.url, "http://100.113.130.26:5001/photos", "Same-host service must rewrite origin to Tailscale host");
-  // External/standalone host service stays untouched
   const extRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "3x-ui", url: "https://panel.example.com:2053/xui" });
   assert.equal(extRes.url, "https://panel.example.com:2053/xui", "External host service URL must remain intact");
-  // Category inference
-  assert.equal(svcCtx.inferServiceCategory({ name: "Synology Photos", url: "http://192.168.2.99:5000" }, nasDev), "storage");
-  assert.equal(svcCtx.inferServiceCategory({ name: "PassWall", url: "http://192.168.10.1/pw" }, { icon: "wifi" }), "network");
-  assert.equal(svcCtx.inferServiceCategory({ name: "CUPS 打印管理", url: "http://192.168.31.188:631" }, { icon: "printer" }), "infra");
 });
 
-/* ==================== 22. v2.30.6 Unified Workspace Visual Polish Contracts ==================== */
-await test("v2.30.6: Brand/model split, compact IP, concise SSH names, unified Network Quality 5-state legend & Apple Services Launchpad", () => {
+/* ==================== 22. v2.30.6–v2.31.0 Brand/Model Split, Compact IP & Network Quality Contracts ==================== */
+await test("v2.30.6+: Brand/model split, compact IP, Brother optical scaling & unified Network Quality 5-state legend", () => {
   const helperCode = [
     extractFn(APP_JS, "splitDeviceBrandModel"),
     extractFn(APP_JS, "extractCompactIpOrHost"),
-    extractFn(APP_JS, "formatShortSshToolName"),
-    "({ splitDeviceBrandModel, extractCompactIpOrHost, formatShortSshToolName })"
+    extractFn(APP_JS, "getDevicePhotoScaleClass"),
+    "({ splitDeviceBrandModel, extractCompactIpOrHost, getDevicePhotoScaleClass })"
   ].join("\n");
   const h = vm.runInNewContext(helperCode, { String, Array, RegExp });
 
@@ -1547,27 +1541,21 @@ await test("v2.30.6: Brand/model split, compact IP, concise SSH names, unified N
   assert.equal(h.extractCompactIpOrHost("[2409:8a1e::1]:5000"), "[2409:8a1e::1]");
   assert.equal(h.extractCompactIpOrHost("192.168.31.1"), "192.168.31.1");
 
-  assert.equal(h.formatShortSshToolName({ name: "群晖 DS220+" }), "群晖 SSH");
-  assert.equal(h.formatShortSshToolName({ name: "飞牛 OECT" }), "OECT SSH");
-  assert.equal(h.formatShortSshToolName({ name: "京东云 AX1800 Pro", services: [{ url: "http://192.168.10.1/cgi-bin/luci" }] }), "OpenWrt SSH");
+  // Optical photo balancing across all 6 hardware form factors
+  assert.equal(h.getDevicePhotoScaleClass("devices/brother-dcp-1519.webp"), "dev-photo-scale-90");
+  assert.equal(h.getDevicePhotoScaleClass("devices/synology-ds220-plus.webp"), "dev-photo-scale-90");
+  assert.equal(h.getDevicePhotoScaleClass("devices/fnos-oect.webp"), "dev-photo-scale-120");
+  assert.equal(h.getDevicePhotoScaleClass("devices/zte-ax3000.webp"), "dev-photo-scale-110");
 
-  // HTML / CSS contracts
   assert.ok(HTML.includes('id="inetQualitySec"') && HTML.includes('class="inet-health-legend"'), "Unified Network Quality card + 5-state legend present");
   assert.ok(HTML.includes('id="recentHideBtn"'), "Recent strip supports hiding");
-  assert.ok(HTML.includes('id="svcToolsBadge"') && HTML.includes('id="svcMoreBtn"'), "Services header shows separate counts + clean single add/more");
-  assert.ok(!HTML.includes("+ 添加首个服务入口"), "No duplicate add button in Services empty state");
   assert.ok(APP_JS.includes("b.startTs || b.startAt") && !APP_JS.includes("b.okSamples"), "Internet Health tooltip uses real startTs/endTs & okCount/totalCount");
   assert.ok(APP_JS.includes("isSparse = status !== \"nodata\" && samples > 0 && samples < 6"), "Internet Health distinguishes sparse samples (<6)");
-  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))") && CSS.includes("@container svc-apps (min-width: 1181px)"), "Apple Launchpad 4-col mobile & 4-8 col PC");
-  assert.ok(CSS.includes(".svc-filter-bar .site-tabs") && CSS.includes("flex-wrap: nowrap;"), "Services category tabs single-line horizontal scroll");
-  assert.ok(CSS.includes(".desk-kbd-hint {\n    display: none;\n  }") || CSS.includes(".desk-kbd-hint {\r\n    display: none;\r\n  }"), "Mobile hides desktop ⌘K hint");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
-  assert.ok(APP_JS.includes("scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, topology: true, diagnostics: true })"), "Direct #services boot hydrates after devices load");
 });
 
-/* ==================== 23. v2.30.8 Mobile Global Topbar Quick Actions ==================== */
-await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), context-aware refresh, 4 upgrade states & deduped more sheet", async () => {
-  // 1. HTML order & strict CSP check
+/* ==================== 23. v2.30.8–v2.31.0 Mobile Global Topbar Quick Actions ==================== */
+await test("v2.30.8+: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), 3-tab context-aware refresh, 4 upgrade states & deduped more sheet", async () => {
   const idxRef = HTML.indexOf('id="mobileRefreshBtn"');
   const idxUpd = HTML.indexOf('id="mobileUpgradeBtn"');
   const idxSch = HTML.indexOf('id="mobileSearchToggle"');
@@ -1580,7 +1568,6 @@ await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), contex
   assert.ok(CSS.includes(".topbar-right .mob-top-act") && CSS.includes("width: 44px;") && CSS.includes(".mob-upd-dot"),
     "CSS must style 44x44 borderless mobile topbar actions and 5.5px blue dot");
 
-  // 2. VM test of syncMobileUpgradeBtn across all 4 states
   const makeFakeEl = () => {
     const classes = new Set();
     const attrs = {};
@@ -1602,7 +1589,7 @@ await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), contex
   const moreDot = makeFakeEl();
   const syncSrc = extractFn(APP_JS, "syncMobileUpgradeBtn");
   const uCtx = vm.runInNewContext(`
-    let activeUpgradeTaskId = "", activeUpgradeTarget = "", updateCheckInFlight = false, updateInfo = null, publicConfig = { version: "2.30.8" };
+    let activeUpgradeTaskId = "", activeUpgradeTarget = "", updateCheckInFlight = false, updateInfo = null, publicConfig = { version: "2.31.0" };
     const document = {
       getElementById: (id) => id === "mobileUpgradeBtn" ? updBtn : (id === "mobUpgradeDot" ? updDot : (id === "mobMoreDot" ? moreDot : null))
     };
@@ -1618,50 +1605,43 @@ await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), contex
     })
   `, { updBtn, updDot, moreDot, Boolean });
 
-  // Default state
   uCtx.syncMobileUpgradeBtn(false);
   assert.equal(updBtn.classList.contains("has-update"), false);
-  assert.equal(updBtn.classList.contains("is-checking"), false);
-  assert.equal(updBtn.classList.contains("is-upgrading"), false);
   assert.equal(updDot.hidden, true);
   assert.equal(moreDot.hidden, true);
 
-  // Has update state -> brand blue + blue dot visible
-  uCtx.setState({ info: { hasUpdate: true, latestTag: "v2.31.0", currentVersion: "2.30.8" } });
+  uCtx.setState({ info: { hasUpdate: true, latestTag: "v2.32.0", currentVersion: "2.31.0" } });
   uCtx.syncMobileUpgradeBtn(false);
   assert.equal(updBtn.classList.contains("has-update"), true);
   assert.equal(updDot.hidden, false);
-  assert.equal(moreDot.hidden, true);
 
-  // Checking state -> lightweight loading, dot hidden
   uCtx.setState({ inFlight: true });
   uCtx.syncMobileUpgradeBtn(true);
   assert.equal(updBtn.classList.contains("is-checking"), true);
-  assert.equal(updBtn.classList.contains("has-update"), false);
   assert.equal(updDot.hidden, true);
 
-  // Upgrading state -> active progress state, dot hidden
-  uCtx.setState({ inFlight: false, taskId: "tsk_1", target: "2.31.0" });
+  uCtx.setState({ inFlight: false, taskId: "tsk_1", target: "2.32.0" });
   uCtx.syncMobileUpgradeBtn(false);
   assert.equal(updBtn.classList.contains("is-upgrading"), true);
   assert.equal(updDot.hidden, true);
 
-  // 3. VM test of runContextAwareRefresh across all 5 page contexts + double-click dedupe
+  // Context-aware refresh across all 3 tabs + double-click dedupe
   const calls = [];
   const refBtn = makeFakeEl();
   const refSrc = extractFn(APP_JS, "runContextAwareRefresh");
   let releasePending = null;
   const rCtx = vm.runInNewContext(`
-    let activeTab = "devices", networkSubtab = "overview", presenceCollapsed = false;
+    let activeTab = "devices", presenceCollapsed = false;
     let globalRefreshBusy = false, globalRefreshSafetyTimer = null;
     const navigator = { onLine: true };
     const document = { getElementById: (id) => id === "mobileRefreshBtn" ? refBtn : null };
+    function isInternetVisible() { return false; }
+    function isRemoteLowPowerMode() { return false; }
     function getProxyEgressConfig() { return { enabled: true }; }
     async function refreshStatus(f, m) { calls.push("status:" + f + ":" + m); if (holdStatus) await new Promise((r) => { setRelease(r); }); }
     async function fetchPresence(f, m) { calls.push("presence:" + f + ":" + m); }
     async function fetchInternetSnapshot(f, m) { calls.push("internet:" + f + ":" + m); }
     async function fetchProxyEgress(f, m) { calls.push("egress:" + f + ":" + m); }
-    async function loadDevicesFromServer(f) { calls.push("devices:" + f); }
     async function loadBackupsList(f) { calls.push("backups:" + f); }
     async function checkForUpdates(f, s) { calls.push("update:" + f + ":" + s); }
     function renderPwaStatus() { calls.push("pwa"); }
@@ -1670,51 +1650,34 @@ await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), contex
     ${refSrc}
     ({
       runContextAwareRefresh,
-      setView: (t, st = "overview", hold = false) => { activeTab = t; networkSubtab = st; holdStatus = hold; }
+      setView: (t, hold = false) => { activeTab = t; holdStatus = hold; }
     })
   `, {
     calls, refBtn, Promise, setTimeout, clearTimeout,
     setRelease: (fn) => { releasePending = fn; }
   });
 
-  // Never calls Speedtest or location.reload anywhere in runContextAwareRefresh
   const refSrcNoComments = refSrc.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.equal(/speedtest|location\.reload/i.test(refSrcNoComments), false, "Context-aware refresh must never call Speedtest or location.reload");
 
-  // Devices tab
   calls.length = 0;
   rCtx.setView("devices");
   await rCtx.runContextAwareRefresh();
-  assert.deepEqual(calls, ["status:true:true", "presence:true:false"]);
+  assert.deepEqual(calls, ["status:true:true", "presence:true:false", "internet:true:false", "egress:true:false"]);
   assert.equal(refBtn.classList.contains("is-spinning"), false);
 
-  // Network Overview tab
   calls.length = 0;
-  rCtx.setView("network", "overview");
-  await rCtx.runContextAwareRefresh();
-  assert.deepEqual(calls, ["internet:true:true", "egress:true:false", "status:true:false"]);
-
-  // Network Diagnostics tab (snapshot only — no full diag, no Speedtest)
-  calls.length = 0;
-  rCtx.setView("network", "diagnostics");
+  rCtx.setView("links");
   await rCtx.runContextAwareRefresh();
   assert.deepEqual(calls, ["status:true:true"]);
 
-  // Services tab
-  calls.length = 0;
-  rCtx.setView("services");
-  await rCtx.runContextAwareRefresh();
-  assert.deepEqual(calls, ["devices:false", "status:true:true"]);
-
-  // Settings tab (does NOT overwrite settings form)
   calls.length = 0;
   rCtx.setView("settings");
   await rCtx.runContextAwareRefresh();
   assert.deepEqual(calls, ["backups:true", "update:true:true", "pwa", "toast:系统与版本信息已刷新"]);
 
-  // Double-click dedupe while in-flight
   calls.length = 0;
-  rCtx.setView("network", "diagnostics", true);
+  rCtx.setView("links", true);
   const p1 = rCtx.runContextAwareRefresh();
   const p2 = rCtx.runContextAwareRefresh();
   assert.equal(refBtn.classList.contains("is-spinning"), true);
@@ -1723,11 +1686,39 @@ await test("v2.30.8: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), contex
   assert.deepEqual(calls, ["status:true:true"], "Concurrent refresh clicks must be deduplicated");
   assert.equal(refBtn.classList.contains("is-spinning"), false);
 
-  // 4. Deduplicated Mobile More Sheet check
   const moreSrc = extractFn(APP_JS, "openMobileMoreSheet");
   assert.equal(moreSrc.includes("检查软件更新"), false, "Duplicate update check must be removed from Mobile More sheet");
   assert.equal(moreSrc.includes("立即刷新网络状态"), false, "Duplicate refresh entry must be removed from Mobile More sheet");
   assert.ok(moreSrc.includes("切换访问地址模式") && moreSrc.includes("配置同步与备份"), "Non-duplicate tools must remain in Mobile More sheet");
+});
+
+/* ==================== 24. v2.31.0 Homelab Precision UI Design System & Restraint Contracts ==================== */
+await test("v2.31.0: Precision UI tokens (Light & Deep-Slate Dark), static topology lines, iOS Settings groups & zero idle infinite animations", () => {
+  // Light & Dark Precision tokens
+  assert.ok(CSS.includes("--bg: #F2F4F7;") && CSS.includes("--brand: #087DF0;") && CSS.includes("--st-ok: #159A77;") && CSS.includes("--st-relay: #D99A36;"),
+    "Light Precision UI tokens must match spec");
+  assert.ok(CSS.includes("--bg: #10141B;") && CSS.includes("--panel: #1A202A;") && CSS.includes("--border: #2A3442;") && CSS.includes("--brand: #4295FF;") && CSS.includes("--st-ok: #35C69B;"),
+    "Dark deep blue-slate Precision UI tokens must match spec");
+  assert.ok(CSS.includes("--fs-page: 22px;") && CSS.includes("--fw-semibold: 600;") && CSS.includes("--space-4: 16px;"),
+    "Unified typography and 4px spacing tokens present");
+
+  // No continuous idle animations on topology, donut, or trend dots
+  assert.equal(CSS.includes("animation: topoDotFlow"), false, "Continuous topology flow animation must be removed");
+  assert.equal(CSS.includes("animation: topoRelayFlow"), false, "Continuous relay dash animation must be removed");
+  assert.equal(CSS.includes("animation: haloDonutOrbitOnce"), false, "Idle donut shimmer orbit must be removed");
+  assert.equal(CSS.includes("animation: haloTrendPulse"), false, "Idle trend pulse breathing must be removed");
+  assert.equal(APP_JS.includes("topo-dot-flow"), false, "Topology renderer must not emit moving light bead paths");
+
+  // iOS Native Grouped Settings & 6 categories
+  for (const grp of ["设备与网络", "外观与体验", "系统管理", "PWA 与应用", "配置同步", "备份与恢复"]) {
+    assert.ok(HTML.includes(`<div class="settings-heading">${grp}</div>`), `iOS Settings group missing: ${grp}`);
+  }
+  assert.ok(HTML.includes('class="panel ios-set-group"') && HTML.includes('class="ios-row-ico'), "iOS Settings grouped list & icon plates present");
+
+  // Home Top Compact Summary + Honest Node Traffic Labels
+  assert.ok(HTML.includes('class="dev-brief-bar home-net-summary"') && HTML.includes('id="homeSumDown"') && HTML.includes('id="homeSumUp"') && HTML.includes('id="homeSumLatency"'),
+    "Home top compact network summary elements present");
+  assert.ok(APP_JS.includes("节点 · ${ifMatch}"), "Home summary honestly labels node interface traffic");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

@@ -89,7 +89,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.30.8")
+                self.assertTrue(app.public_config()["version"] == "2.31.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -108,10 +108,11 @@ class TestV211Stability(unittest.TestCase):
         html_text = (repo / "html" / "index.html").read_text(encoding="utf-8")
         js_text = (repo / "html" / "app.js").read_text(encoding="utf-8")
         self.assertIn("cubic-bezier(0.2, 0, 0, 1)", css_text)
-        self.assertIn("topoDotFlow", css_text)
+        # v2.31.0 Precision UI: topology lines are crisp & static (no continuous dot flow animation)
+        self.assertNotIn("topoDotFlow", css_text)
         self.assertIn("offscreen-paused", css_text)
         self.assertIn('id="motionLevelSeg"', html_text)
-        self.assertIn('id="topoAnimToggleBtn"', html_text)
+        self.assertIn('id="view-links"', html_text)
         self.assertIn("IntersectionObserver", js_text)
 
     def test_v216_strict_csp_zero_inline_styles_and_post_guards(self):
@@ -368,15 +369,16 @@ class TestV211Stability(unittest.TestCase):
         app_css = (repo / "html" / "app.css").read_text(encoding="utf-8")
         app_js = (repo / "html" / "app.js").read_text(encoding="utf-8")
         index_html = (repo / "html" / "index.html").read_text(encoding="utf-8")
-        # Light Halo 2.0 GPU-safe iOS-compatible tokens & keyframes (zero @property/mask-composite hard dependency)
-        for token in ("#0877ED", "#438EFF", "#B08BFF", "#41D6E7", "#19A66A", "haloAngleSpin", "haloCardEnter", "haloDonutOrbit", "haloTrendPulse", "haloBarGrow", "haloSpeedOrbit", "haloSyncPulse"):
-            self.assertIn(token, app_css, f"Missing Light Halo 2.0 token/keyframe: {token}")
+        # v2.31.0 Homelab Precision UI unified tokens & restrained motion keyframes (zero continuous idle pulse)
+        for token in ("#087DF0", "#159A77", "#D99A36", "#10141B", "#1A202A", "#4295FF", "#35C69B", "#E8AF59", "haloCardEnter", "haloBarGrow", "haloSpeedOrbit", "haloSyncPulse"):
+            self.assertIn(token, app_css, f"Missing Precision UI token/keyframe: {token}")
         self.assertIn("prefers-reduced-motion: reduce", app_css)
-        self.assertIn("#view-topology:not(.active) .topo-dot-flow", app_css)
+        self.assertIn(".topo-stage", app_css)
         # Pure display-layer hooks in app.js & index.html
-        for hook in ("halo-rate-flash", "halo-tap-flash", "halo-sync-ok", "donut-halo-enter", "donut-ok-shimmer", "trend-latest-halo", "u-card-enter", "inetGradDn", "dataset.barSig"):
+        for hook in ("halo-rate-flash", "halo-tap-flash", "halo-sync-ok", "donut-halo-enter", "u-card-enter", "inetGradDn", "dataset.barSig"):
             self.assertIn(hook, app_js, f"Missing display hook in app.js: {hook}")
         self.assertIn('id="devBriefBar"', index_html)
+        self.assertIn('id="homeNetBento"', index_html)
         self.assertIn('id="inetDownVal"', index_html)
         self.assertIn("inet-rate-val down", index_html)
         self.assertIn("inet-rate-val up", index_html)

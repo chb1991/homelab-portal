@@ -1,94 +1,116 @@
 /* ==========================================================================
-   Homelab Portal — UniFi Network 11 High-Fidelity Design System
-   Single unified commercial network console design language
-   Zero external fonts · Zero CDN · Crisp 1px hairlines · Pure CSS Tokens
+   Homelab Precision UI — Unified Design System (v2.31.0)
+   UniFi Network Console · Apple Native Clarity · Linear Restraint
+   Zero external fonts · Zero CDN · 4px Spacing Grid · Dual Light & Dark Tokens
    ========================================================================== */
 
 :root {
-  /* Level 0-3 Flagship Cool-Gray Light Palette */
-  --bg: #F4F6F9;
-  --bg-subtle: #F8FAFC;
-  --rail-bg: #EEF2F6;
+  /* 1. Light Surface & Border Hierarchy */
+  --bg: #F2F4F7;
+  --bg-subtle: #F7F9FB;
+  --rail-bg: #ECEFF4;
   --panel: #FFFFFF;
+  --panel-elevated: #FFFFFF;
   --panel-translucent: rgba(255, 255, 255, 0.94);
-  --bg-selected: #EAF2FF;
-  --hover: rgba(0, 111, 255, 0.055);
-  --hover-neutral: rgba(24, 34, 48, 0.045);
-  --border: #E1E5EB;
-  --border-subtle: #ECEFF4;
-  --border-strong: #CBD4E1;
+  --bg-selected: #EBF3FE;
+  --hover: rgba(8, 125, 240, 0.06);
+  --hover-neutral: rgba(24, 34, 48, 0.04);
+  --border: #E4E8EE;
+  --border-subtle: #EDF0F5;
+  --border-strong: #CBD3DF;
 
-  /* Light Typography Ink (High-Clarity Commercial Hierarchy) */
+  /* 2. Typography Ink (Verified WCAG AA >= 4.5:1) */
   --text: #182230;
-  --text-secondary: #475467;
-  --text-muted: #667085;
+  --text-secondary: #516075;
+  --text-muted: #748195;
 
-  /* Brand & Accent */
-  --brand: #0877ED;
-  --brand-hover: #0665CB;
-  --brand-soft: rgba(8, 119, 237, 0.09);
-  --brand-ring: rgba(8, 119, 237, 0.16);
+  /* 3. Brand & Accent */
+  --brand: #087DF0;
+  --brand-hover: #066AD0;
+  --brand-soft: rgba(8, 125, 240, 0.09);
+  --brand-ring: rgba(8, 125, 240, 0.18);
 
-  /* Semantic Status & Telemetry */
-  --st-ok: #16A36D;
-  --st-ok-soft: rgba(22, 163, 109, 0.10);
-  --st-ts: #006FFF;
-  --st-socks: #9060D5;
-  --st-relay: #E9A23B;
-  --st-relay-soft: rgba(233, 162, 59, 0.12);
-  --st-err: #EF4444;
-  --st-err-soft: rgba(239, 68, 68, 0.10);
-  --st-unk: #94A3B8;
-  --inet-down: #0DA9C5;
-  --inet-up: #9060D5;
+  /* 4. Semantic Status & Chart Palette */
+  --st-ok: #159A77;
+  --st-ok-soft: rgba(21, 154, 119, 0.10);
+  --st-ts: #087DF0;
+  --st-socks: #8B5CF6;
+  --st-relay: #D99A36;
+  --st-relay-soft: rgba(217, 154, 54, 0.12);
+  --st-err: #DC3545;
+  --st-err-soft: rgba(220, 53, 69, 0.10);
+  --st-unk: #8C98AA;
+  --inet-down: #0891B2;
+  --inet-up: #7C3AED;
+  --halo-blue: #4295FF;
+  --halo-purple: #9B87F5;
+  --halo-cyan: #22C3DF;
+  --halo-green: #159A77;
+  --halo-mint: #35C69B;
 
-  /* Unified 4px Spacing System */
+  /* 5. Typography Scale (System Font Stack, Weights 500–650) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --fs-page: 22px;
+  --fs-section: 16px;
+  --fs-model: 14px;
+  --fs-body: 13px;
+  --fs-sub: 11.5px;
+  --fs-term: 11px;
+  --fs-metric: 28px;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-strong: 650;
+
+  /* 6. 4px Base Spacing System */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
-
-  /* UniFi Three-Column Shell & Geometry */
-  --r-panel: 8px;
-  --r-btn: 6px;
-  --r-pill: 999px;
   --space-page: var(--space-6);
   --space-gap: var(--space-4);
+
+  /* 7. Geometry, Card Tiers & Layout Shell */
+  --r-card-lg: 12px;
+  --r-card-sm: 9px;
+  --r-panel: 12px;
+  --r-btn: 8px;
+  --r-pill: 999px;
   --topbar-h: 50px;
   --rail-w: 52px;
-  --inet-w: 252px;
-  --rail-exp: 304px;
+  --inet-w: 256px;
+  --rail-exp: 308px;
   --drawer-w: 368px;
   --tabbar-h: 52px;
 
-  /* Flat Commercial Elevation (Hover & Overlays Only) */
-  --shadow-xs: 0 1px 2px rgba(24, 34, 48, 0.04);
-  --shadow-panel: none;
-  --shadow-card-hover: 0 6px 18px rgba(0, 111, 255, 0.08), 0 1px 3px rgba(24, 34, 48, 0.04);
+  /* 8. Elevation (Subtle Precision Separation, No Heavy Shadows) */
+  --shadow-xs: 0 1px 2px rgba(24, 34, 48, 0.035);
+  --shadow-panel: 0 1px 2px rgba(24, 34, 48, 0.025);
+  --shadow-card-hover: 0 4px 14px rgba(8, 125, 240, 0.08), 0 1px 3px rgba(24, 34, 48, 0.04);
   --shadow-pop: 0 12px 32px rgba(24, 34, 48, 0.12), 0 1px 3px rgba(24, 34, 48, 0.06);
   --inset-specular: none;
 
-  /* Topology Canvas Dot Grid */
-  --topo-bg: #F4F6F9;
-  --topo-dot: #CFD6E0;
+  /* 9. Topology Dot-Matrix Canvas */
+  --topo-bg: #F5F7FA;
+  --topo-dot: #D3DBE6;
 
-  /* Unified Motion Design Tokens (Flagship 12-Item Spec) */
-  --motion-fast: 100ms;
-  --motion-hover: 150ms;
-  --motion-normal: 180ms;
+  /* 10. Precision Motion Tokens (Standard 150–220ms · Enhanced 220–300ms) */
+  --motion-fast: 110ms;
+  --motion-hover: 160ms;
+  --motion-normal: 190ms;
   --motion-image: 220ms;
   --motion-state: 200ms;
   --motion-drawer: 240ms;
-  --motion-number: 300ms;
-  --motion-chart: 400ms;
-  --motion-ring: 600ms;
+  --motion-number: 280ms;
+  --motion-chart: 360ms;
+  --motion-ring: 560ms;
   --dur: var(--motion-hover);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
   --dur-press: var(--motion-fast);
   --dur-hover: var(--motion-hover);
   --dur-nav: var(--motion-normal);
@@ -98,61 +120,63 @@
   --dur-drawer: var(--motion-drawer);
   --dur-num: var(--motion-number);
   --dur-chart: var(--motion-chart);
-  --dur-topo: 2700ms;
-
-  /* Native System Font Stack */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --dur-topo: 0ms;
 }
 
 :root[data-theme="dark"] {
-  /* Level 0-3 Flagship Dedicated Dark Palette */
-  --bg: #11151B;
-  --bg-subtle: #202731;
-  --rail-bg: #151920;
-  --panel: #1B2028;
-  --panel-translucent: rgba(27, 32, 40, 0.94);
-  --bg-selected: rgba(88, 164, 255, 0.15);
-  --hover: rgba(88, 164, 255, 0.10);
-  --hover-neutral: rgba(255, 255, 255, 0.05);
-  --border: rgba(255, 255, 255, 0.09);
+  /* Dedicated Deep Blue-Slate Dark Palette (Linear / Apple Precision) */
+  --bg: #10141B;
+  --bg-subtle: #151B24;
+  --rail-bg: #131821;
+  --panel: #1A202A;
+  --panel-elevated: #202835;
+  --panel-translucent: rgba(26, 32, 42, 0.94);
+  --bg-selected: rgba(66, 149, 255, 0.15);
+  --hover: rgba(66, 149, 255, 0.10);
+  --hover-neutral: rgba(255, 255, 255, 0.045);
+  --border: #2A3442;
   --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-strong: #374456;
 
-  /* Dark Typography Ink */
-  --text: #E8ECF1;
-  --text-secondary: #C4CDD9;
-  --text-muted: #929EAE;
+  /* Dark Typography Ink (Balanced Contrast, No Glare) */
+  --text: #E7ECF4;
+  --text-secondary: #B4C0D0;
+  --text-muted: #94A3B8;
 
-  /* Brand & Accent (High-Contrast Apple Dark Blue) */
-  --brand: #58A4FF;
-  --brand-hover: #74B3FF;
-  --brand-soft: rgba(88, 164, 255, 0.16);
-  --brand-ring: rgba(88, 164, 255, 0.30);
+  /* Brand & Accent */
+  --brand: #4295FF;
+  --brand-hover: #60A7FF;
+  --brand-soft: rgba(66, 149, 255, 0.15);
+  --brand-ring: rgba(66, 149, 255, 0.28);
 
-  /* Semantic Status & Telemetry */
-  --st-ok: #35C58C;
-  --st-ok-soft: rgba(53, 197, 140, 0.15);
-  --st-ts: #58A4FF;
+  /* Semantic Status & Chart Palette */
+  --st-ok: #35C69B;
+  --st-ok-soft: rgba(53, 198, 155, 0.14);
+  --st-ts: #4295FF;
   --st-socks: #A78BFA;
-  --st-relay: #F2B24C;
-  --st-relay-soft: rgba(242, 178, 76, 0.16);
-  --st-err: #F27272;
-  --st-err-soft: rgba(242, 114, 114, 0.16);
-  --st-unk: #929EAE;
-  --inet-down: #22C3DF;
-  --inet-up: #A980EA;
+  --st-relay: #E8AF59;
+  --st-relay-soft: rgba(232, 175, 89, 0.15);
+  --st-err: #F06A6A;
+  --st-err-soft: rgba(240, 106, 106, 0.15);
+  --st-unk: #8695AA;
+  --inet-down: #22D3EE;
+  --inet-up: #A78BFA;
+  --halo-blue: #4295FF;
+  --halo-purple: #A78BFA;
+  --halo-cyan: #22D3EE;
+  --halo-green: #35C69B;
+  --halo-mint: #35C69B;
 
-  /* Flat Dark Elevation (Hover & Overlays Only) */
+  /* Subtle Dark Elevation */
   --shadow-xs: none;
   --shadow-panel: none;
-  --shadow-card-hover: 0 8px 22px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(88, 164, 255, 0.22);
-  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.62);
+  --shadow-card-hover: 0 8px 22px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(66, 149, 255, 0.22);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.58);
   --inset-specular: none;
 
-  /* Topology Canvas Dot Grid */
-  --topo-bg: #11151B;
-  --topo-dot: #2B3440;
+  /* Topology Dot-Matrix Canvas */
+  --topo-bg: #10141B;
+  --topo-dot: #263142;
 }
 
 *, *::before, *::after {
@@ -166,15 +190,21 @@
   display: none !important;
 }
 
-html, body {
-  height: 100%;
+html {
+  min-height: 100%;
+  background: var(--bg);
+  overflow-x: clip;
+}
+
+body {
+  min-height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 13.5px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 180ms var(--ease), color 180ms var(--ease);
 }
 
@@ -265,32 +295,13 @@ body[data-motion="light"] .inet-series-slide {
   animation: none !important;
 }
 
-/* Tier 3 (standard): keep restrained transitions & one-shot chart entrances; slow relay dash */
-body[data-motion="standard"] .topo-relay-flow {
-  animation-duration: 4200ms;
-}
-
-/* UniFi Animated Topology Flows (2400ms-3000ms restrained commercial loop) */
-@keyframes topoDotFlow {
-  from { stroke-dashoffset: 52; }
-  to   { stroke-dashoffset: 0; }
-}
-
-@keyframes topoRelayFlow {
-  from { stroke-dashoffset: 24; }
-  to   { stroke-dashoffset: 0; }
-}
-
+/* Precision Static Topology Lines (Crisp Engineering Console — Zero Continuous Flow) */
 .topo-dot-flow {
-  stroke-dasharray: 4 22;
-  stroke-linecap: round;
-  animation: topoDotFlow var(--dur-topo) linear infinite;
-  pointer-events: none;
+  display: none;
 }
 
 .topo-relay-flow {
-  stroke-dasharray: 6 6;
-  animation: topoRelayFlow 3000ms linear infinite;
+  stroke-dasharray: 5 4;
 }
 
 .topo-edge,
@@ -742,7 +753,7 @@ body[data-motion="standard"] .topo-relay-flow {
   background: var(--panel);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .mob-tab {
@@ -7181,18 +7192,9 @@ input[type="checkbox"] {
 }
 
 /* ==========================================================================
-   v2.26.0 Light Halo 2.0 Visual System
-   UniFi Minimal Layout + Apple Light Clarity + GPU-Accelerated iOS-Safe Halo Motion
-   Zero @property/mask-composite hard dependency · Real-state driven · 4-tier motion
+   Restrained Precision Halo Accents (Finite Hover / Press / Recovery Only)
+   Tokens unified in primary :root and :root[data-theme="dark"] above
    ========================================================================== */
-:root {
-  --halo-blue: #438EFF;
-  --halo-purple: #B08BFF;
-  --halo-cyan: #41D6E7;
-  --halo-green: #19A66A;
-  --halo-mint: #34D399;
-  --dur-topo: 2800ms;
-}
 
 @property --halo-angle {
   syntax: "<angle>";
@@ -7606,51 +7608,22 @@ body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
   filter: drop-shadow(0 0 4px rgba(176, 139, 255, 0.56));
 }
 
-/* 4. Service Health Donut Halo (800ms Draw + Masked Moving Green Highlight on Healthy Arc Only) */
+/* 4. Service Health Donut (One-Shot Initial Draw — Zero Idle Orbit) */
 svg[data-donut-svg="1"] .donut-anim {
-  transition: stroke-dasharray 800ms var(--ease-enter), stroke-dashoffset 800ms var(--ease-enter);
-}
-
-svg[data-donut-svg="1"].donut-halo-enter {
-  animation: haloDonutGlow 840ms var(--ease-enter) 1 forwards;
+  transition: stroke-dasharray 560ms var(--ease-enter), stroke-dashoffset 560ms var(--ease-enter);
 }
 
 svg[data-donut-svg="1"] .donut-ok-shimmer {
-  transform-origin: 60px 60px;
-  /* Play on entrance/data change instead of perpetual idle orbit */
-  animation: haloDonutOrbitOnce 4.5s ease-out 1 forwards;
-  pointer-events: none;
-}
-
-body[data-motion="light"] svg[data-donut-svg="1"] .donut-ok-shimmer,
-body[data-motion="off"] svg[data-donut-svg="1"] .donut-ok-shimmer {
   display: none;
 }
 
-body.page-hidden svg[data-donut-svg="1"] .donut-ok-shimmer,
-#view-devices:not(.active) svg[data-donut-svg="1"] .donut-ok-shimmer {
-  animation-play-state: paused !important;
-}
-
-/* 5. Response Trend Chart Halo (Finite Pulse on Latest Sample + Smooth Tooltip) */
+/* 5. Response Trend Chart Latest Dot (Crisp Static Accent — Zero Breathing Pulse) */
 #ovTrendHost .trend-latest-dot {
-  filter: drop-shadow(0 0 4px rgba(8, 119, 237, 0.46));
-  transition: r 160ms var(--ease), filter 160ms var(--ease);
+  transition: r 160ms var(--ease);
 }
 
 #ovTrendHost .trend-latest-halo {
-  pointer-events: none;
-  animation: haloTrendPulse 2.8s ease-out 2 forwards;
-}
-
-body[data-motion="light"] #ovTrendHost .trend-latest-halo,
-body[data-motion="off"] #ovTrendHost .trend-latest-halo {
   display: none;
-}
-
-body.page-hidden #ovTrendHost .trend-latest-halo,
-#view-devices:not(.active) #ovTrendHost .trend-latest-halo {
-  animation-play-state: paused !important;
 }
 
 @media (max-width: 959px) {
@@ -7744,8 +7717,8 @@ body.page-hidden #ovTrendHost .trend-latest-halo,
 
 #view-topology:not(.active) .topo-dot-flow,
 #view-topology:not(.active) .topo-relay-flow,
-#view-network:not(.active) .topo-dot-flow,
-#view-network:not(.active) .topo-relay-flow,
+#view-links:not(.active) .topo-dot-flow,
+#view-links:not(.active) .topo-relay-flow,
 #netSubDiagnostics[hidden] .topo-dot-flow,
 #netSubDiagnostics[hidden] .topo-relay-flow,
 body.page-hidden .topo-dot-flow,
@@ -10675,6 +10648,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   .svc-app-ico,
   .inet-site-btn,
   .diag-tech-chev,
+  .ios-chev,
   .topbar-right .mob-top-act {
     transition: none;
   }
@@ -10688,4 +10662,659 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   #mobileUpgradeBtn.is-upgrading::after {
     animation: none;
   }
+}
+
+/* ==========================================================================
+   Homelab Precision UI — Component Refinement & Dual-Theme Architecture (v2.31.0)
+   UniFi Network Console · Apple Native Clarity · Linear Deep-Slate Dark Theme
+   ========================================================================== */
+
+/* 1. Typography Hierarchy & Tabular Numeric Discipline (Weights 500–650) */
+.view-title {
+  font-size: var(--fs-page);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.panel-title,
+.home-bento-title {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.u-card-title,
+.u-card-model {
+  font-weight: var(--fw-semibold);
+}
+
+.tabular,
+.kpi-val,
+.inet-rate-val,
+.u-card-addr,
+.home-sum-val,
+.trend-cur-val,
+.donut-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 2. Mobile Home Compact Network Summary Card (74–94px, Fused Status + Sparkline) */
+.dev-brief-bar.home-net-summary,
+.home-net-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--r-card-lg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  min-height: 74px;
+}
+
+[data-theme="dark"] .home-net-summary {
+  background: var(--panel);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+@media (min-width: 960px) {
+  .dev-brief-bar.home-net-summary,
+  .home-net-summary {
+    display: none;
+  }
+
+  .inet-sidebar .inet-health-legend {
+    gap: 2px 5px;
+    font-size: 9px;
+  }
+}
+
+.home-sum-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.home-sum-isp {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-sum-metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  min-height: 26px;
+}
+
+.home-sum-metric-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.home-sum-kv {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.home-sum-kv .dot {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+}
+
+.home-sum-lat-lbl {
+  font-size: 10px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.home-sum-val {
+  font-size: 11.5px;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.home-sum-val.down {
+  color: var(--inet-down);
+}
+
+.home-sum-val.up {
+  color: var(--inet-up);
+}
+
+.home-sum-spark-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.home-sum-src {
+  font-size: 9.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.home-sum-spark {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+}
+
+.home-sum-spark svg {
+  width: 44px;
+  height: 18px;
+}
+
+@media (max-width: 405px) {
+  .home-sum-src {
+    display: none;
+  }
+  .home-sum-spark svg {
+    width: 52px;
+  }
+}
+
+@media (max-width: 359px) {
+  .home-sum-lat-lbl {
+    display: none;
+  }
+}
+
+/* 3. Card Tier 1 — Hardware Device Card & Product Photo Studio Polish */
+.u-card,
+#pinnedHost .u-card {
+  background: var(--panel);
+  border-color: var(--border);
+  transition: border-color var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
+}
+
+.u-card .u-card-thumb.is-product-photo,
+#pinnedHost .u-card .u-card-thumb.is-product-photo {
+  background: transparent;
+  border: none;
+}
+
+.u-card .u-card-thumb.is-product-photo img,
+#pinnedHost .u-card .u-card-thumb.is-product-photo img {
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(24, 34, 48, 0.11));
+}
+
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
+  background: radial-gradient(ellipse 68% 60% at 50% 54%, rgba(148, 163, 184, 0.14) 0%, rgba(148, 163, 184, 0.04) 55%, transparent 80%);
+  border: none;
+}
+
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.14));
+}
+
+/* 4. Card Tier 2 — Home Network Overview Bento Grid */
+.home-net-bento {
+  margin-top: var(--space-6);
+}
+
+.home-bento-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+  padding: 0 2px;
+}
+
+.home-net-bento .net-metric-card {
+  border-radius: var(--r-card-lg);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.home-net-bento .kpi-val {
+  font-size: var(--fs-metric);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.025em;
+}
+
+.home-net-bento .panel-head {
+  min-height: 44px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bento-charts-grid .chart-box {
+  min-height: 186px;
+}
+
+@media (min-width: 960px) {
+  .home-net-bento .bento-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .home-net-bento .bento-charts-grid.cols-2 {
+    display: grid;
+    grid-template-columns: minmax(250px, 0.92fr) minmax(0, 1.65fr);
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    align-items: stretch;
+  }
+
+  .home-net-bento .bento-bottom-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .home-net-bento #modBar {
+    margin-bottom: var(--space-3);
+  }
+}
+
+@media (min-width: 1680px) {
+  .home-net-bento .bento-charts-grid.cols-2 {
+    grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.8fr);
+    gap: var(--space-4);
+  }
+}
+
+@media (max-width: 959px) {
+  .home-net-bento {
+    margin-top: var(--space-4);
+  }
+
+  .home-net-bento .bento-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+
+  .home-net-bento .kpi-box {
+    padding: 10px 12px;
+    min-height: 74px;
+  }
+
+  .home-net-bento .kpi-val {
+    font-size: 22px;
+  }
+
+  .home-net-bento .bento-charts-grid,
+  .home-net-bento .bento-bottom-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .home-net-bento .net-mob-inet-slot {
+    margin-bottom: var(--space-3);
+  }
+}
+
+/* 5. Card Tier 3 — Online Terminals Quiet Neutral Refinement */
+.presence-section {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.presence-tile {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-card-sm);
+  transition: background-color var(--dur-status) var(--ease);
+}
+
+[data-theme="dark"] .presence-tile {
+  background: rgba(255, 255, 255, 0.032);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.presence-tile:hover,
+.presence-tile:active {
+  transform: none;
+  box-shadow: none;
+}
+
+.presence-name {
+  font-size: var(--fs-term);
+  font-weight: var(--fw-medium);
+}
+
+/* 6. Links Engineering Console (Precision Dot-Matrix Topology + Diagnostics) */
+#view-links .topo-stage {
+  background-color: var(--topo-bg);
+  background-image: radial-gradient(var(--topo-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card-lg);
+}
+
+#view-links .net-diag-hero,
+#view-links .panel {
+  border-radius: var(--r-card-lg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+}
+
+@media (max-width: 959px) {
+  #view-links .net-view-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  #view-links .net-head-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #view-links .net-head-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 36px;
+    font-size: 12.5px;
+    padding: 0 10px;
+  }
+
+  #view-links .topo-stage {
+    height: 390px;
+    min-height: 360px;
+  }
+
+  #view-links .topo-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 5px 9px;
+    max-width: calc(100% - 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #view-links .topo-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  #view-links .topo-toolbar .legend-chip {
+    font-size: 10.5px;
+    flex-shrink: 0;
+  }
+}
+
+/* 7. Card Tier 4 — iOS Native Grouped Settings List */
+.ios-settings-wrap {
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ios-set-section .settings-heading {
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  padding: 0 12px 6px;
+  margin: 0;
+}
+
+.ios-set-group {
+  border-radius: var(--r-card-lg);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
+}
+
+.ios-set-group > .ios-set-row,
+.ios-set-group > .ios-disclosure {
+  position: relative;
+}
+
+.ios-set-group > .ios-set-row + .ios-set-row::before,
+.ios-set-group > .ios-set-row + .ios-disclosure::before,
+.ios-set-group > .ios-disclosure + .ios-set-row::before,
+.ios-set-group > .ios-disclosure + .ios-disclosure::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+
+.ios-set-group > .ios-set-row {
+  border-bottom: none;
+  padding: 12px 14px;
+  gap: 12px;
+}
+
+.ios-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ios-row-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ios-row-ico.ico-blue {
+  background: rgba(8, 125, 240, 0.12);
+  color: var(--brand);
+}
+
+.ios-row-ico.ico-green {
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+
+.ios-row-ico.ico-purple {
+  background: rgba(139, 92, 246, 0.12);
+  color: var(--st-socks);
+}
+
+.ios-row-ico.ico-orange {
+  background: var(--st-relay-soft);
+  color: var(--st-relay);
+}
+
+.ios-row-ico.ico-cyan {
+  background: rgba(8, 145, 178, 0.12);
+  color: var(--inet-down);
+}
+
+.ios-row-ico.ico-slate {
+  background: var(--hover-neutral);
+  color: var(--text-secondary);
+}
+
+.ios-set-row .setting-label {
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.ios-set-row .setting-desc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.ios-disclosure-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  min-height: 52px;
+  transition: background-color 140ms var(--ease);
+}
+
+.ios-disclosure-head::-webkit-details-marker {
+  display: none;
+}
+
+.ios-disclosure-head:hover {
+  background: var(--hover-neutral);
+}
+
+.ios-chev {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 180ms var(--ease);
+}
+
+.ios-disclosure[open] > .ios-disclosure-head .ios-chev {
+  transform: rotate(90deg);
+  color: var(--brand);
+}
+
+.ios-disclosure-body {
+  padding: 4px 14px 14px 54px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+[data-theme="dark"] .ios-disclosure-body {
+  background: rgba(16, 20, 27, 0.42);
+}
+
+@media (max-width: 639px) {
+  .ios-disclosure-body {
+    padding: 10px 12px 14px;
+  }
+
+  .ios-set-group > .ios-set-row {
+    padding: 11px 12px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .ios-set-group > .ios-set-row .ios-row-main {
+    flex: 1 1 auto;
+    min-width: 170px;
+  }
+
+  .ios-set-group > .ios-set-row > .setting-actions,
+  .ios-set-group > .ios-set-row > .seg-group,
+  .ios-set-group > .ios-set-row > .seg {
+    margin-left: auto;
+  }
+
+  .ios-disclosure-head {
+    padding: 11px 12px;
+  }
+
+  .ios-set-group > .ios-set-row + .ios-set-row::before,
+  .ios-set-group > .ios-set-row + .ios-disclosure::before,
+  .ios-set-group > .ios-disclosure + .ios-set-row::before,
+  .ios-set-group > .ios-disclosure + .ios-disclosure::before {
+    left: 50px;
+  }
+}
+
+/* 8. Mobile Bottom 3-Tab Dock — Equal Width, Restrained Active Pill */
+@media (max-width: 959px) {
+  .mobile-tabbar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .mob-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+  }
+
+  .mob-tab-ico {
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    transition: background-color 180ms var(--ease), color 180ms var(--ease);
+  }
+
+  .mob-tab.active .mob-tab-ico {
+    background: var(--brand-soft);
+  }
+
+  .mob-tab svg {
+    width: 21px;
+    height: 21px;
+  }
+}
+
+/* 9. Deep Blue-Slate Dark Theme Surface Parity */
+[data-theme="dark"] .panel,
+[data-theme="dark"] .kpi-box,
+[data-theme="dark"] .u-card,
+[data-theme="dark"] .presence-section,
+[data-theme="dark"] .ios-set-group,
+[data-theme="dark"] .inet-sec {
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .topbar,
+[data-theme="dark"] .nav-rail,
+[data-theme="dark"] .mobile-tabbar {
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .btn-primary {
+  background: #2F81F7;
+  border-color: #2F81F7;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .btn-primary:hover {
+  background: #4295FF;
+  border-color: #4295FF;
 }

@@ -271,7 +271,8 @@
   let clientAutoFallback = {};
 
   let activeTab = "devices";
-  let networkSubtab = "overview"; // "overview" | "diagnostics"
+  let homeInternetInView = false;
+  let homeOverviewInView = true;
   let currentSite = "all";
   let searchQuery = "";
   let svcCategory = "all";
@@ -368,7 +369,7 @@
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
   const ovInView = { kpi: false, donut: false, trend: false, bar: false };
   const countRafMap = new WeakMap();
-  const TAB_ORDER = { devices: 0, network: 1, services: 2, settings: 3 };
+  const TAB_ORDER = { devices: 0, links: 1, settings: 2 };
   let clientProbesRunning = false;
   let prevAbnormalIds = new Set();
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
@@ -602,7 +603,8 @@
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("recentSection")], ord: recOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
-        { els: [document.getElementById("presenceSection")], ord: presOrd }
+        { els: [document.getElementById("presenceSection")], ord: presOrd },
+        { els: [document.getElementById("homeNetBento")], ord: 99 }
       ].sort((a, b) => a.ord - b.ord);
       for (const blk of topBlocks) {
         for (const el of blk.els) {
@@ -759,15 +761,15 @@
   function isInternetVisible() {
     if (!isInternetModuleEnabled()) return false;
     if (window.innerWidth >= 960) return !railCollapsed;
-    return activeTab === "network" && networkSubtab === "overview";
+    return activeTab === "devices" && homeInternetInView;
   }
 
   function isOverviewVisible() {
-    return activeTab === "network" && networkSubtab === "overview";
+    return activeTab === "devices";
   }
 
   function isLinkDiagnosticsVisible() {
-    return activeTab === "network" && networkSubtab === "diagnostics";
+    return activeTab === "links";
   }
 
   function loadColsPref() {
@@ -1062,7 +1064,7 @@
 
   function getDevicePhotoScaleClass(src) {
     const s = String(src || "").toLowerCase();
-    if (s.includes("synology-ds220-plus")) return "dev-photo-scale-90";
+    if (s.includes("synology-ds220-plus") || s.includes("brother-dcp-1519")) return "dev-photo-scale-90";
     if (s.includes("fnos-oect")) return "dev-photo-scale-120";
     if (s.includes("jdcloud-ax1800-pro") || s.includes("zte-ax3000")) return "dev-photo-scale-110";
     return "dev-photo-scale-100";
@@ -1534,101 +1536,39 @@
   }
 
   function scrollKeyForCurrentView() {
-    return activeTab === "network" ? `network:${networkSubtab}` : activeTab;
+    return activeTab;
   }
 
   function normalizeRouteSpec(rawTab, opts = {}) {
     const t = String(rawTab || "").trim().toLowerCase().replace(/^#\/?/, "");
+    if (t === "home" || t === "devices" || t === "services") {
+      return { tab: "devices", subtab: null, focus: opts.focus || "" };
+    }
     if (t === "overview" || t === "network/overview") {
-      return { tab: "network", subtab: "overview", focus: opts.focus || "" };
+      return { tab: "devices", subtab: null, focus: opts.focus || "overview" };
+    }
+    if (t === "links" || t === "network" || t === "network/diagnostics") {
+      return { tab: "links", subtab: null, focus: opts.focus || "" };
     }
     if (t === "topology") {
-      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "topo" };
-    }
-    if (t === "network/diagnostics") {
-      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "" };
+      return { tab: "links", subtab: null, focus: opts.focus || "topo" };
     }
     if (t === "diagnostics" || t === "diag") {
-      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "diag" };
+      return { tab: "links", subtab: null, focus: opts.focus || "diag" };
     }
-    if (t === "network") {
-      const sub = (opts.subtab === "diagnostics" || opts.subtab === "overview") ? opts.subtab : networkSubtab;
-      return { tab: "network", subtab: sub, focus: opts.focus || "" };
-    }
-    if (["devices", "services", "settings"].includes(t)) {
-      return { tab: t, subtab: null, focus: opts.focus || "" };
+    if (t === "settings") {
+      return { tab: "settings", subtab: null, focus: opts.focus || "" };
     }
     return null;
   }
 
-  function syncUrlHash(tab, subtab) {
+  function syncUrlHash(tab) {
     try {
-      const targetHash = tab === "network"
-        ? (subtab === "diagnostics" ? "#network/diagnostics" : "#network")
-        : (tab === "devices" ? "" : `#${tab}`);
+      const targetHash = tab === "devices" ? "" : `#${tab}`;
       if (window.location.hash !== targetHash && (targetHash || window.location.hash)) {
         history.replaceState(null, "", targetHash || `${window.location.pathname}${window.location.search}`);
       }
     } catch {}
-  }
-
-  function switchNetworkSubtab(subtab, opts = {}) {
-    const nextSub = subtab === "diagnostics" ? "diagnostics" : "overview";
-    if (activeTab === "network") {
-      tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
-    }
-    networkSubtab = nextSub;
-
-    const ovPane = document.getElementById("netSubOverview");
-    const dgPane = document.getElementById("netSubDiagnostics");
-    if (ovPane) ovPane.hidden = nextSub !== "overview";
-    if (dgPane) dgPane.hidden = nextSub !== "diagnostics";
-
-    document.querySelectorAll("#networkSubSeg button[data-net-sub]").forEach((b) => {
-      const isAct = b.dataset.netSub === nextSub;
-      b.classList.toggle("active", isAct);
-      b.setAttribute("aria-selected", isAct ? "true" : "false");
-    });
-
-    const ovBtn = document.getElementById("ovRefreshBtn");
-    const dgCopy = document.getElementById("diagCopyBtn");
-    const dgCli = document.getElementById("diagClientProbeBtn");
-    const dgRef = document.getElementById("diagRefreshBtn");
-    if (ovBtn) ovBtn.hidden = nextSub !== "overview";
-    if (dgCopy) dgCopy.hidden = nextSub !== "diagnostics";
-    if (dgCli) dgCli.hidden = nextSub !== "diagnostics";
-    if (dgRef) dgRef.hidden = nextSub !== "diagnostics";
-
-    if (activeTab === "network") {
-      syncUrlHash("network", nextSub);
-      syncInternetHostForViewport();
-      if (nextSub === "overview") {
-        if (window.innerWidth < 960) {
-          renderInternetSidebar();
-          requestAnimationFrame(() => renderInternetTrafficOnly());
-          if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
-        }
-        renderOverview();
-      } else {
-        renderTopology();
-        renderDiagnostics();
-        if (isRemoteLowPowerMode() && navigator.onLine && (Date.now() - lastStatusAutoAt) > 15000) {
-          refreshStatus(false, false);
-        }
-        if (opts.focus === "diag") {
-          const hero = document.getElementById("diagAbnormalCard") || document.getElementById("netDiagHero");
-          if (hero) requestAnimationFrame(() => hero.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
-        } else if (opts.focus === "topo") {
-          const st = document.getElementById("topoStage");
-          if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
-        }
-      }
-      reconcileInternetPolling();
-      if (!opts.focus) {
-        const savedY = tabScrollY[`network:${nextSub}`] || 0;
-        requestAnimationFrame(() => window.scrollTo(0, savedY));
-      }
-    }
   }
 
   function switchTab(rawTab, opts = {}) {
@@ -1653,7 +1593,8 @@
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
 
     if (tab === "devices") {
-      syncUrlHash("devices", null);
+      syncUrlHash("devices");
+      syncInternetHostForViewport();
       if (prevTab !== "devices") {
         if (devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
           devicesEntrancePlayed = false;
@@ -1661,19 +1602,38 @@
         }
         renderPresenceSection();
       }
-    } else if (tab === "network") {
-      switchNetworkSubtab(spec.subtab || networkSubtab, { focus: spec.focus });
-      return;
-    } else if (tab === "services") {
-      syncUrlHash("services", null);
-      renderServicesView();
+      renderOverview();
+      if (spec.focus === "overview") {
+        const bento = document.getElementById("homeNetBento");
+        if (bento) {
+          requestAnimationFrame(() => bento.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "start" }));
+          reconcileInternetPolling();
+          return;
+        }
+      }
+    } else if (tab === "links") {
+      syncUrlHash("links");
+      renderTopology();
+      renderDiagnostics();
+      if (isRemoteLowPowerMode() && navigator.onLine && (Date.now() - lastStatusAutoAt) > 15000) {
+        refreshStatus(false, false);
+      }
+      if (spec.focus === "diag") {
+        const hero = document.getElementById("diagAbnormalCard") || document.getElementById("netDiagHero");
+        if (hero) requestAnimationFrame(() => hero.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+      } else if (spec.focus === "topo") {
+        const st = document.getElementById("topoStage");
+        if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+      }
     } else if (tab === "settings") {
-      syncUrlHash("settings", null);
+      syncUrlHash("settings");
       loadSettingsView();
     }
     reconcileInternetPolling();
-    const savedY = tabScrollY[scrollKeyForCurrentView()] || 0;
-    requestAnimationFrame(() => window.scrollTo(0, savedY));
+    if (!spec.focus) {
+      const savedY = tabScrollY[scrollKeyForCurrentView()] || 0;
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
+    }
   }
 
   /* ==================== Entry Detection & Strict Dual-Layer Telemetry Helpers ==================== */
@@ -2465,7 +2425,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.8"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.31.0"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2613,15 +2573,12 @@
       if (activeTab === "devices") {
         tasks.push(refreshStatus(true, true));
         if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
-      } else if (activeTab === "network" && networkSubtab === "overview") {
-        tasks.push(fetchInternetSnapshot(true, true));
-        if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
-        tasks.push(refreshStatus(true, false));
-      } else if (activeTab === "network" && networkSubtab === "diagnostics") {
+        if (isInternetVisible() || !isRemoteLowPowerMode()) {
+          tasks.push(fetchInternetSnapshot(true, false));
+          if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
+        }
+      } else if (activeTab === "links") {
         // Refresh link snapshot only — never auto-run full diagnostics or Speedtest
-        tasks.push(refreshStatus(true, true));
-      } else if (activeTab === "services") {
-        tasks.push(loadDevicesFromServer(false));
         tasks.push(refreshStatus(true, true));
       } else if (activeTab === "settings") {
         // Refresh read-only system/version/backup/PWA status without overwriting unsaved form edits
@@ -2735,6 +2692,105 @@
     }
 
     document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
+    renderHomeNetworkSummary();
+  }
+
+  function formatCompactRate(mbps) {
+    if (mbps == null || !Number.isFinite(Number(mbps))) return "—";
+    const v = Math.max(0, Number(mbps));
+    if (v >= 100) return `${Math.round(v)} Mbps`;
+    if (v >= 1) return `${v.toFixed(1)} Mbps`;
+    const kbps = v * 1000;
+    return kbps >= 10 ? `${Math.round(kbps)} Kbps` : `${kbps.toFixed(1)} Kbps`;
+  }
+
+  function renderHomeNetworkSummary() {
+    const ispEl = document.getElementById("homeSumIsp");
+    const dnEl = document.getElementById("homeSumDown");
+    const upEl = document.getElementById("homeSumUp");
+    const latLbl = document.getElementById("homeSumLatLbl");
+    const latEl = document.getElementById("homeSumLatency");
+    const srcEl = document.getElementById("homeSumSource");
+    const sparkEl = document.getElementById("homeSumSpark");
+    if (!dnEl || !upEl || !latEl) return;
+
+    const sites = getInternetSites();
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const curSite = resolveAutoInternetSite(sites, ts);
+    const ispName = (curSite && curSite.internet && curSite.internet.isp) || "";
+    if (ispEl) {
+      ispEl.hidden = !ispName;
+      ispEl.textContent = ispName ? `· ${ispName}` : "";
+    }
+
+    const traffic = internetPayload && internetPayload.traffic;
+    if (traffic && traffic.available) {
+      dnEl.textContent = formatCompactRate(traffic.downMbps);
+      upEl.textContent = formatCompactRate(traffic.upMbps);
+      const ifMatch = traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+      if (srcEl) srcEl.textContent = ifMatch ? `节点 · ${ifMatch}` : "节点流量";
+    } else {
+      dnEl.textContent = "—";
+      upEl.textContent = "—";
+      if (srcEl) srcEl.textContent = "节点流量";
+    }
+
+    // Honest latency: prefer primary critical server target; label accurately without mixing server/client semantics
+    const targets = (internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [];
+    const primaryTarget = targets.find((t) => t && t.critical !== false && t.ok && t.ms != null)
+      || targets.find((t) => t && t.ok && t.ms != null);
+    if (primaryTarget) {
+      if (latLbl) latLbl.textContent = primaryTarget.name ? `${primaryTarget.name}` : "服务端延迟";
+      latEl.textContent = `${Math.round(primaryTarget.ms)}ms`;
+    } else if (clientGoogleProbe && clientGoogleProbe.checked && clientGoogleProbe.ok && clientGoogleProbe.ms != null) {
+      if (latLbl) latLbl.textContent = "客户端";
+      latEl.textContent = `${Math.round(clientGoogleProbe.ms)}ms`;
+    } else {
+      if (latLbl) latLbl.textContent = "响应";
+      latEl.textContent = "—";
+    }
+
+    // Ultra-thin mini sparkline (only when real sampled series >= 2 points)
+    if (sparkEl) {
+      const series = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
+      if (series.length >= 2) {
+        const ns = "http://www.w3.org/2000/svg";
+        const w = 64, h = 20;
+        const tail = series.slice(-24);
+        const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+        const mkPts = (k) => tail.map((p, i) => {
+          const x = 1 + (i / (tail.length - 1)) * (w - 2);
+          const y = (h - 2) - ((p[k] || 0) / maxV) * (h - 4);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(" ");
+        let svg = sparkEl.querySelector("svg[data-home-spark='1']");
+        if (!svg) {
+          sparkEl.textContent = "";
+          svg = document.createElementNS(ns, "svg");
+          svg.setAttribute("data-home-spark", "1");
+          svg.setAttribute("width", String(w));
+          svg.setAttribute("height", String(h));
+          svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+          const pUp = document.createElementNS(ns, "polyline");
+          pUp.setAttribute("data-role", "up");
+          pUp.setAttribute("fill", "none");
+          pUp.setAttribute("stroke", "var(--inet-up)");
+          pUp.setAttribute("stroke-width", "1.1");
+          pUp.setAttribute("stroke-opacity", "0.75");
+          const pDn = document.createElementNS(ns, "polyline");
+          pDn.setAttribute("data-role", "dn");
+          pDn.setAttribute("fill", "none");
+          pDn.setAttribute("stroke", "var(--inet-down)");
+          pDn.setAttribute("stroke-width", "1.35");
+          svg.append(pUp, pDn);
+          sparkEl.appendChild(svg);
+        }
+        svg.querySelector("[data-role='up']").setAttribute("points", mkPts("upMbps"));
+        svg.querySelector("[data-role='dn']").setAttribute("points", mkPts("downMbps"));
+      } else {
+        sparkEl.textContent = "";
+      }
+    }
   }
 
   const _dirtyViews = { summary: false, devices: false, presence: false, services: false, overview: false, topology: false, diagnostics: false, internet: false, drawer: false };
@@ -2755,8 +2811,10 @@
       renderDevices();
     }
     if (d.presence && activeTab === "devices") renderPresenceSection();
-    if (d.services && activeTab === "services") renderServicesView();
-    if (d.internet && isInternetVisible()) renderInternetSidebar();
+    if (d.internet) {
+      renderHomeNetworkSummary();
+      if (isInternetVisible()) renderInternetSidebar();
+    }
     if (d.overview && isOverviewVisible()) renderOverview();
     if (d.topology && isLinkDiagnosticsVisible()) renderTopology();
     if (d.diagnostics && isLinkDiagnosticsVisible()) renderDiagnostics();
@@ -3287,12 +3345,12 @@
       },
       { sep: true },
       {
-        label: "前往网络中心与测速",
-        action: () => switchTab("network", { subtab: "overview" })
+        label: "前往首页网络概览与测速",
+        action: () => switchTab("devices", { focus: "overview" })
       },
       {
         label: "链路拓扑与网络诊断",
-        action: () => switchTab("network", { subtab: "diagnostics" })
+        action: () => switchTab("links")
       },
       {
         label: "配置同步与备份",
@@ -4247,6 +4305,9 @@
     if (!isOverviewVisible() || (ovSec && ovSec.hidden)) {
       return;
     }
+    if (window.innerWidth < 960 && ovSec && ovSec.classList.contains("offscreen-paused") && overviewChartAnimated) {
+      return;
+    }
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
@@ -4905,25 +4966,14 @@
       p.setAttribute("d", dPath);
       p.setAttribute("fill", "none");
       p.setAttribute("stroke", stroke);
-      p.setAttribute("stroke-width", "1.65");
+      p.setAttribute("stroke-width", "1.55");
+      p.setAttribute("stroke-linecap", "round");
       if (opts.flowKind === "relay") {
         p.setAttribute("class", "topo-relay-flow");
       } else if (opts.dashed) {
         p.setAttribute("stroke-dasharray", "4 4");
       }
       g.appendChild(p);
-
-      // Light Halo 2.0 Topology: luminous moving light bead on confirmed active links only (never unknown/error)
-      if (opts.flowKind === "direct" || opts.flowKind === "socks5" || opts.flowKind === "lan" || opts.flowKind === "relay") {
-        const dotColors = { direct: "#438EFF", socks5: "#B08BFF", lan: "#19A66A", relay: "#F59E0B" };
-        const dotPath = document.createElementNS(ns, "path");
-        dotPath.setAttribute("d", dPath);
-        dotPath.setAttribute("fill", "none");
-        dotPath.setAttribute("stroke", dotColors[opts.flowKind] || "#438EFF");
-        dotPath.setAttribute("stroke-width", "3.0");
-        dotPath.setAttribute("class", `topo-dot-flow is-${opts.flowKind}`);
-        g.appendChild(dotPath);
-      }
 
       edgesLayer.appendChild(g);
       topoEdges.push(g);
@@ -4989,7 +5039,7 @@
       rect.setAttribute("class", "node-box");
       rect.setAttribute("x", String(x)); rect.setAttribute("y", String(y));
       rect.setAttribute("width", String(w)); rect.setAttribute("height", String(h));
-      rect.setAttribute("rx", "8");
+      rect.setAttribute("rx", "10");
       rect.setAttribute("fill", "var(--panel)");
       rect.setAttribute("stroke", "var(--border)");
       rect.setAttribute("stroke-width", "1");
@@ -5030,7 +5080,7 @@
 
       const t1 = document.createElementNS(ns, "text");
       t1.setAttribute("x", String(textX)); t1.setAttribute("y", String(y + 21));
-      t1.setAttribute("fill", "var(--text)"); t1.setAttribute("font-size", "12.5"); t1.setAttribute("font-weight", "600");
+      t1.setAttribute("fill", "var(--text)"); t1.setAttribute("font-size", "12.5"); t1.setAttribute("font-weight", "550");
       t1.textContent = title.slice(0, 20);
 
       const t2 = document.createElementNS(ns, "text");
@@ -6885,15 +6935,12 @@
       });
     });
 
-    document.querySelectorAll("#networkSubSeg button[data-net-sub]").forEach((b) => {
-      b.addEventListener("click", () => switchNetworkSubtab(b.dataset.netSub));
-    });
     const briefAlertBtn = document.getElementById("devBriefAlertBtn");
-    if (briefAlertBtn) briefAlertBtn.addEventListener("click", () => switchTab("network", { subtab: "diagnostics", focus: "diag" }));
+    if (briefAlertBtn) briefAlertBtn.addEventListener("click", () => switchTab("links", { focus: "diag" }));
     const briefNetBtn = document.getElementById("devBriefNetBtn");
-    if (briefNetBtn) briefNetBtn.addEventListener("click", () => switchTab("network", { subtab: "overview" }));
+    if (briefNetBtn) briefNetBtn.addEventListener("click", () => switchTab("devices", { focus: "overview" }));
     const ovJumpDiagBtn = document.getElementById("ovJumpDiagBtn");
-    if (ovJumpDiagBtn) ovJumpDiagBtn.addEventListener("click", () => switchTab("network", { subtab: "diagnostics", focus: "diag" }));
+    if (ovJumpDiagBtn) ovJumpDiagBtn.addEventListener("click", () => switchTab("links", { focus: "diag" }));
 
     const recentHideBtn = document.getElementById("recentHideBtn");
     if (recentHideBtn) {
@@ -7366,7 +7413,7 @@
       });
     }
 
-    // Pause offscreen animated containers (D02/D06)
+    // Viewport-driven pause/resume for below-the-fold Home Internet & Overview charts (Section 14)
     if ("IntersectionObserver" in window) {
       const offObs = new IntersectionObserver((entries) => {
         for (const ent of entries) {
@@ -7376,6 +7423,36 @@
       for (const oid of ["topoStage", "inetTrafficChart", "ovDonutHost", "ovTrendHost", "ovBarHost"]) {
         const el = document.getElementById(oid);
         if (el) offObs.observe(el);
+      }
+
+      const mobInetSlot = document.getElementById("netMobInetSlot");
+      if (mobInetSlot) {
+        const inetViewObs = new IntersectionObserver((entries) => {
+          const vis = Boolean(entries[0] && entries[0].isIntersecting);
+          if (vis === homeInternetInView) return;
+          homeInternetInView = vis;
+          if (vis && window.innerWidth < 960 && activeTab === "devices") {
+            renderInternetSidebar();
+            requestAnimationFrame(() => renderInternetTrafficOnly());
+            if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
+          }
+          reconcileInternetPolling();
+        }, { rootMargin: "120px 0px", threshold: 0.01 });
+        inetViewObs.observe(mobInetSlot);
+      }
+
+      const homeOvEl = document.getElementById("homeOverviewSection");
+      if (homeOvEl) {
+        const ovViewObs = new IntersectionObserver((entries) => {
+          const vis = Boolean(entries[0] && entries[0].isIntersecting);
+          const was = homeOverviewInView;
+          homeOverviewInView = vis;
+          homeOvEl.classList.toggle("offscreen-paused", !vis);
+          if (vis && !was && activeTab === "devices") {
+            renderOverview();
+          }
+        }, { rootMargin: "160px 0px", threshold: 0.01 });
+        ovViewObs.observe(homeOvEl);
       }
 
       // One-shot scroll-into-view reveal for Overview KPI & Charts (plays ONCE when scrolled into view, then locks .played)
@@ -7520,7 +7597,7 @@
     const sManPres = document.getElementById("settingsManagePresenceBtn");
     if (sManPres) sManPres.addEventListener("click", () => openPresenceModal());
     const sJumpDiag = document.getElementById("settingsJumpDiagBtn");
-    if (sJumpDiag) sJumpDiag.addEventListener("click", () => switchTab("network", { subtab: "diagnostics" }));
+    if (sJumpDiag) sJumpDiag.addEventListener("click", () => switchTab("links"));
     const sRefCache = document.getElementById("settingsRefreshCacheBtn");
     if (sRefCache) {
       sRefCache.addEventListener("click", async () => {
@@ -7827,6 +7904,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.31.0", "Homelab Precision UI 全平台高级视觉设计升级：确立统一「首页 · 链路 · 设置」三入口架构；重构统一设计 Token 体系（浅色 `#F2F4F7 / #FFFFFF / #087DF0` 与线性深蓝灰暗色 `#10141B / #1A202A / #4295FF`）、4px 间距与 500–650 字重层级；首页顶部融合站点/运营商/节点速率/响应延迟与极细 Sparkline 摘要，下方 Bento Grid 融合网络概览并引入 `IntersectionObserver` 视口驱动降耗调度；链路页采用点阵工程控制台与清晰静态连线（取消持续流光）；设置页重构为 iOS 原生分组列表；全站取消持续闪烁/呼吸动画并补齐兄弟打印机光学比例补偿。"],
         ["v2.30.8", "手机端顶部全局快捷工具栏升级：右侧统一为「刷新 · 升级 · 搜索 · 更多」4 个 20px 无边框快捷图标（44×44px 触控区，320px–430px 零溢出）；全局刷新按当前页智能分派（不触发测速、不整页重载、不覆盖未保存设置）；全局升级按钮同步默认/发现新版本蓝点/检查中/升级中状态并保留原有授权确认，移除更多菜单重复项。"],
         ["v2.30.7", "修复 Internet Health 长期显示橙色「异常」（约 50%）的后端误判缺陷：非关键目标（`critical: false`）与客户端浏览器直测的 Google 目标不再拉低服务端国内宽带健康度，升级重启后自动清理旧版误判残留槽位（不伪造绿色历史，真实断网与正常记录完整保留），新采样即刻恢复真实绿条。"],
         ["v2.30.6", "Unified Workspace 全平台视觉二次精修：设备页无框紧凑状态条、可隐藏最近访问、三列卡片品牌/型号分行与小卡片精简 IP、在线终端降框减高；网络页融合「网络质量」单卡（响应耗时 + Internet Health 5 态语义修复）与 30px IP/出口行距；服务页重构为 Apple 应用启动台（手机 4 列 / PC 4–8 列自适应）、单行横向分类滚动、精简 SSH 快捷工具与语义图标。"],
@@ -7931,7 +8009,7 @@
     }
 
     const inetTog = document.getElementById("inetToggleBtn");
-    if (inetTog) inetTog.addEventListener("click", () => switchTab("network", { subtab: "overview" }));
+    if (inetTog) inetTog.addEventListener("click", () => switchTab("devices", { focus: "overview" }));
     const inetCls = document.getElementById("inetCloseBtn");
     if (inetCls) inetCls.addEventListener("click", () => setInetMobileOpen(false));
     const inetBd = document.getElementById("inetBackdrop");
@@ -8029,7 +8107,7 @@
     startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
     const inetShouldFetch = isInternetVisible()
-      && (!lowPower || window.innerWidth >= 960 || (activeTab === "network" && networkSubtab === "overview"))
+      && (!lowPower || window.innerWidth >= 960 || homeInternetInView)
       && (!internetPayload || fromBfCache || isStale);
     if (inetShouldFetch && navigator.onLine) {
       fetchInternetSnapshot(false, false);
@@ -8063,9 +8141,8 @@
       if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
       else if (e.key === "1") switchTab("devices");
-      else if (e.key === "2") switchTab("network");
-      else if (e.key === "3") switchTab("services");
-      else if (e.key === "4") switchTab("settings");
+      else if (e.key === "2") switchTab("links");
+      else if (e.key === "3") switchTab("settings");
       else if (e.key === "Escape") {
         closeContextMenu();
         closePresenceMoreMenu();
@@ -8105,7 +8182,6 @@
           renderDevices(true);
           renderRecentSection();
           renderPresenceSection();
-        } else if (isOverviewVisible()) {
           scheduleTrendRedrawIfResized(0);
         } else if (isLinkDiagnosticsVisible()) {
           renderTopology();
@@ -8268,7 +8344,7 @@
     const tg = document.getElementById("inetToggleBtn");
     if (tg) tg.classList.remove("active");
     if (open && window.innerWidth < 960) {
-      switchTab("network", { subtab: "overview" });
+      switchTab("devices", { focus: "overview" });
     }
   }
 
@@ -8494,6 +8570,7 @@
     const mobUp = document.getElementById("mobInetUp");
     if (mobDn) animateRateValue(mobDn, traffic.downMbps);
     if (mobUp) animateRateValue(mobUp, traffic.upMbps);
+    renderHomeNetworkSummary();
     const ifMatch = traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
     srcEl.textContent = ifMatch ? `节点流量 · ${ifMatch}` : (traffic.sourceLabel || "节点流量");
 
@@ -9036,7 +9113,7 @@
       hBar.dataset.delegated = "1";
       hBar.addEventListener("click", (e) => {
         if (!e.target || !e.target.closest || !e.target.closest(".health-slot")) return;
-        switchTab("network", { subtab: "diagnostics" });
+        switchTab("links");
       });
       hBar.addEventListener("pointerover", (e) => {
         const slot = e.target && e.target.closest ? e.target.closest(".health-slot") : null;
@@ -9283,6 +9360,7 @@
     renderInternetHealthBar();
     renderInternetSpeedtest(isLocal);
     renderInternetTailscale(ts);
+    renderHomeNetworkSummary();
   }
 
   function scheduleSpeedtestPoll(delayMs = 1200) {
@@ -9480,7 +9558,7 @@
     const hint = document.getElementById("updateModeHint");
     if (!kv || !applyBtn || !copyBtn || !hint) return;
 
-    const curVer = (updateInfo && updateInfo.currentVersion) || (publicConfig && publicConfig.version) || "2.30.8";
+    const curVer = (updateInfo && updateInfo.currentVersion) || (publicConfig && publicConfig.version) || "2.31.0";
     const isCheckingNow = Boolean(updateCheckInFlight || (updateInfo && updateInfo.checking));
     const isUpgrading = Boolean(activeUpgradeTaskId);
 
@@ -11049,7 +11127,9 @@
     refreshStatus(false, false).finally(() => {
       // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
       const lowPower = isRemoteLowPowerMode();
-      if (isInternetVisible() && (!lowPower || window.innerWidth >= 960 || (activeTab === "network" && networkSubtab === "overview"))) {
+      if (!lowPower && (isInternetVisible() || activeTab === "devices")) {
+        fetchInternetSnapshot(false, false);
+      } else if (lowPower && isInternetVisible()) {
         fetchInternetSnapshot(false, false);
       }
       reconcileInternetPolling();
