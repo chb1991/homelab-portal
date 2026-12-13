@@ -24,10 +24,10 @@
   --text-muted: #667085;
 
   /* Brand & Accent */
-  --brand: #006FFF;
-  --brand-hover: #005CE0;
-  --brand-soft: #EAF2FF;
-  --brand-ring: rgba(0, 111, 255, 0.16);
+  --brand: #0877ED;
+  --brand-hover: #0665CB;
+  --brand-soft: rgba(8, 119, 237, 0.09);
+  --brand-ring: rgba(8, 119, 237, 0.16);
 
   /* Semantic Status & Telemetry */
   --st-ok: #16A36D;
@@ -105,43 +105,43 @@
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-[data-theme="dark"] {
+:root[data-theme="dark"] {
   /* Level 0-3 Flagship Dedicated Dark Palette */
   --bg: #11151B;
-  --bg-subtle: #242B35;
+  --bg-subtle: #202731;
   --rail-bg: #151920;
   --panel: #1B2028;
   --panel-translucent: rgba(27, 32, 40, 0.94);
-  --bg-selected: rgba(88, 164, 255, 0.14);
-  --hover: rgba(88, 164, 255, 0.09);
-  --hover-neutral: rgba(255, 255, 255, 0.045);
-  --border: #2B3440;
-  --border-subtle: #222933;
-  --border-strong: #3B4656;
+  --bg-selected: rgba(88, 164, 255, 0.15);
+  --hover: rgba(88, 164, 255, 0.10);
+  --hover-neutral: rgba(255, 255, 255, 0.05);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.15);
 
   /* Dark Typography Ink */
   --text: #E8ECF1;
   --text-secondary: #C4CDD9;
   --text-muted: #929EAE;
 
-  /* Brand & Accent */
+  /* Brand & Accent (High-Contrast Apple Dark Blue) */
   --brand: #58A4FF;
   --brand-hover: #74B3FF;
-  --brand-soft: rgba(88, 164, 255, 0.14);
-  --brand-ring: rgba(88, 164, 255, 0.28);
+  --brand-soft: rgba(88, 164, 255, 0.16);
+  --brand-ring: rgba(88, 164, 255, 0.30);
 
   /* Semantic Status & Telemetry */
   --st-ok: #35C58C;
   --st-ok-soft: rgba(53, 197, 140, 0.15);
   --st-ts: #58A4FF;
   --st-socks: #A78BFA;
-  --st-relay: #E9A23B;
-  --st-relay-soft: rgba(233, 162, 59, 0.16);
-  --st-err: #EF6464;
-  --st-err-soft: rgba(239, 100, 100, 0.16);
+  --st-relay: #F2B24C;
+  --st-relay-soft: rgba(242, 178, 76, 0.16);
+  --st-err: #F27272;
+  --st-err-soft: rgba(242, 114, 114, 0.16);
   --st-unk: #929EAE;
-  --inet-down: #1AB0CB;
-  --inet-up: #9E73E0;
+  --inet-down: #22C3DF;
+  --inet-up: #A980EA;
 
   /* Flat Dark Elevation (Hover & Overlays Only) */
   --shadow-xs: none;
@@ -1869,7 +1869,7 @@ body[data-motion="standard"] .topo-relay-flow {
   font-weight: 700;
 }
 
-[data-theme="dark"] .toast-action { color: #006FFF; }
+[data-theme="dark"] .toast-action { color: var(--brand); }
 
 @media (min-width: 960px) {
   .toast { bottom: 20px; }
@@ -2672,10 +2672,7 @@ body[data-motion="standard"] .topo-relay-flow {
 /* ==========================================================================
    v2.6.0 UniFi-Style Left-Docked Internet Status Panel (Desktop) / Sheet (Mobile)
    ========================================================================== */
-:root {
-  --inet-down: #0DA9C5;
-  --inet-up: #9365D8;
-}
+/* Internet rate colors inherited from top :root & :root[data-theme="dark"] */
 
 .inet-backdrop {
   position: fixed;
@@ -5458,6 +5455,8 @@ input[type="checkbox"] {
 .u-card > .st-inline {
   grid-area: status;
   justify-self: start;
+  position: relative;
+  z-index: 2;
   font-size: 11.5px;
   font-weight: 600;
   gap: 5px;
@@ -5490,6 +5489,8 @@ input[type="checkbox"] {
 .u-card .u-card-actions {
   grid-area: more;
   justify-self: end;
+  position: relative;
+  z-index: 2;
 }
 
 .u-card .u-card-actions .icon-btn {
@@ -5506,6 +5507,8 @@ input[type="checkbox"] {
 .u-card .u-card-thumb,
 #pinnedHost .u-card .u-card-thumb {
   grid-area: hero;
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 98px;
   margin: 6px 0 8px;
@@ -6714,7 +6717,7 @@ input[type="checkbox"] {
     width: 100%;
     max-width: 120px;
     height: var(--mobile-device-image-height);
-    margin: -10px auto 4px;
+    margin: 2px auto 4px;
     overflow: hidden;
   }
 
@@ -7007,15 +7010,21 @@ input[type="checkbox"] {
   filter: none;
 }
 
-/* Dark mode: true alpha-transparent WebPs float on dark cards over a soft studio radial glow (inherits card size vars) */
+/* Dark mode: true alpha-transparent WebPs float on dark cards over a soft studio radial glow (inherits lg/md/sm card sizes) */
+[data-theme="dark"] .u-card,
+[data-theme="dark"] #pinnedHost .u-card {
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
   border-radius: 0;
   background: radial-gradient(
-    ellipse 58% 62% at 50% 54%,
-    rgba(148, 163, 184, 0.22) 0%,
-    rgba(100, 116, 139, 0.08) 58%,
-    transparent 86%
+    ellipse 54% 58% at 50% 52%,
+    rgba(160, 176, 200, 0.15) 0%,
+    rgba(100, 116, 139, 0.05) 56%,
+    transparent 82%
   );
   border: none;
   box-shadow: none;
@@ -7024,22 +7033,17 @@ input[type="checkbox"] {
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
   mix-blend-mode: normal;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.48)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.14));
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.24));
 }
 
-@media (max-width: 959px) {
-  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo,
-  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo {
-    width: 100%;
-    height: 66px;
-    border-radius: 0;
-    padding: 2px 6px;
-  }
-  [data-theme="dark"] .u-card .u-card-thumb.is-product-photo img,
-  [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo img {
-    max-width: 98px;
-    max-height: 58px;
-  }
+[data-theme="dark"] .btn-primary,
+[data-theme="dark"] .brand-logo {
+  background: #0A84FF;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .btn-primary:hover {
+  background: #2493FF;
 }
 
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
@@ -7182,10 +7186,6 @@ input[type="checkbox"] {
    Zero @property/mask-composite hard dependency · Real-state driven · 4-tier motion
    ========================================================================== */
 :root {
-  --brand: #0877ED;
-  --brand-hover: #0665CB;
-  --brand-soft: rgba(8, 119, 237, 0.085);
-  --brand-ring: rgba(8, 119, 237, 0.16);
   --halo-blue: #438EFF;
   --halo-purple: #B08BFF;
   --halo-cyan: #41D6E7;
@@ -7580,7 +7580,7 @@ body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
 /* Mobile rounded pill site tab: clean soft fill without hard border box */
 @media (max-width: 959px) {
   .filter-bar .site-tab.active {
-    background: rgba(8, 119, 237, 0.11);
+    background: var(--brand-soft);
     box-shadow: none;
   }
 }
@@ -8296,14 +8296,35 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card,
   body[data-card-size="sm"] #pinnedHost .u-card {
-    min-height: 122px;
+    min-height: 128px;
     padding: 7px 7px 6px;
-    grid-template-rows: 18px 46px auto auto auto 1fr;
+    grid-template-rows: 20px 46px auto auto auto 1fr;
+  }
+
+  body[data-card-size="sm"] .u-card > .st-inline.err,
+  body[data-card-size="sm"] .u-card > .st-inline.relay,
+  body[data-card-size="sm"] .u-card > .st-inline.unk {
+    padding: 1px 6px;
+    gap: 3.5px;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.38;
+  }
+
+  body[data-card-size="sm"] .u-card > .st-inline .dot {
+    width: 5.5px;
+    height: 5.5px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-actions .icon-btn {
+    width: 20px;
+    height: 20px;
   }
 
   body[data-card-size="sm"] .u-card .u-card-thumb,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb {
     height: 46px;
+    margin: 2px auto 3px;
   }
 
   body[data-card-size="sm"] .u-card .u-card-thumb img,
@@ -9364,7 +9385,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 .dev-brief-alert {
-  color: var(--err);
+  color: var(--st-err);
   background: rgba(220, 38, 38, 0.08);
 }
 
@@ -9555,7 +9576,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   white-space: nowrap;
 }
 
-.net-conn-pill.is-ok .net-conn-v { color: var(--ok); }
+.net-conn-pill.is-ok .net-conn-v { color: var(--st-ok); }
 .net-conn-pill.is-ts .net-conn-v { color: var(--brand); }
 
 .net-diag-layout {
