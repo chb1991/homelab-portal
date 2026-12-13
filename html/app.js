@@ -2373,7 +2373,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.1"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.2"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -7545,6 +7545,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.2", "移除顶部导航栏 `.topbar` 的 `backdrop-filter: blur(12px)` 与 `translateZ(0)` 合成层冲突，恢复纯实色清晰顶栏，彻底消除 iOS Safari/PWA 顶栏 Logo 与文字发虚模糊及滚动透底发灰问题；同时将底部导航栏背景不透明度提升至 `0.94`。"],
         ["v2.30.1", "手机端视觉细节修复：服务页分类筛选栏改为自动换行完整展示（消除右侧「快捷工具」文字裁切），SSH 快捷工具标题改为设备名防截断；修复移动端网络概览实时速率折线图 SVG 高度与 `viewBox` 比例不匹配导致两侧留白未铺满全宽的问题。"],
         ["v2.30.0", "全平台信息架构重组与 UI/UX 升级：全局一级导航统一升级为「设备 · 网络 · 服务 · 设置」（兼容 `#topology` / `#diagnostics` / `#overview` 旧路由映射）；设备首页轻量化回归核心硬件卡片与紧凑在线终端（手机端去除大面积监控卡片改用单行轻状态摘要）；新建统一「网络」中心并内嵌「网络概览 | 链路诊断」两段式融合视图（PC 端保持默认展开的左侧 Internet 面板不重复复制、拓扑与诊断 62%/38% 并列联动定位异常节点；手机端无重复浮层抽屉，单 DOM 原生嵌入网络概览并仅在该视图活跃时刷新网速，显著降耗）；新增独立「服务」启动台（手机 3 列 / PC 4–6 列自适应网格，100% 复用并向后兼容设备 `services[]` 配置，支持分类/置顶/隐藏/排序/智能远程地址改写与真实 SSH 快捷工具，零虚假服务与零额外后台探测）；系统设置梳理为 6 大清晰分组。"],
         ["v2.29.20", "基于 `v2.29.19` 真实升级日志的 4 项定向优化：`/api/update/check` 新增前端在途请求锁、最多 5 次阶梯跟进上限及服务端 `force=1` 节流（消除 10 秒内 5 次并发/重复检查）；`/api/status?force=1` 增加 1.5s 短窗与并发去重；`/api/backups` 按设备 `revision` + 60s 内存缓存，重复进入设置页零多余请求；Service Worker 将 24 张静态设备图/品牌 SVG 拆分至独立持久桶 `homelab-portal-media-v1`（升级零重下未变更图片），服务端同时为匹配版本 JS/CSS 与图片下发精细缓存头及 `/sw.js` `no-store`。"],
