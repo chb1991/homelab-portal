@@ -994,8 +994,18 @@
   }
 
   const inflightCtrls = new Map();
+  const inflightReadPromises = new Map();
   const activeReadCtrls = new Set();
+  const UPDATE_CHECK_TS_KEY = "homelab_portal_upd_chk_ts_v1";
+  const AUTO_UPDATE_CHECK_COOLDOWN_MS = 30 * 60 * 1000;
   let inetReqSeq = 0;
+  let lastStatusAutoAt = 0;
+  let lastInternetAutoAt = 0;
+  let lastPresenceAutoAt = 0;
+  let resumeDebounceTimer = null;
+  let pendingResumeBfCache = false;
+  let pendingResumeOnline = false;
+  let upgradeConsecErrors = 0;
   let lastToastMsg = "";
   let lastToastAt = 0;
   let lastDevicesRenderSig = "";
@@ -1003,6 +1013,7 @@
   function abortAllReadRequests() {
     for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
     inflightCtrls.clear();
+    inflightReadPromises.clear();
     for (const c of activeReadCtrls) { try { c.abort(); } catch {} }
     activeReadCtrls.clear();
   }
@@ -1029,30 +1040,41 @@
   /**
    * Fetch and parse JSON while keeping the AbortController & timeout active
    * through BOTH response headers AND body read + JSON parsing.
+   * When dedupe=true on read requests with a channel, concurrent identical calls
+   * share the single in-flight Promise instead of aborting & duplicating HTTP traffic.
    */
-  async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 6000, channel = "") {
+  async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 6000, channel = "", dedupe = false) {
+    const method = String((options && options.method) || "GET").toUpperCase();
+    const isRead = method === "GET" || method === "HEAD";
+    const dedupeKey = (dedupe && isRead && channel) ? `${channel}|${url}` : "";
+    if (dedupeKey && inflightReadPromises.has(dedupeKey)) {
+      return inflightReadPromises.get(dedupeKey);
+    }
     if (channel && inflightCtrls.has(channel)) {
       try { inflightCtrls.get(channel).abort(); } catch {}
     }
-    const method = String((options && options.method) || "GET").toUpperCase();
-    const isRead = method === "GET" || method === "HEAD";
     const ctrl = new AbortController();
     if (channel) inflightCtrls.set(channel, ctrl);
     if (isRead) activeReadCtrls.add(ctrl);
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { ...options, signal: ctrl.signal });
-      const rawText = await res.text();
-      let data = {};
-      if (rawText) {
-        try { data = JSON.parse(rawText); } catch { data = {}; }
+    const run = (async () => {
+      try {
+        const res = await fetch(url, { ...options, signal: ctrl.signal });
+        const rawText = await res.text();
+        let data = {};
+        if (rawText) {
+          try { data = JSON.parse(rawText); } catch { data = {}; }
+        }
+        return { res, data };
+      } finally {
+        clearTimeout(timer);
+        if (isRead) activeReadCtrls.delete(ctrl);
+        if (channel && inflightCtrls.get(channel) === ctrl) inflightCtrls.delete(channel);
+        if (dedupeKey && inflightReadPromises.get(dedupeKey) === run) inflightReadPromises.delete(dedupeKey);
       }
-      return { res, data };
-    } finally {
-      clearTimeout(timer);
-      if (isRead) activeReadCtrls.delete(ctrl);
-      if (channel && inflightCtrls.get(channel) === ctrl) inflightCtrls.delete(channel);
-    }
+    })();
+    if (dedupeKey) inflightReadPromises.set(dedupeKey, run);
+    return run;
   }
 
   function makeSvg(innerPaths, size = 18) {
@@ -1326,11 +1348,15 @@
       renderPresenceSection();
       renderOverview();
     }
-    if (tab === "topology") renderTopology();
+    if (tab === "topology") {
+      renderTopology();
+      if (isRemoteLowPowerMode() && navigator.onLine && (Date.now() - lastStatusAutoAt) > 15000) {
+        refreshStatus(false, false);
+      }
+    }
     if (tab === "diagnostics") {
+      // Strictly display backend telemetry on entry — NEVER auto-send browser HEAD probes (avoids waking Tailscale)
       renderDiagnostics();
-      // Run on-demand client reachability probes when entering Diagnostics
-      triggerClientProbesIfNeeded(false);
     }
     if (tab === "settings") loadSettingsView();
     reconcileInternetPolling();
@@ -1400,6 +1426,37 @@
     };
   }
 
+  /**
+   * Honest power/polling mode based strictly on verified backend entry classification
+   * (never blindly treats 192.168.x.x as local LAN before backend confirms peer IP).
+   * Returns: "local" | "remote" | "pending"
+   */
+  function getPowerAccessMode() {
+    const host = window.location.hostname || "";
+    if (isTailscaleHostStr(host)) return "remote";
+    const srvEntry = statusPayload && statusPayload.entry;
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    if (ts.isTailscaleClient || (srvEntry && (srvEntry.clientIsTailscale || srvEntry.hostIsTailscale || srvEntry.accessType === "remote"))) {
+      return "remote";
+    }
+    if (srvEntry && srvEntry.accessType === "local") return "local";
+    if (!statusPayload) return "pending";
+    // Uncertain access path: default to conservative low-power on mobile viewports
+    return window.innerWidth < 960 ? "remote" : "local";
+  }
+
+  function isRemoteLowPowerMode() {
+    return getPowerAccessMode() === "remote";
+  }
+
+  function getRefreshPolicySummary() {
+    const mode = getPowerAccessMode();
+    if (mode === "remote") return "远程低功耗（默认手动刷新，不持续轮询，释放 Tailscale 空闲回收）";
+    if (mode === "pending") return "初始化探测中（待确认接入来源后自动启用）";
+    const sec = Math.round(getConfiguredPollMs() / 1000);
+    return `局域网前台自动刷新（状态 ${sec}s · 后台自动暂停）`;
+  }
+
   function getAddrModeSummary() {
     const entry = detectPortalEntry();
     if (addrPref === "lan") return "手动：本地 LAN";
@@ -1418,7 +1475,7 @@
     networkGen += 1;
     clientAutoFallback = {};
     refreshActiveViews();
-    triggerClientProbesIfNeeded(true);
+    // Never auto-fire browser HEAD probes across all devices on preference change (user can probe manually in Diagnostics)
     showToast(`访问地址模式：${getAddrModeSummary()}`);
   }
 
@@ -1550,6 +1607,27 @@
     if (force) clientProbeCache.clear();
     const cSeq = ++clientProbeSeq;
     runClientProbes(cSeq);
+  }
+
+  async function probeSingleDeviceFromClient(dev) {
+    if (!dev || document.hidden || !navigator.onLine) return;
+    const myNetGen = networkGen;
+    const target = resolveDeviceTarget(dev);
+    const primaryUrl = target.url;
+    clientProbeCache.delete(`${myNetGen}|${primaryUrl}`);
+    showToast(`正在检测 ${dev.name} 本机可达性...`);
+    const state = await probeUrlFromClient(primaryUrl, myNetGen);
+    if (state === "aborted" || myNetGen !== networkGen) return;
+    clientProbes[dev.id] = { url: primaryUrl, state, netGen: myNetGen, checkedAt: Date.now() };
+    if (state === "reachable" && clientAutoFallback[dev.id] && clientAutoFallback[dev.id].url !== primaryUrl) {
+      delete clientAutoFallback[dev.id];
+    }
+    scheduleViewRefresh({ devices: true, diagnostics: true, drawer: true });
+    showToast(
+      state === "reachable"
+        ? `${dev.name} 本机直连收到响应`
+        : (state === "mixed_content_restricted" ? `${dev.name} 受 HTTPS 混合内容限制` : `${dev.name} 本机未收到响应或受策略限制`)
+    );
   }
 
   async function runClientProbes(seq) {
@@ -1759,7 +1837,7 @@
     const myGetSeq = ++devicesGetSeq;
     const startWriteSeq = lastConfirmedWriteSeq;
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/devices", { cache: "no-store" }, 5000, "devicesLoad");
+      const { res, data } = await fetchJsonWithTimeout("/api/devices", { cache: "no-store" }, 5000, "devicesLoad", !forceAdopt);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (data.ok && Array.isArray(data.devices)) {
         const fetchedRev = typeof data.revision === "number" ? data.revision : 0;
@@ -2027,7 +2105,10 @@
       refreshActiveViews();
       return;
     }
-    if (isChecking && !force) return;
+    if (!force && !manual) {
+      if (isChecking) return;
+      if (lastStatusAutoAt && (Date.now() - lastStatusAutoAt) < 2500) return;
+    }
 
     const mySeq = ++checkSeq;
     isChecking = true;
@@ -2036,9 +2117,10 @@
     try {
       const wasStale = isStale;
       const url = force ? "/api/status?force=1" : "/api/status";
-      const { res, data: payload } = await fetchJsonWithTimeout(url, { cache: "no-store" }, 6500, "status");
+      const { res, data: payload } = await fetchJsonWithTimeout(url, { cache: "no-store" }, 6500, "status", !force);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (mySeq !== checkSeq) return;
+      lastStatusAutoAt = Date.now();
 
       clearTimeout(reconnectTimer); reconnectTimer = null;
       reconnectAttempts = 0;
@@ -2048,7 +2130,7 @@
       if (payload.presence) {
         presencePayload = payload.presence;
         scheduleViewRefresh({ presence: true });
-        if (payload.presence.refreshing && activeTab === "devices" && !presenceCollapsed) {
+        if (payload.presence.refreshing && activeTab === "devices" && !presenceCollapsed && !isRemoteLowPowerMode()) {
           schedulePresenceFollowup();
         }
       }
@@ -2064,7 +2146,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.17"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.18"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2078,13 +2160,20 @@
           setOfflineBanner(false);
         }
         const desiredMs = getConfiguredPollMs();
-        if (desiredMs !== activePollMs && !document.hidden) startPolling(desiredMs);
+        if (!document.hidden) {
+          if (isRemoteLowPowerMode()) {
+            startPolling(desiredMs);
+          } else if (desiredMs !== activePollMs || !pollTimer) {
+            startPolling(desiredMs);
+          }
+          reconcileInternetPolling();
+        }
         const peCfg = getProxyEgressConfig();
         if (peCfg.enabled) {
           if (!proxyEgressPayload || !proxyEgressPayload.enabled) {
-            fetchProxyEgress(false, false);
+            if (!isRemoteLowPowerMode()) fetchProxyEgress(false, false);
           }
-          if ((peCfg.mode || "client") === "client" && !proxyClientTimer && !document.hidden) {
+          if ((peCfg.mode || "client") === "client" && !proxyClientTimer && !document.hidden && !isRemoteLowPowerMode()) {
             startProxyEgressScheduler();
           }
         } else if (proxyEgressPayload && proxyEgressPayload.enabled) {
@@ -2117,15 +2206,15 @@
       // Single coalesced frame refresh (no duplicate updateTopbarContext call!)
       scheduleViewRefresh({ summary: true, devices: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
 
-      // Bounded follow-up when backend non-blocking cold/forced probe is still running (E02)
-      if (payload.probeRefreshing && !document.hidden && (manual || force || !payload.probedAt || activeTab === "diagnostics")) {
-        if (probeFollowupCount < 4) {
+      // Bounded follow-up ONLY for explicit manual/force refresh or cold empty probe — NEVER double-poll on 30s background ticks (Evidence C)
+      if (payload.probeRefreshing && !document.hidden && (manual || force || !payload.probedAt)) {
+        if (probeFollowupCount < 3) {
           probeFollowupCount += 1;
           clearTimeout(probeFollowupTimer);
           probeFollowupTimer = setTimeout(() => {
             probeFollowupTimer = null;
-            if (!document.hidden && navigator.onLine) refreshStatus(false, false);
-          }, 1600);
+            if (!document.hidden && navigator.onLine) refreshStatus(false, true);
+          }, 2200);
         }
       } else {
         probeFollowupCount = 0;
@@ -2133,12 +2222,8 @@
         probeFollowupTimer = null;
       }
 
-      // On-demand client probes ONLY (Diagnostics, manual refresh on Diagnostics, or network change) — NOT every 30s on Home! (D01)
-      if (activeTab === "diagnostics" && (manual || force || !Object.keys(clientProbes).length)) {
-        triggerClientProbesIfNeeded(Boolean(manual || force));
-      } else if (envChanged || (wasStale && activeTab === "diagnostics")) {
-        triggerClientProbesIfNeeded(true);
-      }
+      // Strictly NO automatic client-side browser HEAD probes here — avoids waking Tailscale on Home/Diagnostics/network-change (Evidence E).
+      // Client reachability is strictly opt-in via explicit button in Diagnostics or single-device drawer.
 
       if (manual) {
         if (force && payload.forceApplied === false) {
@@ -3415,11 +3500,21 @@
     t1.className = "drawer-sec-title"; t1.textContent = "实时状态（双视角）";
     const kv1 = document.createElement("div");
     kv1.className = "kv-table";
+    const cliReachWrap = document.createElement("span");
+    cliReachWrap.className = "drawer-cli-inline";
+    cliReachWrap.appendChild(makeStatusInline(cliReach.tone, cliReach.label));
+    const singleProbeBtn = document.createElement("button");
+    singleProbeBtn.type = "button";
+    singleProbeBtn.className = "btn btn-ghost btn-xs";
+    singleProbeBtn.textContent = "单设备检测";
+    singleProbeBtn.title = "仅由本机浏览器检测当前这 1 台设备可达性";
+    singleProbeBtn.addEventListener("click", () => probeSingleDeviceFromClient(dev));
+    cliReachWrap.appendChild(singleProbeBtn);
     kv1.append(
       makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
       makeKvRow("当前选定入口", `${URL_KEY_LABELS[launch.key] || (launch.key === "service" ? "默认服务" : "主地址")}（${launch.reason}）`),
       makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
-      makeKvRow("当前客户端可达", makeStatusInline(cliReach.tone, cliReach.label)),
+      makeKvRow("当前客户端可达", cliReachWrap),
       makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
       makeKvRow("最近检测时间", lastProbedClock),
       makeKvRow("异常原因", explainErrorZh(p.error))
@@ -4735,7 +4830,11 @@
         title: "4. 浏览器客户端可达性",
         running: clientProbesRunning,
         tone: clientProbesRunning ? "ts" : (devices.length > 0 && cliOk === devices.length ? "ok" : (cliOk > 0 ? "relay" : "unk")),
-        detail: clientProbesRunning ? "并发探测中..." : (cliOk < devices.length ? `${cliOk}/${devices.length} 台确认可达（其余受浏览器策略限制或未知）` : `${cliOk}/${devices.length} 台确认可达`)
+        detail: clientProbesRunning
+          ? "并发探测中..."
+          : (Object.keys(clientProbes).length === 0
+            ? "未运行（默认关闭，避免自动唤醒 Tailscale；点击「检测客户端可达」手动触发）"
+            : (cliOk < devices.length ? `${cliOk}/${devices.length} 台确认可达（其余受浏览器策略限制或未知）` : `${cliOk}/${devices.length} 台确认可达`))
       }
     ];
 
@@ -4803,7 +4902,9 @@
         vTone = "ts";
         vText = "检测进行中";
       } else if (total > 0) {
-        if (srvOk === total && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
+        const hasCliAny = Object.keys(clientProbes).length > 0;
+        if (srvOk === total && !hasCliAny) { vTone = "ok"; vText = "服务端全部正常（客户端按需检测）"; }
+        else if (srvOk === total && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
         else if (srvOk === total && cliOk < total) { vTone = "relay"; vText = `检测完成 · 客户端部分确认 (${cliOk}/${total})`; }
         else if (srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${total - srvOk} 台)`; }
         else { vTone = "err"; vText = "服务端全部不可达"; }
@@ -4816,6 +4917,7 @@
     cKv.textContent = "";
     cKv.append(
       makeKvRow("访问入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+      makeKvRow("刷新节能策略", getRefreshPolicySummary()),
       makeKvRow("当前 Portal 地址", entry.portalOrigin),
       makeKvRow("地址选择策略", getAddrModeSummary()),
       makeKvRow("客户端来源 IP", ts.clientIp || "未知"),
@@ -5769,8 +5871,11 @@
     document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("diagRefreshBtn").addEventListener("click", () => {
       refreshStatus(true, true);
-      triggerClientProbesIfNeeded(true);
     });
+    const diagCliBtn = document.getElementById("diagClientProbeBtn");
+    if (diagCliBtn) {
+      diagCliBtn.addEventListener("click", () => triggerClientProbesIfNeeded(true));
+    }
     document.getElementById("diagCopyBtn").addEventListener("click", copyDiagnosticsReport);
     document.getElementById("topAddBtn").addEventListener("click", () => openDeviceModal(null));
     document.getElementById("quickThemeBtn").addEventListener("click", () => {
@@ -6569,6 +6674,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.18", "基于真实 Loon 日志的网络请求审计与移动端低功耗专项优化：彻底取消自动浏览器 `HEAD` 设备批量探测（改为诊断页与单设备抽屉严格手动触发，不再唤醒金叶/OpenWrt Tailscale 会话）；实现全站只读 API 并发单飞去重（消除 `/api/internet` 67ms 重复突发）并移除诊断页 30s 后台轮询触发的 `1.7s` 重复 `/api/status` 补发；新增远程 Tailscale 自动低功耗模式（默认缓存优先 + 静置零后台轮询，满足 Loon 120s 空闲会话自动回收）；合并前后台恢复与 `online` 防抖避免唤醒请求风暴；强化软件更新重启退避、弹窗关闭降频及静默更新检查 30 分钟冷却。"],
         ["v2.29.17", "动效质感与悬浮材质专项精修（Items 1–5）：概览 KPI 与图表（服务健康环形图、响应趋势折线、响应耗时柱条）升级为 `IntersectionObserver` 滚进视口单次触发并永久锁 `.played`，配合 480ms 顺滑数字计数；新增统一弹簧缓动 `--ease-spring` 与顺滑减速 `--ease-smooth`；手机底部 Dock 升级克制版微弹簧点按（260ms）+ 纯 CSS 轻扩散反馈；4 个主 Tab 切换新增轻方向感横移（±12px / 200ms）；顶部与底部悬浮导航栏升级轻毛玻璃质感（内容卡片保持纯实色，底部防漏字实色延伸区完整保留）。"],
         ["v2.29.16", "「在线终端」极简静态状态展示精修：卡片精简为纯静态三元素（分类图标 + 设备原名 + 状态点），移除延迟/IP/来源副文本与点击详情弹窗；手机端固定 4 列（54px 高、24×24 图标底板、11px 名称、5px 右上角状态点），PC 端容器自适应 5～6 列（44px 高）；去重多层边框、顶栏统计改为无边框绿点+`在线/总数`、移动端离线折叠改为无边框轻量文字行并保留展开记忆。"],
         ["v2.29.15", "修复手机端选择「小图标」时因选择器权重被覆盖仍显示 2 列的问题，现正常一行显示 3 个设备。"],
@@ -6700,6 +6806,7 @@
 
   function suspendBackgroundTasks() {
     clearTimeout(resizeTimer); resizeTimer = null;
+    clearTimeout(resumeDebounceTimer); resumeDebounceTimer = null;
     clearInterval(pollTimer); pollTimer = null;
     clearTimeout(reconnectTimer); reconnectTimer = null;
     clearTimeout(probeFollowupTimer); probeFollowupTimer = null;
@@ -6711,34 +6818,61 @@
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
     clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
+    clientProbeSeq += 1;
     clientProbesRunning = false;
     abortAllReadRequests();
   }
 
-  function resumeForegroundTasks(fromBfCache = false) {
+  function scheduleForegroundResume(fromBfCache = false, fromOnline = false) {
+    if (document.hidden) return;
+    pendingResumeBfCache = pendingResumeBfCache || Boolean(fromBfCache);
+    pendingResumeOnline = pendingResumeOnline || Boolean(fromOnline);
+    clearTimeout(resumeDebounceTimer);
+    resumeDebounceTimer = setTimeout(() => {
+      resumeDebounceTimer = null;
+      const bf = pendingResumeBfCache;
+      const onl = pendingResumeOnline;
+      pendingResumeBfCache = false;
+      pendingResumeOnline = false;
+      resumeForegroundTasks(bf, onl);
+    }, 250);
+  }
+
+  function resumeForegroundTasks(fromBfCache = false, fromOnline = false) {
     if (document.hidden) return;
     document.body.classList.remove("page-hidden");
-    if (fromBfCache) {
+    if (fromBfCache || fromOnline) {
       networkGen += 1;
       clientAutoFallback = {};
     }
-    const pollMs = getConfiguredPollMs();
-    if (fromBfCache || Date.now() - lastProbedMs > 10000 || isStale) {
-      refreshStatus(false, false);
+    const lowPower = isRemoteLowPowerMode();
+    const staleThreshold = lowPower ? 120000 : 15000;
+    const needsStatusSync = fromBfCache || fromOnline || isStale || (Date.now() - lastProbedMs > staleThreshold);
+    if (needsStatusSync && navigator.onLine) {
+      if (fromOnline && !hasLocalDraft() && (lastSyncTone === "err" || lastSyncTone === "unk")) {
+        loadDevicesFromServer(true).then(() => refreshStatus(false, false));
+      } else {
+        refreshStatus(false, false);
+      }
     }
-    startPolling(pollMs);
+    startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
-    if (isInternetVisible() && (!internetPayload || fromBfCache || isStale)) {
+    const inetShouldFetch = isInternetVisible()
+      && (!lowPower || inetMobileOpen || window.innerWidth >= 960)
+      && (!internetPayload || fromBfCache || isStale);
+    if (inetShouldFetch && navigator.onLine) {
       fetchInternetSnapshot(false, false);
     }
     startProxyEgressScheduler();
-    scheduleClientEgressOnNetChange(fromBfCache);
-    if (isInternetVisible()) probeClientGoogle(fromBfCache);
+    if (!lowPower) {
+      scheduleClientEgressOnNetChange(fromBfCache || fromOnline);
+      if (isInternetVisible()) probeClientGoogle(fromBfCache || fromOnline);
+    }
     if (activeSpeedtestStartedAt && !inetSpeedPollTimer) {
       scheduleSpeedtestPoll(600);
     }
     if (activeUpgradeTaskId && !updatePollTimer) {
-      scheduleUpgradePoll(800);
+      scheduleUpgradePoll(800, false);
     }
     if (hasLocalDraft() && !draftBlockedError && navigator.onLine) {
       retryExistingDraft();
@@ -6865,7 +6999,7 @@
       sheetEl.addEventListener("touchcancel", finish, { passive: true });
     }
     attachSwipeToClose(document.getElementById("internetSidebar"), ".inet-body", () => setInetMobileOpen(false));
-    attachSwipeToClose(document.getElementById("deviceDrawer"), ".drawer-body", closeDrawer);
+    attachSwipeToClose(document.getElementById("detailDrawer"), ".drawer-body", closeDrawer);
 
     document.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "touch" || motionLevel === "off") return;
@@ -6877,19 +7011,10 @@
     }, { passive: true });
 
     window.addEventListener("online", () => {
-      networkGen += 1;
-      clientAutoFallback = {};
       reconnectAttempts = 0;
       setOfflineBanner(false);
       clearTimeout(reconnectTimer); reconnectTimer = null;
-      refreshStatus(true, false);
-      if (isInternetVisible()) {
-        fetchInternetSnapshot(false, false);
-        probeClientGoogle(true);
-      }
-      scheduleClientEgressOnNetChange(true);
-      if (hasLocalDraft() && !draftBlockedError) retryExistingDraft();
-      else if (lastSyncTone === "err" || lastSyncTone === "unk") loadDevicesFromServer(true).then(() => refreshStatus(false, false));
+      scheduleForegroundResume(false, true);
     });
     window.addEventListener("offline", () => {
       isStale = true;
@@ -6902,7 +7027,7 @@
     });
     window.addEventListener("pageshow", (e) => {
       if (e.persisted && !document.hidden) {
-        resumeForegroundTasks(true);
+        scheduleForegroundResume(true, false);
       }
     });
     document.addEventListener("visibilitychange", () => {
@@ -6910,15 +7035,17 @@
       if (document.hidden) {
         suspendBackgroundTasks();
       } else {
-        resumeForegroundTasks(false);
+        scheduleForegroundResume(false, false);
       }
     });
     if (navigator.connection && typeof navigator.connection.addEventListener === "function") {
       navigator.connection.addEventListener("change", () => {
         networkGen += 1;
         clientAutoFallback = {};
-        scheduleClientEgressOnNetChange(true);
-        if (isInternetVisible()) probeClientGoogle(true);
+        if (!isRemoteLowPowerMode()) {
+          scheduleClientEgressOnNetChange(true);
+          if (isInternetVisible()) probeClientGoogle(true);
+        }
       });
     }
   }
@@ -6973,18 +7100,39 @@
   }
 
   function reconcileInternetPolling() {
-    if (!isInternetVisible() || document.hidden) {
+    const mode = getPowerAccessMode();
+    if (!isInternetVisible() || document.hidden || mode === "pending") {
       stopInetPolling();
       return;
     }
     const isMobCollapsed = window.innerWidth < 960 && !inetMobileOpen;
-    const nextMode = isMobCollapsed ? "mob30" : "live3";
+    if (mode === "remote") {
+      // Remote Tailscale low-power mode: ZERO background polling on collapsed home!
+      // Only refresh live traffic gently (10s) while user explicitly opened the Internet drawer/panel.
+      if (isMobCollapsed) {
+        stopInetPolling();
+        return;
+      }
+      if (inetPollingMode === "remote10" && inetTrafficTimer) return;
+      stopInetPolling();
+      inetPollingMode = "remote10";
+      inetTrafficTimer = setInterval(() => {
+        if (isInternetVisible() && !document.hidden && navigator.onLine && (inetMobileOpen || window.innerWidth >= 960)) {
+          fetchInternetTraffic();
+        }
+      }, 10000);
+      return;
+    }
+    const nextMode = isMobCollapsed ? "mob30" : "live5";
     if (inetPollingMode === nextMode && inetTrafficTimer && inetFullTimer) return;
     stopInetPolling();
     inetPollingMode = nextMode;
-    const trafficIntervalMs = isMobCollapsed ? 30000 : 3000;
+    const trafficIntervalMs = isMobCollapsed ? 30000 : 5000;
     inetTrafficTimer = setInterval(() => {
-      if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetTraffic();
+      if (isInternetVisible() && !document.hidden && navigator.onLine) {
+        if (isMobCollapsed && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 15000) return;
+        fetchInternetTraffic();
+      }
     }, trafficIntervalMs);
     inetFullTimer = setInterval(() => {
       if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, false);
@@ -6992,25 +7140,37 @@
   }
 
   async function fetchInternetSnapshot(force = false, manual = false, channel = "internet") {
+    if (!force && !manual && channel === "internet" && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 3000) {
+      return internetPayload;
+    }
+    const hadPreviousData = Boolean(internetPayload);
     const seq = ++inetReqSeq;
     const btn = document.getElementById("inetRefreshBtn");
     if (btn && channel === "internet") btn.classList.add("spinning");
     if (force) inetFollowupCount = 0;
     try {
-      const { res, data } = await fetchJsonWithTimeout(force ? "/api/internet?force=1" : "/api/internet", { cache: "no-store" }, 10000, channel);
+      const { res, data } = await fetchJsonWithTimeout(
+        force ? "/api/internet?force=1" : "/api/internet",
+        { cache: "no-store" },
+        10000,
+        channel,
+        !force
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (seq !== inetReqSeq && channel === "internet") return null;
       if (data.ok) {
+        lastInternetAutoAt = Date.now();
         internetPayload = data;
         renderInternetSidebar();
         probeClientGoogle(force);
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "互联网状态已刷新");
         const ref = data.refreshing || {};
-        if ((ref.targets || ref.publicIp || ref.netcheck || ref.remote) && inetFollowupCount < 3) {
+        // Bounded follow-up ONLY on cold initial load or explicit manual/force refresh (eliminates background double-hits)
+        if ((force || manual || !hadPreviousData) && (ref.targets || ref.publicIp || ref.netcheck || ref.remote) && inetFollowupCount < 2) {
           inetFollowupCount += 1;
           clearTimeout(inetFollowupTimer);
           inetFollowupTimer = setTimeout(() => {
-            if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, false);
+            if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, manual);
           }, 2600);
         } else {
           inetFollowupCount = 0;
@@ -7028,7 +7188,7 @@
 
   async function fetchInternetTraffic() {
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic");
+      const { res, data } = await fetchJsonWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic", true);
       if (!res.ok) return;
       if (data.ok && data.traffic && internetPayload) {
         internetPayload.traffic = data.traffic;
@@ -7533,10 +7693,11 @@
   async function probeClientGoogle(force = false) {
     if (document.hidden || !navigator.onLine) return;
     if (!force && !isInternetVisible()) return;
+    if (!force && isRemoteLowPowerMode() && window.innerWidth < 960 && !inetMobileOpen) return;
     if (!hasConfiguredLocalGoogleTarget()) return;
     const now = Date.now();
     if (!force && clientGoogleProbe.probing) return;
-    if (!force && clientGoogleProbe.checked && (now - clientGoogleProbe.checkedAt) < 30000) return;
+    if (!force && clientGoogleProbe.checked && (now - clientGoogleProbe.checkedAt) < 60000) return;
 
     const mySeq = ++clientGoogleProbe.seq;
     clientGoogleProbe.probing = true;
@@ -8089,9 +8250,21 @@
   let upgradeOrigBtnText = "";
 
   async function checkForUpdates(force = false, silent = true) {
+    if (!force && silent) {
+      if (isRemoteLowPowerMode()) return;
+      const lastTs = Number(sessionStorage.getItem(UPDATE_CHECK_TS_KEY) || "0");
+      if (Number.isFinite(lastTs) && lastTs > 0 && (Date.now() - lastTs) < AUTO_UPDATE_CHECK_COOLDOWN_MS) return;
+    }
     try {
-      const { res, data } = await fetchJsonWithTimeout(force ? "/api/update/check?force=1" : "/api/update/check", { cache: "no-store" }, 6000, "updateCheck");
+      const { res, data } = await fetchJsonWithTimeout(
+        force ? "/api/update/check?force=1" : "/api/update/check",
+        { cache: "no-store" },
+        6000,
+        "updateCheck",
+        !force
+      );
       if (!res.ok || !data.ok) return;
+      if (!data.checking) sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(Date.now()));
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
       if (badge) badge.hidden = true;
@@ -8173,12 +8346,26 @@
     }
 
     document.getElementById("updateModal").classList.add("open");
+    if (activeUpgradeTaskId && !document.hidden) {
+      scheduleUpgradePoll(500, false);
+    }
   }
 
-  function scheduleUpgradePoll(delayMs = 2000) {
+  function scheduleUpgradePoll(delayMs = 2000, isErr = false) {
     clearTimeout(updatePollTimer);
     updatePollTimer = null;
     if (!activeUpgradeTaskId || document.hidden) return;
+    if (isErr) {
+      upgradeConsecErrors += 1;
+      const steps = [2500, 3500, 5000, 6000];
+      delayMs = steps[Math.min(upgradeConsecErrors - 1, steps.length - 1)];
+    } else {
+      upgradeConsecErrors = 0;
+      const modal = document.getElementById("updateModal");
+      if (modal && !modal.classList.contains("open") && delayMs < 5000) {
+        delayMs = 5000;
+      }
+    }
     updatePollTimer = setTimeout(pollUpgradeStatusOnce, delayMs);
   }
 
@@ -8195,8 +8382,9 @@
 
     let statusTerminal = false;
     let taskDoneSucceeded = false;
+    let pollFailed = false;
     try {
-      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store" }, 3500, "updateStatus");
+      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store" }, 3500, "updateStatus", true);
       if (sRes.ok && sData) {
         // Strict taskId matching: never accept empty or mismatched taskId as this task's completion (P1-20)
         const sameTask = Boolean(sData.taskId && sData.taskId === activeUpgradeTaskId);
@@ -8246,6 +8434,7 @@
         }
       }
     } catch {
+      pollFailed = true;
       stepTxt.textContent = "服务正在切换并重启，等待自动重连...";
     }
     if (statusTerminal) return;
@@ -8256,7 +8445,7 @@
       stepTxt.textContent = "结果待确认：等待超时，请手动刷新页面核实当前版本，切勿重复触发升级。";
       return;
     }
-    scheduleUpgradePoll(2000);
+    scheduleUpgradePoll(2000, pollFailed);
   }
 
   async function startWebUpgrade() {
@@ -8550,10 +8739,10 @@
     clearInterval(proxyClientTimer);
     proxyClientTimer = null;
     const cfg = getProxyEgressConfig();
-    if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden) return;
+    if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden || isRemoteLowPowerMode()) return;
     const ms = Math.max(1, Math.min(60, Number(cfg.clientIntervalMin) || 5)) * 60000;
     proxyClientTimer = setInterval(() => {
-      if (!document.hidden && navigator.onLine) runClientEgressCheck(false, false);
+      if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) runClientEgressCheck(false, false);
     }, ms);
   }
 
@@ -8806,15 +8995,23 @@
   let presenceFollowupCount = 0;
 
   async function fetchPresence(force = false, manual = false) {
+    if (!force && !manual && lastPresenceAutoAt && (Date.now() - lastPresenceAutoAt) < 3000) return;
     const btn = document.getElementById("presenceRefreshBtn");
     if (btn) btn.classList.add("spinning");
     if (force) presenceFollowupCount = 0;
     try {
-      const { res, data } = await fetchJsonWithTimeout(force ? "/api/presence?force=1" : "/api/presence", { cache: "no-store" }, 6500, "presence");
+      const { res, data } = await fetchJsonWithTimeout(
+        force ? "/api/presence?force=1" : "/api/presence",
+        { cache: "no-store" },
+        6500,
+        "presence",
+        !force
+      );
       if (!res.ok || !data || !data.ok) return;
+      lastPresenceAutoAt = Date.now();
       presencePayload = data;
       renderPresenceSection();
-      if (data.refreshing && presenceFollowupCount < 5) {
+      if (data.refreshing && (force || manual || !isRemoteLowPowerMode()) && presenceFollowupCount < 3) {
         presenceFollowupCount += 1;
         schedulePresenceFollowup();
       } else {
@@ -9428,8 +9625,11 @@
   function startPolling(ms = 30000) {
     activePollMs = Math.max(10000, Math.min(300000, Number(ms) || 30000));
     clearInterval(pollTimer);
+    pollTimer = null;
+    // Strictly disable continuous background polling while access mode is remote Tailscale or unconfirmed
+    if (document.hidden || getPowerAccessMode() !== "local") return;
     pollTimer = setInterval(() => {
-      if (!document.hidden && navigator.onLine) {
+      if (!document.hidden && navigator.onLine && getPowerAccessMode() === "local") {
         refreshStatus(false, false);
         if ((getProxyEgressConfig().mode || "client") === "openwrt_proxy") {
           fetchProxyEgress(false, false);
@@ -9513,21 +9713,27 @@
   isBooting = false;
   if (isInternetVisible()) {
     renderInternetSidebar();
-    fetchInternetSnapshot(false, false);
   }
-  reconcileInternetPolling();
   loadDevicesFromServer().then(() => {
     refreshStatus(false, false).finally(() => {
+      // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
+      const lowPower = isRemoteLowPowerMode();
+      if (isInternetVisible() && (!lowPower || window.innerWidth >= 960 || inetMobileOpen)) {
+        fetchInternetSnapshot(false, false);
+      }
+      reconcileInternetPolling();
+      startPolling(getConfiguredPollMs());
       const peCfg = getProxyEgressConfig();
-      if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
+      if (peCfg.enabled && !lowPower && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
         scheduleClientEgressOnNetChange(false);
         if ((peCfg.mode || "client") !== "client") fetchProxyEgress(false, false);
       }
       startProxyEgressScheduler();
+      if (!lowPower) {
+        setTimeout(() => {
+          if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) checkForUpdates(false, true);
+        }, 3500);
+      }
     });
-    startPolling(getConfiguredPollMs());
-    setTimeout(() => {
-      if (!document.hidden && navigator.onLine) checkForUpdates(false, true);
-    }, 3500);
   });
 })();

@@ -20,7 +20,12 @@ function extractFn(src, name) {
   const idx = src.indexOf(`function ${name}(`);
   assert.ok(idx >= 0, `Missing function ${name}`);
   const start = (idx >= 6 && src.slice(idx - 6, idx) === "async ") ? idx - 6 : idx;
-  let depth = 0, i = src.indexOf("{", idx);
+  let pDepth = 0, pIdx = src.indexOf("(", idx);
+  for (; pIdx < src.length; pIdx++) {
+    if (src[pIdx] === "(") pDepth++;
+    else if (src[pIdx] === ")") { pDepth--; if (pDepth === 0) break; }
+  }
+  let depth = 0, i = src.indexOf("{", pIdx);
   for (; i < src.length; i++) {
     if (src[i] === "{") depth++;
     else if (src[i] === "}") { depth--; if (depth === 0) return src.slice(start, i + 1); }
@@ -507,8 +512,8 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   const refreshStatusBlock = APP_JS.slice(APP_JS.indexOf("async function refreshStatus("), APP_JS.indexOf("let rafRefreshQueued"));
   assert.ok(!refreshStatusBlock.includes("runClientProbes("), "refreshStatus must not run periodic client probes (D01)");
 
-  // D02: mobile collapsed traffic interval is 30000ms (not 9000ms)
-  assert.ok(APP_JS.includes("isMobCollapsed ? 30000 : 3000"), "Mobile collapsed traffic interval must be 30000ms (D02)");
+  // D02: mobile collapsed traffic interval is 30000ms (not 9000ms); live interval is 5000ms
+  assert.ok(APP_JS.includes("isMobCollapsed ? 30000 : 5000"), "Mobile collapsed traffic interval must be 30000ms and live 5000ms (D02/v2.29.18)");
   assert.ok(!APP_JS.includes("isMobCollapsed ? 9000 : 3000"));
 
   // D04: speedtest uses serial setTimeout (no setInterval for speedtest)
@@ -1080,6 +1085,89 @@ await test("v2.29.17: Scroll-triggered .played reveal, cubic count-up reduced-mo
   assert.ok(CSS.includes(".played .bar-grow-anim") && CSS.includes(".played .chart-line-anim"), ".played lock rules present");
   assert.ok(CSS.includes("backdrop-filter: blur(12px) saturate(135%)"), "Light-frosted floating nav bar rule present");
   assert.ok(CSS.includes(".mobile-tabbar::after") && CSS.includes("height: 140px;"), "Solid bottom overscroll skirt preserved");
+});
+
+/* ==================== 18. v2.29.18 Loon Log Audit: Zero Auto HEAD Probes, Singleflight Dedupe & Remote Low-Power ==================== */
+await test("v2.29.18: Zero automatic browser HEAD probes, API singleflight dedupe, remote Tailscale low-power & update backoff", async () => {
+  // 1. P0-1: Zero automatic triggerClientProbesIfNeeded calls in switchTab, setGlobalAddrPref, or refreshStatus
+  const switchTabSrc = extractFn(APP_JS, "switchTab");
+  const addrPrefSrc = extractFn(APP_JS, "setGlobalAddrPref");
+  const refreshStatusSrc = extractFn(APP_JS, "refreshStatus");
+  assert.ok(!switchTabSrc.includes("triggerClientProbesIfNeeded"), "switchTab(diagnostics) must NOT auto-send HEAD probes");
+  assert.ok(!addrPrefSrc.includes("triggerClientProbesIfNeeded"), "setGlobalAddrPref must NOT auto-send HEAD probes");
+  assert.ok(!refreshStatusSrc.includes("triggerClientProbesIfNeeded"), "refreshStatus must NOT auto-send HEAD probes on envChanged/diagnostics");
+  assert.ok(!refreshStatusSrc.includes('activeTab === "diagnostics"'), "refreshStatus must NOT fire 1.6s follow-up on background 30s polls in Diagnostics");
+  assert.ok(HTML.includes('id="diagClientProbeBtn"'), "Explicit manual client probe button present in Diagnostics");
+  assert.ok(APP_JS.includes("async function probeSingleDeviceFromClient("), "Single-device manual client probe helper present");
+
+  // 2. P0-2: Singleflight deduplication merges concurrent identical read requests into 1 network fetch
+  let fetchCount = 0;
+  let resolveFetch = null;
+  const sfCode = [
+    "const inflightCtrls = new Map();",
+    "const inflightReadPromises = new Map();",
+    "const activeReadCtrls = new Set();",
+    extractFn(APP_JS, "fetchJsonWithTimeout"),
+    "({ fetchJsonWithTimeout })"
+  ].join("\n");
+  const sfCtx = vm.runInNewContext(sfCode, {
+    Map, Set, String, JSON, AbortController, setTimeout, clearTimeout,
+    fetch: () => {
+      fetchCount += 1;
+      return new Promise((resolve) => {
+        resolveFetch = () => resolve({ ok: true, status: 200, text: async () => '{"ok":true,"n":42}' });
+      });
+    }
+  });
+  const p1 = sfCtx.fetchJsonWithTimeout("/api/internet", { cache: "no-store" }, 5000, "internet", true);
+  const p2 = sfCtx.fetchJsonWithTimeout("/api/internet", { cache: "no-store" }, 5000, "internet", true);
+  assert.equal(fetchCount, 1, "Two concurrent /api/internet reads must coalesce into 1 HTTP request");
+  resolveFetch();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.data.n, 42);
+  assert.equal(r2.data.n, 42);
+
+  // 3. P1-1: getPowerAccessMode identifies Tailscale access even on 192.168.31.188 URL & pauses timers
+  let intervalCount = 0;
+  const pwrCode = [
+    "let statusPayload = null;",
+    "let pollTimer = null, activePollMs = 30000;",
+    "const document = { hidden: false };",
+    "const navigator = { onLine: true };",
+    "const window = { location: { hostname: '192.168.31.188' }, innerWidth: 390 };",
+    extractFn(APP_JS, "isTailscaleHostStr"),
+    extractFn(APP_JS, "getPowerAccessMode"),
+    extractFn(APP_JS, "isRemoteLowPowerMode"),
+    extractFn(APP_JS, "startPolling"),
+    "({ getPowerAccessMode, isRemoteLowPowerMode, startPolling, setStatus: (s) => { statusPayload = s; } })"
+  ].join("\n");
+  const pwrCtx = vm.runInNewContext(pwrCode, {
+    String, Number, Math, Boolean, parseInt,
+    setInterval: () => { intervalCount += 1; return intervalCount; },
+    clearInterval: () => {}
+  });
+  // Before /api/status arrives on 192.168.31.188: MUST stay "pending" and NOT start polling yet!
+  assert.equal(pwrCtx.getPowerAccessMode(), "pending");
+  pwrCtx.startPolling(30000);
+  assert.equal(intervalCount, 0, "Must NOT start 30s polling before entry source is confirmed");
+
+  // Remote Tailscale client accessing http://192.168.31.188:5005 via Loon subnet route -> remote low-power, 0 timers!
+  pwrCtx.setStatus({ entry: { accessType: "remote", clientIsTailscale: true, hostIsTailscale: false }, tailscale: { isTailscaleClient: true } });
+  assert.equal(pwrCtx.getPowerAccessMode(), "remote");
+  assert.equal(pwrCtx.isRemoteLowPowerMode(), true);
+  pwrCtx.startPolling(30000);
+  assert.equal(intervalCount, 0, "Remote Tailscale mode must NOT start continuous 30s polling");
+
+  // Confirmed local LAN client -> local mode, starts 1 polling timer
+  pwrCtx.setStatus({ entry: { accessType: "local", clientIsTailscale: false, hostIsTailscale: false }, tailscale: { isTailscaleClient: false } });
+  assert.equal(pwrCtx.getPowerAccessMode(), "local");
+  pwrCtx.startPolling(30000);
+  assert.equal(intervalCount, 1, "Local LAN mode starts single foreground polling timer");
+
+  // 4. P1-2 & P1-3: Upgrade restart backoff, silent check cooldown, debounced foreground resume
+  assert.ok(APP_JS.includes("AUTO_UPDATE_CHECK_COOLDOWN_MS") && APP_JS.includes("UPDATE_CHECK_TS_KEY"), "30-min silent update check cooldown present");
+  assert.ok(APP_JS.includes("scheduleForegroundResume") && APP_JS.includes("resumeDebounceTimer"), "Debounced foreground resume present");
+  assert.ok(APP_JS.includes("upgradeConsecErrors") && APP_JS.includes("[2500, 3500, 5000, 6000]"), "Upgrade restart backoff present");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

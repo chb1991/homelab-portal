@@ -9190,3 +9190,19 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     }
   }
 }
+
+/* Single-device opt-in client probe inline action in Device Detail Drawer */
+.drawer-cli-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn-xs {
+  padding: 2px 8px;
+  min-height: 24px;
+  font-size: 11.5px;
+  line-height: 1.3;
+}

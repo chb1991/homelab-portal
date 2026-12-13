@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.29.17" />
+  <link rel="stylesheet" href="app.css?v=2.29.18" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -582,6 +582,7 @@
           </div>
           <div class="view-actions">
             <button class="btn btn-secondary" id="diagCopyBtn">复制报告</button>
+            <button class="btn btn-secondary" id="diagClientProbeBtn" title="由本机浏览器逐台测试设备可达性（可能唤醒远程 Tailscale 会话）">检测客户端可达</button>
             <button class="btn btn-primary" id="diagRefreshBtn">重新检测</button>
           </div>
         </div>
@@ -1193,6 +1194,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.29.17" defer></script>
+  <script src="app.js?v=2.29.18" defer></script>
 </body>
 </html>
