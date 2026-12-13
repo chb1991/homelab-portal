@@ -608,7 +608,7 @@ await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 
   assert.ok(CSS.includes("container-name: presence-grid;"));
   assert.ok(CSS.includes("grid-template-columns: repeat(5, minmax(0, 1fr));"));
   assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr));"));
-  assert.ok(CSS.includes("height: 44px;") && CSS.includes("height: 54px;"));
+  assert.ok(CSS.includes("height: 40px;") && CSS.includes("height: 50px;"));
   assert.ok(HTML.includes('id="presenceOfflineWrap"'));
   assert.ok(HTML.includes('id="presenceMoreMenu"'));
   assert.ok(!HTML.includes('id="presenceDetailModal"'), "Static terminal cards must not include detail modal markup");
@@ -1522,6 +1522,43 @@ await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches with
   assert.equal(svcCtx.inferServiceCategory({ name: "Synology Photos", url: "http://192.168.2.99:5000" }, nasDev), "storage");
   assert.equal(svcCtx.inferServiceCategory({ name: "PassWall", url: "http://192.168.10.1/pw" }, { icon: "wifi" }), "network");
   assert.equal(svcCtx.inferServiceCategory({ name: "CUPS 打印管理", url: "http://192.168.31.188:631" }, { icon: "printer" }), "infra");
+});
+
+/* ==================== 22. v2.30.6 Unified Workspace Visual Polish Contracts ==================== */
+await test("v2.30.6: Brand/model split, compact IP, concise SSH names, unified Network Quality 5-state legend & Apple Services Launchpad", () => {
+  const helperCode = [
+    extractFn(APP_JS, "splitDeviceBrandModel"),
+    extractFn(APP_JS, "extractCompactIpOrHost"),
+    extractFn(APP_JS, "formatShortSshToolName"),
+    "({ splitDeviceBrandModel, extractCompactIpOrHost, formatShortSshToolName })"
+  ].join("\n");
+  const h = vm.runInNewContext(helperCode, { String, Array, RegExp });
+
+  assert.deepEqual(JSON.parse(JSON.stringify(h.splitDeviceBrandModel("小米 BE6500 Pro"))), { brand: "小米", model: "BE6500 Pro" });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.splitDeviceBrandModel("京东云 AX1800 Pro"))), { brand: "京东云", model: "AX1800 Pro" });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.splitDeviceBrandModel("NAS"))), { brand: "", model: "NAS" });
+
+  assert.equal(h.extractCompactIpOrHost("192.168.2.99:10100"), "192.168.2.99");
+  assert.equal(h.extractCompactIpOrHost("192.168.31.188:5666/v"), "192.168.31.188");
+  assert.equal(h.extractCompactIpOrHost("[2409:8a1e::1]:5000"), "[2409:8a1e::1]");
+  assert.equal(h.extractCompactIpOrHost("192.168.31.1"), "192.168.31.1");
+
+  assert.equal(h.formatShortSshToolName({ name: "群晖 DS220+" }), "群晖 SSH");
+  assert.equal(h.formatShortSshToolName({ name: "飞牛 OECT" }), "OECT SSH");
+  assert.equal(h.formatShortSshToolName({ name: "京东云 AX1800 Pro", services: [{ url: "http://192.168.10.1/cgi-bin/luci" }] }), "OpenWrt SSH");
+
+  // HTML / CSS contracts
+  assert.ok(HTML.includes('id="inetQualitySec"') && HTML.includes('class="inet-health-legend"'), "Unified Network Quality card + 5-state legend present");
+  assert.ok(HTML.includes('id="recentHideBtn"'), "Recent strip supports hiding");
+  assert.ok(HTML.includes('id="svcToolsBadge"') && HTML.includes('id="svcMoreBtn"'), "Services header shows separate counts + clean single add/more");
+  assert.ok(!HTML.includes("+ 添加首个服务入口"), "No duplicate add button in Services empty state");
+  assert.ok(APP_JS.includes("b.startTs || b.startAt") && !APP_JS.includes("b.okSamples"), "Internet Health tooltip uses real startTs/endTs & okCount/totalCount");
+  assert.ok(APP_JS.includes("isSparse = status !== \"nodata\" && samples > 0 && samples < 6"), "Internet Health distinguishes sparse samples (<6)");
+  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))") && CSS.includes("@container svc-apps (min-width: 1181px)"), "Apple Launchpad 4-col mobile & 4-8 col PC");
+  assert.ok(CSS.includes(".svc-filter-bar .site-tabs") && CSS.includes("flex-wrap: nowrap;"), "Services category tabs single-line horizontal scroll");
+  assert.ok(CSS.includes(".desk-kbd-hint {\n    display: none;\n  }") || CSS.includes(".desk-kbd-hint {\r\n    display: none;\r\n  }"), "Mobile hides desktop ⌘K hint");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+  assert.ok(APP_JS.includes("scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, topology: true, diagnostics: true })"), "Direct #services boot hydrates after devices load");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

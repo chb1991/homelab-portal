@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.30.5" />
+  <link rel="stylesheet" href="app.css?v=2.30.6" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -145,10 +145,10 @@
             <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
           </div>
 
-          <!-- 3. Internet Latency Targets (Horizontal Compact UniFi Row) -->
-          <div class="inet-sec">
+          <!-- 2. Unified Network Quality Card (Targets Latency + Internet Health Timeline) -->
+          <div class="inet-sec inet-quality-sec" id="inetQualitySec">
             <div class="inet-sec-head">
-              <span>响应耗时</span>
+              <span>网络质量</span>
               <span class="inet-head-right">
                 <span class="inet-proto-tag mono">TCP</span>
                 <button type="button" class="ipe-icon-btn inet-edit-targets-ico" id="inetEditTargetsBtn" title="自定义检测目标" aria-label="自定义检测目标">
@@ -160,12 +160,9 @@
               <div class="inet-targets" id="inetTargetsList"></div>
               <div class="chart-tooltip" id="inetTargetTip" hidden></div>
             </div>
-          </div>
-
-          <!-- 4. Internet Health (Honest Coverage & Success Rate Only) -->
-          <div class="inet-sec">
-            <div class="inet-sec-head">
-              <span>Internet Health</span>
+            <div class="inet-quality-sep" aria-hidden="true"></div>
+            <div class="inet-health-subhead">
+              <span class="inet-health-sublabel">Internet Health</span>
               <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
             </div>
             <div class="inet-health-wrap pos-rel">
@@ -176,6 +173,13 @@
               <span id="inetHealthStart"></span>
               <span id="inetHealthMeta">采集中</span>
               <span>现在</span>
+            </div>
+            <div class="inet-health-legend" aria-label="健康度状态图例">
+              <span class="hl-item"><i class="hl-sw ok"></i>正常</span>
+              <span class="hl-item"><i class="hl-sw degraded"></i>异常</span>
+              <span class="hl-item"><i class="hl-sw down"></i>失败</span>
+              <span class="hl-item"><i class="hl-sw sparse"></i>采样不足</span>
+              <span class="hl-item"><i class="hl-sw nodata"></i>未采样</span>
             </div>
           </div>
 
@@ -197,7 +201,7 @@
               <div class="ipe-body">
                 <div class="ipe-group">
                   <div class="ipe-group-head">
-                    <span class="ipe-group-title">本地网络</span>
+                    <span class="ipe-group-title">服务器出口</span>
                     <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
                   </div>
                   <div class="kv-table ipe-kv" id="inetIpKv"></div>
@@ -205,10 +209,10 @@
                 <div class="ipe-divider" id="ipEgressDivider" hidden></div>
                 <div class="ipe-group" id="ipEgressProxyGroup" hidden>
                   <div class="ipe-group-head">
-                    <span class="ipe-group-title">代理出口</span>
+                    <span class="ipe-group-title" id="ipEgressProxyTitle">客户端出口</span>
                     <span class="ipe-proxy-badge" id="ipEgressProxyBadge">
                       <span class="dot dot-ts" id="proxyStatusDot"></span>
-                      <span id="proxyStatusTag">客户端公网出口</span>
+                      <span id="proxyStatusTag">客户端直测</span>
                     </span>
                   </div>
                   <div id="inetProxyBody"></div>
@@ -306,10 +310,11 @@
           <div id="pinnedHost"></div>
         </div>
 
-        <!-- 1b. 最近访问 (Compact quick reopen) -->
+        <!-- 1b. 最近访问 (Compact quick reopen, toggleable) -->
         <div class="recent-strip" id="recentSection" hidden>
-          <span class="recent-label">最近访问</span>
+          <span class="recent-label">最近</span>
           <div class="recent-pills" id="recentHost"></div>
+          <button type="button" class="recent-hide-btn" id="recentHideBtn" title="隐藏最近访问（可在显示设置中恢复）" aria-label="隐藏最近访问">×</button>
         </div>
 
         <!-- 2. 全部设备 -->
@@ -632,20 +637,36 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 3: SERVICES (SOFTWARE LAUNCHPAD) ==================== -->
+      <!-- ==================== TAB 3: SERVICES (APPLE LAUNCHPAD HUB) ==================== -->
       <section class="view-pane" id="view-services" aria-label="服务">
         <div class="view-head view-head-tight svc-view-head">
-          <div class="inline-flex-8">
+          <div class="svc-title-group">
             <h1 class="view-title">服务</h1>
-            <span class="svc-total-badge tabular" id="svcTotalBadge">0</span>
+            <span class="svc-total-badge tabular" id="svcTotalBadge" title="已配置软件服务数量">0</span>
+            <span class="svc-tools-badge tabular" id="svcToolsBadge" title="快捷工具数量" hidden>工具 0</span>
+          </div>
+          <div class="svc-search-wrap" id="svcSearchWrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="svcSearchInput" class="svc-search-input" placeholder="筛选服务或工具..." aria-label="搜索服务" />
           </div>
           <div class="view-actions svc-head-actions">
-            <div class="svc-search-wrap">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" id="svcSearchInput" class="svc-search-input" placeholder="筛选服务或所属设备..." aria-label="搜索服务" />
+            <button type="button" class="icon-btn svc-mob-search-btn" id="svcSearchToggleBtn" title="筛选服务" aria-label="筛选服务" aria-expanded="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+            <div class="svc-more-wrap">
+              <button type="button" class="icon-btn svc-more-btn" id="svcMoreBtn" title="更多管理选项" aria-label="更多管理选项" aria-haspopup="menu" aria-expanded="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
+              </button>
+              <div class="svc-more-menu" id="svcMoreMenu" role="menu" hidden>
+                <button type="button" class="presence-menu-item" id="manageServicesBtn" role="menuitem">管理服务</button>
+                <button type="button" class="presence-menu-item" id="svcToggleHiddenMenuBtn" role="menuitem" hidden>显示已隐藏服务</button>
+                <button type="button" class="presence-menu-item" id="svcOpenGlobalSearchBtn" role="menuitem">打开全局搜索</button>
+              </div>
             </div>
-            <button type="button" class="btn btn-secondary" id="manageServicesBtn">管理</button>
-            <button type="button" class="btn btn-primary" id="addServiceBtn">+ 添加服务</button>
+            <button type="button" class="btn btn-primary svc-add-btn" id="addServiceBtn" aria-label="添加服务">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>添加</span>
+            </button>
           </div>
         </div>
 
@@ -1316,6 +1337,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.30.5" defer></script>
+  <script src="app.js?v=2.30.6" defer></script>
 </body>
 </html>

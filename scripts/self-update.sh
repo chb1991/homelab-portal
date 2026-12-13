@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Controlled self-update runner for Homelab Portal v2.30.5 (invoked by homelab-portal-update.service)
+# Controlled self-update runner for Homelab Portal v2.30.6 (invoked by homelab-portal-update.service)
 # Hardened:
 # - Ignores any browser-supplied proxy override
 # - Authoritative status/outcome/log live in root-owned STATE_DIR (0750 root:SERVICE_USER, files 0640)

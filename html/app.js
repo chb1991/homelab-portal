@@ -92,6 +92,7 @@
   })();
   const OWN_DRAFT_KEY = `${DRAFT_KEY_PREFIX}${TAB_INSTANCE_ID}`;
   const RECENT_KEY = "homelab_portal_recent_v1";
+  const RECENT_VISIBLE_KEY = "homelab_portal_recent_visible_v1";
   const THEME_KEY = "homelab_portal_theme_mode";
   const LAYOUT_KEY = "homelab_portal_layout_v23";
   const CARD_SIZE_KEY = "homelab_card_size_v1";
@@ -110,6 +111,7 @@
 
   const DEFAULT_HOME_MODULES = [
     { id: "pinned", label: "常用设备", visible: true },
+    { id: "recent", label: "最近访问", visible: true },
     { id: "devices", label: "全部设备", visible: true },
     { id: "presence", label: "在线终端", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
@@ -179,8 +181,12 @@
       showToast("复制失败，请长按手动复制");
       return;
     }
-    if (!btn.dataset.copyOrig) {
-      btn.dataset.copyOrig = btn.textContent;
+    if (!btn.dataset.copyOrig && !btn._copyOrigNodes) {
+      if (btn.children && btn.children.length > 0) {
+        btn._copyOrigNodes = Array.from(btn.childNodes);
+      } else {
+        btn.dataset.copyOrig = btn.textContent;
+      }
     }
     btn.classList.add("copied");
     btn.textContent = "✓ 已复制";
@@ -188,11 +194,60 @@
     clearTimeout(btn._copyTimer);
     btn._copyTimer = setTimeout(() => {
       btn.classList.remove("copied");
-      if (btn.dataset.copyOrig) {
+      if (btn._copyOrigNodes) {
+        btn.replaceChildren(...btn._copyOrigNodes);
+        delete btn._copyOrigNodes;
+      } else if (btn.dataset.copyOrig) {
         btn.textContent = btn.dataset.copyOrig;
         delete btn.dataset.copyOrig;
       }
     }, 1500);
+  }
+
+  function isRecentStripEnabled() {
+    const saved = localStorage.getItem(RECENT_VISIBLE_KEY);
+    if (saved === "0") return false;
+    const mod = Array.isArray(homeLayout) ? homeLayout.find((m) => m.id === "recent") : null;
+    if (mod && mod.visible === false) return false;
+    return true;
+  }
+
+  function setRecentStripEnabled(enabled) {
+    localStorage.setItem(RECENT_VISIBLE_KEY, enabled ? "1" : "0");
+    if (Array.isArray(homeLayout)) {
+      const mod = homeLayout.find((m) => m.id === "recent");
+      if (mod) {
+        mod.visible = Boolean(enabled);
+        try { localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout)); } catch {}
+      }
+    }
+    renderRecentSection();
+  }
+
+  function splitDeviceBrandModel(rawName) {
+    const clean = String(rawName || "").trim();
+    const sp = clean.indexOf(" ");
+    if (sp > 0 && sp <= 8) {
+      const brand = clean.slice(0, sp).trim();
+      const model = clean.slice(sp + 1).trim();
+      if (brand && model) return { brand, model };
+    }
+    return { brand: "", model: clean };
+  }
+
+  function extractCompactIpOrHost(displayAddr) {
+    const s = String(displayAddr || "").trim();
+    if (!s) return "";
+    const noPath = s.split("/")[0];
+    if (noPath.startsWith("[")) {
+      const close = noPath.indexOf("]");
+      return close > 0 ? noPath.slice(0, close + 1) : noPath;
+    }
+    const colon = noPath.indexOf(":");
+    if (colon > 0 && noPath.indexOf(":", colon + 1) === -1) {
+      return noPath.slice(0, colon);
+    }
+    return noPath;
   }
 
   const ALL_COLUMNS = [
@@ -539,12 +594,13 @@
     const viewDev = document.getElementById("view-devices");
     if (viewDev) {
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
+      const recOrd = map.get("recent") ? map.get("recent").order : (pinOrd + 0.5);
       const devOrd = map.get("devices") ? map.get("devices").order : 1;
       const presOrd = map.get("presence") ? map.get("presence").order : 2;
       const topBlocks = [
         { els: [document.getElementById("devBriefBar")], ord: -1 },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
-        { els: [document.getElementById("recentSection")], ord: Math.min(pinOrd, devOrd) + 0.5 },
+        { els: [document.getElementById("recentSection")], ord: recOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
         { els: [document.getElementById("presenceSection")], ord: presOrd }
       ].sort((a, b) => a.ord - b.ord);
@@ -2072,7 +2128,7 @@
 
         if (hasUnsyncedDraft) {
           setSyncState("relay", storageDegraded ? "待同步（仅本页）" : "待同步");
-          scheduleViewRefresh({ devices: true, summary: true });
+          scheduleViewRefresh({ devices: true, services: true, summary: true });
           if (!draftBlockedError && (!saveQueueRunning || inflightSubmitSeq < editSeq)) {
             retryExistingDraft();
           }
@@ -2086,7 +2142,7 @@
           draftEditSeq = editSeq;
           hasUnsyncedDraft = true;
           setSyncState("relay", "待同步");
-          scheduleViewRefresh({ devices: true, summary: true, overview: true });
+          scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true });
           if (!draftBlockedError && (!saveQueueRunning || inflightSubmitSeq < editSeq)) {
             retryExistingDraft();
           }
@@ -2097,7 +2153,7 @@
         revision = fetchedRev;
         lastConfirmedWriteRev = Math.max(lastConfirmedWriteRev, fetchedRev);
         setSyncState("ok", `已同步 r${revision}`);
-        scheduleViewRefresh({ devices: true, summary: true, overview: true, topology: true, diagnostics: true });
+        scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, topology: true, diagnostics: true });
         return true;
       }
     } catch {
@@ -2255,7 +2311,7 @@
         clearLocalDraft(submitSeq);
         storageDegraded = false;
         setSyncState("ok", `已同步 r${revision}`);
-        scheduleViewRefresh({ devices: true, summary: true, overview: true, drawer: true });
+        scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, drawer: true });
         return true;
       }
       if (res.status === 409 && data.latest) {
@@ -2373,7 +2429,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.5"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.6"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2431,7 +2487,7 @@
       }
 
       // Single coalesced frame refresh (no duplicate updateTopbarContext call!)
-      scheduleViewRefresh({ summary: true, devices: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
+      scheduleViewRefresh({ summary: true, devices: true, services: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
 
       // Bounded follow-up ONLY for explicit manual/force refresh or cold empty probe — NEVER double-poll on 30s background ticks (Evidence C)
       if (payload.probeRefreshing && !document.hidden && (manual || force || !payload.probedAt)) {
@@ -2479,7 +2535,7 @@
           if (!document.hidden && navigator.onLine && isStale) refreshStatus(false, false);
         }, delayMs);
       }
-      scheduleViewRefresh({ summary: true, devices: true, presence: true, overview: true, internet: true });
+      scheduleViewRefresh({ summary: true, devices: true, services: true, presence: true, overview: true, internet: true });
       if (manual) showToast("无法连接到服务端");
     } finally {
       if (mySeq === checkSeq) {
@@ -3211,6 +3267,15 @@
         }
       },
       {
+        label: isRecentStripEnabled() ? "隐藏最近访问" : "显示最近访问",
+        meta: isRecentStripEnabled() ? "已开启" : "已隐藏",
+        action: () => {
+          const next = !isRecentStripEnabled();
+          setRecentStripEnabled(next);
+          showToast(next ? "已显示最近访问" : "已隐藏最近访问");
+        }
+      },
+      {
         label: "自定义首页模块布局",
         action: () => {
           const btn = document.getElementById("openLayoutModalBtn");
@@ -3402,7 +3467,21 @@
 
     const title = document.createElement("div");
     title.className = "u-card-title";
-    title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+    const split = splitDeviceBrandModel(dev.name);
+    if (split.brand) {
+      const bSpan = document.createElement("span");
+      bSpan.className = "dev-brand";
+      bSpan.textContent = dev.pinned ? `★ ${split.brand}` : split.brand;
+      const sepSpan = document.createElement("span");
+      sepSpan.className = "dev-title-sep";
+      sepSpan.textContent = " ";
+      const mSpan = document.createElement("span");
+      mSpan.className = "dev-model";
+      mSpan.textContent = split.model;
+      title.append(bSpan, sepSpan, mSpan);
+    } else {
+      title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+    }
     title.title = dev.name;
 
     const meta = document.createElement("div");
@@ -3466,7 +3545,18 @@
     addrBtn.type = "button";
     addrBtn.className = "addr-btn u-card-addr-btn";
     addrBtn.title = `点击复制 ${launch.url}`;
-    addrBtn.textContent = displayAddr;
+    const compactAddr = extractCompactIpOrHost(displayAddr);
+    if (compactAddr && compactAddr !== displayAddr) {
+      const fullSp = document.createElement("span");
+      fullSp.className = "addr-full";
+      fullSp.textContent = displayAddr;
+      const compSp = document.createElement("span");
+      compSp.className = "addr-compact";
+      compSp.textContent = compactAddr;
+      addrBtn.append(fullSp, compSp);
+    } else {
+      addrBtn.textContent = displayAddr;
+    }
     addrBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -3514,7 +3604,8 @@
   function renderRecentSection() {
     const sec = document.getElementById("recentSection");
     const host = document.getElementById("recentHost");
-    if (!recentVisits.length || searchQuery.trim()) {
+    if (!sec || !host) return;
+    if (!isRecentStripEnabled() || !recentVisits.length || searchQuery.trim()) {
       sec.hidden = true;
       return;
     }
@@ -5576,9 +5667,25 @@
       router: '<rect x="3" y="12" width="18" height="7" rx="2"/><line x1="7" y1="12" x2="7" y2="6"/><line x1="17" y1="12" x2="17" y2="6"/><circle cx="7" cy="15.5" r="0.9" fill="currentColor"/><circle cx="11" cy="15.5" r="0.9" fill="currentColor"/>',
       server: '<rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><circle cx="7" cy="7.2" r="0.9" fill="currentColor"/><circle cx="7" cy="16.7" r="0.9" fill="currentColor"/>',
       wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
+      search: '<circle cx="11" cy="11" r="7.5"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4"/>',
+      gauge: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 14.5l4-4.5"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none"/><line x1="5.5" y1="17" x2="18.5" y2="17"/>',
+      topology: '<circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18.5" r="2.2"/><circle cx="18.5" cy="18.5" r="2.2"/><path d="M12 7.2v4.3m0 0-5 5.2M12 11.5l5 5.2"/>',
       app: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>'
     };
     return makeSvg(map[ic] || map.app, size);
+  }
+
+  function formatShortSshToolName(dev) {
+    const raw = String((dev && dev.name) || "").trim();
+    const svcBlob = Array.isArray(dev && dev.services) ? dev.services.map((s) => `${s.name || ""} ${s.url || ""}`).join(" ") : "";
+    const metaBlob = `${raw} ${(dev && dev.desc) || ""} ${(dev && dev.note) || ""} ${svcBlob}`;
+    if (/openwrt|\/cgi-bin\/luci/i.test(metaBlob)) return "OpenWrt SSH";
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      if (/^[A-Za-z]{2,6}$/.test(parts[1])) return `${parts[1]} SSH`;
+      return `${parts[0]} SSH`;
+    }
+    return raw ? `${raw} SSH` : "设备 SSH";
   }
 
   function collectAllServices() {
@@ -5612,17 +5719,21 @@
     const parentProbe = (!isStale && probes[dev.id]) ? probes[dev.id] : null;
 
     const card = document.createElement("div");
-    card.className = `svc-tile cat-${category}${hidden ? " is-hidden-svc" : ""}${svcManageMode ? " is-manage" : ""}`;
+    card.className = `svc-app-tile cat-${category}${hidden ? " is-hidden-svc" : ""}${svcManageMode ? " is-manage" : ""}`;
     card.setAttribute("role", "button");
     card.tabIndex = 0;
     card.title = `${svc.name} · ${dev.name} (${resolved.displayHost})`;
 
+    const icoWrap = document.createElement("div");
+    icoWrap.className = `svc-app-ico cat-${category}`;
+    icoWrap.appendChild(makeServiceIconSvg(icon, 21));
+
     if (parentProbe) {
       const stDot = document.createElement("span");
       const tone = parentProbe.healthy ? "ok" : "err";
-      stDot.className = `svc-tile-dot dot-${tone}`;
+      stDot.className = `svc-app-dot dot-${tone}`;
       stDot.setAttribute("aria-label", parentProbe.healthy ? "所属设备正常" : "所属设备异常");
-      card.appendChild(stDot);
+      icoWrap.appendChild(stDot);
     }
 
     if (svcManageMode) {
@@ -5635,19 +5746,15 @@
       pinMark.className = "svc-pin-mark";
       pinMark.setAttribute("aria-label", "常用服务");
       pinMark.textContent = "★";
-      card.appendChild(pinMark);
+      icoWrap.appendChild(pinMark);
     }
 
-    const icoWrap = document.createElement("div");
-    icoWrap.className = `svc-tile-ico cat-${category}`;
-    icoWrap.appendChild(makeServiceIconSvg(icon, 20));
-
     const nameEl = document.createElement("div");
-    nameEl.className = "svc-tile-name";
+    nameEl.className = "svc-app-name";
     nameEl.textContent = svc.name;
 
     const devEl = document.createElement("div");
-    devEl.className = "svc-tile-dev";
+    devEl.className = "svc-app-dev";
     devEl.textContent = dev.name;
 
     card.append(icoWrap, nameEl, devEl);
@@ -5673,21 +5780,30 @@
     return card;
   }
 
-  function buildQuickToolTile(title, sub, iconName, onClick) {
+  function buildQuickToolTile(title, sub, iconName, onClick, opts = {}) {
     const card = document.createElement("button");
     card.type = "button";
-    card.className = "svc-tile cat-tools";
-    card.title = `${title} · ${sub}`;
+    card.className = "svc-tile svc-tool-tile cat-tools";
+    card.title = opts.tooltip || (sub ? `${title} · ${sub}` : title);
     const icoWrap = document.createElement("div");
     icoWrap.className = "svc-tile-ico cat-tools";
-    icoWrap.appendChild(makeServiceIconSvg(iconName, 20));
+    icoWrap.appendChild(makeServiceIconSvg(iconName, 19));
     const nm = document.createElement("div");
     nm.className = "svc-tile-name";
     nm.textContent = title;
-    const sb = document.createElement("div");
-    sb.className = "svc-tile-dev";
-    sb.textContent = sub;
-    card.append(icoWrap, nm, sb);
+    card.append(icoWrap, nm);
+    if (sub || opts.deskKbd) {
+      const sb = document.createElement("div");
+      sb.className = "svc-tile-dev";
+      if (opts.deskKbd) {
+        const kbd = document.createElement("span");
+        kbd.className = "desk-kbd-hint";
+        kbd.textContent = `${opts.deskKbd} · `;
+        sb.appendChild(kbd);
+      }
+      if (sub) sb.appendChild(document.createTextNode(sub));
+      card.appendChild(sb);
+    }
     card.addEventListener("click", onClick);
     return card;
   }
@@ -5702,14 +5818,19 @@
     if (totalBadge) totalBadge.textContent = String(visibleAll.length);
     const showHiddenWrap = document.getElementById("svcShowHiddenWrap");
     if (showHiddenWrap) showHiddenWrap.hidden = !hasHiddenAny;
+    const hiddenMenuBtn = document.getElementById("svcToggleHiddenMenuBtn");
+    if (hiddenMenuBtn) {
+      hiddenMenuBtn.hidden = !hasHiddenAny;
+      hiddenMenuBtn.textContent = svcShowHidden ? "隐藏已停用服务" : "显示已隐藏服务";
+    }
     const manageBtn = document.getElementById("manageServicesBtn");
     if (manageBtn) {
-      manageBtn.textContent = svcManageMode ? "完成" : "管理";
-      manageBtn.classList.toggle("btn-primary", svcManageMode);
-      manageBtn.classList.toggle("btn-secondary", !svcManageMode);
+      manageBtn.textContent = svcManageMode ? "退出管理模式" : "管理服务";
     }
+    const moreBtn = document.getElementById("svcMoreBtn");
+    if (moreBtn) moreBtn.classList.toggle("is-active-manage", svcManageMode);
 
-    // Category filter tabs
+    // Category filter tabs (single-line horizontal scroll)
     const catTabs = document.getElementById("svcCategoryTabs");
     if (catTabs) {
       catTabs.textContent = "";
@@ -5744,7 +5865,7 @@
       return true;
     });
 
-    const appendGroup = (title, cards) => {
+    const appendGroup = (title, cards, gridClass = "svc-app-grid") => {
       if (!cards.length) return;
       const sec = document.createElement("section");
       sec.className = "svc-group-sec";
@@ -5758,73 +5879,79 @@
       cnt.textContent = String(cards.length);
       hd.append(lbl, cnt);
       const grid = document.createElement("div");
-      grid.className = "svc-grid";
+      grid.className = gridClass;
       for (const c of cards) grid.appendChild(c);
       sec.append(hd, grid);
       host.appendChild(sec);
     };
 
-    // 1. Real configured software services (grouped cleanly)
+    // 1. Real configured software services (Apple App Launchpad style)
     if (svcCategory === "all") {
       const pinnedItems = filtered.filter((x) => x.pinned);
       if (pinnedItems.length) {
-        appendGroup(SVC_CAT_GROUP_TITLES.pinned, pinnedItems.map(buildServiceTile));
+        appendGroup(SVC_CAT_GROUP_TITLES.pinned, pinnedItems.map(buildServiceTile), "svc-app-grid");
       }
       for (const catKey of ["storage", "network", "infra", "general", "tools"]) {
         const grp = filtered.filter((x) => x.category === catKey);
-        if (grp.length) appendGroup(SVC_CAT_GROUP_TITLES[catKey], grp.map(buildServiceTile));
+        if (grp.length) appendGroup(SVC_CAT_GROUP_TITLES[catKey], grp.map(buildServiceTile), "svc-app-grid");
       }
     } else if (filtered.length) {
-      appendGroup(SVC_CAT_GROUP_TITLES[svcCategory] || "软件服务", filtered.map(buildServiceTile));
+      appendGroup(SVC_CAT_GROUP_TITLES[svcCategory] || "软件服务", filtered.map(buildServiceTile), "svc-app-grid");
     }
 
-    // 2. Empty state for user-configured services when none exist yet (never fabricate fake services!)
+    // 2. Lightweight empty state (zero duplicate add button; never fabricate fake services)
     if (!visibleAll.length && svcCategory !== "tools") {
       const emptyBox = document.createElement("div");
-      emptyBox.className = "panel svc-empty-card";
+      emptyBox.className = "svc-empty-card";
       const t = document.createElement("div");
       t.className = "svc-empty-title";
-      t.textContent = "尚未配置软件服务入口";
+      t.textContent = "暂无已配置软件服务";
       const d = document.createElement("div");
-      d.className = "setting-desc";
-      d.textContent = "可将 NAS 相册、影视、网盘、代理面板或打印管理等常用 Web 入口添加到对应设备上，此处自动聚合一步直达，且不会自动生成虚假服务。";
-      const acts = document.createElement("div");
-      acts.className = "setting-actions-row mt-10";
-      const addB = document.createElement("button");
-      addB.type = "button";
-      addB.className = "btn btn-primary";
-      addB.textContent = "+ 添加首个服务入口";
-      addB.addEventListener("click", () => openServiceModal(null, null));
-      acts.appendChild(addB);
-      emptyBox.append(t, d, acts);
+      d.className = "svc-empty-desc";
+      d.textContent = "点击右上角「+ 添加」可将 NAS 相册、影视或代理面板加入应用启动台。";
+      emptyBox.append(t, d);
       host.appendChild(emptyBox);
     } else if (!filtered.length && svcCategory !== "tools") {
       const noMatch = document.createElement("div");
-      noMatch.className = "panel svc-empty-card";
+      noMatch.className = "svc-empty-card";
       noMatch.textContent = q ? `未找到匹配「${svcSearchQuery.trim()}」的服务入口` : "当前分类下暂无已配置服务";
       host.appendChild(noMatch);
     }
 
-    // 3. Built-in Quick Tools (strictly real existing features: configured SSH shortcuts + Search / Speedtest / Diagnostics)
+    // 3. Built-in Quick Tools (strictly real existing features; separate count)
+    const allToolsCount = devices.filter((d) => d && d.ssh).length + 3;
+    const toolsBadge = document.getElementById("svcToolsBadge");
+    if (toolsBadge) {
+      toolsBadge.hidden = false;
+      toolsBadge.textContent = `工具 ${allToolsCount}`;
+    }
+
     if (svcCategory === "all" || svcCategory === "tools") {
       const toolTiles = [];
       for (const dev of devices) {
         if (!dev || !dev.ssh) continue;
-        if (q && !`${dev.name} ssh ${dev.ssh}`.toLowerCase().includes(q)) continue;
-        toolTiles.push(buildQuickToolTile(dev.name, `SSH · ${dev.ssh.replace(/^ssh\s+/i, "")}`, "terminal", () => {
+        const shortName = formatShortSshToolName(dev);
+        if (q && !`${shortName} ${dev.name} ssh ${dev.ssh}`.toLowerCase().includes(q)) continue;
+        toolTiles.push(buildQuickToolTile(shortName, "复制命令", "terminal", () => {
           copyText(dev.ssh).then((ok) => showToast(ok ? `已复制：${dev.ssh}` : "复制失败，请手动复制"));
-        }));
+        }, { tooltip: `${dev.name} · ${dev.ssh}` }));
       }
       if (!q || "全局搜索 search".includes(q)) {
-        toolTiles.push(buildQuickToolTile("全局搜索", "⌘K / 设备与服务", "globe", () => openCmdPalette()));
+        toolTiles.push(buildQuickToolTile("全局搜索", "设备与服务", "search", () => openCmdPalette(), { deskKbd: "⌘K", tooltip: "全局搜索设备与服务 (⌘K)" }));
       }
       if (!q || "宽带测速 speedtest 网络".includes(q)) {
-        toolTiles.push(buildQuickToolTile("宽带测速", "前往网络概览", "dns", () => switchTab("network", { subtab: "overview" })));
+        toolTiles.push(buildQuickToolTile("宽带测速", "网络概览", "gauge", () => {
+          switchTab("network", { subtab: "overview" });
+          requestAnimationFrame(() => {
+            const spBtn = document.getElementById("inetRunSpeedBtn");
+            if (spBtn && spBtn.offsetParent !== null) spBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        }, { tooltip: "前往网络概览执行宽带测速" }));
       }
       if (!q || "链路诊断 拓扑 diagnostics".includes(q)) {
-        toolTiles.push(buildQuickToolTile("链路诊断", "拓扑与故障排查", "shield", () => switchTab("network", { subtab: "diagnostics" })));
+        toolTiles.push(buildQuickToolTile("链路诊断", "拓扑排查", "topology", () => switchTab("network", { subtab: "diagnostics" }), { tooltip: "前往网络链路诊断与拓扑" }));
       }
-      appendGroup("快捷工具", toolTiles);
+      appendGroup("快捷工具", toolTiles, "svc-tool-grid");
     }
   }
 
@@ -6686,13 +6813,71 @@
     const ovJumpDiagBtn = document.getElementById("ovJumpDiagBtn");
     if (ovJumpDiagBtn) ovJumpDiagBtn.addEventListener("click", () => switchTab("network", { subtab: "diagnostics", focus: "diag" }));
 
+    const recentHideBtn = document.getElementById("recentHideBtn");
+    if (recentHideBtn) {
+      recentHideBtn.addEventListener("click", () => {
+        setRecentStripEnabled(false);
+        showToast("已隐藏最近访问，可在显示设置中恢复");
+      });
+    }
+
     const addSvcBtn = document.getElementById("addServiceBtn");
     if (addSvcBtn) addSvcBtn.addEventListener("click", () => openServiceModal(null, null));
+    const closeSvcMoreMenu = () => {
+      const m = document.getElementById("svcMoreMenu");
+      const b = document.getElementById("svcMoreBtn");
+      if (m) m.hidden = true;
+      if (b) b.setAttribute("aria-expanded", "false");
+    };
+    const svcMoreBtn = document.getElementById("svcMoreBtn");
+    const svcMoreMenu = document.getElementById("svcMoreMenu");
+    if (svcMoreBtn && svcMoreMenu) {
+      svcMoreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const willOpen = svcMoreMenu.hidden;
+        svcMoreMenu.hidden = !willOpen;
+        svcMoreBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      });
+      document.addEventListener("click", (e) => {
+        if (!svcMoreMenu.hidden && !e.target.closest(".svc-more-wrap")) closeSvcMoreMenu();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !svcMoreMenu.hidden) closeSvcMoreMenu();
+      });
+    }
+    const svcSearchToggleBtn = document.getElementById("svcSearchToggleBtn");
+    const svcSearchWrap = document.getElementById("svcSearchWrap");
+    if (svcSearchToggleBtn && svcSearchWrap) {
+      svcSearchToggleBtn.addEventListener("click", () => {
+        const opened = svcSearchWrap.classList.toggle("is-open");
+        svcSearchToggleBtn.setAttribute("aria-expanded", opened ? "true" : "false");
+        const inp = document.getElementById("svcSearchInput");
+        if (opened && inp) inp.focus();
+      });
+    }
     const manageSvcBtn = document.getElementById("manageServicesBtn");
     if (manageSvcBtn) {
       manageSvcBtn.addEventListener("click", () => {
+        closeSvcMoreMenu();
         svcManageMode = !svcManageMode;
         renderServicesView();
+      });
+    }
+    const svcToggleHiddenMenuBtn = document.getElementById("svcToggleHiddenMenuBtn");
+    if (svcToggleHiddenMenuBtn) {
+      svcToggleHiddenMenuBtn.addEventListener("click", () => {
+        closeSvcMoreMenu();
+        svcShowHidden = !svcShowHidden;
+        const ck = document.getElementById("svcShowHiddenCheck");
+        if (ck) ck.checked = svcShowHidden;
+        renderServicesView();
+      });
+    }
+    const svcOpenGlobalSearchBtn = document.getElementById("svcOpenGlobalSearchBtn");
+    if (svcOpenGlobalSearchBtn) {
+      svcOpenGlobalSearchBtn.addEventListener("click", () => {
+        closeSvcMoreMenu();
+        openCmdPalette();
       });
     }
     const svcSearchIn = document.getElementById("svcSearchInput");
@@ -7068,9 +7253,12 @@
     });
     document.getElementById("layoutSaveBtn").addEventListener("click", () => {
       homeLayout = draftLayout.map((x) => ({ ...x }));
+      const recMod = homeLayout.find((m) => m.id === "recent");
+      if (recMod) localStorage.setItem(RECENT_VISIBLE_KEY, recMod.visible ? "1" : "0");
       localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
       applyHomeLayout();
       renderPinnedSection();
+      renderRecentSection();
       reconcileInternetPolling();
       document.getElementById("layoutModal").classList.remove("open");
       showToast("首页布局已保存");
@@ -7553,6 +7741,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.6", "Unified Workspace 全平台视觉二次精修：设备页无框紧凑状态条、可隐藏最近访问、三列卡片品牌/型号分行与小卡片精简 IP、在线终端降框减高；网络页融合「网络质量」单卡（响应耗时 + Internet Health 5 态语义修复）与 30px IP/出口行距；服务页重构为 Apple 应用启动台（手机 4 列 / PC 4–8 列自适应）、单行横向分类滚动、精简 SSH 快捷工具与语义图标。"],
         ["v2.30.5", "暗色模式专项 UI 修复：消除暗色模式下手机端小/大图标被固定 66px 覆盖及 `-10px` 负边距导致「重试检测」标签与设备实物图重叠遮挡的问题；修复 `:root` 覆盖暗色 `--brand` 变量的级联冲突，恢复高对比 Apple 暗色蓝（活跃标签、底部导航与主按钮层次分明）；柔化暗色细边框并增强深色硬件轮廓辨识度。"],
         ["v2.30.4", "修复「服务」页快捷工具卡片（全局搜索 / 宽带测速 / 链路诊断）底部中文副标题在 iOS Safari 下被纵向裁切的问题：解除 `.svc-tile` 固定高度压缩，为 `.svc-tile-name` / `.svc-tile-dev` 增加 `flex-shrink: 0` 与充裕行高。"],
         ["v2.30.3", "补齐升级入口可见性：手机右上角「...」菜单常驻「检查软件更新」，设置页「关于」卡片同步恢复醒目「检查更新」按钮，并为移动端手动检查更新补充即时状态提示。"],
@@ -8224,7 +8413,7 @@
     }
     const ns = "http://www.w3.org/2000/svg";
     const vw = Math.max(240, Math.round(chartHost.clientWidth || 260));
-    const vh = window.innerWidth < 960 ? 80 : 60;
+    const vh = window.innerWidth < 960 ? 64 : 56;
     if (series.length >= 2) {
       const maxV = Math.max(0.25, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const padL = 2;
@@ -8493,7 +8682,7 @@
     const inferred = inferSiteRouter(curSite);
     const effGateway = inetCfg.gateway || inferred.gateway || (isLocal && internetPayload && internetPayload.gatewayDetected) || "";
     const effRouter = inetCfg.routerModel || inferred.routerModel || "";
-    document.getElementById("inetNodeTag").textContent = isLocal ? `${ts.selfHost || "Portal"}` : `远端 · ${curSite.name}`;
+    document.getElementById("inetNodeTag").textContent = isLocal ? `来源 · ${ts.selfHost || "Portal 节点"}` : `远端 · ${curSite.name}`;
     const ipKv = document.getElementById("inetIpKv");
     ipKv.textContent = "";
     const nc = (internetPayload && internetPayload.netcheck) || {};
@@ -8801,14 +8990,21 @@
       for (let i = 0; i < 48; i++) {
         const b = bins48[i];
         const status = (b && b.status) || "nodata";
-        hBar.children[i].className = `health-slot ${status}`;
-        if (!b || status === "nodata" || !b.samples) {
-          const span = b && b.startAt && b.endAt ? `${fmtHM(b.startAt)}–${fmtHM(b.endAt)} · ` : "";
-          healthSlotData[i] = { tip: `${span}无采集数据` };
+        const samples = Number((b && b.samples) || 0);
+        const isSparse = status !== "nodata" && samples > 0 && samples < 6;
+        hBar.children[i].className = `health-slot ${status}${isSparse ? " is-sparse" : ""}`;
+        const sIso = b && (b.startTs || b.startAt);
+        const eIso = b && (b.endTs || b.endAt);
+        const span = sIso && eIso ? `${fmtHM(sIso)}–${fmtHM(eIso)}` : "";
+        if (!b || status === "nodata" || !samples) {
+          healthSlotData[i] = { tip: `${span ? span + " · " : ""}未采样（无采集数据）` };
         } else {
-          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分目标异常" : "连接异常");
-          const span = b.startAt && b.endAt ? `${fmtHM(b.startAt)}–${fmtHM(b.endAt)}` : "";
-          healthSlotData[i] = { tip: `${span} · ${stTxt}（${b.okSamples}/${b.samples} 次正常）` };
+          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分异常" : "探测失败");
+          const okC = Number(b.okCount || 0);
+          const totC = Number(b.totalCount || 0);
+          const ratioTxt = totC > 0 ? `${okC}/${totC} 次探测成功` : `${samples} 次采样`;
+          const sparseNote = isSparse ? ` · 采样不足（仅 ${samples} 次）` : ` · ${samples} 次采样`;
+          healthSlotData[i] = { tip: `${span ? span + " · " : ""}${stTxt}（${ratioTxt}${sparseNote}）` };
         }
       }
     } else {
@@ -8819,9 +9015,9 @@
         const status = b ? b.status : "nodata";
         hBar.children[i].className = `health-slot ${status}`;
         if (!b) {
-          healthSlotData[i] = { tip: "无采集数据（运行前时段）" };
+          healthSlotData[i] = { tip: "未采样（运行前时段）" };
         } else {
-          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分目标异常" : "连接异常");
+          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分异常" : "探测失败");
           healthSlotData[i] = { tip: `${fmtHM(b.ts)} · ${stTxt} (${b.okCount}/${b.totalCount})` };
         }
       }
@@ -9748,12 +9944,14 @@
     if (div) div.hidden = false;
     const isClientMode = (pe.mode || "client") === "client";
     const onOpenWrt = Boolean(pe.clientAccess && pe.clientAccess.onOpenWrt);
+    const proxyTitleEl = document.getElementById("ipEgressProxyTitle");
+    if (proxyTitleEl) proxyTitleEl.textContent = isClientMode ? "客户端出口" : "代理出口（服务端）";
 
     const toneMap = {
-      active: ["ok", isClientMode ? "固定节点匹配" : "代理有效"],
-      client_ok: ["ts", "客户端公网出口"],
+      active: ["ok", isClientMode ? "浏览器直测 · 节点匹配" : "服务端代理有效"],
+      client_ok: ["ts", "浏览器直测"],
       mismatch: ["relay", "出口 IP 不匹配"],
-      direct: ["ts", "直连出口"],
+      direct: ["ts", isClientMode ? "浏览器直连" : "服务端直连"],
       stopped: ["err", isClientMode ? "检测失败" : "未运行"],
       stale: ["relay", "数据过期"],
       unknown: ["unk", "未知"],

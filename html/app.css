@@ -6487,9 +6487,9 @@ input[type="checkbox"] {
     --mobile-card-padding: 10px;
     --mobile-card-height: 170px;
     --mobile-device-image-height: 68px;
-    --mobile-card-radius: 10px;
+    --mobile-card-radius: 12px;
     --mobile-header-height: 50px;
-    --mobile-tabbar-height: 54px;
+    --mobile-tabbar-height: 52px;
     --topbar-h: var(--mobile-header-height);
     --tabbar-h: var(--mobile-tabbar-height);
   }
@@ -8263,6 +8263,24 @@ body[data-motion="off"] .view-pane.active {
   }
 }
 
+/* Brand/Model inline default (stacked only on mobile 3-column small cards) + Small-card compact IP */
+.u-card-title .dev-brand,
+.u-card-title .dev-model {
+  display: inline;
+}
+
+.u-card-addr-btn .addr-compact {
+  display: none;
+}
+
+body[data-card-size="sm"] .u-card-addr-btn .addr-full {
+  display: none;
+}
+
+body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
+  display: inline;
+}
+
 /* Mobile Large & Small Icon Modes (< 960px) */
 @media (max-width: 959px) {
   body[data-card-size="lg"] .u-card,
@@ -8296,9 +8314,10 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card,
   body[data-card-size="sm"] #pinnedHost .u-card {
-    min-height: 128px;
-    padding: 7px 7px 6px;
-    grid-template-rows: 20px 46px auto auto auto 1fr;
+    min-height: 130px;
+    padding: 7px 6px 6px;
+    border-radius: 10px;
+    grid-template-rows: 18px 46px auto auto auto 1fr;
   }
 
   body[data-card-size="sm"] .u-card > .st-inline.err,
@@ -8329,14 +8348,50 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card .u-card-thumb img,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb img {
-    max-width: 68px;
+    max-width: 70px;
     max-height: 42px;
   }
 
   body[data-card-size="sm"] .u-card .u-card-title,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-title {
-    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 11.5px;
+    line-height: 1.2;
     margin-top: 2px;
+    white-space: normal;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-title .dev-title-sep,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-title .dev-title-sep {
+    display: none;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-title .dev-brand,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-title .dev-brand {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-muted);
+    line-height: 1.18;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-title .dev-model,
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-title .dev-model {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.22;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   body[data-card-size="sm"] .u-card .u-card-meta,
@@ -8346,13 +8401,20 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card .u-card-foot,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot {
-    padding-top: 4px;
-    margin-top: 4px;
+    border-top: none;
+    height: auto;
+    padding-top: 3px;
+    margin-top: 2px;
+    justify-content: center;
   }
 
   body[data-card-size="sm"] .u-card .u-card-foot .addr-btn,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-foot .addr-btn {
     font-size: 10px;
+    color: var(--text-muted);
+    text-align: center;
+    margin-left: 0;
+    padding: 1px 2px;
   }
 
   body[data-card-size="sm"] .u-card .launch-arrow,
@@ -8367,9 +8429,9 @@ body[data-motion="off"] .view-pane.active {
    Mobile: Strict 4-Col (54px) · PC: Adaptive 5-6 Col (44px) · Zero Heavy Borders
    ========================================================================== */
 .presence-section {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--r-panel);
   background: var(--panel);
 }
@@ -8571,10 +8633,10 @@ body[data-motion="off"] .view-pane.active {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  height: 44px;
+  height: 40px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.028);
   background: #F7F8FA;
   color: var(--text);
   text-align: left;
@@ -8584,8 +8646,8 @@ body[data-motion="off"] .view-pane.active {
 }
 
 [data-theme="dark"] .presence-tile {
-  background: rgba(255, 255, 255, 0.036);
-  border-color: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.032);
+  border-color: rgba(255, 255, 255, 0.032);
 }
 
 .presence-tile.is-off,
@@ -8897,23 +8959,23 @@ body[data-motion="off"] .view-pane.active {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    height: 54px;
-    padding: 6px 4px 5px;
+    gap: 3px;
+    height: 50px;
+    padding: 5px 4px 4px;
     border-radius: 8px;
     text-align: center;
     overflow: hidden;
   }
 
   .presence-ico {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     border-radius: 6px;
   }
 
   .presence-ico svg {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
   }
 
   .presence-pill-name {
@@ -8952,8 +9014,8 @@ body[data-motion="off"] .view-pane.active {
 
   .presence-pill,
   .presence-tile {
-    height: 52px;
-    padding: 5px 3px 4px;
+    height: 48px;
+    padding: 4px 3px 4px;
   }
 
   .presence-pill-name {
@@ -9309,20 +9371,174 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   box-shadow: none;
 }
 
-/* 2. Mobile Lightweight Devices Home Status Bar (replaces heavy Internet card on home) */
+/* 2. Mobile Lightweight Devices Home Status Bar (borderless compact strip) */
 .dev-brief-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 11px;
-  margin-bottom: 10px;
-  border-radius: 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  font-size: 12.5px;
+  padding: 4px 10px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.036);
+  border: none;
+  font-size: 12px;
   line-height: 1.3;
-  min-height: 36px;
+  min-height: 30px;
+}
+
+[data-theme="dark"] .dev-brief-bar {
+  background: rgba(255, 255, 255, 0.042);
+}
+
+/* Compact Borderless Recent Visits Strip (Toggleable) */
+.recent-strip {
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.recent-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.recent-pill {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(15, 23, 42, 0.045);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .recent-pill {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.recent-hide-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 150ms var(--ease), background-color 150ms var(--ease);
+}
+
+.recent-hide-btn:hover {
+  opacity: 1;
+  background: var(--hover-neutral);
+}
+
+/* Unified Network Quality Card (Latency + Internet Health + 5-State Semantics) */
+.inet-quality-sep {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 10px 0 8px;
+}
+
+.inet-health-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.inet-health-sublabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.health-slot.is-sparse {
+  opacity: 0.42;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0,
+    transparent 2px,
+    rgba(255, 255, 255, 0.36) 2px,
+    rgba(255, 255, 255, 0.36) 4px
+  );
+}
+
+[data-theme="dark"] .health-slot.is-sparse {
+  opacity: 0.48;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0,
+    transparent 2px,
+    rgba(17, 21, 27, 0.42) 2px,
+    rgba(17, 21, 27, 0.42) 4px
+  );
+}
+
+.inet-health-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  margin-top: 6px;
+  font-size: 9.5px;
+  letter-spacing: -0.01em;
+  color: var(--text-muted);
+}
+
+.hl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.hl-sw {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  flex-shrink: 0;
+}
+
+.hl-sw.ok       { background: var(--st-ok); }
+.hl-sw.degraded { background: var(--st-relay); }
+.hl-sw.down     { background: var(--st-err); }
+.hl-sw.sparse   { background: var(--st-ok); opacity: 0.42; }
+.hl-sw.nodata   { background: var(--border); opacity: 0.72; }
+
+/* IP / Egress Comfortable Key-Value Row Rhythm (28-32px) */
+.ipe-kv .kv-row,
+#inetProxyBody .kv-row {
+  min-height: 30px;
+  padding: 5px 0;
+  align-items: center;
+}
+
+/* Compressed Internet Throughput Whitespace */
+.inet-isp-head {
+  margin-bottom: 6px;
+}
+
+.inet-rates {
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.inet-rate-col {
+  padding: 2px 0;
 }
 
 @media (min-width: 960px) {
@@ -9440,26 +9656,34 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 
 /* Mobile Native Internet Panel inside Network → Overview (no duplicate floating drawer) */
 @media (max-width: 959px) {
+  .view-title {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
   .net-view-head {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
   .net-head-left {
     justify-content: space-between;
+    align-items: center;
+    gap: 10px;
     width: 100%;
   }
   .net-sub-seg {
-    flex: 1;
-    max-width: 240px;
+    flex: 0 1 224px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    height: 36px;
+    height: 34px;
   }
   .net-sub-seg button {
     width: 100%;
     padding: 0 8px;
+    font-size: 12px;
   }
   .net-head-actions {
     width: 100%;
@@ -9476,7 +9700,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 
   .net-mob-inet-slot {
     display: block;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
   .net-mob-inet-slot .inet-sidebar {
     position: static;
@@ -9496,7 +9720,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   }
   .net-mob-inet-slot .inet-head {
     height: auto;
-    padding: 0 2px 8px;
+    padding: 0 2px 6px;
     border-bottom: none;
   }
   .net-mob-inet-slot .inet-mobile-close {
@@ -9511,28 +9735,29 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   }
   .net-mob-inet-slot .inet-sec {
     background: var(--panel);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: 12px;
-    padding: 12px 14px;
+    padding: 11px 13px;
     margin: 0;
   }
   .net-mob-inet-slot .inet-traffic-chart {
-    height: 84px;
+    height: 68px;
+    margin: 2px 0 4px;
   }
   .net-mob-inet-slot .inet-traffic-chart svg {
     width: 100%;
-    height: 80px;
+    height: 64px;
   }
   .net-mob-inet-slot .inet-targets {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  .net-mob-inet-slot .inet-target-item {
-    min-width: 0;
-    padding: 8px 10px;
-    border-radius: 9px;
-    background: var(--bg-soft, var(--bg));
+  .net-mob-inet-slot .inet-target-chip {
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--bg-subtle);
     border: 1px solid var(--border-subtle);
   }
 }
@@ -9705,42 +9930,63 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 
 /* 5. Services Launchpad Hub (Apple App Library / UniFi Applications) */
 .svc-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px 12px;
+  margin-bottom: 10px;
 }
 
-.svc-total-badge {
+.svc-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.svc-total-badge,
+.svc-tools-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--bg-soft, var(--bg));
-  border: 1px solid var(--border-subtle);
-  font-size: 11.5px;
+  background: rgba(15, 23, 42, 0.05);
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.svc-tools-badge {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+[data-theme="dark"] .svc-total-badge,
+[data-theme="dark"] .svc-tools-badge {
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .svc-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .svc-search-wrap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 8px;
   background: var(--panel);
   border: 1px solid var(--border);
-  min-width: 170px;
+  width: 196px;
+  margin-left: auto;
   transition: border-color 150ms var(--ease);
 }
 
@@ -9758,34 +10004,100 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   min-width: 0;
 }
 
+.svc-mob-search-btn {
+  display: none;
+}
+
+.svc-more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.svc-more-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.svc-more-btn.is-active-manage {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.svc-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 220;
+  min-width: 148px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.svc-add-btn {
+  height: 32px;
+  padding: 0 11px;
+  gap: 4px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+/* Single-line horizontal scrollable category tabs (never wrap to 2 lines) */
 .svc-filter-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
 .svc-filter-bar .site-tabs {
-  flex-wrap: wrap;
-  overflow-x: visible;
-  row-gap: 6px;
-  column-gap: 4px;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 4px;
   max-width: 100%;
+  padding-bottom: 2px;
+}
+
+.svc-filter-bar .site-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.svc-filter-bar .site-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 11px;
+  min-height: 29px;
+  font-size: 12px;
+  border-radius: 999px;
 }
 
 .svc-groups-host {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+  container-type: inline-size;
+  container-name: svc-apps;
 }
 
 .svc-group-head {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: 9px;
+  margin-bottom: 8px;
 }
 
 .svc-group-cnt {
@@ -9794,10 +10106,143 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   font-weight: 600;
 }
 
-.svc-grid {
+/* Apple App Launchpad Grid (PC: 4-8 adaptive cols; Mobile: strict 4 cols) */
+.svc-app-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px 10px;
+}
+
+@container svc-apps (max-width: 560px) {
+  .svc-app-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container svc-apps (min-width: 561px) and (max-width: 740px) {
+  .svc-app-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+@container svc-apps (min-width: 741px) and (max-width: 960px) {
+  .svc-app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@container svc-apps (min-width: 961px) and (max-width: 1180px) {
+  .svc-app-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+
+@container svc-apps (min-width: 1181px) {
+  .svc-app-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+
+.svc-app-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 4px 6px;
+  border-radius: 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 100ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .svc-app-tile:hover {
+    background: var(--hover-neutral);
+  }
+  .svc-app-tile:hover .svc-app-ico {
+    transform: translateY(-1px) scale(1.04);
+  }
+}
+
+.svc-app-tile:active {
+  transform: scale(0.95);
+}
+
+.svc-app-tile.is-hidden-svc {
+  opacity: 0.55;
+}
+
+.svc-app-tile.is-manage {
+  border-color: rgba(8, 119, 237, 0.32);
+  background: var(--brand-soft);
+}
+
+.svc-app-ico {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  transition: transform 180ms var(--ease);
+}
+
+[data-theme="dark"] .svc-app-ico {
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.svc-app-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+}
+
+.svc-app-ico .svc-pin-mark {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  top: auto;
+  left: auto;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--brand);
+  opacity: 0.9;
+}
+
+.svc-app-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  padding-bottom: 1px;
+}
+
+.svc-app-dev {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+  margin-top: -3px;
+}
+
+/* Compact Quick Tools Grid */
+.svc-grid,
+.svc-tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .svc-tile {
@@ -9806,13 +10251,13 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 100px;
+  gap: 4px;
+  min-height: 86px;
   height: auto;
-  padding: 12px 10px 11px;
-  border-radius: 12px;
+  padding: 11px 10px 10px;
+  border-radius: 10px;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   color: var(--text);
   text-align: center;
   cursor: pointer;
@@ -9869,8 +10314,8 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 
 .svc-edit-pill {
   position: absolute;
-  top: 6px;
-  left: 6px;
+  top: 4px;
+  left: 4px;
   padding: 1px 5px;
   border-radius: 5px;
   font-size: 10px;
@@ -9880,9 +10325,9 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 .svc-tile-ico {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9890,21 +10335,21 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   transition: transform 180ms var(--ease);
 }
 
-/* Low-saturation category accent tints (light & dark themes) */
-.svc-tile-ico.cat-storage { background: rgba(0, 111, 255, 0.10); color: #0066e6; }
-.svc-tile-ico.cat-network { background: rgba(13, 148, 136, 0.11); color: #0d8278; }
-.svc-tile-ico.cat-infra   { background: rgba(124, 58, 237, 0.10); color: #6d28d9; }
-.svc-tile-ico.cat-tools   { background: rgba(100, 116, 139, 0.11); color: #475569; }
-.svc-tile-ico.cat-general { background: rgba(8, 119, 237, 0.09); color: #0877ed; }
+/* Low-saturation category accent tints (shared by Apple Launchpad icons & Quick Tools) */
+.svc-app-ico.cat-storage, .svc-tile-ico.cat-storage { background: rgba(0, 111, 255, 0.11); color: #0066e6; }
+.svc-app-ico.cat-network, .svc-tile-ico.cat-network { background: rgba(13, 148, 136, 0.12); color: #0d8278; }
+.svc-app-ico.cat-infra,   .svc-tile-ico.cat-infra   { background: rgba(124, 58, 237, 0.11); color: #6d28d9; }
+.svc-app-ico.cat-tools,   .svc-tile-ico.cat-tools   { background: rgba(100, 116, 139, 0.11); color: #475569; }
+.svc-app-ico.cat-general, .svc-tile-ico.cat-general { background: rgba(8, 119, 237, 0.10); color: #0877ed; }
 
-[data-theme="dark"] .svc-tile-ico.cat-storage { background: rgba(59, 130, 246, 0.16); color: #60a5fa; }
-[data-theme="dark"] .svc-tile-ico.cat-network { background: rgba(20, 184, 166, 0.16); color: #2dd4bf; }
-[data-theme="dark"] .svc-tile-ico.cat-infra   { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; }
-[data-theme="dark"] .svc-tile-ico.cat-tools   { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
-[data-theme="dark"] .svc-tile-ico.cat-general { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .svc-app-ico.cat-storage, [data-theme="dark"] .svc-tile-ico.cat-storage { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
+[data-theme="dark"] .svc-app-ico.cat-network, [data-theme="dark"] .svc-tile-ico.cat-network { background: rgba(20, 184, 166, 0.18); color: #2dd4bf; }
+[data-theme="dark"] .svc-app-ico.cat-infra,   [data-theme="dark"] .svc-tile-ico.cat-infra   { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
+[data-theme="dark"] .svc-app-ico.cat-tools,   [data-theme="dark"] .svc-tile-ico.cat-tools   { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+[data-theme="dark"] .svc-app-ico.cat-general, [data-theme="dark"] .svc-tile-ico.cat-general { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
 
 .svc-tile-name {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text);
   width: 100%;
@@ -9928,16 +10373,31 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   padding-bottom: 1px;
 }
 
+/* Lightweight borderless empty state */
 .svc-empty-card {
-  padding: 18px 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.03);
+  color: var(--text-muted);
+  font-size: 12px;
   text-align: left;
 }
 
+[data-theme="dark"] .svc-empty-card {
+  background: rgba(255, 255, 255, 0.035);
+}
+
 .svc-empty-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text);
-  margin-bottom: 4px;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+
+.svc-empty-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .svc-modal-checks {
@@ -9947,53 +10407,107 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   margin: 8px 0 4px;
 }
 
-/* Mobile 3-Column Compact Application Grid (320px–430px guaranteed zero overflow) */
+/* Mobile: 4-Col Apple App Launchpad + 3-Col Compact Quick Tools (320px–430px guaranteed zero overflow) */
 @media (max-width: 959px) {
   .u-card .svc-chips {
     display: none;
   }
+  .desk-kbd-hint {
+    display: none;
+  }
   .svc-view-head {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
   }
+  .svc-title-group {
+    order: 1;
+  }
   .svc-head-actions {
-    width: 100%;
+    order: 2;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  .svc-mob-search-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel);
   }
   .svc-search-wrap {
-    flex: 1;
-    min-width: 120px;
+    display: none;
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    margin-left: 0;
     height: 36px;
+  }
+  .svc-search-wrap.is-open {
+    display: flex;
+  }
+  .svc-filter-bar {
+    margin-bottom: 10px;
   }
   .svc-filter-bar .site-tabs {
     width: 100%;
-    row-gap: 5px;
-    column-gap: 4px;
+    gap: 4px;
+    padding-right: 8px;
   }
   .svc-filter-bar .site-tab {
-    padding: 5px 10px;
+    padding: 4px 10px;
     font-size: 12px;
-    min-height: 30px;
+    min-height: 28px;
   }
-  .svc-grid {
+  .svc-app-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px 6px;
+  }
+  .svc-app-tile {
+    padding: 4px 2px;
+    gap: 5px;
+  }
+  .svc-app-ico {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+  }
+  .svc-app-ico svg {
+    width: 20px;
+    height: 20px;
+  }
+  .svc-app-name {
+    font-size: 11.5px;
+  }
+  .svc-app-dev {
+    display: none;
+  }
+  .svc-grid,
+  .svc-tool-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .svc-tile {
-    min-height: 88px;
+    min-height: 82px;
     height: auto;
-    padding: 9px 6px 9px;
-    border-radius: 11px;
+    padding: 9px 6px 8px;
+    border-radius: 10px;
     gap: 3px;
   }
   .svc-tile-ico {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
   }
   .svc-tile-ico svg {
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
   }
   .svc-tile-name {
     font-size: 11.5px;
@@ -10010,13 +10524,25 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 @media (max-width: 359px) {
-  .svc-grid {
+  .svc-app-grid {
+    gap: 8px 4px;
+  }
+  .svc-app-ico {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .svc-app-name {
+    font-size: 11px;
+  }
+  .svc-grid,
+  .svc-tool-grid {
     gap: 6px;
   }
   .svc-tile {
-    min-height: 84px;
+    min-height: 78px;
     height: auto;
-    padding: 8px 4px 8px;
+    padding: 8px 4px 7px;
     gap: 3px;
   }
   .svc-tile-name {
@@ -10027,6 +10553,8 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 @media (prefers-reduced-motion: reduce) {
   .svc-tile,
   .svc-tile-ico,
+  .svc-app-tile,
+  .svc-app-ico,
   .inet-site-btn,
   .diag-tech-chev {
     transition: none;
