@@ -1243,5 +1243,152 @@ await test("v2.29.19: Zero setInterval in app.js, RefreshScheduler serial backof
   assert.ok(peakInFlight >= 1 && peakInFlight <= 3, `SW install peak concurrency must be <= 3, got ${peakInFlight}`);
 });
 
+/* ==================== 20. v2.29.20 Persistent SW Media Cache, Update Check Lock, Backups Cache & Status Force Dedupe ==================== */
+await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/check lock+cap, backups revision cache & status force dedupe", async () => {
+  // 1. SW upgrade skips downloading images already in homelab-portal-media-v1 and preserves bucket on activate
+  const fetchedPaths = [];
+  const mkBasic = (body, init) => {
+    const r = new Response(body, init);
+    Object.defineProperty(r, "type", { value: "basic" });
+    return r;
+  };
+  const swEnv = loadServiceWorkerEnv(async (req) => {
+    const u = typeof req === "string" ? new URL(req, "http://192.168.10.10:5005") : new URL(req.url);
+    fetchedPaths.push(u.pathname);
+    if (u.pathname === "/" || u.pathname === "/index.html") {
+      return mkBasic(`<link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}">`, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+      });
+    }
+    return mkBasic("ok", {
+      status: 200,
+      headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION }
+    });
+  });
+
+  // Pre-seed persistent media cache + an old shell cache from previous version
+  const oldShell = await swEnv.caches.open("homelab-portal-v2.29.19");
+  await oldShell.put("/app.js?v=2.29.19", mkBasic("old", { status: 200 }));
+  const mediaBucket = await swEnv.caches.open("homelab-portal-media-v1");
+  const imgMatches = SW_JS.match(/["'](\/(?:icon[^"']*|devices\/[^"']+|brands\/[^"']+|fallback\/[^"']+))["']/g) || [];
+  assert.ok(imgMatches.length >= 24, `Expected >=24 optional images, got ${imgMatches.length}`);
+  for (const raw of imgMatches) {
+    const p = raw.slice(1, -1);
+    await mediaBucket.put(p, mkBasic("cached-img", { status: 200, headers: { "Content-Type": contentTypeFor(p) } }));
+  }
+
+  await swEnv.fireInstall();
+  await swEnv.fireActivate();
+
+  const imgNetworkFetches = fetchedPaths.filter((p) => /\.(png|jpg|jpeg|webp|svg|ico)$/i.test(p));
+  assert.equal(imgNetworkFetches.length, 0, `Upgrade install must NOT re-download cached images, got: ${imgNetworkFetches.join(",")}`);
+  assert.equal(swEnv.store.has("homelab-portal-v2.29.19"), false, "Old shell cache must be purged");
+  assert.equal(swEnv.store.has(`homelab-portal-v${CURRENT_VERSION}`), true, "New shell cache must exist");
+  assert.equal(swEnv.store.has("homelab-portal-media-v1"), true, "Persistent media cache bucket must survive upgrade activate");
+
+  const beforeHit = fetchedPaths.length;
+  const hit = await swEnv.fireFetch("http://192.168.10.10:5005/devices/fnos-oect.webp");
+  assert.equal(hit.handled, true);
+  assert.equal(hit.response.status, 200);
+  assert.equal(fetchedPaths.length, beforeHit, "Media fetch hit must serve from persistent bucket with 0 network calls");
+
+  // 2. checkForUpdates: updateCheckInFlight lock prevents duplicate concurrent calls + follow-up capped at 5
+  const timers = [];
+  const toasts = [];
+  let updFetchCount = 0;
+  let releasePending = null;
+  let checkingMode = true;
+  const updCode = [
+    'const UPDATE_CHECK_TS_KEY = "homelab_portal_upd_chk_ts_v1";',
+    "const AUTO_UPDATE_CHECK_COOLDOWN_MS = 30 * 60 * 1000;",
+    "let updateCheckInFlight = false;",
+    "let updateCheckFollowupCount = 0;",
+    "let updateCheckFollowup = null;",
+    "let updateInfo = null;",
+    "const document = { hidden: false, getElementById: () => null };",
+    "const navigator = { onLine: true };",
+    "const sessionStorage = { _m: new Map(), getItem(k) { return this._m.get(k) || null; }, setItem(k, v) { this._m.set(k, v); } };",
+    "function isRemoteLowPowerMode() { return false; }",
+    "function renderTopbarVersionBtn() {}",
+    "function openUpdateModal() {}",
+    "function showToast(m) { toasts.push(m); }",
+    extractFn(APP_JS, "checkForUpdates"),
+    "({ checkForUpdates, getState: () => ({ updateCheckInFlight, updateCheckFollowupCount }) })"
+  ].join("\n");
+  const updCtx = vm.runInNewContext(updCode, {
+    Map, Number, Boolean, String, Date, toasts,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length; },
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
+    fetchJsonWithTimeout: async () => {
+      updFetchCount += 1;
+      if (updFetchCount === 1) {
+        return await new Promise((resolve) => {
+          releasePending = () => resolve({ res: { ok: true }, data: { ok: true, checking: checkingMode, hasUpdate: false, currentVersion: CURRENT_VERSION } });
+        });
+      }
+      return { res: { ok: true }, data: { ok: true, checking: checkingMode, hasUpdate: false, currentVersion: CURRENT_VERSION } };
+    }
+  });
+  const c1 = updCtx.checkForUpdates(true, false);
+  const c2 = updCtx.checkForUpdates(true, false);
+  await c2;
+  assert.equal(updFetchCount, 1, "Concurrent checkForUpdates must be blocked by updateCheckInFlight lock");
+  assert.ok(toasts.some((t) => t.includes("正在检查更新")));
+  releasePending();
+  await c1;
+  assert.equal(timers.length, 1, "checking=true schedules 1st follow-up");
+  // Drive remaining follow-ups while checking stays true: must cap after 5 follow-ups (1 initial + 5 follow-ups = 6 total)
+  for (let i = 0; i < 6 && i < timers.length; i++) {
+    if (!timers[i].cleared) {
+      timers[i].fn();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+  assert.equal(timers.length, 5, "Follow-up timer count must be capped at 5");
+  assert.equal(updFetchCount, 6, "Total update checks must stop cleanly after 5 follow-ups");
+  assert.ok(toasts.some((t) => t.includes("耗时较长")));
+
+  // 3. loadBackupsList caches by (revision, 60s TTL) and refetches on revision bump
+  let backupFetches = 0;
+  let curRev = 7;
+  let fakeNow = 100000;
+  const fakeBox = { textContent: "", children: [], appendChild(c) { this.children.push(c); } };
+  const bkCode = [
+    "const BACKUPS_CACHE_TTL_MS = 60 * 1000;",
+    "let backupsCache = { rev: -1, at: 0, list: null };",
+    "let revision = 7;",
+    "const document = { getElementById: () => fakeBox, createElement: () => ({ className: '', textContent: '', title: '', addEventListener() {}, append() {} }) };",
+    "function openConfirm() {}",
+    "function restoreBackup() {}",
+    extractFn(APP_JS, "renderBackupsListItems"),
+    extractFn(APP_JS, "loadBackupsList"),
+    "({ loadBackupsList, setRev: (r) => { revision = r; } })"
+  ].join("\n");
+  const bkCtx = vm.runInNewContext(bkCode, {
+    Array, Math, fakeBox,
+    Date: { now: () => fakeNow },
+    fetchJsonWithTimeout: async () => {
+      backupFetches += 1;
+      return { res: { ok: true }, data: { ok: true, backups: [{ name: "snap1.json", size: 2048 }] } };
+    }
+  });
+  await bkCtx.loadBackupsList();
+  assert.equal(backupFetches, 1, "First Settings visit fetches /api/backups once");
+  fakeNow += 15000;
+  await bkCtx.loadBackupsList();
+  assert.equal(backupFetches, 1, "Repeat Settings visit within 60s & same revision reuses cache (0 fetches)");
+  bkCtx.setRev(8);
+  await bkCtx.loadBackupsList();
+  assert.equal(backupFetches, 2, "Revision increment invalidates backup cache");
+
+  // 4. refreshStatus short-window dedupe (1500ms force cooldown + 2500ms normal cooldown) + preserve 2s upgrade poll + zero tenpay.com
+  assert.ok(APP_JS.includes("STATUS_FORCE_COOLDOWN_MS = 1500"), "1500ms force=1 cooldown present");
+  assert.ok(APP_JS.includes('fetchJsonWithTimeout(url, { cache: "no-store" }, 6500, "status", true)'), "Both normal and force=1 status reads use singleflight dedupe");
+  assert.ok(APP_JS.includes("const stepDelay = updateCheckFollowupCount <= 2 ? 2500"), "Stepped follow-up backoff present");
+  assert.ok(APP_JS.includes("function scheduleUpgradePoll(delayMs = 2000, isErr = false)"), "Active foreground upgrade 2s polling preserved");
+  assert.equal(/tenpay\.com|0\.0\.0\.1/.test(APP_JS + SW_JS), false, "No tenpay.com or 0.0.0.1 logic exists");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

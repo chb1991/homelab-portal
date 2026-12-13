@@ -192,6 +192,76 @@ class TestV22919PerformanceAndNetworking(unittest.TestCase):
         self.assertGreater(ka_ms, 0)
         print(f"\n[PERF] 30 reqs Keep-Alive (1 TCP): {ka_ms:.1f}ms vs Close (30 TCP): {close_ms:.1f}ms | peak_mem_delta={ka_peak/1024:.1f}KiB")
 
+    def test_v22920_update_check_force_throttle_and_static_cache_headers(self):
+        from portal import __version__
+
+        # 1. /api/update/check?force=1 is throttled by allow_force_refresh("update_check")
+        seen_force_flags = []
+        orig_check = self.app.updater.check_update
+
+        def fake_check(force=False, admin_token_configured=False):
+            seen_force_flags.append(bool(force))
+            return {
+                "ok": True,
+                "currentVersion": __version__,
+                "latestVersion": __version__,
+                "latestTag": f"v{__version__}",
+                "hasUpdate": False,
+                "checking": False,
+            }
+
+        self.app.updater.check_update = fake_check
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("GET", "/api/update/check?force=1")
+            r1 = conn.getresponse()
+            r1.read()
+            self.assertEqual(r1.status, 200)
+
+            conn.request("GET", "/api/update/check?force=1")
+            r2 = conn.getresponse()
+            r2.read()
+            self.assertEqual(r2.status, 200)
+            self.assertEqual(seen_force_flags, [True, False], "Immediate second force=1 must be throttled to force=False")
+
+            # 2. Static cache headers: /sw.js (no-store + SW-Allowed), versioned bundle (max-age=86400),
+            # unversioned /app.js (no-cache), and images (max-age=86400 + stale-while-revalidate)
+            conn.request("GET", "/sw.js")
+            r_sw = conn.getresponse()
+            r_sw.read()
+            self.assertEqual(r_sw.status, 200)
+            self.assertIn("no-store", r_sw.getheader("Cache-Control") or "")
+            self.assertEqual(r_sw.getheader("Service-Worker-Allowed"), "/")
+            sw_etag = r_sw.getheader("ETag")
+            # /sw.js must not short-circuit with 304 when If-None-Match is sent
+            conn.request("GET", "/sw.js", headers={"If-None-Match": sw_etag or ""})
+            r_sw2 = conn.getresponse()
+            r_sw2.read()
+            self.assertEqual(r_sw2.status, 200)
+
+            conn.request("GET", f"/app.js?v={__version__}")
+            r_ver_js = conn.getresponse()
+            r_ver_js.read()
+            self.assertEqual(r_ver_js.status, 200)
+            self.assertIn("max-age=86400", r_ver_js.getheader("Cache-Control") or "")
+
+            conn.request("GET", "/app.js")
+            r_raw_js = conn.getresponse()
+            r_raw_js.read()
+            self.assertEqual(r_raw_js.status, 200)
+            self.assertEqual(r_raw_js.getheader("Cache-Control"), "no-cache")
+
+            conn.request("GET", "/devices/fnos-oect.webp")
+            r_img = conn.getresponse()
+            r_img.read()
+            self.assertEqual(r_img.status, 200)
+            img_cc = r_img.getheader("Cache-Control") or ""
+            self.assertIn("max-age=86400", img_cc)
+            self.assertIn("stale-while-revalidate=604800", img_cc)
+        finally:
+            conn.close()
+            self.app.updater.check_update = orig_check
+
 
 if __name__ == "__main__":
     unittest.main()

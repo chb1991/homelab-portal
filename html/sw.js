@@ -1,6 +1,9 @@
-const APP_VERSION = "2.29.19";
+const APP_VERSION = "2.29.20";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
+// Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
+const MEDIA_CACHE_VERSION = "homelab-portal-media-v1";
+const MAX_MEDIA_CACHE_ENTRIES = 64;
 
 // Core application shell: must stay strictly version-consistent as an atomic set
 const CORE_ASSETS = [
@@ -160,9 +163,22 @@ async function safeCachePut(cache, key, response) {
   }
 }
 
+async function pruneMediaCache(cache) {
+  try {
+    if (!cache || typeof cache.keys !== "function" || typeof cache.delete !== "function") return;
+    const reqs = await cache.keys();
+    if (reqs.length <= MAX_MEDIA_CACHE_ENTRIES) return;
+    const excess = reqs.length - MAX_MEDIA_CACHE_ENTRIES;
+    for (let i = 0; i < excess; i++) {
+      await cache.delete(reqs[i]);
+    }
+  } catch {}
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
+    const mediaCache = await caches.open(MEDIA_CACHE_VERSION);
     // 1. Core shell MUST succeed atomically with bounded concurrency (avoids TCP connection storm on upgrade)
     await runWithConcurrency(CORE_ASSETS, INSTALL_CONCURRENCY, async (assetUrl) => {
       const assetPath = assetUrl.split("?")[0];
@@ -176,22 +192,27 @@ self.addEventListener("install", (event) => {
       await cache.put(assetUrl, fetched.response);
     });
 
-    // 2. Optional images cached best-effort with bounded concurrency (max 3) & overall budget so upgrade never triggers 30-way TCP burst
+    // 2. Optional images live in persistent MEDIA_CACHE_VERSION: skip any image already cached (zero re-download on upgrade!)
     const optStart = Date.now();
     const imgTasks = runWithConcurrency(OPTIONAL_IMAGES, INSTALL_CONCURRENCY, async (imgPath) => {
+      try {
+        const existing = await mediaCache.match(imgPath);
+        if (existing) return;
+      } catch {}
       const elapsed = Date.now() - optStart;
       const budgetLeft = OPT_IMG_TOTAL_BUDGET_MS - elapsed;
       if (budgetLeft <= 200) return;
       try {
         const res = await fetchWithAbortTimeout(imgPath, {}, Math.min(OPT_IMG_TIMEOUT_MS, budgetLeft));
         if (res && res.status === 200 && res.type === "basic") {
-          await safeCachePut(cache, imgPath, res);
+          await safeCachePut(mediaCache, imgPath, res);
         }
       } catch {
         // Best-effort optional image: fetch on demand later
       }
     });
     await raceWithTimeout(imgTasks, OPT_IMG_TOTAL_BUDGET_MS + 300, null).catch(() => {});
+    await pruneMediaCache(mediaCache);
 
     await self.skipWaiting();
   })());
@@ -202,7 +223,7 @@ self.addEventListener("activate", (event) => {
     const keys = await caches.keys();
     await Promise.all(
       keys
-        .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_VERSION)
+        .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_VERSION && k !== MEDIA_CACHE_VERSION)
         .map((k) => caches.delete(k))
     );
     await self.clients.claim();
@@ -219,16 +240,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static images: cache-first by normalized pathname key (no redundant fetch on cache hit)
+  // Static images: cache-first from persistent MEDIA_CACHE_VERSION (reused across app version upgrades)
   if (IMAGE_RE.test(url.pathname)) {
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE_VERSION);
-      const cached = await cache.match(url.pathname);
+      const mediaCache = await caches.open(MEDIA_CACHE_VERSION);
+      const cached = await mediaCache.match(url.pathname);
       if (cached) return cached;
       try {
         const net = await fetchWithAbortTimeout(req, {}, NAV_TIMEOUT_MS);
         if (net && net.status === 200 && net.type === "basic") {
-          event.waitUntil(safeCachePut(cache, url.pathname, net.clone()));
+          event.waitUntil(safeCachePut(mediaCache, url.pathname, net.clone()).then(() => pruneMediaCache(mediaCache)));
         }
         return net;
       } catch {

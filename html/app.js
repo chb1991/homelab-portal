@@ -998,10 +998,16 @@
   const activeReadCtrls = new Set();
   const UPDATE_CHECK_TS_KEY = "homelab_portal_upd_chk_ts_v1";
   const AUTO_UPDATE_CHECK_COOLDOWN_MS = 30 * 60 * 1000;
+  const BACKUPS_CACHE_TTL_MS = 60 * 1000;
+  const STATUS_FORCE_COOLDOWN_MS = 1500;
   let inetReqSeq = 0;
   let lastStatusAutoAt = 0;
+  let lastStatusForceAt = 0;
   let lastInternetAutoAt = 0;
   let lastPresenceAutoAt = 0;
+  let backupsCache = { rev: -1, at: 0, list: null };
+  let updateCheckInFlight = false;
+  let updateCheckFollowupCount = 0;
   let resumeDebounceTimer = null;
   let pendingResumeBfCache = false;
   let pendingResumeOnline = false;
@@ -2172,9 +2178,14 @@
       refreshActiveViews();
       return;
     }
+    const nowTs = Date.now();
     if (!force && !manual) {
       if (isChecking) return;
-      if (lastStatusAutoAt && (Date.now() - lastStatusAutoAt) < 2500) return;
+      if (lastStatusAutoAt && (nowTs - lastStatusAutoAt) < 2500) return;
+    } else if (force && lastStatusForceAt && (nowTs - lastStatusForceAt) < STATUS_FORCE_COOLDOWN_MS && statusPayload) {
+      // Short-window dedupe: avoid back-to-back force=1 duplicates within 1.5s
+      if (manual) showToast(`已显示最新状态 (${lastProbedClock})`);
+      return;
     }
 
     const mySeq = ++checkSeq;
@@ -2184,10 +2195,12 @@
     try {
       const wasStale = isStale;
       const url = force ? "/api/status?force=1" : "/api/status";
-      const { res, data: payload } = await fetchJsonWithTimeout(url, { cache: "no-store" }, 6500, "status", !force);
+      // Deduplicate concurrent identical reads for BOTH normal and force=1 calls
+      const { res, data: payload } = await fetchJsonWithTimeout(url, { cache: "no-store" }, 6500, "status", true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (mySeq !== checkSeq) return;
       lastStatusAutoAt = Date.now();
+      if (force) lastStatusForceAt = lastStatusAutoAt;
 
       clearTimeout(reconnectTimer); reconnectTimer = null;
       reconnectAttempts = 0;
@@ -2213,7 +2226,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.19"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.20"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -5395,32 +5408,46 @@
     }
   }
 
-  async function loadBackupsList() {
+  function renderBackupsListItems(list) {
     const box = document.getElementById("backupList");
+    if (!box) return;
+    box.textContent = "";
+    if (!Array.isArray(list) || !list.length) {
+      box.textContent = "暂无历史快照。";
+      return;
+    }
+    for (const b of list.slice(0, 3)) {
+      const row = document.createElement("div");
+      row.className = "backup-row";
+      const lbl = document.createElement("span");
+      lbl.className = "mono";
+      lbl.textContent = `${b.name} (${Math.max(1, Math.round(b.size / 1024))} KB)`;
+      lbl.title = lbl.textContent;
+      const btn = document.createElement("button");
+      btn.className = "btn btn-secondary"; btn.textContent = "恢复";
+      btn.addEventListener("click", () => {
+        openConfirm("恢复历史快照", `确认恢复 ${b.name} 吗？当前列表会自动备份。`, () => restoreBackup(b.name));
+      });
+      row.append(lbl, btn);
+      box.appendChild(row);
+    }
+  }
+
+  async function loadBackupsList(force = false) {
+    const box = document.getElementById("backupList");
+    if (!box) return;
+    const now = Date.now();
+    if (!force && backupsCache.list !== null && backupsCache.rev === revision && (now - backupsCache.at) < BACKUPS_CACHE_TTL_MS) {
+      renderBackupsListItems(backupsCache.list);
+      return;
+    }
     box.textContent = "加载中...";
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store" }, 4000, "backups");
+      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store" }, 4000, "backups", true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      box.textContent = "";
-      if (!data.ok || !data.backups || !data.backups.length) {
-        box.textContent = "暂无历史快照。";
-        return;
-      }
-      for (const b of data.backups.slice(0, 3)) {
-        const row = document.createElement("div");
-        row.className = "backup-row";
-        const lbl = document.createElement("span");
-        lbl.className = "mono";
-        lbl.textContent = `${b.name} (${Math.max(1, Math.round(b.size / 1024))} KB)`;
-        lbl.title = lbl.textContent;
-        const btn = document.createElement("button");
-        btn.className = "btn btn-secondary"; btn.textContent = "恢复";
-        btn.addEventListener("click", () => {
-          openConfirm("恢复历史快照", `确认恢复 ${b.name} 吗？当前列表会自动备份。`, () => restoreBackup(b.name));
-        });
-        row.append(lbl, btn);
-        box.appendChild(row);
-      }
+      const list = (data.ok && Array.isArray(data.backups)) ? data.backups : [];
+      backupsCache = { rev: revision, at: Date.now(), list };
+      renderBackupsListItems(list);
     } catch {
       box.textContent = "无法读取备份列表。";
     }
@@ -5450,6 +5477,7 @@
             return;
           }
           clearLocalDraft(seqBefore);
+          backupsCache = { rev: -1, at: 0, list: null };
           setSyncState("ok", `已同步 r${revision}`);
           refreshActiveViews();
           showToast("备份已恢复");
@@ -6741,6 +6769,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.20", "基于 `v2.29.19` 真实升级日志的 4 项定向优化：`/api/update/check` 新增前端在途请求锁、最多 5 次阶梯跟进上限及服务端 `force=1` 节流（消除 10 秒内 5 次并发/重复检查）；`/api/status?force=1` 增加 1.5s 短窗与并发去重；`/api/backups` 按设备 `revision` + 60s 内存缓存，重复进入设置页零多余请求；Service Worker 将 24 张静态设备图/品牌 SVG 拆分至独立持久桶 `homelab-portal-media-v1`（升级零重下未变更图片），服务端同时为匹配版本 JS/CSS 与图片下发精细缓存头及 `/sw.js` `no-store`。"],
         ["v2.29.19", "专项性能优化与网络连接加固：后端 `portal/server.py` 升级有界 HTTP/1.1 Keep-Alive（软上限 20/32 并发保护、15s 空闲回收、单连接上限 50 次请求、启用 `TCP_NODELAY`、503 拥塞排空缓冲防内核 TCP `RST`），彻底解决升级重载期 47 次短连接爆发与 `LNWGv2TCPPCBHolder -14 Connection reset`；Service Worker 预缓存改为 3 路有界并发消除 30 路并发风暴；前端建立统一无重叠串行 `refreshScheduler`（全面替换 4 处 `setInterval`、自带失败退避与后台一键停用）；在线终端后端缓存 TTL 提升至 `60s`。"],
         ["v2.29.18", "基于真实 Loon 日志的网络请求审计与移动端低功耗专项优化：彻底取消自动浏览器 `HEAD` 设备批量探测（改为诊断页与单设备抽屉严格手动触发，不再唤醒金叶/OpenWrt Tailscale 会话）；实现全站只读 API 并发单飞去重（消除 `/api/internet` 67ms 重复突发）并移除诊断页 30s 后台轮询触发的 `1.7s` 重复 `/api/status` 补发；新增远程 Tailscale 自动低功耗模式（默认缓存优先 + 静置零后台轮询，满足 Loon 120s 空闲会话自动回收）；合并前后台恢复与 `online` 防抖避免唤醒请求风暴；强化软件更新重启退避、弹窗关闭降频及静默更新检查 30 分钟冷却。"],
         ["v2.29.17", "动效质感与悬浮材质专项精修（Items 1–5）：概览 KPI 与图表（服务健康环形图、响应趋势折线、响应耗时柱条）升级为 `IntersectionObserver` 滚进视口单次触发并永久锁 `.played`，配合 480ms 顺滑数字计数；新增统一弹簧缓动 `--ease-spring` 与顺滑减速 `--ease-smooth`；手机底部 Dock 升级克制版微弹簧点按（260ms）+ 纯 CSS 轻扩散反馈；4 个主 Tab 切换新增轻方向感横移（±12px / 200ms）；顶部与底部悬浮导航栏升级轻毛玻璃质感（内容卡片保持纯实色，底部防漏字实色延伸区完整保留）。"],
@@ -8332,16 +8361,29 @@
       const lastTs = Number(sessionStorage.getItem(UPDATE_CHECK_TS_KEY) || "0");
       if (Number.isFinite(lastTs) && lastTs > 0 && (Date.now() - lastTs) < AUTO_UPDATE_CHECK_COOLDOWN_MS) return;
     }
+    if (updateCheckInFlight) {
+      if (!silent) showToast("正在检查更新，请稍候...");
+      return;
+    }
+    clearTimeout(updateCheckFollowup);
+    updateCheckFollowup = null;
+    if (force) updateCheckFollowupCount = 0;
+    updateCheckInFlight = true;
     try {
       const { res, data } = await fetchJsonWithTimeout(
         force ? "/api/update/check?force=1" : "/api/update/check",
         { cache: "no-store" },
         6000,
         "updateCheck",
-        !force
+        true
       );
       if (!res.ok || !data.ok) return;
-      if (!data.checking) sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(Date.now()));
+      if (!data.checking) {
+        updateCheckFollowupCount = 0;
+        clearTimeout(updateCheckFollowup);
+        updateCheckFollowup = null;
+        sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(Date.now()));
+      }
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
       if (badge) badge.hidden = true;
@@ -8349,18 +8391,29 @@
       const mobDot = document.getElementById("mobMoreDot");
       if (mobDot) mobDot.hidden = !data.hasUpdate;
       if (data.checking) {
-        clearTimeout(updateCheckFollowup);
-        updateCheckFollowup = setTimeout(() => {
-          if (!document.hidden && navigator.onLine) checkForUpdates(false, silent);
-        }, 2500);
+        if (updateCheckFollowupCount < 5) {
+          updateCheckFollowupCount += 1;
+          const stepDelay = updateCheckFollowupCount <= 2 ? 2500 : (updateCheckFollowupCount <= 4 ? 3000 : 4000);
+          clearTimeout(updateCheckFollowup);
+          updateCheckFollowup = setTimeout(() => {
+            if (!document.hidden && navigator.onLine) checkForUpdates(false, silent);
+          }, stepDelay);
+        } else {
+          updateCheckFollowupCount = 0;
+          renderTopbarVersionBtn(false);
+          if (!silent) showToast("检查更新耗时较长，请稍后重试");
+        }
       } else if (!silent) {
         if (data.hasUpdate) openUpdateModal();
         else if (data.error) showToast(`检查更新失败：${data.error}`);
         else showToast(`当前已是最新版本 v${data.currentVersion}`);
       }
     } catch {
+      updateCheckFollowupCount = 0;
       renderTopbarVersionBtn(false);
       if (!silent) showToast("无法连接更新检查接口");
+    } finally {
+      updateCheckInFlight = false;
     }
   }
 

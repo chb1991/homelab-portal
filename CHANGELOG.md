@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.29.20 (2026-12-13)
+
+- **基于最新 Loon 升级日志（0 Connection reset）的 4 项定向性能精修（完整保留升级期 2s `/api/update/status` 轮询）**：
+  - **`/api/update/check` 请求锁、限次阶梯跟进与后端节流**（`html/app.js`、`portal/server.py`）：前端增加 `updateCheckInFlight` 请求锁、`dedupe = true` 并发单飞及 `updateCheckFollowupCount < 5` 阶梯退避（`2.5s → 3s → 4s`，新检查与完成立即清理旧计时器）；后端对 `force=1` 纳入 `allow_force_refresh("update_check")` 2s 节流，消除检查期间重复触发与无限跟进。
+  - **`/api/status` 与 `force=1` 短窗去重**（`html/app.js`）：`force=1` 新增 `1500ms` 短窗冷却（`STATUS_FORCE_COOLDOWN_MS`）并全量开启并发单飞去重；`force=1` 完成后同步刷新 `lastStatusAutoAt`，避免紧随其后的普通自动轮询重复请求。
+  - **`/api/backups` 按版本缓存按需读取**（`html/app.js`）：以 `(revision, fetchedAt < 60s)` 内存缓存历史备份列表并开启单飞去重，设备列表未变更时重复进入设置页零多余请求，恢复备份或设备变更后自动失效。
+  - **静态设备图/品牌图标跨版本持久缓存**（`html/sw.js`、`portal/server.py`）：Service Worker 将 24 张设备图片与品牌/回退 SVG 拆分至独立持久桶 `homelab-portal-media-v1`（升级安装命中即跳过网络下载、激活期保留该桶），服务端对图片补充 `stale-while-revalidate=604800`、对匹配当前版本的 `?v=` JS/CSS 下发 `public, max-age=86400`、对 `/sw.js` 严格下发 `no-cache, no-store, must-revalidate` 与 `Service-Worker-Allowed: /`。
+
 ## v2.29.19 (2026-12-13)
 
 - **专项性能优化与网络连接稳定性加固（消除升级期 47 次短连接爆发与 TCP `Connection reset`）**：

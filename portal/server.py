@@ -374,7 +374,9 @@ def make_handler(app: PortalApp):
             self._safe_write(body)
 
         def _serve_static(self, head_only=False):
-            req_path = urlparse(self.path).path
+            parsed_url = urlparse(self.path)
+            req_path = parsed_url.path
+            req_qs = parse_qs(parsed_url.query)
             raw_fs = self.translate_path(req_path)
             if os.path.isdir(raw_fs):
                 raw_fs = os.path.join(raw_fs, "index.html")
@@ -395,10 +397,23 @@ def make_handler(app: PortalApp):
                 ctype = f"{ctype}; charset=utf-8"
             etag = f'W/"{st.st_size}-{st.st_mtime_ns}"'
             compressible = ext in (".html", ".css", ".js", ".json", ".svg")
-            cache_ctl = "public, max-age=86400" if ext in (".webp", ".png", ".svg", ".ico", ".jpg", ".jpeg") else "no-cache"
+            is_sw = os.path.basename(real_file) == "sw.js"
+            is_versioned_bundle = (
+                ext in (".js", ".css")
+                and not is_sw
+                and req_qs.get("v", [""])[0] == __version__
+            )
+            if is_sw:
+                cache_ctl = "no-cache, no-store, must-revalidate"
+            elif ext in (".webp", ".png", ".svg", ".ico", ".jpg", ".jpeg"):
+                cache_ctl = "public, max-age=86400, stale-while-revalidate=604800"
+            elif is_versioned_bundle:
+                cache_ctl = "public, max-age=86400"
+            else:
+                cache_ctl = "no-cache"
 
             inm = (self.headers.get("If-None-Match") or "").strip()
-            if inm and (inm == etag or etag in [x.strip() for x in inm.split(",")]):
+            if inm and not is_sw and (inm == etag or etag in [x.strip() for x in inm.split(",")]):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache_ctl)
@@ -433,6 +448,8 @@ def make_handler(app: PortalApp):
                 self.send_header("Vary", "Accept-Encoding")
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache_ctl)
+            if is_sw:
+                self.send_header("Service-Worker-Allowed", "/")
             self.send_header("X-Portal-Version", __version__)
             self.send_header("Content-Length", str(len(body)))
             self._apply_connection_headers(200)
@@ -542,9 +559,10 @@ def make_handler(app: PortalApp):
             if path == "/api/update/check":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                force = want_force and app.allow_force_refresh("update_check")
                 sec = app.config.get("security") or {}
                 info = app.updater.check_update(
-                    force=want_force,
+                    force=force,
                     admin_token_configured=bool(str(sec.get("admin_token") or "").strip()),
                 )
                 self.send_json(200, info)
