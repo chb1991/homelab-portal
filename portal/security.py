@@ -48,6 +48,10 @@ ALLOWED_ICONS = {
     "nas", "router", "server", "wifi", "app",
     "switch", "camera", "home", "mac", "printer", "docker", "shield",
 }
+ALLOWED_SVC_ICONS = ALLOWED_ICONS | {
+    "photos", "video", "drive", "files", "proxy", "terminal", "globe", "dns", "tool",
+}
+ALLOWED_SVC_CATEGORIES = {"storage", "network", "infra", "tools", "general"}
 ALLOWED_COLORS = {
     "c-blue", "c-violet", "c-teal", "c-amber", "c-rose",
     "c-indigo", "c-green", "c-slate",
@@ -709,7 +713,7 @@ def sanitize_device(raw, index=0):
     if image and not IMAGE_DATA_URI_RE.match(image):
         image = ""
 
-    # Optional multi-service entrypoints per device (preserve id & icon metadata)
+    # Optional multi-service entrypoints per device (backward-compatible metadata for Services hub)
     raw_services = raw.get("services") if isinstance(raw.get("services"), list) else []
     services = []
     seen_default = False
@@ -724,18 +728,31 @@ def sanitize_device(raw, index=0):
         if not ID_RE.match(s_id):
             s_id = f"svc_{s_idx + 1}"
         s_icon = sanitize_text(rs.get("icon") or "app", 24)
-        if s_icon not in ALLOWED_ICONS:
+        if s_icon not in ALLOWED_SVC_ICONS:
             s_icon = "app"
         is_def = bool(rs.get("isDefault", False)) and not seen_default
         if is_def:
             seen_default = True
-        services.append({
+        svc_out = {
             "id": s_id,
             "name": s_name,
             "url": s_url,
             "icon": s_icon,
             "isDefault": is_def,
-        })
+        }
+        s_cat = sanitize_text(rs.get("category") or "", 24).lower()
+        if s_cat in ALLOWED_SVC_CATEGORIES:
+            svc_out["category"] = s_cat
+        if rs.get("pinned") is True:
+            svc_out["pinned"] = True
+        if rs.get("hidden") is True:
+            svc_out["hidden"] = True
+        raw_ord = rs.get("order")
+        if isinstance(raw_ord, (int, float)) and not isinstance(raw_ord, bool):
+            ord_i = int(raw_ord)
+            if 0 <= ord_i <= 9999:
+                svc_out["order"] = ord_i
+        services.append(svc_out)
 
     out = {
         "id": dev_id,

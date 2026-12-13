@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.29.20" />
+  <link rel="stylesheet" href="app.css?v=2.30.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -78,16 +78,16 @@
     <aside class="nav-rail" aria-label="主导航与互联网状态">
       <div class="rail-items">
         <button class="rail-btn active" data-tab="devices" data-tooltip="设备" title="设备（1）">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
           <span class="rail-label">设备</span>
         </button>
-        <button class="rail-btn" data-tab="topology" data-tooltip="拓扑" title="拓扑（2）">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
-          <span class="rail-label">拓扑</span>
+        <button class="rail-btn" data-tab="network" data-tooltip="网络" title="网络（2）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><path d="M12 2.5a14.5 14.5 0 0 1 3.8 9.5 14.5 14.5 0 0 1-3.8 9.5 14.5 14.5 0 0 1-3.8-9.5A14.5 14.5 0 0 1 12 2.5z"/></svg>
+          <span class="rail-label">网络</span>
         </button>
-        <button class="rail-btn" data-tab="diagnostics" data-tooltip="诊断" title="诊断（3）">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span class="rail-label">诊断</span>
+        <button class="rail-btn" data-tab="services" data-tooltip="服务" title="服务（3）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 2 7.5 12 12.5 22 7.5 12 2.5"/><polyline points="2 12.5 12 17.5 22 12.5"/><polyline points="2 17.5 12 22 22 17.5"/></svg>
+          <span class="rail-label">服务</span>
         </button>
         <button class="rail-btn" data-tab="settings" data-tooltip="设置" title="设置（4）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -105,7 +105,8 @@
         </span>
       </button>
 
-      <!-- Docked UniFi-Style Internet Status Panel (Desktop Left Sidebar / Mobile Bottom Sheet) -->
+      <!-- Docked UniFi-Style Internet Status Panel (Desktop Left Sidebar / Reparented into Mobile Network Overview) -->
+      <div class="inet-desktop-slot" id="inetDesktopSlot">
       <section class="inet-sidebar" id="internetSidebar" aria-label="互联网与 Tailscale 状态">
         <div class="inet-head">
           <div class="inet-head-title">
@@ -126,8 +127,9 @@
         </div>
 
         <div class="inet-body">
-          <!-- 1. ISP & Live Throughput (Auto-Matched Site Merged into ISP Header) -->
+          <!-- 1. ISP & Live Throughput (Auto-Matched Default Site + Optional Monitoring Site Switcher) -->
           <div class="inet-sec">
+            <div class="inet-site-seg" id="inetSiteSeg" role="tablist" aria-label="切换监测站点" hidden></div>
             <div class="inet-isp-head" id="inetIspHead"></div>
             <div class="inet-rates">
               <div class="inet-rate-col">
@@ -252,6 +254,7 @@
           </div>
         </div>
       </section>
+      </div>
 
       <button class="rail-btn rail-collapse-btn" id="railToggleBtn" title="收起 / 展开导航栏">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
@@ -278,44 +281,19 @@
         </div>
       </div>
 
-      <!-- ==================== TAB 1: DEVICES (LAUNCHPAD HOME) ==================== -->
+      <!-- ==================== TAB 1: DEVICES (HARDWARE LAUNCHPAD HOME) ==================== -->
       <section class="view-pane active" id="view-devices" aria-label="设备">
-        <!-- Mobile Compact Internet & Network Summary Card (< 960px, zero-click visibility) -->
-        <div class="mob-inet-card" id="mobileInetCard" role="button" tabindex="0" aria-label="查看完整互联网与 Tailscale 状态">
-          <div class="mob-inet-top">
-            <div class="mob-inet-left">
-              <div class="isp-badge mob-isp-badge" id="mobInetLogo"></div>
-              <div class="min-w-0">
-                <div class="mob-inet-title" id="mobInetTitle">检测网络中...</div>
-                <div class="mob-inet-sub" id="mobInetSub">正在获取当前网络环境</div>
-              </div>
-            </div>
-            <div class="mob-inet-right">
-              <span class="st-inline unk" id="mobLocText"><span class="dot dot-unk"></span><span>检测中</span></span>
-              <span class="mob-inet-more">详情 ▸</span>
-            </div>
+        <!-- Mobile Lightweight Status Summary Strip (< 960px, replaces heavy Internet card on home) -->
+        <div class="dev-brief-bar" id="devBriefBar" aria-label="设备与网络状态摘要">
+          <div class="dev-brief-left">
+            <span class="dot dot-unk" id="devBriefDot"></span>
+            <span class="dev-brief-env" id="devBriefEnv">检测中</span>
+            <span class="dev-brief-sep" aria-hidden="true">·</span>
+            <span class="dev-brief-count tabular" id="devBriefCount">—</span>
           </div>
-          <div class="mob-inet-metrics">
-            <div class="mob-inet-m">
-              <span class="mob-inet-mlbl"><span class="rate-dot down"></span>下载(节点)</span>
-              <span class="mob-inet-mval inet-rate-val down mono tabular" id="mobInetDown">—</span>
-            </div>
-            <div class="mob-inet-m">
-              <span class="mob-inet-mlbl"><span class="rate-dot up"></span>上传(节点)</span>
-              <span class="mob-inet-mval inet-rate-val up mono tabular" id="mobInetUp">—</span>
-            </div>
-            <div class="mob-inet-m">
-              <span class="mob-inet-mlbl" id="mobInetThirdLbl">服务可达</span>
-              <span class="mob-inet-mval mono tabular" id="mobInetThirdVal">—</span>
-            </div>
-          </div>
-          <div class="mob-proxy-strip" id="mobProxyStrip" hidden>
-            <span class="mob-proxy-left">
-              <span class="dot dot-unk" id="mobProxyDot"></span>
-              <span class="mob-proxy-loc" id="mobProxyLoc">—</span>
-              <span class="mob-proxy-ip mono tabular" id="mobProxyIp">—</span>
-            </span>
-            <span class="mob-proxy-state" id="mobProxyState">—</span>
+          <div class="dev-brief-right">
+            <button type="button" class="dev-brief-alert" id="devBriefAlertBtn" hidden></button>
+            <button type="button" class="dev-brief-link" id="devBriefNetBtn" aria-label="前往网络中心">网络 ▸</button>
           </div>
           <span hidden id="mobSummaryText"></span>
         </div>
@@ -433,212 +411,256 @@
             <div class="presence-diag-note" id="presenceDiagNote" hidden></div>
           </div>
         </section>
+      </section>
 
-        <!-- Mobile On-Demand Overview Toggle -->
-        <button type="button" class="mob-ov-toggle" id="mobOvToggleBtn" aria-expanded="false">
-          <div class="mob-ov-summary">
-            <span class="mob-ov-title">网络概览</span>
-            <span class="mob-ov-meta tabular" id="mobOvSummaryMeta">检测中...</span>
-          </div>
-          <span id="mobOvToggleArrow" class="mob-ov-arrow">展开 ▾</span>
-        </button>
-
-        <!-- 3. 完整网络概览（直接内嵌在设备列表下方，无需单独切换 Tab） -->
-        <div class="home-overview-section mob-collapsed" id="homeOverviewSection" aria-label="网络概览">
-          <div class="view-head view-head-tight">
-            <div>
-              <h2 class="view-title ov-sub-title">网络概览</h2>
-            </div>
-            <div class="view-actions">
-              <button class="btn btn-secondary" id="ovRefreshBtn">重新检测</button>
+      <!-- ==================== TAB 2: NETWORK CENTER (OVERVIEW + LINK DIAGNOSTICS) ==================== -->
+      <section class="view-pane" id="view-network" aria-label="网络">
+        <div class="view-head view-head-tight net-view-head">
+          <div class="net-head-left">
+            <h1 class="view-title">网络</h1>
+            <div class="seg-group net-sub-seg" id="networkSubSeg" role="tablist" aria-label="网络页面切换">
+              <button type="button" class="active" role="tab" aria-selected="true" data-net-sub="overview">网络概览</button>
+              <button type="button" role="tab" aria-selected="false" data-net-sub="diagnostics">链路诊断</button>
             </div>
           </div>
-
-          <div class="kpi-grid" id="modKpi" data-module="kpi">
-            <div class="kpi-box">
-              <div class="kpi-head">
-                <div class="kpi-label">站点</div>
-                <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
-              </div>
-              <div class="kpi-val tabular" id="kpiSites">--</div>
-              <div class="kpi-sub" id="kpiLocalSite">--</div>
-            </div>
-            <div class="kpi-box">
-              <div class="kpi-head">
-                <div class="kpi-label">设备</div>
-                <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/></svg>
-              </div>
-              <div class="kpi-val tabular" id="kpiTotal">--</div>
-              <div class="kpi-sub" id="kpiPinned">--</div>
-            </div>
-            <div class="kpi-box">
-              <div class="kpi-head">
-                <div class="kpi-label">服务可达</div>
-                <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-              </div>
-              <div class="kpi-val tabular kpi-ok" id="kpiHealthy">--</div>
-              <div class="kpi-sub" id="kpiUnhealthy">--</div>
-            </div>
-            <div class="kpi-box">
-              <div class="kpi-head">
-                <div class="kpi-label">Tailscale</div>
-                <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
-              </div>
-              <div class="kpi-val" id="kpiTs">--</div>
-              <div class="kpi-sub mono" id="kpiProbedTime">--:--</div>
-            </div>
+          <div class="view-actions net-head-actions">
+            <button type="button" class="btn btn-secondary" id="ovRefreshBtn">重新检测</button>
+            <button type="button" class="btn btn-secondary" id="diagCopyBtn" hidden>复制报告</button>
+            <button type="button" class="btn btn-secondary" id="diagClientProbeBtn" title="由本机浏览器逐台测试设备可达性（可能唤醒远程 Tailscale 会话）" hidden>检测客户端可达</button>
+            <button type="button" class="btn btn-primary" id="diagRefreshBtn" hidden>一键完整诊断</button>
           </div>
+        </div>
 
-          <div class="ov-grid cols-2" id="ovChartsGrid">
-            <div class="panel" id="modDonut" data-module="donut">
-              <div class="panel-head"><div class="panel-title">服务健康</div></div>
-              <div class="panel-body chart-box" id="ovDonutHost"></div>
+        <!-- Sub-view A: Network Overview -->
+        <div class="net-sub-pane" id="netSubOverview" role="tabpanel" aria-label="网络概览">
+          <!-- Mobile-only full Internet panel host (< 960px); empty on desktop where left sidebar is docked -->
+          <div class="net-mob-inet-slot" id="netMobInetSlot"></div>
+
+          <!-- Service Health, Trend, Latency Bar & Network Context -->
+          <div class="home-overview-section" id="homeOverviewSection" aria-label="服务与网络概览">
+            <div class="kpi-grid" id="modKpi" data-module="kpi">
+              <div class="kpi-box">
+                <div class="kpi-head">
+                  <div class="kpi-label">站点</div>
+                  <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+                </div>
+                <div class="kpi-val tabular" id="kpiSites">--</div>
+                <div class="kpi-sub" id="kpiLocalSite">--</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-head">
+                  <div class="kpi-label">设备</div>
+                  <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/></svg>
+                </div>
+                <div class="kpi-val tabular" id="kpiTotal">--</div>
+                <div class="kpi-sub" id="kpiPinned">--</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-head">
+                  <div class="kpi-label">服务可达</div>
+                  <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </div>
+                <div class="kpi-val tabular kpi-ok" id="kpiHealthy">--</div>
+                <div class="kpi-sub" id="kpiUnhealthy">--</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-head">
+                  <div class="kpi-label">Tailscale</div>
+                  <svg class="kpi-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg>
+                </div>
+                <div class="kpi-val" id="kpiTs">--</div>
+                <div class="kpi-sub mono" id="kpiProbedTime">--:--</div>
+              </div>
             </div>
-            <div class="panel" id="modTrend" data-module="trend">
-              <div class="panel-head">
-                <div class="panel-title">响应趋势</div>
-                <div class="ov-mini-seg" id="trendRangeSeg" role="group" aria-label="时间范围">
-                  <button type="button" class="active" data-range="all">全部</button>
-                  <button type="button" data-range="15">15m</button>
-                  <button type="button" data-range="60">1h</button>
+
+            <div class="ov-grid cols-2" id="ovChartsGrid">
+              <div class="panel" id="modDonut" data-module="donut">
+                <div class="panel-head"><div class="panel-title">服务健康</div></div>
+                <div class="panel-body chart-box" id="ovDonutHost"></div>
+              </div>
+              <div class="panel" id="modTrend" data-module="trend">
+                <div class="panel-head">
+                  <div class="panel-title">响应趋势</div>
+                  <div class="ov-mini-seg" id="trendRangeSeg" role="group" aria-label="时间范围">
+                    <button type="button" class="active" data-range="all">全部</button>
+                    <button type="button" data-range="15">15m</button>
+                    <button type="button" data-range="60">1h</button>
+                  </div>
+                </div>
+                <div class="trend-sub-bar">
+                  <div class="chart-legend-btns">
+                    <button type="button" class="legend-toggle active" id="toggleSeriesTcp"><span class="dot dot-ts"></span>TCP</button>
+                    <button type="button" class="legend-toggle active" id="toggleSeriesHttp"><span class="dot dot-ok"></span>HTTP</button>
+                  </div>
+                  <span class="trend-cur-val mono tabular" id="trendCurrentVal">—</span>
+                </div>
+                <div class="panel-body chart-box pos-rel" id="ovTrendHost"></div>
+              </div>
+            </div>
+
+            <div class="panel mb-16" id="modBar" data-module="bar">
+              <div class="panel-head bar-panel-head">
+                <div>
+                  <div class="panel-title">响应耗时</div>
+                  <span class="setting-desc" id="barSortHint">TCP / HTTP (ms)</span>
+                </div>
+                <div class="ov-mini-seg" id="barSortSeg" role="group" aria-label="耗时排序">
+                  <button type="button" class="active" data-sort="default">默认</button>
+                  <button type="button" data-sort="desc">降序</button>
+                  <button type="button" data-sort="asc">升序</button>
                 </div>
               </div>
-              <div class="trend-sub-bar">
-                <div class="chart-legend-btns">
-                  <button type="button" class="legend-toggle active" id="toggleSeriesTcp"><span class="dot dot-ts"></span>TCP</button>
-                  <button type="button" class="legend-toggle active" id="toggleSeriesHttp"><span class="dot dot-ok"></span>HTTP</button>
+              <div class="panel-body" id="ovBarHost"></div>
+            </div>
+
+            <div class="ov-grid cols-2" id="ovBottomGrid">
+              <div class="panel" id="modContext" data-module="context">
+                <div class="panel-head"><div class="panel-title">网络信息</div></div>
+                <div class="panel-body"><div class="kv-table" id="ovContextKv"></div></div>
+              </div>
+              <div class="panel" id="ovAbnormalPanel" data-module="abnormal">
+                <div class="panel-head">
+                  <div class="panel-title">异常设备</div>
+                  <button type="button" class="btn btn-ghost btn-compact-26" id="ovJumpDiagBtn" hidden>链路诊断 ▸</button>
                 </div>
-                <span class="trend-cur-val mono tabular" id="trendCurrentVal">—</span>
+                <div class="panel-body" id="ovAbnormalBody"></div>
               </div>
-              <div class="panel-body chart-box pos-rel" id="ovTrendHost"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-view B: Unified Link Diagnostics (Deep Fusion of Topology + Diagnostics) -->
+        <div class="net-sub-pane" id="netSubDiagnostics" role="tabpanel" aria-label="链路诊断" hidden>
+          <!-- 1 & 2. Current Connection Status + Health Summary -->
+          <div class="panel net-diag-hero mb-14" id="netDiagHero">
+            <div class="diag-summary-strip" id="diagSummaryStrip"></div>
+            <div class="net-diag-conn-row" id="netDiagConnRow"></div>
+          </div>
+
+          <!-- 3, 4 & 5. Side-by-Side Split on Desktop (62% Topology / 38% Health, Tailscale & Abnormal), Stacked on Mobile -->
+          <div class="net-diag-layout">
+            <div class="net-diag-topo-col">
+              <div class="topo-stage" id="topoStage">
+                <div class="topo-toolbar">
+                  <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
+                  <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
+                  <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
+                  <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer</span>
+                  <span class="legend-chip"><span class="legend-bar st-unk"></span>未知 / 逻辑</span>
+                  <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
+                  <div class="topo-toolbar-actions">
+                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoAnimToggleBtn" aria-pressed="true" title="播放或暂停拓扑链路动效">暂停动效</button>
+                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoRefreshBtn" title="刷新拓扑与探测状态">刷新</button>
+                  </div>
+                </div>
+                <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
+                <div class="topo-zoom-ctrls">
+                  <button type="button" id="topoZoomOut" title="缩小">−</button>
+                  <button type="button" id="topoZoomIn" title="放大">+</button>
+                  <button type="button" id="topoFitBtn" title="适应画布">适应</button>
+                  <button type="button" id="topoZoomReset" title="一键居中">居中</button>
+                  <button type="button" id="topoFsBtn" title="全屏查看拓扑">全屏</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="net-diag-side-col">
+              <div class="panel" id="diagAbnormalCard">
+                <div class="panel-head">
+                  <div class="panel-title">异常与原因分析</div>
+                  <span class="setting-desc tabular" id="diagAbnormalCount">正常</span>
+                </div>
+                <div class="panel-body" id="diagAbnormalList"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">Tailscale 站点路由链路</div></div>
+                <div class="panel-body"><div class="kv-table" id="diagSitesKv"></div></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">客户端与 Portal 信息</div></div>
+                <div class="panel-body"><div class="kv-table" id="diagClientKv"></div></div>
+              </div>
             </div>
           </div>
 
-          <div class="panel mb-16" id="modBar" data-module="bar">
-            <div class="panel-head bar-panel-head">
-              <div>
-                <div class="panel-title">响应耗时</div>
-                <span class="setting-desc" id="barSortHint">TCP / HTTP (ms)</span>
+          <!-- 6 & 7. Expandable Full Technical Diagnostic Report (Collapsed by default when healthy) -->
+          <details class="panel diag-tech-details mt-14" id="diagTechDetails">
+            <summary class="diag-tech-summary">
+              <div class="diag-tech-summary-left">
+                <span class="panel-title">详细诊断报告与双层探测明细</span>
+                <span class="setting-desc" id="diagStepsSummary">就绪</span>
               </div>
-              <div class="ov-mini-seg" id="barSortSeg" role="group" aria-label="耗时排序">
-                <button type="button" class="active" data-sort="default">默认</button>
-                <button type="button" data-sort="desc">降序</button>
-                <button type="button" data-sort="asc">升序</button>
+              <div class="diag-tech-summary-right">
+                <span class="tabular muted-12" id="diagTimeLabel"></span>
+                <span class="diag-tech-chev" aria-hidden="true">▾</span>
               </div>
-            </div>
-            <div class="panel-body" id="ovBarHost"></div>
-          </div>
+            </summary>
+            <div class="diag-tech-body">
+              <div class="diag-tech-sec">
+                <div class="diag-sub-heading">分项诊断步骤</div>
+                <div class="diag-steps" id="diagStepsList"></div>
+              </div>
 
-          <div class="ov-grid cols-2" id="ovBottomGrid">
-            <div class="panel" id="modContext" data-module="context">
-              <div class="panel-head"><div class="panel-title">网络信息</div></div>
-              <div class="panel-body"><div class="kv-table" id="ovContextKv"></div></div>
+              <div class="diag-tech-sec">
+                <div class="diag-sub-heading">设备双层探测明细</div>
+                <div class="table-scroll diag-desk-table">
+                  <table class="unifi-table">
+                    <thead>
+                      <tr>
+                        <th>设备</th>
+                        <th>站点</th>
+                        <th>服务端状态</th>
+                        <th>TCP / HTTP</th>
+                        <th>客户端可达</th>
+                        <th>异常原因</th>
+                      </tr>
+                    </thead>
+                    <tbody id="diagProbeTbody"></tbody>
+                  </table>
+                </div>
+                <div class="diag-mob-list" id="diagMobileList"></div>
+              </div>
+
+              <div class="diag-tech-sec">
+                <div class="diag-sub-heading">状态变更记录</div>
+                <div class="kv-table" id="diagEventsKv"></div>
+              </div>
             </div>
-            <div class="panel" id="ovAbnormalPanel" data-module="abnormal">
-              <div class="panel-head"><div class="panel-title">异常设备</div></div>
-              <div class="panel-body" id="ovAbnormalBody"></div>
-            </div>
-          </div>
+          </details>
         </div>
       </section>
 
-      <!-- ==================== TAB 3: TOPOLOGY ==================== -->
-      <section class="view-pane" id="view-topology" aria-label="拓扑">
-        <div class="view-head view-head-tight">
-          <div>
-            <h1 class="view-title">网络拓扑</h1>
+      <!-- ==================== TAB 3: SERVICES (SOFTWARE LAUNCHPAD) ==================== -->
+      <section class="view-pane" id="view-services" aria-label="服务">
+        <div class="view-head view-head-tight svc-view-head">
+          <div class="inline-flex-8">
+            <h1 class="view-title">服务</h1>
+            <span class="svc-total-badge tabular" id="svcTotalBadge">0</span>
           </div>
-          <div class="view-actions">
-            <button type="button" class="btn btn-secondary" id="topoAnimToggleBtn" aria-pressed="true" title="播放或暂停拓扑链路动效">暂停动效</button>
-            <button class="btn btn-secondary" id="topoRefreshBtn">刷新拓扑</button>
+          <div class="view-actions svc-head-actions">
+            <div class="svc-search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="svcSearchInput" class="svc-search-input" placeholder="筛选服务或所属设备..." aria-label="搜索服务" />
+            </div>
+            <button type="button" class="btn btn-secondary" id="manageServicesBtn">管理</button>
+            <button type="button" class="btn btn-primary" id="addServiceBtn">+ 添加服务</button>
           </div>
         </div>
 
-        <div class="topo-stage" id="topoStage">
-          <div class="topo-toolbar">
-            <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网（已确认）</span>
-            <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连（光点）</span>
-            <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
-            <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer 中继</span>
-            <span class="legend-chip"><span class="legend-bar st-unk"></span>逻辑 / 路径未知</span>
-            <span class="legend-chip"><span class="legend-bar st-err"></span>异常 / 离线</span>
-          </div>
-          <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
-          <div class="topo-zoom-ctrls">
-            <button type="button" id="topoZoomOut" title="缩小">−</button>
-            <button type="button" id="topoZoomIn" title="放大">+</button>
-            <button type="button" id="topoFitBtn" title="适应画布">适应</button>
-            <button type="button" id="topoZoomReset" title="一键居中">居中</button>
-            <button type="button" id="topoFsBtn" title="全屏查看拓扑">全屏</button>
-          </div>
+        <div class="svc-filter-bar">
+          <div class="site-tabs" id="svcCategoryTabs" role="tablist" aria-label="服务分类筛选"></div>
+          <label class="check-row svc-show-hidden-toggle" id="svcShowHiddenWrap" hidden>
+            <input type="checkbox" id="svcShowHiddenCheck" />
+            <span class="setting-desc">显示已隐藏</span>
+          </label>
         </div>
+
+        <div id="servicesHost" class="svc-groups-host"></div>
       </section>
 
-      <!-- ==================== TAB 4: DIAGNOSTICS ==================== -->
-      <section class="view-pane" id="view-diagnostics" aria-label="诊断">
-        <div class="view-head view-head-tight">
-          <div>
-            <h1 class="view-title">网络诊断</h1>
-          </div>
-          <div class="view-actions">
-            <button class="btn btn-secondary" id="diagCopyBtn">复制报告</button>
-            <button class="btn btn-secondary" id="diagClientProbeBtn" title="由本机浏览器逐台测试设备可达性（可能唤醒远程 Tailscale 会话）">检测客户端可达</button>
-            <button class="btn btn-primary" id="diagRefreshBtn">重新检测</button>
-          </div>
-        </div>
-
-        <div class="panel mb-16">
-          <div class="panel-head">
-            <div class="panel-title">诊断结论与检测步骤</div>
-            <span class="setting-desc" id="diagStepsSummary">就绪</span>
-          </div>
-          <div class="diag-summary-strip" id="diagSummaryStrip"></div>
-          <div class="panel-body">
-            <div class="diag-steps" id="diagStepsList"></div>
-          </div>
-        </div>
-
-        <div class="ov-grid cols-2">
-          <div class="panel">
-            <div class="panel-head"><div class="panel-title">客户端与 Portal 信息</div></div>
-            <div class="panel-body"><div class="kv-table" id="diagClientKv"></div></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><div class="panel-title">Tailscale 站点路由链路</div></div>
-            <div class="panel-body"><div class="kv-table" id="diagSitesKv"></div></div>
-          </div>
-        </div>
-
-        <div class="panel mb-14">
-          <div class="panel-head">
-            <div class="panel-title">设备双层探测明细</div>
-            <span class="tabular muted-12" id="diagTimeLabel"></span>
-          </div>
-          <div class="table-scroll diag-desk-table">
-            <table class="unifi-table">
-              <thead>
-                <tr>
-                  <th>设备</th>
-                  <th>站点</th>
-                  <th>服务端状态</th>
-                  <th>TCP / HTTP</th>
-                  <th>客户端可达</th>
-                  <th>异常原因</th>
-                </tr>
-              </thead>
-              <tbody id="diagProbeTbody"></tbody>
-            </table>
-          </div>
-          <div class="diag-mob-list" id="diagMobileList"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">状态变更记录</div></div>
-          <div class="panel-body"><div class="kv-table" id="diagEventsKv"></div></div>
-        </div>
-      </section>
-
-      <!-- ==================== TAB 5: SETTINGS ==================== -->
+      <!-- ==================== TAB 4: SETTINGS ==================== -->
       <section class="view-pane" id="view-settings" aria-label="设置">
         <div class="view-head view-head-tight">
           <div>
@@ -647,8 +669,78 @@
         </div>
 
         <div class="settings-wrap">
+          <!-- 1. 设备与服务 -->
           <div class="settings-section">
-            <div class="settings-heading">外观与显示</div>
+            <div class="settings-heading">设备与服务</div>
+            <div class="panel">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">硬件设备、终端与软件服务</div>
+                  <div class="setting-desc">核心硬件与服务入口共享同一份配置数据，支持多端同步与版本锁</div>
+                </div>
+                <div class="setting-actions-row">
+                  <button type="button" class="btn btn-secondary" id="settingsAddDeviceBtn">+ 添加设备</button>
+                  <button type="button" class="btn btn-secondary" id="settingsManageServicesBtn">服务管理</button>
+                  <button type="button" class="btn btn-secondary" id="settingsManagePresenceBtn">在线终端管理</button>
+                </div>
+              </div>
+              <div class="setting-row stack-mobile">
+                <div class="setting-info">
+                  <div class="setting-label">新增设备默认类型</div>
+                  <div class="setting-desc">新建设备表单默认选中的硬件类型</div>
+                </div>
+                <select id="defaultIconSelect" class="u-select">
+                  <option value="nas">NAS 存储</option>
+                  <option value="router">路由器</option>
+                  <option value="server">服务器 / 盒子</option>
+                  <option value="wifi">无线 / OpenWrt</option>
+                  <option value="switch">交换机</option>
+                  <option value="camera">摄像头</option>
+                  <option value="home">智能家居</option>
+                  <option value="app">通用设备</option>
+                </select>
+              </div>
+              <div class="setting-row stack-mobile">
+                <div class="setting-info">
+                  <div class="setting-label">全局访问地址模式</div>
+                  <div class="setting-desc">自动模式根据当前 Portal 入口智能切换：远程 Tailscale 入口优先用设备 Tailscale 地址（无独立 TS 地址自动走子网路由），本地入口优先用 LAN 地址</div>
+                </div>
+                <select id="addrPrefSelect" class="u-select">
+                  <option value="auto">自动（远程优先 Tailscale · 本地用 LAN）</option>
+                  <option value="lan">本地局域网 (LAN)</option>
+                  <option value="tailscale">Tailscale 地址（无则走子网路由）</option>
+                  <option value="magicdns">MagicDNS 地址</option>
+                  <option value="custom">自定义域名</option>
+                  <option value="fallback">备用地址</option>
+                </select>
+              </div>
+              <div class="setting-row setting-row-stack">
+                <div class="setting-info mb-10">
+                  <div class="setting-label">控制台名称、本地站点与 CIDR 网段</div>
+                  <div class="setting-desc">保存至服务端 config.json，驱动位置识别与 Tailscale 路由匹配</div>
+                </div>
+                <div class="field-grid">
+                  <div class="field">
+                    <label for="cfgTitleInput">控制台名称</label>
+                    <input type="text" id="cfgTitleInput" placeholder="Homelab" maxlength="80" />
+                  </div>
+                  <div class="field">
+                    <label for="cfgLocalSiteInput">Portal 所在站点</label>
+                    <input type="text" id="cfgLocalSiteInput" placeholder="例如：站点 A" maxlength="40" />
+                  </div>
+                </div>
+                <div id="sitesEditorList"></div>
+                <div class="setting-actions-row">
+                  <button class="btn btn-secondary" id="addSiteRowBtn">+ 添加站点</button>
+                  <button class="btn btn-primary" id="saveSitesConfigBtn">保存站点配置</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 外观与交互 -->
+          <div class="settings-section">
+            <div class="settings-heading">外观与交互</div>
             <div class="panel">
               <div class="setting-row">
                 <div class="setting-info">
@@ -692,112 +784,24 @@
               </div>
               <div class="setting-row">
                 <div class="setting-info">
-                  <div class="setting-label">首页模块自定义布局</div>
-                  <div class="setting-desc">控制常用设备、全部设备、Internet 面板及概览图表的显示与顺序</div>
+                  <div class="setting-label">页面模块自定义布局</div>
+                  <div class="setting-desc">控制设备首页、Internet 面板及网络概览图表的显示与顺序</div>
                 </div>
                 <button type="button" class="btn btn-secondary" id="settingsLayoutBtn">自定义布局</button>
               </div>
             </div>
           </div>
 
+          <!-- 3. 性能与刷新 -->
           <div class="settings-section">
-            <div class="settings-heading">家庭网络与站点</div>
-            <div class="panel">
-              <div class="setting-row stack-mobile">
-                <div class="setting-info">
-                  <div class="setting-label">全局访问地址模式</div>
-                  <div class="setting-desc">自动模式根据当前 Portal 入口智能切换：远程 Tailscale 入口优先用设备 Tailscale 地址（无独立 TS 地址自动走子网路由），本地入口优先用 LAN 地址</div>
-                </div>
-                <select id="addrPrefSelect" class="u-select">
-                  <option value="auto">自动（远程优先 Tailscale · 本地用 LAN）</option>
-                  <option value="lan">本地局域网 (LAN)</option>
-                  <option value="tailscale">Tailscale 地址（无则走子网路由）</option>
-                  <option value="magicdns">MagicDNS 地址</option>
-                  <option value="custom">自定义域名</option>
-                  <option value="fallback">备用地址</option>
-                </select>
-              </div>
-              <div class="setting-row setting-row-stack">
-                <div class="setting-info mb-10">
-                  <div class="setting-label">控制台名称、本地站点与 CIDR 网段</div>
-                  <div class="setting-desc">保存至服务端 config.json，驱动位置识别与 Tailscale 路由匹配</div>
-                </div>
-                <div class="field-grid">
-                  <div class="field">
-                    <label for="cfgTitleInput">控制台名称</label>
-                    <input type="text" id="cfgTitleInput" placeholder="Homelab" maxlength="80" />
-                  </div>
-                  <div class="field">
-                    <label for="cfgLocalSiteInput">Portal 所在站点</label>
-                    <input type="text" id="cfgLocalSiteInput" placeholder="例如：站点 A" maxlength="40" />
-                  </div>
-                </div>
-                <div id="sitesEditorList"></div>
-                <div class="setting-actions-row">
-                  <button class="btn btn-secondary" id="addSiteRowBtn">+ 添加站点</button>
-                  <button class="btn btn-primary" id="saveSitesConfigBtn">保存站点配置</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <div class="settings-heading">设备与配置管理</div>
-            <div class="panel">
-              <div class="setting-row stack-mobile">
-                <div class="setting-info">
-                  <div class="setting-label">新增设备默认类型</div>
-                  <div class="setting-desc">新建设备表单默认选中的硬件类型</div>
-                </div>
-                <select id="defaultIconSelect" class="u-select">
-                  <option value="nas">NAS 存储</option>
-                  <option value="router">路由器</option>
-                  <option value="server">服务器 / 盒子</option>
-                  <option value="wifi">无线 / OpenWrt</option>
-                  <option value="switch">交换机</option>
-                  <option value="camera">摄像头</option>
-                  <option value="home">智能家居</option>
-                  <option value="app">通用设备</option>
-                </select>
-              </div>
-              <div class="setting-row">
-                <div class="setting-info">
-                  <div class="setting-label">导入与导出</div>
-                  <div class="setting-desc">导出设备 JSON、下载服务端 config.json 或导入设备列表</div>
-                </div>
-                <div class="setting-actions-row">
-                  <button class="btn btn-secondary" id="exportBtn">导出设备</button>
-                  <button class="btn btn-secondary" id="exportCfgBtn">导出配置</button>
-                  <button class="btn btn-secondary" id="importBtn">导入设备</button>
-                  <input type="file" id="importFileInput" accept="application/json" hidden />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <div class="settings-heading">数据同步与安全</div>
+            <div class="settings-heading">性能与刷新</div>
             <div class="panel">
               <div class="setting-row">
                 <div class="setting-info">
-                  <div class="setting-label">多端配置同步</div>
-                  <div class="setting-desc" id="settingsSyncDesc">正在检查...</div>
+                  <div class="setting-label">当前低功耗与刷新调度状态</div>
+                  <div class="setting-desc" id="settingsRefreshPolicyDesc">正在检测连接模式...</div>
                 </div>
-                <button class="btn btn-secondary" id="forcePullBtn">立即同步</button>
-              </div>
-              <div class="setting-row setting-row-stack" id="tokenRow" hidden>
-                <div class="setting-info mb-8">
-                  <div class="setting-label">管理员口令</div>
-                  <div class="setting-desc">默认仅保存在当前浏览器会话（关闭标签页清除）</div>
-                </div>
-                <div class="flex-wrap-8">
-                  <input type="password" id="adminTokenInput" class="token-input" placeholder="输入管理员口令" autocomplete="off" />
-                  <button class="btn btn-primary" id="saveTokenBtn">保存口令</button>
-                </div>
-                <label class="check-row mt-8">
-                  <input type="checkbox" id="rememberTokenCheck" />
-                  <span class="setting-desc">在本机持久记住口令</span>
-                </label>
+                <button type="button" class="btn btn-secondary" id="settingsJumpDiagBtn">前往链路诊断</button>
               </div>
               <div class="setting-row setting-row-stack">
                 <div class="setting-info">
@@ -883,6 +887,63 @@
                   <button type="button" class="btn btn-ghost" id="clearProxyAuthBtn" hidden>清除代理认证</button>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- 4. PWA 与应用 -->
+          <div class="settings-section">
+            <div class="settings-heading">PWA 与应用</div>
+            <div class="panel">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">离线缓存与 PWA 状态</div>
+                  <div class="setting-desc" id="pwaStatusDesc">正在检测运行环境...</div>
+                </div>
+                <div class="setting-actions-row">
+                  <button type="button" class="btn btn-secondary" id="checkUpdateBtn">检查更新</button>
+                  <button type="button" class="btn btn-ghost" id="settingsRefreshCacheBtn">刷新页面资源</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. 数据管理 -->
+          <div class="settings-section">
+            <div class="settings-heading">数据管理</div>
+            <div class="panel">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">多端配置同步</div>
+                  <div class="setting-desc" id="settingsSyncDesc">正在检查...</div>
+                </div>
+                <button class="btn btn-secondary" id="forcePullBtn">立即同步</button>
+              </div>
+              <div class="setting-row setting-row-stack" id="tokenRow" hidden>
+                <div class="setting-info mb-8">
+                  <div class="setting-label">管理员口令</div>
+                  <div class="setting-desc">默认仅保存在当前浏览器会话（关闭标签页清除）</div>
+                </div>
+                <div class="flex-wrap-8">
+                  <input type="password" id="adminTokenInput" class="token-input" placeholder="输入管理员口令" autocomplete="off" />
+                  <button class="btn btn-primary" id="saveTokenBtn">保存口令</button>
+                </div>
+                <label class="check-row mt-8">
+                  <input type="checkbox" id="rememberTokenCheck" />
+                  <span class="setting-desc">在本机持久记住口令</span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">导入与导出</div>
+                  <div class="setting-desc">导出设备 JSON、下载服务端 config.json 或导入设备列表</div>
+                </div>
+                <div class="setting-actions-row">
+                  <button class="btn btn-secondary" id="exportBtn">导出设备</button>
+                  <button class="btn btn-secondary" id="exportCfgBtn">导出配置</button>
+                  <button class="btn btn-secondary" id="importBtn">导入设备</button>
+                  <input type="file" id="importFileInput" accept="application/json" hidden />
+                </div>
+              </div>
               <div class="setting-row setting-row-stack">
                 <div class="setting-info">
                   <div class="setting-label">服务端历史快照（最近 3 份）</div>
@@ -893,22 +954,16 @@
             </div>
           </div>
 
+          <!-- 6. 关于 -->
           <div class="settings-section">
             <div class="settings-heading">关于</div>
             <div class="panel">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <div class="setting-label">离线缓存与 PWA 状态</div>
-                  <div class="setting-desc" id="pwaStatusDesc">正在检测运行环境...</div>
-                </div>
-              </div>
               <div class="setting-row">
                 <div class="setting-info">
                   <div class="setting-label">Homelab Portal</div>
                   <div class="setting-desc" id="aboutVersionText">—</div>
                 </div>
                 <div class="setting-actions-row">
-                  <button class="btn btn-secondary" id="checkUpdateBtn">检查更新</button>
                   <button class="btn btn-secondary" id="openChangelogBtn">更新日志</button>
                   <a class="btn btn-secondary" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer">Tailscale 后台</a>
                   <a class="btn btn-secondary" href="https://github.com/chb1991/homelab-portal" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -937,19 +992,19 @@
     </aside>
   </div>
 
-  <!-- Mobile Bottom Navigation (4 Tabs) -->
+  <!-- Mobile Bottom Navigation (4 Tabs: 设备 · 网络 · 服务 · 设置) -->
   <nav class="mobile-tabbar" aria-label="移动端底部导航">
     <button class="mob-tab active" data-tab="devices">
-      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="1.5"/><rect x="2" y="14" width="20" height="6" rx="1.5"/><circle cx="6" cy="7" r="0.8" fill="currentColor"/><circle cx="6" cy="17" r="0.8" fill="currentColor"/></svg></span>
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></span>
       <span>设备</span>
     </button>
-    <button class="mob-tab" data-tab="topology">
-      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12m0 0-5.5 4.5M12 12l5.5 4.5"/></svg></span>
-      <span>拓扑</span>
+    <button class="mob-tab" data-tab="network">
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><path d="M12 2.5a14.5 14.5 0 0 1 3.8 9.5 14.5 14.5 0 0 1-3.8 9.5 14.5 14.5 0 0 1-3.8-9.5A14.5 14.5 0 0 1 12 2.5z"/></svg></span>
+      <span>网络</span>
     </button>
-    <button class="mob-tab" data-tab="diagnostics">
-      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
-      <span>诊断</span>
+    <button class="mob-tab" data-tab="services">
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 2 7.5 12 12.5 22 7.5 12 2.5"/><polyline points="2 12.5 12 17.5 22 12.5"/><polyline points="2 17.5 12 22 22 17.5"/></svg></span>
+      <span>服务</span>
     </button>
     <button class="mob-tab" data-tab="settings">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
@@ -1179,6 +1234,72 @@
     </div>
   </div>
 
+  <!-- Add / Edit Software Service Modal (Reuses Parent Device's services[] Array) -->
+  <div class="modal-mask" id="serviceModal" role="dialog" aria-modal="true" aria-labelledby="serviceModalTitle">
+    <div class="modal-box">
+      <h3 id="serviceModalTitle">添加软件服务</h3>
+      <p class="setting-desc mb-10">服务入口与所属硬件设备的多服务配置实时共享，远程访问时自动随设备智能地址切换。</p>
+      <div class="field">
+        <label for="svcInDevice">所属设备</label>
+        <select id="svcInDevice" class="u-select"></select>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="svcInName">服务名称</label>
+          <input type="text" id="svcInName" placeholder="例如：Synology Photos / PassWall" maxlength="48" />
+        </div>
+        <div class="field">
+          <label for="svcInCategory">分类</label>
+          <select id="svcInCategory" class="u-select">
+            <option value="storage">存储与媒体</option>
+            <option value="network">网络与代理</option>
+            <option value="infra">基础服务</option>
+            <option value="tools">快捷工具</option>
+            <option value="general">通用应用</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="svcInUrl">访问地址（http:// 或 https://）</label>
+        <input type="url" id="svcInUrl" placeholder="http://192.168.x.x:5000" maxlength="512" />
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="svcInIcon">应用图标</label>
+          <select id="svcInIcon" class="u-select">
+            <option value="app">通用应用</option>
+            <option value="photos">相册 / Photos</option>
+            <option value="video">影视 / 媒体</option>
+            <option value="drive">网盘 / Drive</option>
+            <option value="files">文件管理</option>
+            <option value="docker">容器 / Docker</option>
+            <option value="proxy">代理 / 路由</option>
+            <option value="shield">安全 / 面板</option>
+            <option value="dns">DNS / 网络</option>
+            <option value="printer">打印 / CUPS</option>
+            <option value="nas">NAS 系统</option>
+            <option value="terminal">终端 / 工具</option>
+            <option value="globe">Web 服务</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="svcInOrder">排序权重（越小越靠前）</label>
+          <input type="number" id="svcInOrder" min="0" max="9999" placeholder="0" />
+        </div>
+      </div>
+      <div class="svc-modal-checks">
+        <label class="check-row"><input type="checkbox" id="svcInPinned" /><span>置顶到「常用服务」</span></label>
+        <label class="check-row"><input type="checkbox" id="svcInDefault" /><span>设为所属设备卡片默认打开</span></label>
+        <label class="check-row"><input type="checkbox" id="svcInHidden" /><span>在服务中心隐藏</span></label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger mr-auto" id="deleteServiceBtn" hidden>删除</button>
+        <button type="button" class="btn btn-secondary" id="cancelServiceBtn">取消</button>
+        <button type="button" class="btn btn-primary" id="saveServiceBtn">保存服务</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Device Context Menu -->
   <div class="ctx-menu" id="devContextMenu" role="menu" hidden></div>
 
@@ -1194,6 +1315,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.29.20" defer></script>
+  <script src="app.js?v=2.30.0" defer></script>
 </body>
 </html>

@@ -215,10 +215,17 @@
   let clientProbes = {};
   let clientAutoFallback = {};
 
-  const MOB_OV_OPEN_KEY = "homelab_mob_ov_open_v1";
   let activeTab = "devices";
+  let networkSubtab = "overview"; // "overview" | "diagnostics"
   let currentSite = "all";
   let searchQuery = "";
+  let svcCategory = "all";
+  let svcSearchQuery = "";
+  let svcManageMode = false;
+  let svcShowHidden = false;
+  let editingServiceCtx = null; // { devId, svcId } | null
+  let topoHighlightFn = null;
+  let diagFullRequested = false;
   let layoutMode = localStorage.getItem(LAYOUT_KEY) || (window.innerWidth < 960 ? "table" : "card");
   let cardSizeMode = (["lg", "md", "sm"].includes(localStorage.getItem(CARD_SIZE_KEY)) ? localStorage.getItem(CARD_SIZE_KEY) : "md");
   let tabScrollY = {};
@@ -306,7 +313,7 @@
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
   const ovInView = { kpi: false, donut: false, trend: false, bar: false };
   const countRafMap = new WeakMap();
-  const TAB_ORDER = { devices: 0, topology: 1, diagnostics: 2, settings: 3 };
+  const TAB_ORDER = { devices: 0, network: 1, services: 2, settings: 3 };
   let clientProbesRunning = false;
   let prevAbnormalIds = new Set();
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
@@ -531,20 +538,15 @@
     // Reorder #view-devices top-level modules according to user's saved layout order
     const viewDev = document.getElementById("view-devices");
     if (viewDev) {
-      const ovOrd = Math.min(
-        ...["kpi", "donut", "trend", "bar", "context", "abnormal"].map((k) => (map.get(k) ? map.get(k).order : 99))
-      );
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
       const devOrd = map.get("devices") ? map.get("devices").order : 1;
       const presOrd = map.get("presence") ? map.get("presence").order : 2;
-      const inetOrd = map.get("internet") ? map.get("internet").order : 3;
       const topBlocks = [
+        { els: [document.getElementById("devBriefBar")], ord: -1 },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("recentSection")], ord: Math.min(pinOrd, devOrd) + 0.5 },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
-        { els: [document.getElementById("presenceSection")], ord: presOrd },
-        { els: [document.getElementById("mobileInetCard")], ord: inetOrd },
-        { els: [document.getElementById("mobOvToggleBtn"), ovSec], ord: ovOrd }
+        { els: [document.getElementById("presenceSection")], ord: presOrd }
       ].sort((a, b) => a.ord - b.ord);
       for (const blk of topBlocks) {
         for (const el of blk.els) {
@@ -655,6 +657,7 @@
   // Internet Panel & Left Rail state
   let internetPayload = null;
   let inetSelectedSite = "";
+  let inetManualSite = ""; // "" = auto-detected site; non-empty = user-selected monitoring site view
   let inetMasked = localStorage.getItem(INET_MASK_KEY) === "1";
   let railCollapsed = localStorage.getItem(RAIL_KEY) === "1";
   let inetMobileOpen = false;
@@ -672,11 +675,43 @@
     return !document.body.classList.contains("hide-inet-module");
   }
 
+  /**
+   * Single DOM instance of #internetSidebar:
+   * - Desktop (>= 960px): docked permanently in #inetDesktopSlot (left rail)
+   * - Mobile  (<  960px): embedded natively inside #netMobInetSlot (Network → Overview)
+   * Zero duplicate DOM IDs, zero duplicate event listeners, zero duplicate API polling.
+   */
+  function syncInternetHostForViewport() {
+    const sidebar = document.getElementById("internetSidebar");
+    const deskSlot = document.getElementById("inetDesktopSlot");
+    const mobSlot = document.getElementById("netMobInetSlot");
+    if (!sidebar || !deskSlot || !mobSlot) return;
+    const isDesktop = window.innerWidth >= 960;
+    const targetHost = isDesktop ? deskSlot : mobSlot;
+    if (sidebar.parentElement !== targetHost) {
+      targetHost.appendChild(sidebar);
+    }
+    if (!isDesktop && inetMobileOpen) {
+      inetMobileOpen = false;
+      document.body.classList.remove("inet-open", "drawer-lock");
+      sidebar.classList.remove("open");
+      const bd = document.getElementById("inetBackdrop");
+      if (bd) bd.classList.remove("open");
+    }
+  }
+
   function isInternetVisible() {
     if (!isInternetModuleEnabled()) return false;
     if (window.innerWidth >= 960) return !railCollapsed;
-    if (inetMobileOpen) return true;
-    return activeTab === "devices" && mobInetCardInView;
+    return activeTab === "network" && networkSubtab === "overview";
+  }
+
+  function isOverviewVisible() {
+    return activeTab === "network" && networkSubtab === "overview";
+  }
+
+  function isLinkDiagnosticsVisible() {
+    return activeTab === "network" && networkSubtab === "diagnostics";
   }
 
   function loadColsPref() {
@@ -838,6 +873,34 @@
 
   function resolveLaunchUrl(dev) {
     return resolveDeviceTarget(dev);
+  }
+
+  /**
+   * Smart URL resolution for any software service attached to a device:
+   * Rewrites LAN host to active remote/Tailscale/MagicDNS/custom/fallback host
+   * when service shares parent LAN hostname, preserving port & path.
+   */
+  function resolveServiceLaunchUrl(dev, svc) {
+    const rawUrl = svc && isSafeHttpUrl(svc.url) ? svc.url : "";
+    if (!rawUrl) return { url: "#", displayHost: "—", key: "service" };
+    if (!dev) return { url: rawUrl, displayHost: stripHttpScheme(rawUrl), key: "service" };
+    const urls = getDeviceUrlMap(dev);
+    const devTarget = resolveDeviceTarget(dev);
+    if (devTarget && devTarget.key && devTarget.key !== "lan" && devTarget.key !== "service" && urls.lan && devTarget.url && devTarget.url !== "#") {
+      try {
+        const uLan = new URL(urls.lan);
+        const uSvc = new URL(rawUrl);
+        const uRes = new URL(devTarget.url);
+        if (uSvc.hostname === uLan.hostname) {
+          const rewritten = new URL(rawUrl);
+          rewritten.hostname = uRes.hostname;
+          if (!uSvc.port && uRes.port && uSvc.protocol === uRes.protocol) rewritten.port = uRes.port;
+          const out = rewritten.toString();
+          return { url: out, displayHost: stripHttpScheme(out), key: devTarget.key };
+        }
+      } catch {}
+    }
+    return { url: rawUrl, displayHost: stripHttpScheme(rawUrl), key: "service" };
   }
 
   /* ==================== Canonical Local Asset Map (asset-map.json) ==================== */
@@ -1378,31 +1441,113 @@
     renderDevices();
   }
 
-  function switchTab(tab) {
-    // Legacy overview tab maps cleanly to devices view & scrolls to the overview module
-    if (tab === "overview") {
-      switchTab("devices");
-      const ov = document.getElementById("homeOverviewSection");
-      if (ov) {
-        if (ov.classList.contains("mob-collapsed")) {
-          ov.classList.remove("mob-collapsed");
-          localStorage.setItem(MOB_OV_OPEN_KEY, "1");
-          const btn = document.getElementById("mobOvToggleBtn");
-          if (btn) btn.setAttribute("aria-expanded", "true");
-          const arr = document.getElementById("mobOvToggleArrow");
-          if (arr) arr.textContent = "收起 ▴";
-          renderOverview();
-        }
-        requestAnimationFrame(() => ov.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth" }));
-      }
-      return;
+  function scrollKeyForCurrentView() {
+    return activeTab === "network" ? `network:${networkSubtab}` : activeTab;
+  }
+
+  function normalizeRouteSpec(rawTab, opts = {}) {
+    const t = String(rawTab || "").trim().toLowerCase().replace(/^#\/?/, "");
+    if (t === "overview" || t === "network/overview") {
+      return { tab: "network", subtab: "overview", focus: opts.focus || "" };
     }
-    if (!["topology", "devices", "diagnostics", "settings"].includes(tab)) return;
-    tabScrollY[activeTab] = window.scrollY || 0;
+    if (t === "topology") {
+      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "topo" };
+    }
+    if (t === "network/diagnostics") {
+      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "" };
+    }
+    if (t === "diagnostics" || t === "diag") {
+      return { tab: "network", subtab: "diagnostics", focus: opts.focus || "diag" };
+    }
+    if (t === "network") {
+      const sub = (opts.subtab === "diagnostics" || opts.subtab === "overview") ? opts.subtab : networkSubtab;
+      return { tab: "network", subtab: sub, focus: opts.focus || "" };
+    }
+    if (["devices", "services", "settings"].includes(t)) {
+      return { tab: t, subtab: null, focus: opts.focus || "" };
+    }
+    return null;
+  }
+
+  function syncUrlHash(tab, subtab) {
+    try {
+      const targetHash = tab === "network"
+        ? (subtab === "diagnostics" ? "#network/diagnostics" : "#network")
+        : (tab === "devices" ? "" : `#${tab}`);
+      if (window.location.hash !== targetHash && (targetHash || window.location.hash)) {
+        history.replaceState(null, "", targetHash || `${window.location.pathname}${window.location.search}`);
+      }
+    } catch {}
+  }
+
+  function switchNetworkSubtab(subtab, opts = {}) {
+    const nextSub = subtab === "diagnostics" ? "diagnostics" : "overview";
+    if (activeTab === "network") {
+      tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
+    }
+    networkSubtab = nextSub;
+
+    const ovPane = document.getElementById("netSubOverview");
+    const dgPane = document.getElementById("netSubDiagnostics");
+    if (ovPane) ovPane.hidden = nextSub !== "overview";
+    if (dgPane) dgPane.hidden = nextSub !== "diagnostics";
+
+    document.querySelectorAll("#networkSubSeg button[data-net-sub]").forEach((b) => {
+      const isAct = b.dataset.netSub === nextSub;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+
+    const ovBtn = document.getElementById("ovRefreshBtn");
+    const dgCopy = document.getElementById("diagCopyBtn");
+    const dgCli = document.getElementById("diagClientProbeBtn");
+    const dgRef = document.getElementById("diagRefreshBtn");
+    if (ovBtn) ovBtn.hidden = nextSub !== "overview";
+    if (dgCopy) dgCopy.hidden = nextSub !== "diagnostics";
+    if (dgCli) dgCli.hidden = nextSub !== "diagnostics";
+    if (dgRef) dgRef.hidden = nextSub !== "diagnostics";
+
+    if (activeTab === "network") {
+      syncUrlHash("network", nextSub);
+      syncInternetHostForViewport();
+      if (nextSub === "overview") {
+        if (window.innerWidth < 960) {
+          renderInternetSidebar();
+          if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
+        }
+        renderOverview();
+      } else {
+        renderTopology();
+        renderDiagnostics();
+        if (isRemoteLowPowerMode() && navigator.onLine && (Date.now() - lastStatusAutoAt) > 15000) {
+          refreshStatus(false, false);
+        }
+        if (opts.focus === "diag") {
+          const hero = document.getElementById("diagAbnormalCard") || document.getElementById("netDiagHero");
+          if (hero) requestAnimationFrame(() => hero.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+        } else if (opts.focus === "topo") {
+          const st = document.getElementById("topoStage");
+          if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+        }
+      }
+      reconcileInternetPolling();
+      if (!opts.focus) {
+        const savedY = tabScrollY[`network:${nextSub}`] || 0;
+        requestAnimationFrame(() => window.scrollTo(0, savedY));
+      }
+    }
+  }
+
+  function switchTab(rawTab, opts = {}) {
+    const spec = normalizeRouteSpec(rawTab, opts);
+    if (!spec) return;
+    const tab = spec.tab;
+    tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
     const prevTab = activeTab;
     if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
     activeTab = tab;
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
+
     document.querySelectorAll(".view-pane").forEach((p) => {
       const isNext = p.id === `view-${tab}`;
       p.classList.toggle("active", isNext);
@@ -1413,27 +1558,28 @@
       }
     });
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    if (tab === "devices" && prevTab !== "devices") {
-      if (devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
-        devicesEntrancePlayed = false;
-        renderDevices(true);
+
+    if (tab === "devices") {
+      syncUrlHash("devices", null);
+      if (prevTab !== "devices") {
+        if (devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
+          devicesEntrancePlayed = false;
+          renderDevices(true);
+        }
+        renderPresenceSection();
       }
-      renderPresenceSection();
-      renderOverview();
+    } else if (tab === "network") {
+      switchNetworkSubtab(spec.subtab || networkSubtab, { focus: spec.focus });
+      return;
+    } else if (tab === "services") {
+      syncUrlHash("services", null);
+      renderServicesView();
+    } else if (tab === "settings") {
+      syncUrlHash("settings", null);
+      loadSettingsView();
     }
-    if (tab === "topology") {
-      renderTopology();
-      if (isRemoteLowPowerMode() && navigator.onLine && (Date.now() - lastStatusAutoAt) > 15000) {
-        refreshStatus(false, false);
-      }
-    }
-    if (tab === "diagnostics") {
-      // Strictly display backend telemetry on entry — NEVER auto-send browser HEAD probes (avoids waking Tailscale)
-      renderDiagnostics();
-    }
-    if (tab === "settings") loadSettingsView();
     reconcileInternetPolling();
-    const savedY = tabScrollY[tab] || 0;
+    const savedY = tabScrollY[scrollKeyForCurrentView()] || 0;
     requestAnimationFrame(() => window.scrollTo(0, savedY));
   }
 
@@ -1707,7 +1853,7 @@
     if (!devices.length || document.hidden || !navigator.onLine) return;
     const myNetGen = networkGen;
     clientProbesRunning = true;
-    if (activeTab === "diagnostics") renderDiagSteps();
+    if (isLinkDiagnosticsVisible()) renderDiagSteps();
 
     const queue = devices.slice();
     const concurrency = Math.min(2, queue.length);
@@ -2226,7 +2372,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.20"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.30.0"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2349,7 +2495,6 @@
 
     const dot = document.getElementById("topbarSiteDot");
     const txt = document.getElementById("topbarSiteText");
-    const mobLoc = document.getElementById("mobLocText");
     const mobSum = document.getElementById("mobSummaryText");
 
     let tone = "unk";
@@ -2392,37 +2537,47 @@
     dot.className = `dot dot-${tone}`;
     txt.textContent = locLabel;
 
-    mobLoc.className = `st-inline ${mobLocTone}`;
-    mobLoc.firstElementChild.className = `dot dot-${mobLocTone}`;
-    mobLoc.lastElementChild.textContent = mobLocLabel;
     const okCount = isStale ? 0 : healthy;
-    mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${devices.length} 可达 · ${lastProbedClock}`;
-    const mob3Val = document.getElementById("mobInetThirdVal");
     const errCount = isStale ? 0 : devices.filter((d) => getServiceStatus(d).tone === "err").length;
-    if (mob3Val) {
-      mob3Val.classList.remove("tone-txt-muted", "tone-txt-ok", "tone-txt-err", "tone-txt-default");
-      if (isStale) {
-        mob3Val.textContent = "已过期";
-        mob3Val.classList.add("tone-txt-muted");
-      } else {
-        mob3Val.textContent = devices.length ? `${okCount} / ${devices.length}` : "—";
-        mob3Val.classList.add(devices.length && okCount === devices.length ? "tone-txt-ok" : (errCount > 0 ? "tone-txt-err" : "tone-txt-default"));
-      }
+    if (mobSum) {
+      mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${devices.length} 可达 · ${lastProbedClock}`;
     }
-    const mobOvMeta = document.getElementById("mobOvSummaryMeta");
-    if (mobOvMeta) {
+
+    // Update lightweight mobile Devices home status strip (#devBriefBar)
+    const briefDot = document.getElementById("devBriefDot");
+    const briefEnv = document.getElementById("devBriefEnv");
+    const briefCnt = document.getElementById("devBriefCount");
+    const briefAlert = document.getElementById("devBriefAlertBtn");
+    const briefNet = document.getElementById("devBriefNetBtn");
+    if (briefDot && briefEnv && briefCnt) {
+      briefDot.className = `dot dot-${errCount > 0 ? "err" : tone}`;
+      briefEnv.textContent = mobLocLabel;
+      briefCnt.classList.remove("tone-txt-muted", "tone-txt-ok", "tone-txt-err");
       if (isStale) {
-        mobOvMeta.textContent = `服务端未连接 · 状态已过期 (${lastProbedClock})`;
+        briefCnt.textContent = "状态已过期";
+        briefCnt.classList.add("tone-txt-muted");
+      } else if (devices.length) {
+        briefCnt.textContent = `${okCount}/${devices.length} 在线`;
+        briefCnt.classList.add(errCount > 0 ? "tone-txt-err" : (okCount === devices.length ? "tone-txt-ok" : "tone-txt-muted"));
       } else {
-        const tsState = ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入";
-        mobOvMeta.textContent = `可达 ${okCount}/${devices.length} · Tailscale ${tsState} · ${errCount} 异常`;
+        briefCnt.textContent = "暂无设备";
+      }
+      if (briefAlert && briefNet) {
+        if (!isStale && errCount > 0) {
+          briefAlert.hidden = false;
+          briefAlert.textContent = `${errCount} 台异常 · 诊断 ▸`;
+          briefNet.hidden = true;
+        } else {
+          briefAlert.hidden = true;
+          briefNet.hidden = false;
+        }
       }
     }
 
     document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
   }
 
-  const _dirtyViews = { summary: false, devices: false, presence: false, overview: false, topology: false, diagnostics: false, internet: false, drawer: false };
+  const _dirtyViews = { summary: false, devices: false, presence: false, services: false, overview: false, topology: false, diagnostics: false, internet: false, drawer: false };
   let _dirtyRaf = 0;
 
   function flushDirtyViews() {
@@ -2439,11 +2594,12 @@
       }
       renderDevices();
     }
-    if (d.presence) renderPresenceSection();
+    if (d.presence && activeTab === "devices") renderPresenceSection();
+    if (d.services && activeTab === "services") renderServicesView();
     if (d.internet && isInternetVisible()) renderInternetSidebar();
-    if (d.overview && activeTab === "devices") renderOverview();
-    if (d.topology && activeTab === "topology") renderTopology();
-    if (d.diagnostics && activeTab === "diagnostics") renderDiagnostics();
+    if (d.overview && isOverviewVisible()) renderOverview();
+    if (d.topology && isLinkDiagnosticsVisible()) renderTopology();
+    if (d.diagnostics && isLinkDiagnosticsVisible()) renderDiagnostics();
     if (d.drawer && selectedDeviceId) {
       const dev = getDeviceById(selectedDeviceId);
       if (dev) openDeviceDrawer(dev, false);
@@ -2460,7 +2616,7 @@
   }
 
   function refreshActiveViews() {
-    scheduleViewRefresh({ summary: true, devices: true, presence: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
+    scheduleViewRefresh({ summary: true, devices: true, presence: true, services: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
   }
 
   /* ==================== Devices View (UniFi Table + Mobile List + Card Mode) ==================== */
@@ -2984,8 +3140,12 @@
         }
       },
       {
-        label: "查看完整互联网与 Tailscale 状态",
-        action: () => setInetMobileOpen(true)
+        label: "前往网络中心与测速",
+        action: () => switchTab("network", { subtab: "overview" })
+      },
+      {
+        label: "链路拓扑与网络诊断",
+        action: () => switchTab("network", { subtab: "diagnostics" })
       },
       {
         label: "配置同步与备份",
@@ -3261,16 +3421,18 @@
       const chips = document.createElement("div");
       chips.className = "svc-chips";
       for (const s of services.slice(0, 3)) {
+        const sResolved = resolveServiceLaunchUrl(dev, s);
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "svc-chip";
         chip.textContent = s.name;
-        chip.title = s.url;
+        chip.title = sResolved.url;
         chip.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
-          recordVisit(`${dev.name} · ${s.name}`, s.url);
-          window.open(s.url, "_blank", "noopener,noreferrer");
+          const curUrl = resolveServiceLaunchUrl(getDeviceById(dev.id) || dev, s).url;
+          recordVisit(`${dev.name} · ${s.name}`, curUrl);
+          window.open(curUrl, "_blank", "noopener,noreferrer");
         });
         chips.appendChild(chip);
       }
@@ -3611,6 +3773,7 @@
       tSvc.className = "drawer-sec-title"; tSvc.textContent = "快捷服务入口";
       secSvc.appendChild(tSvc);
       for (const s of services) {
+        const sResolved = resolveServiceLaunchUrl(dev, s);
         const row = document.createElement("div");
         row.className = "backup-row";
         const left = document.createElement("div");
@@ -3620,11 +3783,11 @@
         lbl.textContent = s.isDefault ? `${s.name}（默认）` : s.name;
         const uTxt = document.createElement("div");
         uTxt.className = "setting-desc mono drawer-row-url";
-        uTxt.textContent = s.url;
+        uTxt.textContent = sResolved.url;
         left.append(lbl, uTxt);
         const goA = document.createElement("a");
-        goA.className = "btn btn-primary"; goA.href = s.url; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "打开";
-        goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, s.url));
+        goA.className = "btn btn-primary"; goA.href = sResolved.url; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "打开";
+        goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, sResolved.url));
         row.append(left, goA);
         secSvc.appendChild(row);
       }
@@ -3899,7 +4062,7 @@
 
   function renderOverview() {
     const ovSec = document.getElementById("homeOverviewSection");
-    if (ovSec && (ovSec.hidden || (window.innerWidth < 960 && ovSec.classList.contains("mob-collapsed")))) {
+    if (!isOverviewVisible() || (ovSec && ovSec.hidden)) {
       return;
     }
     const ts = (statusPayload && statusPayload.tailscale) || {};
@@ -3962,9 +4125,11 @@
       ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
     }
 
-    // Abnormal panel (compact when empty to eliminate wasted blank space)
+    // Abnormal panel (compact when empty to eliminate wasted blank space; links to Link Diagnostics when abnormal)
     const abPanel = document.getElementById("ovAbnormalPanel");
     const abBody = document.getElementById("ovAbnormalBody");
+    const jumpDiagBtn = document.getElementById("ovJumpDiagBtn");
+    if (jumpDiagBtn) jumpDiagBtn.hidden = isStale || !abnormal.length;
     abBody.textContent = "";
     if (!statusPayload) {
       abPanel.classList.add("ov-abnormal-compact");
@@ -4628,6 +4793,11 @@
       for (const n of topoNodes) n.classList.remove("topo-dimmed");
     };
 
+    topoHighlightFn = (nodeId) => {
+      clearHighlight();
+      if (nodeId) highlightNode(nodeId);
+    };
+
     const addNode = (nid, x, y, w, h, title, sub, dotTone, thumbSrc, onClick) => {
       const g = document.createElementNS(ns, "g");
       g.setAttribute("class", "topo-node");
@@ -4876,7 +5046,16 @@
     }
   }
 
-  /* ==================== Diagnostics View (Real Steps + Chinese Error Reasons) ==================== */
+  function focusTopologyNode(nodeId) {
+    if (!nodeId) return;
+    if (typeof topoHighlightFn === "function") topoHighlightFn(nodeId);
+    const stage = document.getElementById("topoStage");
+    if (stage) {
+      stage.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" });
+    }
+  }
+
+  /* ==================== Diagnostics View (Deeply Fused with Topology in Network → Link Diagnostics) ==================== */
   function renderDiagSteps() {
     const box = document.getElementById("diagStepsList");
     const sum = document.getElementById("diagStepsSummary");
@@ -4993,6 +5172,106 @@
     }
 
     const entry = detectPortalEntry();
+
+    // Compact connection status pills right under summary strip
+    const connRow = document.getElementById("netDiagConnRow");
+    if (connRow) {
+      connRow.textContent = "";
+      const mkPill = (k, v, tone) => {
+        const sp = document.createElement("span");
+        sp.className = `net-conn-pill${tone ? ` is-${tone}` : ""}`;
+        const sk = document.createElement("span");
+        sk.className = "net-conn-k";
+        sk.textContent = k;
+        const sv = document.createElement("span");
+        sv.className = "net-conn-v mono";
+        sv.textContent = v;
+        sp.append(sk, sv);
+        return sp;
+      };
+      connRow.append(
+        mkPill("入口", entry.badge, entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk")),
+        mkPill("来源", ts.clientIp || "未知"),
+        mkPill("站点", ts.localSite || "未配置"),
+        mkPill("Tailscale", ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入", ts.available ? "ok" : "unk")
+      );
+    }
+
+    // Fused Abnormal & Cause Analysis Card (links directly to topology nodes)
+    const abCardList = document.getElementById("diagAbnormalList");
+    const abCountEl = document.getElementById("diagAbnormalCount");
+    const issues = [];
+    if (isStale) {
+      issues.push({
+        nodeId: "portal",
+        title: "Portal 服务端未连接",
+        site: ts.localSite || "核心节点",
+        reason: `当前展示缓存状态（上次探测 ${lastProbedClock}）`,
+        tone: "relay"
+      });
+    } else {
+      for (const d of devices) {
+        const p = probes[d.id] || {};
+        if (probes[d.id] && !p.healthy) {
+          issues.push({
+            nodeId: `dev_${d.id}`,
+            title: d.name,
+            site: d.site,
+            reason: `${formatServiceStateZh(p.serviceState, p.httpStatus)}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`,
+            tone: "err"
+          });
+        }
+      }
+      const siteNames = getOrderedSites();
+      const sLinks = ts.siteLinks || {};
+      siteNames.forEach((sName, sIdx) => {
+        const sl = sLinks[sName];
+        if (sl && sl.state === "offline") {
+          issues.push({
+            nodeId: `site_${sIdx}`,
+            title: `站点路由 · ${sName}`,
+            site: sName,
+            reason: `子网路由节点 ${sl.hostname || ""} 当前离线`,
+            tone: "err"
+          });
+        }
+      });
+    }
+    if (abCountEl) {
+      abCountEl.textContent = issues.length ? `${issues.length} 项异常` : "全部正常";
+    }
+    if (abCardList) {
+      abCardList.textContent = "";
+      if (!issues.length) {
+        abCardList.appendChild(makeStatusInline("ok", statusPayload ? "所有核心链路与设备服务运行正常，无需干预" : "等待首次状态同步..."));
+      } else {
+        for (const it of issues) {
+          const row = document.createElement("div");
+          row.className = "diag-ab-row";
+          const info = document.createElement("div");
+          info.className = "diag-ab-info";
+          const top = document.createElement("div");
+          top.className = "diag-ab-title";
+          top.append(makeStatusInline(it.tone, it.title));
+          const sub = document.createElement("div");
+          sub.className = "diag-ab-reason";
+          sub.textContent = `${it.site} · ${it.reason}`;
+          info.append(top, sub);
+          const locBtn = document.createElement("button");
+          locBtn.type = "button";
+          locBtn.className = "btn btn-ghost btn-compact-26";
+          locBtn.textContent = "定位节点";
+          locBtn.addEventListener("click", () => focusTopologyNode(it.nodeId));
+          row.append(info, locBtn);
+          abCardList.appendChild(row);
+        }
+      }
+    }
+    const techDet = document.getElementById("diagTechDetails");
+    if (techDet && (issues.length > 0 || diagFullRequested)) {
+      techDet.open = true;
+    }
+
     const cKv = document.getElementById("diagClientKv");
     cKv.textContent = "";
     cKv.append(
@@ -5228,8 +5507,422 @@
       const clrBtn = document.getElementById("clearProxySecretBtn");
       if (clrBtn) clrBtn.hidden = !pe.controllerSecretConfigured;
     }
+    const refPolicyEl = document.getElementById("settingsRefreshPolicyDesc");
+    if (refPolicyEl) {
+      refPolicyEl.textContent = `${getRefreshPolicySummary()} · 非活动页面与后台自动暂停专属图表刷新`;
+    }
     renderPwaStatus();
     loadBackupsList();
+  }
+
+  /* ==================== Services Launchpad Hub (Reuses Parent Device's services[] Array) ==================== */
+  const SVC_CAT_META = [
+    { id: "all", label: "全部" },
+    { id: "pinned", label: "常用" },
+    { id: "storage", label: "存储与媒体" },
+    { id: "network", label: "网络与代理" },
+    { id: "infra", label: "基础服务" },
+    { id: "tools", label: "快捷工具" }
+  ];
+
+  const SVC_CAT_GROUP_TITLES = {
+    pinned: "常用服务",
+    storage: "存储与媒体",
+    network: "网络与代理",
+    infra: "基础服务",
+    general: "通用应用",
+    tools: "快捷工具"
+  };
+
+  function inferServiceCategory(svc, dev) {
+    const explicit = String((svc && svc.category) || "").trim().toLowerCase();
+    if (["storage", "network", "infra", "tools", "general"].includes(explicit)) return explicit;
+    const text = `${(svc && svc.name) || ""} ${(svc && svc.url) || ""} ${(svc && svc.icon) || ""}`.toLowerCase();
+    if (/photo|drive|video|media|movie|emby|jellyfin|plex|dsm|nas|fnos|影视|相册|网盘|文件|存储|群晖|飞牛/.test(text)) return "storage";
+    if (/passwall|clash|mihomo|3x-ui|x-ui|xray|proxy|vpn|tailscale|openwrt|dns|adguard|代理|路由|科学/.test(text)) return "network";
+    if (/cups|print|docker|portainer|home|ha|mqtt|打印|容器|基础/.test(text)) return "infra";
+    if (/ssh|term|tool|speed|wake|wol|工具|终端/.test(text)) return "tools";
+    if (dev && dev.icon === "nas") return "storage";
+    if (dev && (dev.icon === "router" || dev.icon === "wifi" || dev.icon === "shield")) return "network";
+    if (dev && (dev.icon === "printer" || dev.icon === "docker" || dev.icon === "server")) return "infra";
+    return "general";
+  }
+
+  function makeServiceIconSvg(iconName, size = 20) {
+    const ic = String(iconName || "app").toLowerCase();
+    const map = {
+      photos: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15.5l-5-5-9 9"/>',
+      video: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"/>',
+      drive: '<path d="M12 3L4.5 16.5h15L12 3z"/><path d="M8.5 16.5L12 10l3.5 6.5"/><line x1="4.5" y1="16.5" x2="7.5" y2="20.5"/><line x1="19.5" y1="16.5" x2="16.5" y2="20.5"/><line x1="7.5" y1="20.5" x2="16.5" y2="20.5"/>',
+      files: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
+      docker: '<rect x="4" y="10" width="3.5" height="3"/><rect x="8.5" y="10" width="3.5" height="3"/><rect x="13" y="10" width="3.5" height="3"/><rect x="8.5" y="6" width="3.5" height="3"/><path d="M2.5 14h18.5c-.6 4-3.6 6-8.5 6-5.5 0-9-2-10-6z"/>',
+      proxy: '<circle cx="12" cy="12" r="9"/><path d="M2.5 12h19"/><path d="M12 3a13 13 0 0 1 3.5 9 13 13 0 0 1-3.5 9 13 13 0 0 1-3.5-9A13 13 0 0 1 12 3z"/>',
+      shield: '<path d="M12 3l7.5 3v6c0 4.5-3.2 7.8-7.5 9-4.3-1.2-7.5-4.5-7.5-9V6L12 3z"/>',
+      dns: '<circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18.5" r="2.2"/><circle cx="18.5" cy="18.5" r="2.2"/><path d="M12 7.2v4.3m0 0-5 5.2M12 11.5l5 5.2"/>',
+      printer: '<polyline points="6 9 6 3 18 3 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>',
+      nas: '<rect x="3" y="4" width="18" height="16" rx="2.2"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><circle cx="6" cy="16.5" r="0.9" fill="currentColor"/><circle cx="12" cy="16.5" r="0.9" fill="currentColor"/><circle cx="18" cy="16.5" r="0.9" fill="currentColor"/>',
+      terminal: '<rect x="3" y="4" width="18" height="16" rx="2.2"/><polyline points="7.5 9.5 10.5 12 7.5 14.5"/><line x1="12.5" y1="14.5" x2="16.5" y2="14.5"/>',
+      globe: '<circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+      tool: '<path d="M14.7 6.3a4.5 4.5 0 0 0-5.8 5.8L4 17a1.5 1.5 0 1 0 2.1 2.1l4.9-4.9a4.5 4.5 0 0 0 5.8-5.8l-2.4 2.4-2.1-2.1 2.4-2.4z"/>',
+      router: '<rect x="3" y="12" width="18" height="7" rx="2"/><line x1="7" y1="12" x2="7" y2="6"/><line x1="17" y1="12" x2="17" y2="6"/><circle cx="7" cy="15.5" r="0.9" fill="currentColor"/><circle cx="11" cy="15.5" r="0.9" fill="currentColor"/>',
+      server: '<rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><circle cx="7" cy="7.2" r="0.9" fill="currentColor"/><circle cx="7" cy="16.7" r="0.9" fill="currentColor"/>',
+      wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
+      app: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>'
+    };
+    return makeSvg(map[ic] || map.app, size);
+  }
+
+  function collectAllServices() {
+    const out = [];
+    for (const dev of devices) {
+      if (!dev || !Array.isArray(dev.services)) continue;
+      dev.services.forEach((svc, idx) => {
+        if (!svc || !svc.name || !isSafeHttpUrl(svc.url)) return;
+        const cat = inferServiceCategory(svc, dev);
+        out.push({
+          dev,
+          svc,
+          id: svc.id || `svc_${idx + 1}`,
+          name: svc.name,
+          category: cat,
+          icon: svc.icon || "app",
+          pinned: Boolean(svc.pinned),
+          hidden: Boolean(svc.hidden),
+          order: typeof svc.order === "number" ? svc.order : idx
+        });
+      });
+    }
+    out.sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name, "zh-CN"));
+    return out;
+  }
+
+  function buildServiceTile(entry) {
+    const { dev, svc, category, icon, pinned, hidden } = entry;
+    const resolved = resolveServiceLaunchUrl(dev, svc);
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const parentProbe = (!isStale && probes[dev.id]) ? probes[dev.id] : null;
+
+    const card = document.createElement("div");
+    card.className = `svc-tile cat-${category}${hidden ? " is-hidden-svc" : ""}${svcManageMode ? " is-manage" : ""}`;
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.title = `${svc.name} · ${dev.name} (${resolved.displayHost})`;
+
+    if (parentProbe) {
+      const stDot = document.createElement("span");
+      const tone = parentProbe.healthy ? "ok" : "err";
+      stDot.className = `svc-tile-dot dot-${tone}`;
+      stDot.setAttribute("aria-label", parentProbe.healthy ? "所属设备正常" : "所属设备异常");
+      card.appendChild(stDot);
+    }
+
+    if (svcManageMode) {
+      const editBadge = document.createElement("span");
+      editBadge.className = "svc-edit-pill";
+      editBadge.textContent = hidden ? "已隐" : "编辑";
+      card.appendChild(editBadge);
+    } else if (pinned) {
+      const pinMark = document.createElement("span");
+      pinMark.className = "svc-pin-mark";
+      pinMark.setAttribute("aria-label", "常用服务");
+      pinMark.textContent = "★";
+      card.appendChild(pinMark);
+    }
+
+    const icoWrap = document.createElement("div");
+    icoWrap.className = `svc-tile-ico cat-${category}`;
+    icoWrap.appendChild(makeServiceIconSvg(icon, 20));
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "svc-tile-name";
+    nameEl.textContent = svc.name;
+
+    const devEl = document.createElement("div");
+    devEl.className = "svc-tile-dev";
+    devEl.textContent = dev.name;
+
+    card.append(icoWrap, nameEl, devEl);
+
+    const activate = () => {
+      if (svcManageMode) {
+        openServiceModal(dev.id, svc.id);
+        return;
+      }
+      const curDev = getDeviceById(dev.id) || dev;
+      const curUrl = resolveServiceLaunchUrl(curDev, svc);
+      if (!isSafeHttpUrl(curUrl.url)) {
+        showToast("服务地址不合法");
+        return;
+      }
+      recordVisit(`${curDev.name} · ${svc.name}`, curUrl.url);
+      window.open(curUrl.url, "_blank", "noopener,noreferrer");
+    };
+    card.addEventListener("click", activate);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); }
+    });
+    return card;
+  }
+
+  function buildQuickToolTile(title, sub, iconName, onClick) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "svc-tile cat-tools";
+    card.title = `${title} · ${sub}`;
+    const icoWrap = document.createElement("div");
+    icoWrap.className = "svc-tile-ico cat-tools";
+    icoWrap.appendChild(makeServiceIconSvg(iconName, 20));
+    const nm = document.createElement("div");
+    nm.className = "svc-tile-name";
+    nm.textContent = title;
+    const sb = document.createElement("div");
+    sb.className = "svc-tile-dev";
+    sb.textContent = sub;
+    card.append(icoWrap, nm, sb);
+    card.addEventListener("click", onClick);
+    return card;
+  }
+
+  function renderServicesView() {
+    if (activeTab !== "services") return;
+    const allItems = collectAllServices();
+    const visibleAll = svcShowHidden || svcManageMode ? allItems : allItems.filter((x) => !x.hidden);
+    const hasHiddenAny = allItems.some((x) => x.hidden);
+
+    const totalBadge = document.getElementById("svcTotalBadge");
+    if (totalBadge) totalBadge.textContent = String(visibleAll.length);
+    const showHiddenWrap = document.getElementById("svcShowHiddenWrap");
+    if (showHiddenWrap) showHiddenWrap.hidden = !hasHiddenAny;
+    const manageBtn = document.getElementById("manageServicesBtn");
+    if (manageBtn) {
+      manageBtn.textContent = svcManageMode ? "完成" : "管理";
+      manageBtn.classList.toggle("btn-primary", svcManageMode);
+      manageBtn.classList.toggle("btn-secondary", !svcManageMode);
+    }
+
+    // Category filter tabs
+    const catTabs = document.getElementById("svcCategoryTabs");
+    if (catTabs) {
+      catTabs.textContent = "";
+      for (const cat of SVC_CAT_META) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `site-tab${svcCategory === cat.id ? " active" : ""}`;
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", svcCategory === cat.id ? "true" : "false");
+        b.textContent = cat.label;
+        b.addEventListener("click", () => {
+          svcCategory = cat.id;
+          renderServicesView();
+        });
+        catTabs.appendChild(b);
+      }
+    }
+
+    const host = document.getElementById("servicesHost");
+    if (!host) return;
+    host.textContent = "";
+
+    const q = svcSearchQuery.trim().toLowerCase();
+    const filtered = visibleAll.filter((it) => {
+      if (q) {
+        const hay = `${it.name} ${it.dev.name} ${it.dev.site} ${it.svc.url}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (svcCategory === "pinned") return it.pinned;
+      if (svcCategory !== "all" && svcCategory !== "tools") return it.category === svcCategory;
+      if (svcCategory === "tools") return it.category === "tools";
+      return true;
+    });
+
+    const appendGroup = (title, cards) => {
+      if (!cards.length) return;
+      const sec = document.createElement("section");
+      sec.className = "svc-group-sec";
+      const hd = document.createElement("div");
+      hd.className = "svc-group-head";
+      const lbl = document.createElement("span");
+      lbl.className = "section-label";
+      lbl.textContent = title;
+      const cnt = document.createElement("span");
+      cnt.className = "svc-group-cnt tabular";
+      cnt.textContent = String(cards.length);
+      hd.append(lbl, cnt);
+      const grid = document.createElement("div");
+      grid.className = "svc-grid";
+      for (const c of cards) grid.appendChild(c);
+      sec.append(hd, grid);
+      host.appendChild(sec);
+    };
+
+    // 1. Real configured software services (grouped cleanly)
+    if (svcCategory === "all") {
+      const pinnedItems = filtered.filter((x) => x.pinned);
+      if (pinnedItems.length) {
+        appendGroup(SVC_CAT_GROUP_TITLES.pinned, pinnedItems.map(buildServiceTile));
+      }
+      for (const catKey of ["storage", "network", "infra", "general", "tools"]) {
+        const grp = filtered.filter((x) => x.category === catKey);
+        if (grp.length) appendGroup(SVC_CAT_GROUP_TITLES[catKey], grp.map(buildServiceTile));
+      }
+    } else if (filtered.length) {
+      appendGroup(SVC_CAT_GROUP_TITLES[svcCategory] || "软件服务", filtered.map(buildServiceTile));
+    }
+
+    // 2. Empty state for user-configured services when none exist yet (never fabricate fake services!)
+    if (!visibleAll.length && svcCategory !== "tools") {
+      const emptyBox = document.createElement("div");
+      emptyBox.className = "panel svc-empty-card";
+      const t = document.createElement("div");
+      t.className = "svc-empty-title";
+      t.textContent = "尚未配置软件服务入口";
+      const d = document.createElement("div");
+      d.className = "setting-desc";
+      d.textContent = "可将 NAS 相册、影视、网盘、代理面板或打印管理等常用 Web 入口添加到对应设备上，此处自动聚合一步直达，且不会自动生成虚假服务。";
+      const acts = document.createElement("div");
+      acts.className = "setting-actions-row mt-10";
+      const addB = document.createElement("button");
+      addB.type = "button";
+      addB.className = "btn btn-primary";
+      addB.textContent = "+ 添加首个服务入口";
+      addB.addEventListener("click", () => openServiceModal(null, null));
+      acts.appendChild(addB);
+      emptyBox.append(t, d, acts);
+      host.appendChild(emptyBox);
+    } else if (!filtered.length && svcCategory !== "tools") {
+      const noMatch = document.createElement("div");
+      noMatch.className = "panel svc-empty-card";
+      noMatch.textContent = q ? `未找到匹配「${svcSearchQuery.trim()}」的服务入口` : "当前分类下暂无已配置服务";
+      host.appendChild(noMatch);
+    }
+
+    // 3. Built-in Quick Tools (strictly real existing features: configured SSH shortcuts + Search / Speedtest / Diagnostics)
+    if (svcCategory === "all" || svcCategory === "tools") {
+      const toolTiles = [];
+      for (const dev of devices) {
+        if (!dev || !dev.ssh) continue;
+        if (q && !`${dev.name} ssh ${dev.ssh}`.toLowerCase().includes(q)) continue;
+        toolTiles.push(buildQuickToolTile(`SSH · ${dev.name}`, dev.ssh.replace(/^ssh\s+/i, ""), "terminal", () => {
+          copyText(dev.ssh).then((ok) => showToast(ok ? `已复制：${dev.ssh}` : "复制失败，请手动复制"));
+        }));
+      }
+      if (!q || "全局搜索 search".includes(q)) {
+        toolTiles.push(buildQuickToolTile("全局搜索", "⌘K / 设备与服务", "globe", () => openCmdPalette()));
+      }
+      if (!q || "宽带测速 speedtest 网络".includes(q)) {
+        toolTiles.push(buildQuickToolTile("宽带测速", "前往网络概览", "dns", () => switchTab("network", { subtab: "overview" })));
+      }
+      if (!q || "链路诊断 拓扑 diagnostics".includes(q)) {
+        toolTiles.push(buildQuickToolTile("链路诊断", "拓扑与故障排查", "shield", () => switchTab("network", { subtab: "diagnostics" })));
+      }
+      appendGroup("快捷工具", toolTiles);
+    }
+  }
+
+  function openServiceModal(devId, svcId) {
+    if (!devices.length) {
+      showToast("请先添加至少一台硬件设备");
+      return;
+    }
+    const devSel = document.getElementById("svcInDevice");
+    devSel.textContent = "";
+    for (const d of devices) {
+      const opt = document.createElement("option");
+      opt.value = d.id;
+      opt.textContent = `${d.name} (${d.site})`;
+      devSel.appendChild(opt);
+    }
+    const targetDev = (devId && getDeviceById(devId)) || devices[0];
+    const targetSvc = (targetDev && svcId && Array.isArray(targetDev.services))
+      ? targetDev.services.find((s) => s.id === svcId) || null
+      : null;
+
+    editingServiceCtx = targetSvc ? { devId: targetDev.id, svcId: targetSvc.id } : null;
+    document.getElementById("serviceModalTitle").textContent = targetSvc ? "编辑软件服务" : "添加软件服务";
+    devSel.value = targetDev.id;
+    document.getElementById("svcInName").value = targetSvc ? (targetSvc.name || "") : "";
+    document.getElementById("svcInUrl").value = targetSvc ? (targetSvc.url || "") : "";
+    document.getElementById("svcInCategory").value = targetSvc ? inferServiceCategory(targetSvc, targetDev) : "storage";
+    document.getElementById("svcInIcon").value = targetSvc ? (targetSvc.icon || "app") : "app";
+    document.getElementById("svcInOrder").value = targetSvc && typeof targetSvc.order === "number" ? String(targetSvc.order) : "0";
+    document.getElementById("svcInPinned").checked = Boolean(targetSvc && targetSvc.pinned);
+    document.getElementById("svcInDefault").checked = Boolean(targetSvc && targetSvc.isDefault);
+    document.getElementById("svcInHidden").checked = Boolean(targetSvc && targetSvc.hidden);
+    const delBtn = document.getElementById("deleteServiceBtn");
+    if (delBtn) delBtn.hidden = !targetSvc;
+
+    document.getElementById("serviceModal").classList.add("open");
+    setTimeout(() => document.getElementById("svcInName").focus(), 40);
+  }
+
+  function saveServiceFromModal() {
+    const devId = document.getElementById("svcInDevice").value;
+    const targetDev = getDeviceById(devId);
+    if (!targetDev) { showToast("请选择所属设备"); return; }
+    const name = document.getElementById("svcInName").value.trim();
+    const url = document.getElementById("svcInUrl").value.trim();
+    if (!name) { showToast("请输入服务名称"); return; }
+    if (!isSafeHttpUrl(url)) { showToast("访问地址必须是合法的 http:// 或 https://"); return; }
+
+    const category = document.getElementById("svcInCategory").value || "general";
+    const icon = document.getElementById("svcInIcon").value || "app";
+    const rawOrd = parseInt(document.getElementById("svcInOrder").value, 10);
+    const order = Number.isFinite(rawOrd) ? Math.max(0, Math.min(9999, rawOrd)) : 0;
+    const pinned = document.getElementById("svcInPinned").checked;
+    const isDefault = document.getElementById("svcInDefault").checked;
+    const hidden = document.getElementById("svcInHidden").checked;
+
+    // Remove from old device if moved between devices
+    if (editingServiceCtx && editingServiceCtx.devId !== targetDev.id) {
+      const oldDev = getDeviceById(editingServiceCtx.devId);
+      if (oldDev && Array.isArray(oldDev.services)) {
+        oldDev.services = oldDev.services.filter((s) => s.id !== editingServiceCtx.svcId);
+      }
+    }
+    if (!Array.isArray(targetDev.services)) targetDev.services = [];
+    if (isDefault) {
+      for (const s of targetDev.services) s.isDefault = false;
+    }
+
+    const svcObj = {
+      id: (editingServiceCtx && editingServiceCtx.svcId) || `svc_${Date.now().toString(36)}`,
+      name,
+      url,
+      icon,
+      isDefault,
+      category,
+      order
+    };
+    if (pinned) svcObj.pinned = true;
+    if (hidden) svcObj.hidden = true;
+
+    const existingIdx = editingServiceCtx
+      ? targetDev.services.findIndex((s) => s.id === editingServiceCtx.svcId)
+      : -1;
+    if (existingIdx >= 0) targetDev.services[existingIdx] = svcObj;
+    else targetDev.services.push(svcObj);
+
+    editingServiceCtx = null;
+    document.getElementById("serviceModal").classList.remove("open");
+    refreshActiveViews();
+    enqueueSave();
+    showToast(existingIdx >= 0 ? "服务已更新" : "服务已添加");
+  }
+
+  function deleteServiceFromModal() {
+    if (!editingServiceCtx) return;
+    const dev = getDeviceById(editingServiceCtx.devId);
+    if (!dev || !Array.isArray(dev.services)) return;
+    const target = dev.services.find((s) => s.id === editingServiceCtx.svcId);
+    if (!target) return;
+    openConfirm("删除软件服务", `确认从「${dev.name}」移除服务「${target.name}」吗？`, () => {
+      dev.services = dev.services.filter((s) => s.id !== target.id);
+      editingServiceCtx = null;
+      document.getElementById("serviceModal").classList.remove("open");
+      refreshActiveViews();
+      enqueueSave();
+      showToast(`已移除服务「${target.name}」`);
+    });
   }
 
   function renderSitesEditor(sites) {
@@ -5568,7 +6261,11 @@
       name: s.name || "",
       url: s.url || "",
       icon: s.icon || "app",
-      isDefault: Boolean(s.isDefault)
+      isDefault: Boolean(s.isDefault),
+      category: s.category || "",
+      pinned: Boolean(s.pinned),
+      hidden: Boolean(s.hidden),
+      order: typeof s.order === "number" ? s.order : 0
     })) : [];
     return {
       name: dev.name || "",
@@ -5685,6 +6382,10 @@
     row.className = "svc-edit-row";
     row.dataset.svcId = svc.id || "";
     row.dataset.svcIcon = svc.icon || "app";
+    row.dataset.svcCategory = svc.category || "";
+    row.dataset.svcPinned = svc.pinned ? "1" : "0";
+    row.dataset.svcHidden = svc.hidden ? "1" : "0";
+    row.dataset.svcOrder = typeof svc.order === "number" ? String(svc.order) : "";
     const grid = document.createElement("div");
     grid.className = "field-grid";
     const f1 = document.createElement("div"); f1.className = "field field-mb-6";
@@ -5752,13 +6453,21 @@
       }
       const isDef = r.querySelector(".svc-def").checked && !seenDef;
       if (isDef) seenDef = true;
-      services.push({
+      const svcEntry = {
         id: r.dataset.svcId || `svc_${idx + 1}`,
         name: sn,
         url: su,
         icon: r.dataset.svcIcon || "app",
         isDefault: isDef
-      });
+      };
+      if (r.dataset.svcCategory) svcEntry.category = r.dataset.svcCategory;
+      if (r.dataset.svcPinned === "1") svcEntry.pinned = true;
+      if (r.dataset.svcHidden === "1") svcEntry.hidden = true;
+      if (r.dataset.svcOrder !== undefined && r.dataset.svcOrder !== "") {
+        const ordN = parseInt(r.dataset.svcOrder, 10);
+        if (Number.isFinite(ordN) && ordN >= 0 && ordN <= 9999) svcEntry.order = ordN;
+      }
+      services.push(svcEntry);
     }
 
     const existingDev = editingId ? devices.find((d) => d.id === editingId) : null;
@@ -5908,13 +6617,18 @@
           const sn = String(sv.name || "").trim();
           const su = String(sv.url || "").trim();
           if (!sn || !isSafeHttpUrl(su)) return { ok: false, error: `第 ${i + 1} 项「${name}」的第 ${j + 1} 条服务名称或地址不合法` };
-          cleanServices.push({
+          const cleanSvc = {
             id: String(sv.id || `svc_${j + 1}`),
             name: sn,
             url: su,
             icon: String(sv.icon || "app"),
             isDefault: Boolean(sv.isDefault)
-          });
+          };
+          if (typeof sv.category === "string" && sv.category.trim()) cleanSvc.category = sv.category.trim();
+          if (sv.pinned === true) cleanSvc.pinned = true;
+          if (sv.hidden === true) cleanSvc.hidden = true;
+          if (typeof sv.order === "number" && Number.isFinite(sv.order)) cleanSvc.order = Math.max(0, Math.min(9999, Math.round(sv.order)));
+          cleanServices.push(cleanSvc);
         }
       }
       const devObj = {
@@ -5953,6 +6667,52 @@
       });
     });
 
+    document.querySelectorAll("#networkSubSeg button[data-net-sub]").forEach((b) => {
+      b.addEventListener("click", () => switchNetworkSubtab(b.dataset.netSub));
+    });
+    const briefAlertBtn = document.getElementById("devBriefAlertBtn");
+    if (briefAlertBtn) briefAlertBtn.addEventListener("click", () => switchTab("network", { subtab: "diagnostics", focus: "diag" }));
+    const briefNetBtn = document.getElementById("devBriefNetBtn");
+    if (briefNetBtn) briefNetBtn.addEventListener("click", () => switchTab("network", { subtab: "overview" }));
+    const ovJumpDiagBtn = document.getElementById("ovJumpDiagBtn");
+    if (ovJumpDiagBtn) ovJumpDiagBtn.addEventListener("click", () => switchTab("network", { subtab: "diagnostics", focus: "diag" }));
+
+    const addSvcBtn = document.getElementById("addServiceBtn");
+    if (addSvcBtn) addSvcBtn.addEventListener("click", () => openServiceModal(null, null));
+    const manageSvcBtn = document.getElementById("manageServicesBtn");
+    if (manageSvcBtn) {
+      manageSvcBtn.addEventListener("click", () => {
+        svcManageMode = !svcManageMode;
+        renderServicesView();
+      });
+    }
+    const svcSearchIn = document.getElementById("svcSearchInput");
+    if (svcSearchIn) {
+      svcSearchIn.addEventListener("input", () => {
+        svcSearchQuery = svcSearchIn.value;
+        renderServicesView();
+      });
+    }
+    const svcShowHiddenCk = document.getElementById("svcShowHiddenCheck");
+    if (svcShowHiddenCk) {
+      svcShowHiddenCk.addEventListener("change", () => {
+        svcShowHidden = svcShowHiddenCk.checked;
+        renderServicesView();
+      });
+    }
+    const saveSvcBtn = document.getElementById("saveServiceBtn");
+    if (saveSvcBtn) saveSvcBtn.addEventListener("click", saveServiceFromModal);
+    const cancelSvcBtn = document.getElementById("cancelServiceBtn");
+    if (cancelSvcBtn) cancelSvcBtn.addEventListener("click", () => document.getElementById("serviceModal").classList.remove("open"));
+    const delSvcBtn = document.getElementById("deleteServiceBtn");
+    if (delSvcBtn) delSvcBtn.addEventListener("click", deleteServiceFromModal);
+    const svcModalMask = document.getElementById("serviceModal");
+    if (svcModalMask) {
+      svcModalMask.addEventListener("click", (e) => {
+        if (e.target === e.currentTarget) e.currentTarget.classList.remove("open");
+      });
+    }
+
     document.getElementById("syncBtn").addEventListener("click", () => {
       if (updateInfo && updateInfo.hasUpdate) {
         openUpdateModal();
@@ -5962,14 +6722,25 @@
       }
     });
     document.getElementById("globalRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
-    document.getElementById("ovRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
+    document.getElementById("ovRefreshBtn").addEventListener("click", () => {
+      refreshStatus(true, true);
+      if (isInternetVisible()) fetchInternetSnapshot(true, false);
+    });
     document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("diagRefreshBtn").addEventListener("click", () => {
+      diagFullRequested = true;
+      const td = document.getElementById("diagTechDetails");
+      if (td) td.open = true;
       refreshStatus(true, true);
     });
     const diagCliBtn = document.getElementById("diagClientProbeBtn");
     if (diagCliBtn) {
-      diagCliBtn.addEventListener("click", () => triggerClientProbesIfNeeded(true));
+      diagCliBtn.addEventListener("click", () => {
+        diagFullRequested = true;
+        const td = document.getElementById("diagTechDetails");
+        if (td) td.open = true;
+        triggerClientProbesIfNeeded(true);
+      });
     }
     document.getElementById("diagCopyBtn").addEventListener("click", copyDiagnosticsReport);
     document.getElementById("topAddBtn").addEventListener("click", () => openDeviceModal(null));
@@ -6028,7 +6799,8 @@
             for (const s of d.services) {
               if (!isSafeHttpUrl(s.url)) continue;
               if (`${s.name} ${s.url}`.toLowerCase().includes(ql)) {
-                cmdItemsCache.push({ type: "service", title: `${d.name} · ${s.name}`, sub: s.url, url: s.url, dev: d });
+                const sResolved = resolveServiceLaunchUrl(d, s);
+                cmdItemsCache.push({ type: "service", title: `${d.name} · ${s.name}`, sub: sResolved.displayHost, url: sResolved.url, dev: d });
               }
             }
           }
@@ -6156,24 +6928,6 @@
         renderOverview();
       });
     });
-
-    const mobOvBtn = document.getElementById("mobOvToggleBtn");
-    if (mobOvBtn) {
-      const applyMobOvState = (expanded) => {
-        const sec = document.getElementById("homeOverviewSection");
-        sec.classList.toggle("mob-collapsed", !expanded);
-        mobOvBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
-        document.getElementById("mobOvToggleArrow").textContent = expanded ? "收起 ▴" : "展开 ▾";
-        if (expanded) renderOverview();
-      };
-      applyMobOvState(localStorage.getItem(MOB_OV_OPEN_KEY) === "1");
-      mobOvBtn.addEventListener("click", () => {
-        const sec = document.getElementById("homeOverviewSection");
-        const nextExpanded = sec.classList.contains("mob-collapsed");
-        localStorage.setItem(MOB_OV_OPEN_KEY, nextExpanded ? "1" : "0");
-        applyMobOvState(nextExpanded);
-      });
-    }
 
     const mobMoreBtn = document.getElementById("mobileMoreBtn");
     if (mobMoreBtn) mobMoreBtn.addEventListener("click", openMobileMoreSheet);
@@ -6329,21 +7083,14 @@
       });
     }
 
-    // Pause offscreen animated containers & detect mobile Internet card visibility (D02/D06)
+    // Pause offscreen animated containers (D02/D06)
     if ("IntersectionObserver" in window) {
       const offObs = new IntersectionObserver((entries) => {
         for (const ent of entries) {
           ent.target.classList.toggle("offscreen-paused", !ent.isIntersecting);
-          if (ent.target.id === "mobileInetCard") {
-            const wasInView = mobInetCardInView;
-            mobInetCardInView = ent.isIntersecting;
-            if (wasInView !== mobInetCardInView && window.innerWidth < 960) {
-              reconcileInternetPolling();
-            }
-          }
         }
       }, { threshold: 0.02 });
-      for (const oid of ["topoStage", "inetTrafficChart", "ovDonutHost", "ovTrendHost", "ovBarHost", "mobileInetCard"]) {
+      for (const oid of ["topoStage", "inetTrafficChart", "ovDonutHost", "ovTrendHost", "ovBarHost"]) {
         const el = document.getElementById(oid);
         if (el) offObs.observe(el);
       }
@@ -6478,6 +7225,34 @@
   }
 
   function bindSettingsEvents() {
+    const sAddDev = document.getElementById("settingsAddDeviceBtn");
+    if (sAddDev) sAddDev.addEventListener("click", () => openDeviceModal(null));
+    const sManSvc = document.getElementById("settingsManageServicesBtn");
+    if (sManSvc) {
+      sManSvc.addEventListener("click", () => {
+        svcManageMode = true;
+        switchTab("services");
+      });
+    }
+    const sManPres = document.getElementById("settingsManagePresenceBtn");
+    if (sManPres) sManPres.addEventListener("click", () => openPresenceModal());
+    const sJumpDiag = document.getElementById("settingsJumpDiagBtn");
+    if (sJumpDiag) sJumpDiag.addEventListener("click", () => switchTab("network", { subtab: "diagnostics" }));
+    const sRefCache = document.getElementById("settingsRefreshCacheBtn");
+    if (sRefCache) {
+      sRefCache.addEventListener("click", async () => {
+        try {
+          if ("serviceWorker" in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.update().catch(() => {})));
+          }
+          showToast("正在刷新页面资源...");
+          setTimeout(() => window.location.reload(), 250);
+        } catch {
+          window.location.reload();
+        }
+      });
+    }
     document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => applyThemeMode(b.dataset.themeVal)));
     document.querySelectorAll("#layoutSeg button").forEach((b) => b.addEventListener("click", () => applyLayoutMode(b.dataset.layoutVal)));
     document.getElementById("prioritizeLocalCheck").addEventListener("change", (e) => {
@@ -6769,6 +7544,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.30.0", "全平台信息架构重组与 UI/UX 升级：全局一级导航统一升级为「设备 · 网络 · 服务 · 设置」（兼容 `#topology` / `#diagnostics` / `#overview` 旧路由映射）；设备首页轻量化回归核心硬件卡片与紧凑在线终端（手机端去除大面积监控卡片改用单行轻状态摘要）；新建统一「网络」中心并内嵌「网络概览 | 链路诊断」两段式融合视图（PC 端保持默认展开的左侧 Internet 面板不重复复制、拓扑与诊断 62%/38% 并列联动定位异常节点；手机端无重复浮层抽屉，单 DOM 原生嵌入网络概览并仅在该视图活跃时刷新网速，显著降耗）；新增独立「服务」启动台（手机 3 列 / PC 4–6 列自适应网格，100% 复用并向后兼容设备 `services[]` 配置，支持分类/置顶/隐藏/排序/智能远程地址改写与真实 SSH 快捷工具，零虚假服务与零额外后台探测）；系统设置梳理为 6 大清晰分组。"],
         ["v2.29.20", "基于 `v2.29.19` 真实升级日志的 4 项定向优化：`/api/update/check` 新增前端在途请求锁、最多 5 次阶梯跟进上限及服务端 `force=1` 节流（消除 10 秒内 5 次并发/重复检查）；`/api/status?force=1` 增加 1.5s 短窗与并发去重；`/api/backups` 按设备 `revision` + 60s 内存缓存，重复进入设置页零多余请求；Service Worker 将 24 张静态设备图/品牌 SVG 拆分至独立持久桶 `homelab-portal-media-v1`（升级零重下未变更图片），服务端同时为匹配版本 JS/CSS 与图片下发精细缓存头及 `/sw.js` `no-store`。"],
         ["v2.29.19", "专项性能优化与网络连接加固：后端 `portal/server.py` 升级有界 HTTP/1.1 Keep-Alive（软上限 20/32 并发保护、15s 空闲回收、单连接上限 50 次请求、启用 `TCP_NODELAY`、503 拥塞排空缓冲防内核 TCP `RST`），彻底解决升级重载期 47 次短连接爆发与 `LNWGv2TCPPCBHolder -14 Connection reset`；Service Worker 预缓存改为 3 路有界并发消除 30 路并发风暴；前端建立统一无重叠串行 `refreshScheduler`（全面替换 4 处 `setInterval`、自带失败退避与后台一键停用）；在线终端后端缓存 TTL 提升至 `60s`。"],
         ["v2.29.18", "基于真实 Loon 日志的网络请求审计与移动端低功耗专项优化：彻底取消自动浏览器 `HEAD` 设备批量探测（改为诊断页与单设备抽屉严格手动触发，不再唤醒金叶/OpenWrt Tailscale 会话）；实现全站只读 API 并发单飞去重（消除 `/api/internet` 67ms 重复突发）并移除诊断页 30s 后台轮询触发的 `1.7s` 重复 `/api/status` 补发；新增远程 Tailscale 自动低功耗模式（默认缓存优先 + 静置零后台轮询，满足 Loon 120s 空闲会话自动回收）；合并前后台恢复与 `online` 防抖避免唤醒请求风暴；强化软件更新重启退避、弹窗关闭降频及静默更新检查 30 分钟冷却。"],
@@ -6859,10 +7635,12 @@
       });
     }
 
-    document.getElementById("inetToggleBtn").addEventListener("click", () => setInetMobileOpen(!inetMobileOpen));
-    document.getElementById("mobileInetCard").addEventListener("click", () => setInetMobileOpen(true));
-    document.getElementById("inetCloseBtn").addEventListener("click", () => setInetMobileOpen(false));
-    document.getElementById("inetBackdrop").addEventListener("click", () => setInetMobileOpen(false));
+    const inetTog = document.getElementById("inetToggleBtn");
+    if (inetTog) inetTog.addEventListener("click", () => switchTab("network", { subtab: "overview" }));
+    const inetCls = document.getElementById("inetCloseBtn");
+    if (inetCls) inetCls.addEventListener("click", () => setInetMobileOpen(false));
+    const inetBd = document.getElementById("inetBackdrop");
+    if (inetBd) inetBd.addEventListener("click", () => setInetMobileOpen(false));
     document.getElementById("inetMaskBtn").addEventListener("click", () => {
       inetMasked = !inetMasked;
       localStorage.setItem(INET_MASK_KEY, inetMasked ? "1" : "0");
@@ -6956,7 +7734,7 @@
     startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
     const inetShouldFetch = isInternetVisible()
-      && (!lowPower || inetMobileOpen || window.innerWidth >= 960)
+      && (!lowPower || window.innerWidth >= 960 || (activeTab === "network" && networkSubtab === "overview"))
       && (!internetPayload || fromBfCache || isStale);
     if (inetShouldFetch && navigator.onLine) {
       fetchInternetSnapshot(false, false);
@@ -6990,8 +7768,8 @@
       if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
       else if (e.key === "1") switchTab("devices");
-      else if (e.key === "2") switchTab("topology");
-      else if (e.key === "3") switchTab("diagnostics");
+      else if (e.key === "2") switchTab("network");
+      else if (e.key === "3") switchTab("services");
       else if (e.key === "4") switchTab("settings");
       else if (e.key === "Escape") {
         closeContextMenu();
@@ -7005,8 +7783,13 @@
       }
     });
 
+    window.addEventListener("hashchange", () => {
+      const h = (window.location.hash || "").trim();
+      if (h) switchTab(h);
+    });
+
     const scheduleTrendRedrawIfResized = (observedContentW = 0) => {
-      if (activeTab !== "devices") return;
+      if (!isOverviewVisible()) return;
       const trendEl = document.getElementById("ovTrendHost");
       const nextContentW = getTrendContentWidth(trendEl, observedContentW);
       if (nextContentW <= 40 || (lastTrendContentW > 0 && Math.abs(nextContentW - lastTrendContentW) < 16)) {
@@ -7015,23 +7798,27 @@
       clearTimeout(trendResizeTimer);
       trendResizeTimer = setTimeout(() => {
         trendResizeTimer = null;
-        if (activeTab === "devices") renderOverview();
+        if (isOverviewVisible()) renderOverview();
       }, 120);
     };
 
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (window.innerWidth >= 960 && inetMobileOpen) setInetMobileOpen(false);
+        syncInternetHostForViewport();
         if (activeTab === "devices") {
           renderDevices(true);
           renderRecentSection();
           renderPresenceSection();
+        } else if (isOverviewVisible()) {
           scheduleTrendRedrawIfResized(0);
-        } else if (activeTab === "topology") {
+        } else if (isLinkDiagnosticsVisible()) {
           renderTopology();
         }
-        if (isInternetVisible()) renderInternetTrafficOnly();
+        if (isInternetVisible()) {
+          renderInternetSidebar();
+          renderInternetTrafficOnly();
+        }
         reconcileInternetPolling();
       }, 150);
     });
@@ -7176,18 +7963,18 @@
   }
 
   function setInetMobileOpen(open) {
-    inetMobileOpen = window.innerWidth < 960 ? Boolean(open) : false;
-    document.body.classList.toggle("inet-open", inetMobileOpen);
-    document.body.classList.toggle("drawer-lock", inetMobileOpen);
-    document.getElementById("internetSidebar").classList.toggle("open", inetMobileOpen);
-    document.getElementById("inetBackdrop").classList.toggle("open", inetMobileOpen);
-    document.getElementById("inetToggleBtn").classList.toggle("active", inetMobileOpen);
-    if (inetMobileOpen) {
-      renderInternetSidebar();
-      requestAnimationFrame(() => renderInternetTrafficOnly());
-      if (!internetPayload) fetchInternetSnapshot(false, false);
+    // Mobile Internet is now natively hosted inside Network → Overview (no floating duplicate sheet)
+    inetMobileOpen = false;
+    document.body.classList.remove("inet-open", "drawer-lock");
+    const sb = document.getElementById("internetSidebar");
+    if (sb) sb.classList.remove("open");
+    const bd = document.getElementById("inetBackdrop");
+    if (bd) bd.classList.remove("open");
+    const tg = document.getElementById("inetToggleBtn");
+    if (tg) tg.classList.remove("active");
+    if (open && window.innerWidth < 960) {
+      switchTab("network", { subtab: "overview" });
     }
-    reconcileInternetPolling();
   }
 
   function stopInetPolling() {
@@ -7203,33 +7990,25 @@
       stopInetPolling();
       return;
     }
-    const isMobCollapsed = window.innerWidth < 960 && !inetMobileOpen;
     if (mode === "remote") {
-      // Remote Tailscale low-power mode: ZERO background polling on collapsed home!
-      // Only refresh live traffic gently (10s serial with backoff) while user explicitly opened the Internet drawer/panel.
-      if (isMobCollapsed) {
-        stopInetPolling();
-        return;
-      }
+      // Remote Tailscale low-power mode: ZERO Internet polling on Devices/Services/Settings/Link-Diagnostics!
+      // Gentle 10s serial refresh ONLY while Internet panel is actively visible (Desktop sidebar or Mobile Network → Overview).
       if (inetPollingMode === "remote10" && refreshScheduler.isActive("inetTraffic")) return;
       stopInetPolling();
       inetPollingMode = "remote10";
       refreshScheduler.start("inetTraffic", 10000, () => {
-        if (isInternetVisible() && !document.hidden && navigator.onLine && (inetMobileOpen || window.innerWidth >= 960)) {
+        if (isInternetVisible() && !document.hidden && navigator.onLine) {
           return fetchInternetTraffic();
         }
         return true;
       }, { maxBackoffMs: 40000 });
       return;
     }
-    const nextMode = isMobCollapsed ? "mob30" : "live5";
-    if (inetPollingMode === nextMode && refreshScheduler.isActive("inetTraffic") && refreshScheduler.isActive("inetFull")) return;
+    if (inetPollingMode === "live5" && refreshScheduler.isActive("inetTraffic") && refreshScheduler.isActive("inetFull")) return;
     stopInetPolling();
-    inetPollingMode = nextMode;
-    const trafficIntervalMs = isMobCollapsed ? 30000 : 5000;
-    refreshScheduler.start("inetTraffic", trafficIntervalMs, () => {
+    inetPollingMode = "live5";
+    refreshScheduler.start("inetTraffic", 5000, () => {
       if (isInternetVisible() && !document.hidden && navigator.onLine) {
-        if (isMobCollapsed && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 15000) return true;
         return fetchInternetTraffic();
       }
       return true;
@@ -7429,7 +8208,7 @@
     }
     const ns = "http://www.w3.org/2000/svg";
     const vw = Math.max(240, Math.round((chartHost.clientWidth || 260) - 6));
-    const vh = 46;
+    const vh = window.innerWidth < 960 ? 78 : 48;
     if (series.length >= 2) {
       const maxV = Math.max(0.25, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const padL = 3;
@@ -7799,7 +8578,7 @@
   async function probeClientGoogle(force = false) {
     if (document.hidden || !navigator.onLine) return;
     if (!force && !isInternetVisible()) return;
-    if (!force && isRemoteLowPowerMode() && window.innerWidth < 960 && !inetMobileOpen) return;
+    if (!force && isRemoteLowPowerMode() && window.innerWidth < 960 && !isInternetVisible()) return;
     if (!hasConfiguredLocalGoogleTarget()) return;
     const now = Date.now();
     if (!force && clientGoogleProbe.probing) return;
@@ -7960,8 +8739,7 @@
       hBar.dataset.delegated = "1";
       hBar.addEventListener("click", (e) => {
         if (!e.target || !e.target.closest || !e.target.closest(".health-slot")) return;
-        setInetMobileOpen(false);
-        switchTab("diagnostics");
+        switchTab("network", { subtab: "diagnostics" });
       });
       hBar.addEventListener("pointerover", (e) => {
         const slot = e.target && e.target.closest ? e.target.closest(".health-slot") : null;
@@ -8155,18 +8933,46 @@
     }
   }
 
+  function renderInternetSiteSwitcher(sites, curSite) {
+    const seg = document.getElementById("inetSiteSeg");
+    if (!seg) return;
+    if (!Array.isArray(sites) || sites.length < 2) {
+      seg.hidden = true;
+      seg.textContent = "";
+      return;
+    }
+    seg.hidden = false;
+    seg.textContent = "";
+    for (const s of sites) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.role = "tab";
+      const isAct = curSite && s.name === curSite.name;
+      btn.className = `inet-site-btn${isAct ? " active" : ""}`;
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+      btn.textContent = s.name;
+      btn.addEventListener("click", () => {
+        if (curSite && s.name === curSite.name) return;
+        inetManualSite = s.name;
+        renderInternetSidebar();
+      });
+      seg.appendChild(btn);
+    }
+  }
+
   function renderInternetSidebar() {
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
-    const ctx = detectCurrentNetworkContext(sites, ts);
-    const curSite = resolveAutoInternetSite(sites, ts);
+    const autoSite = resolveAutoInternetSite(sites, ts);
+    const manualMatch = inetManualSite ? sites.find((s) => s.name === inetManualSite) : null;
+    const curSite = manualMatch || autoSite;
     inetSelectedSite = curSite.name;
     const isLocal = isLocalSite(curSite, ts);
     const targets = (internetPayload && internetPayload.targets) || [];
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
 
-    const ispBrand = renderInternetHeader(curSite, ts, isLocal, targets);
-    renderMobileInetSummary(ctx, curSite, ts, isLocal, ispBrand);
+    renderInternetSiteSwitcher(sites, curSite);
+    renderInternetHeader(curSite, ts, isLocal, targets);
     renderInternetTrafficOnly();
     renderInternetIpSection(curSite, ts, isLocal, remoteData);
     renderInternetTargets(isLocal, targets, remoteData);
@@ -9820,12 +10626,19 @@
   applyCardSizeMode(cardSizeMode);
   applyLayoutMode(layoutMode);
   applyHomeLayout();
+  syncInternetHostForViewport();
   renderColumnPicker();
   bindEvents();
   bindPresenceEvents();
   renderPresenceSection();
   registerServiceWorker();
   loadAssetMap();
+  if (window.location.hash) {
+    const initRoute = normalizeRouteSpec(window.location.hash);
+    if (initRoute && initRoute.tab !== "devices") {
+      switchTab(window.location.hash);
+    }
+  }
   if (hasUnsyncedDraft) {
     setSyncState("relay", "待同步");
   } else {
@@ -9853,7 +10666,7 @@
     refreshStatus(false, false).finally(() => {
       // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
       const lowPower = isRemoteLowPowerMode();
-      if (isInternetVisible() && (!lowPower || window.innerWidth >= 960 || inetMobileOpen)) {
+      if (isInternetVisible() && (!lowPower || window.innerWidth >= 960 || (activeTab === "network" && networkSubtab === "overview"))) {
         fetchInternetSnapshot(false, false);
       }
       reconcileInternetPolling();

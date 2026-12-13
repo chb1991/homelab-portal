@@ -262,6 +262,69 @@ class TestV22919PerformanceAndNetworking(unittest.TestCase):
             conn.close()
             self.app.updater.check_update = orig_check
 
+    def test_v230_service_metadata_backward_compatibility_and_sanitization(self):
+        from portal.security import validate_devices_list
+
+        # 1. Legacy minimal services (pre-v2.30.0) load cleanly without mutation errors
+        legacy = validate_devices_list([{
+            "id": "nas1",
+            "name": "主存储",
+            "url": "http://192.168.2.99:5000",
+            "site": "站点 B",
+            "services": [
+                {"id": "s1", "name": "DSM", "url": "http://192.168.2.99:5000", "icon": "nas", "isDefault": True},
+            ],
+        }])
+        self.assertEqual(len(legacy[0]["services"]), 1)
+        self.assertEqual(legacy[0]["services"][0]["icon"], "nas")
+        self.assertNotIn("category", legacy[0]["services"][0])
+
+        # 2. Extended v2.30.0 service metadata validated, invalid URLs dropped, invalid icon/category normalized
+        ext = validate_devices_list([{
+            "id": "nas2",
+            "name": "主存储",
+            "url": "http://192.168.2.99:5000",
+            "site": "站点 B",
+            "services": [
+                {
+                    "id": "svc_photos",
+                    "name": "Photos",
+                    "url": "http://192.168.2.99:5000/photos",
+                    "icon": "photos",
+                    "category": "storage",
+                    "pinned": True,
+                    "hidden": False,
+                    "order": 3,
+                    "isDefault": False,
+                },
+                {
+                    "id": "svc_bad_meta",
+                    "name": "PassWall",
+                    "url": "http://192.168.10.1/pw",
+                    "icon": "not_allowed_icon",
+                    "category": "xss_cat",
+                    "hidden": True,
+                    "order": 999999,
+                },
+                {
+                    "id": "svc_xss",
+                    "name": "Evil",
+                    "url": "javascript:alert(1)",
+                    "icon": "app",
+                },
+            ],
+        }])
+        svcs = ext[0]["services"]
+        self.assertEqual(len(svcs), 2, "javascript: service URL must be dropped")
+        self.assertEqual(svcs[0]["icon"], "photos")
+        self.assertEqual(svcs[0]["category"], "storage")
+        self.assertTrue(svcs[0]["pinned"])
+        self.assertEqual(svcs[0]["order"], 3)
+        self.assertEqual(svcs[1]["icon"], "app", "Unknown service icon falls back to app")
+        self.assertNotIn("category", svcs[1], "Invalid category is ignored")
+        self.assertTrue(svcs[1]["hidden"])
+        self.assertNotIn("order", svcs[1], "Out-of-range order is dropped")
+
 
 if __name__ == "__main__":
     unittest.main()

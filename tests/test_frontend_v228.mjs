@@ -512,8 +512,9 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   const refreshStatusBlock = APP_JS.slice(APP_JS.indexOf("async function refreshStatus("), APP_JS.indexOf("let rafRefreshQueued"));
   assert.ok(!refreshStatusBlock.includes("runClientProbes("), "refreshStatus must not run periodic client probes (D01)");
 
-  // D02: mobile collapsed traffic interval is 30000ms (not 9000ms); live interval is 5000ms
-  assert.ok(APP_JS.includes("isMobCollapsed ? 30000 : 5000"), "Mobile collapsed traffic interval must be 30000ms and live 5000ms (D02/v2.29.18)");
+  // D02/v2.30.0: mobile Devices home stops Internet traffic polling completely (only runs on Network -> Overview at 5000ms)
+  assert.ok(APP_JS.includes('activeTab === "network" && networkSubtab === "overview"'), "Mobile Internet polling must be gated strictly on Network -> Overview (v2.30.0)");
+  assert.ok(APP_JS.includes('refreshScheduler.start("inetTraffic", 5000,'), "Live foreground traffic interval must be 5000ms (D02/v2.29.18)");
   assert.ok(!APP_JS.includes("isMobCollapsed ? 9000 : 3000"));
 
   // D04: speedtest uses serial setTimeout (no setInterval for speedtest)
@@ -1388,6 +1389,139 @@ await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/
   assert.ok(APP_JS.includes("const stepDelay = updateCheckFollowupCount <= 2 ? 2500"), "Stepped follow-up backoff present");
   assert.ok(APP_JS.includes("function scheduleUpgradePoll(delayMs = 2000, isErr = false)"), "Active foreground upgrade 2s polling preserved");
   assert.equal(/tenpay\.com|0\.0\.0\.1/.test(APP_JS + SW_JS), false, "No tenpay.com or 0.0.0.1 logic exists");
+});
+
+/* ==================== 21. v2.30.0 4-Tab IA (Devices / Network / Services / Settings), Legacy Routes, 100-Switch Stability & Services Hub ==================== */
+await test("v2.30.0: 4-tab IA, legacy route mapping, 100 rapid tab switches without timer leaks, mobile low-power gating & Services Hub smart URLs", async () => {
+  // 1. Unified 4-tab structure in HTML (both desktop rail and mobile bottom dock)
+  for (const t of ["devices", "network", "services", "settings"]) {
+    assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
+    assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
+    assert.ok(HTML.includes(`id="view-${t}"`), `Missing view pane #view-${t}`);
+  }
+  assert.ok(!HTML.includes('id="view-topology"'), "Legacy separate #view-topology must be merged into #view-network");
+  assert.ok(!HTML.includes('id="view-diagnostics"'), "Legacy separate #view-diagnostics must be merged into #view-network");
+  assert.ok(HTML.includes('id="netSubOverview"') && HTML.includes('id="netSubDiagnostics"'), "Network center must contain Overview and Link Diagnostics sub-views");
+  assert.ok(HTML.includes('id="inetDesktopSlot"') && HTML.includes('id="netMobInetSlot"'), "Single-DOM viewport host slots for Internet panel present");
+  assert.ok(HTML.includes('id="devBriefBar"') && !HTML.includes('id="mobileInetCard"'), "Mobile home uses lightweight brief bar instead of heavy Internet card");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+  assert.ok(CSS.includes("#view-network:not(.active) .topo-dot-flow") && CSS.includes("#netSubDiagnostics[hidden] .topo-dot-flow"), "Inactive network/diagnostics views pause topology animations");
+  assert.ok(CSS.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"), "Mobile Services uses strict 3-column grid");
+
+  // 2. Legacy route normalization + 100 rapid tab switches stability & mobile Internet polling isolation
+  const routeCode = [
+    'let activeTab = "devices";',
+    'let networkSubtab = "overview";',
+    "let railCollapsed = false;",
+    "const window = { innerWidth: 390 };",
+    "const document = { body: { classList: { contains: () => false } } };",
+    extractFn(APP_JS, "isInternetModuleEnabled"),
+    extractFn(APP_JS, "isInternetVisible"),
+    extractFn(APP_JS, "isOverviewVisible"),
+    extractFn(APP_JS, "isLinkDiagnosticsVisible"),
+    extractFn(APP_JS, "normalizeRouteSpec"),
+    "({ normalizeRouteSpec, isInternetVisible, isOverviewVisible, isLinkDiagnosticsVisible, setState: (t, s, w) => { activeTab = t; networkSubtab = s; if (w) window.innerWidth = w; } })"
+  ].join("\n");
+  const rCtx = vm.runInNewContext(routeCode, { String, Boolean });
+
+  const norm = (x) => JSON.parse(JSON.stringify(rCtx.normalizeRouteSpec(x)));
+  assert.deepEqual(norm("topology"), { tab: "network", subtab: "diagnostics", focus: "topo" });
+  assert.deepEqual(norm("#topology"), { tab: "network", subtab: "diagnostics", focus: "topo" });
+  assert.deepEqual(norm("#diagnostics"), { tab: "network", subtab: "diagnostics", focus: "diag" });
+  assert.deepEqual(norm("#overview"), { tab: "network", subtab: "overview", focus: "" });
+  assert.deepEqual(norm("#network/diagnostics"), { tab: "network", subtab: "diagnostics", focus: "" });
+  assert.deepEqual(norm("services"), { tab: "services", subtab: null, focus: "" });
+  assert.equal(rCtx.normalizeRouteSpec("nonexistent"), null);
+
+  // Mobile (390px): Internet visible ONLY on network:overview (0 Internet polling on devices, services, settings, diagnostics!)
+  rCtx.setState("devices", "overview", 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile Devices home must NOT run Internet polling");
+  assert.equal(rCtx.isOverviewVisible(), false);
+  rCtx.setState("services", "overview", 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile Services must NOT run Internet polling");
+  rCtx.setState("network", "diagnostics", 390);
+  assert.equal(rCtx.isInternetVisible(), false, "Mobile Link Diagnostics must NOT run Internet polling");
+  assert.equal(rCtx.isLinkDiagnosticsVisible(), true);
+  rCtx.setState("network", "overview", 390);
+  assert.equal(rCtx.isInternetVisible(), true, "Mobile Network Overview activates Internet panel");
+  assert.equal(rCtx.isOverviewVisible(), true);
+
+  // Desktop (1440px): Left Internet sidebar stays visible across all tabs
+  rCtx.setState("devices", "overview", 1440);
+  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Devices");
+  rCtx.setState("services", "overview", 1440);
+  assert.equal(rCtx.isInternetVisible(), true, "Desktop left Internet sidebar stays visible on Services");
+
+  // 100 consecutive route transitions + RefreshScheduler stress test: 0 duplicate timers
+  const schedStart = APP_JS.indexOf("const refreshScheduler = (() => {");
+  const schedEnd = APP_JS.indexOf("function abortAllReadRequests()");
+  let activeTimers = new Set();
+  let nextTid = 1;
+  const stressCtx = vm.runInNewContext(
+    `${APP_JS.slice(schedStart, schedEnd)}\n({ refreshScheduler })`,
+    {
+      Map, Math, Number, Boolean, Promise,
+      document: { hidden: false },
+      setTimeout: (fn, ms) => { const id = nextTid++; activeTimers.add(id); return id; },
+      clearTimeout: (id) => { activeTimers.delete(id); }
+    }
+  );
+  const seq = ["devices", "network", "diagnostics", "services", "settings", "topology"];
+  for (let i = 0; i < 102; i++) {
+    const sp = rCtx.normalizeRouteSpec(seq[i % seq.length]);
+    rCtx.setState(sp.tab, sp.subtab || "overview", 390);
+    if (rCtx.isInternetVisible()) {
+      stressCtx.refreshScheduler.start("inetTraffic", 5000, async () => true);
+      stressCtx.refreshScheduler.start("inetFull", 45000, async () => true);
+    } else {
+      stressCtx.refreshScheduler.stop("inetTraffic");
+      stressCtx.refreshScheduler.stop("inetFull");
+    }
+  }
+  assert.ok(activeTimers.size <= 2, `102 rapid tab switches must never leak timers, active=${activeTimers.size}`);
+
+  // 3. Services Hub: smart URL rewrite under Tailscale + category inference + zero fake services
+  const svcCode = [
+    'const URL_KEY_LABELS = { lan: "局域网", tailscale: "Tailscale", magicdns: "MagicDNS", custom: "自定义域名", fallback: "备用地址" };',
+    'let statusPayload = { entry: { accessType: "remote", hostIsTailscale: true, clientIsTailscale: true }, tailscale: { isTailscaleClient: true } };',
+    'let addrPref = "auto";',
+    "let clientAutoFallback = {};",
+    "let networkGen = 1;",
+    "let devices = [];",
+    'const window = { location: { hostname: "100.90.122.94", origin: "http://100.90.122.94:5005" } };',
+    extractFn(APP_JS, "isSafeHttpUrl"),
+    extractFn(APP_JS, "stripHttpScheme"),
+    extractFn(APP_JS, "isTailscaleHostStr"),
+    extractFn(APP_JS, "isPrivateLanHostStr"),
+    extractFn(APP_JS, "detectPortalEntry"),
+    extractFn(APP_JS, "getDeviceUrlMap"),
+    extractFn(APP_JS, "resolveDeviceTarget"),
+    extractFn(APP_JS, "resolveServiceLaunchUrl"),
+    extractFn(APP_JS, "inferServiceCategory"),
+    extractFn(APP_JS, "collectAllServices"),
+    "({ resolveServiceLaunchUrl, inferServiceCategory, collectAllServices, setDevices: (d) => { devices = d; } })"
+  ].join("\n");
+  const svcCtx = vm.runInNewContext(svcCode, { URL, String, Boolean, Array, Number, Object, parseInt });
+
+  const nasDev = {
+    id: "ds220", name: "群晖 DS220+", site: "金叶", icon: "nas",
+    url: "http://192.168.2.99:5000",
+    urls: { lan: "http://192.168.2.99:5000", tailscale: "http://100.113.130.26:5000" },
+    services: []
+  };
+  svcCtx.setDevices([nasDev]);
+  assert.equal(svcCtx.collectAllServices().length, 0, "Must NEVER fabricate fake services when none are configured");
+
+  // Same-host service rewrites LAN host -> Tailscale host while preserving custom port & path
+  const photosRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "Photos", url: "http://192.168.2.99:5001/photos" });
+  assert.equal(photosRes.url, "http://100.113.130.26:5001/photos", "Same-host service must rewrite origin to Tailscale host");
+  // External/standalone host service stays untouched
+  const extRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "3x-ui", url: "https://panel.example.com:2053/xui" });
+  assert.equal(extRes.url, "https://panel.example.com:2053/xui", "External host service URL must remain intact");
+  // Category inference
+  assert.equal(svcCtx.inferServiceCategory({ name: "Synology Photos", url: "http://192.168.2.99:5000" }, nasDev), "storage");
+  assert.equal(svcCtx.inferServiceCategory({ name: "PassWall", url: "http://192.168.10.1/pw" }, { icon: "wifi" }), "network");
+  assert.equal(svcCtx.inferServiceCategory({ name: "CUPS 打印管理", url: "http://192.168.31.188:631" }, { icon: "printer" }), "infra");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

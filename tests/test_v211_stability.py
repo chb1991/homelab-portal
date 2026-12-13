@@ -39,7 +39,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "2.29.20")
+                self.assertTrue(app.public_config()["version"] == "2.30.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -326,7 +326,8 @@ class TestV211Stability(unittest.TestCase):
         # Pure display-layer hooks in app.js & index.html
         for hook in ("halo-rate-flash", "halo-tap-flash", "halo-sync-ok", "donut-halo-enter", "donut-ok-shimmer", "trend-latest-halo", "u-card-enter", "inetGradDn", "dataset.barSig"):
             self.assertIn(hook, app_js, f"Missing display hook in app.js: {hook}")
-        self.assertIn('id="mobInetDown"', index_html)
+        self.assertIn('id="devBriefBar"', index_html)
+        self.assertIn('id="inetDownVal"', index_html)
         self.assertIn("inet-rate-val down", index_html)
         self.assertIn("inet-rate-val up", index_html)
         self.assertIn('id="cardSizeSeg"', index_html)
