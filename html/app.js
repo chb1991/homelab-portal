@@ -1010,6 +1010,73 @@
   let lastToastAt = 0;
   let lastDevicesRenderSig = "";
 
+  // Unified non-overlapping RefreshScheduler (serial setTimeout + automatic failure backoff + zero duplicate timers)
+  const refreshScheduler = (() => {
+    const tasks = new Map();
+    const clearT = (rec) => {
+      if (rec.timer !== null) {
+        clearTimeout(rec.timer);
+        rec.timer = null;
+      }
+    };
+    const arm = (name, delayMs) => {
+      const rec = tasks.get(name);
+      if (!rec || !rec.active || document.hidden) return;
+      clearT(rec);
+      rec.timer = setTimeout(() => {
+        rec.timer = null;
+        if (!rec.active || document.hidden || rec.running) return;
+        rec.running = true;
+        Promise.resolve()
+          .then(() => rec.fn())
+          .then((ok) => {
+            rec.fails = ok === false ? Math.min(rec.fails + 1, 4) : 0;
+          })
+          .catch(() => {
+            rec.fails = Math.min(rec.fails + 1, 4);
+          })
+          .finally(() => {
+            rec.running = false;
+            if (!rec.active || document.hidden) return;
+            const nextMs = rec.fails > 0
+              ? Math.min(rec.maxBackoffMs, rec.baseMs * Math.pow(2, rec.fails))
+              : rec.baseMs;
+            arm(name, nextMs);
+          });
+      }, delayMs);
+    };
+    return {
+      start(name, baseMs, fn, opts) {
+        const o = opts || {};
+        const maxBackoffMs = Math.max(baseMs, Number(o.maxBackoffMs) || Math.min(120000, baseMs * 4));
+        const cur = tasks.get(name);
+        if (cur && cur.active && cur.baseMs === baseMs && (cur.timer !== null || cur.running)) {
+          cur.fn = fn;
+          cur.maxBackoffMs = maxBackoffMs;
+          return;
+        }
+        if (cur) clearT(cur);
+        const rec = { timer: null, running: false, fails: 0, baseMs, maxBackoffMs, fn, active: true };
+        tasks.set(name, rec);
+        arm(name, baseMs);
+      },
+      stop(name) {
+        const rec = tasks.get(name);
+        if (!rec) return;
+        rec.active = false;
+        clearT(rec);
+        rec.fails = 0;
+      },
+      stopAll() {
+        for (const k of tasks.keys()) this.stop(k);
+      },
+      isActive(name) {
+        const rec = tasks.get(name);
+        return Boolean(rec && rec.active);
+      }
+    };
+  })();
+
   function abortAllReadRequests() {
     for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
     inflightCtrls.clear();
@@ -2146,7 +2213,7 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.18"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.29.19"} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
@@ -2163,7 +2230,7 @@
         if (!document.hidden) {
           if (isRemoteLowPowerMode()) {
             startPolling(desiredMs);
-          } else if (desiredMs !== activePollMs || !pollTimer) {
+          } else if (desiredMs !== activePollMs || !refreshScheduler.isActive("status")) {
             startPolling(desiredMs);
           }
           reconcileInternetPolling();
@@ -2173,7 +2240,7 @@
           if (!proxyEgressPayload || !proxyEgressPayload.enabled) {
             if (!isRemoteLowPowerMode()) fetchProxyEgress(false, false);
           }
-          if ((peCfg.mode || "client") === "client" && !proxyClientTimer && !document.hidden && !isRemoteLowPowerMode()) {
+          if ((peCfg.mode || "client") === "client" && !refreshScheduler.isActive("proxyClient") && !document.hidden && !isRemoteLowPowerMode()) {
             startProxyEgressScheduler();
           }
         } else if (proxyEgressPayload && proxyEgressPayload.enabled) {
@@ -6674,6 +6741,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.29.19", "专项性能优化与网络连接加固：后端 `portal/server.py` 升级有界 HTTP/1.1 Keep-Alive（软上限 20/32 并发保护、15s 空闲回收、单连接上限 50 次请求、启用 `TCP_NODELAY`、503 拥塞排空缓冲防内核 TCP `RST`），彻底解决升级重载期 47 次短连接爆发与 `LNWGv2TCPPCBHolder -14 Connection reset`；Service Worker 预缓存改为 3 路有界并发消除 30 路并发风暴；前端建立统一无重叠串行 `refreshScheduler`（全面替换 4 处 `setInterval`、自带失败退避与后台一键停用）；在线终端后端缓存 TTL 提升至 `60s`。"],
         ["v2.29.18", "基于真实 Loon 日志的网络请求审计与移动端低功耗专项优化：彻底取消自动浏览器 `HEAD` 设备批量探测（改为诊断页与单设备抽屉严格手动触发，不再唤醒金叶/OpenWrt Tailscale 会话）；实现全站只读 API 并发单飞去重（消除 `/api/internet` 67ms 重复突发）并移除诊断页 30s 后台轮询触发的 `1.7s` 重复 `/api/status` 补发；新增远程 Tailscale 自动低功耗模式（默认缓存优先 + 静置零后台轮询，满足 Loon 120s 空闲会话自动回收）；合并前后台恢复与 `online` 防抖避免唤醒请求风暴；强化软件更新重启退避、弹窗关闭降频及静默更新检查 30 分钟冷却。"],
         ["v2.29.17", "动效质感与悬浮材质专项精修（Items 1–5）：概览 KPI 与图表（服务健康环形图、响应趋势折线、响应耗时柱条）升级为 `IntersectionObserver` 滚进视口单次触发并永久锁 `.played`，配合 480ms 顺滑数字计数；新增统一弹簧缓动 `--ease-spring` 与顺滑减速 `--ease-smooth`；手机底部 Dock 升级克制版微弹簧点按（260ms）+ 纯 CSS 轻扩散反馈；4 个主 Tab 切换新增轻方向感横移（±12px / 200ms）；顶部与底部悬浮导航栏升级轻毛玻璃质感（内容卡片保持纯实色，底部防漏字实色延伸区完整保留）。"],
         ["v2.29.16", "「在线终端」极简静态状态展示精修：卡片精简为纯静态三元素（分类图标 + 设备原名 + 状态点），移除延迟/IP/来源副文本与点击详情弹窗；手机端固定 4 列（54px 高、24×24 图标底板、11px 名称、5px 右上角状态点），PC 端容器自适应 5～6 列（44px 高）；去重多层边框、顶栏统计改为无边框绿点+`在线/总数`、移动端离线折叠改为无边框轻量文字行并保留展开记忆。"],
@@ -6807,6 +6875,7 @@
   function suspendBackgroundTasks() {
     clearTimeout(resizeTimer); resizeTimer = null;
     clearTimeout(resumeDebounceTimer); resumeDebounceTimer = null;
+    refreshScheduler.stopAll();
     clearInterval(pollTimer); pollTimer = null;
     clearTimeout(reconnectTimer); reconnectTimer = null;
     clearTimeout(probeFollowupTimer); probeFollowupTimer = null;
@@ -7094,8 +7163,8 @@
 
   function stopInetPolling() {
     inetPollingMode = "off";
-    clearInterval(inetTrafficTimer); inetTrafficTimer = null;
-    clearInterval(inetFullTimer); inetFullTimer = null;
+    refreshScheduler.stop("inetTraffic");
+    refreshScheduler.stop("inetFull");
     clearTimeout(inetFollowupTimer); inetFollowupTimer = null;
   }
 
@@ -7108,35 +7177,40 @@
     const isMobCollapsed = window.innerWidth < 960 && !inetMobileOpen;
     if (mode === "remote") {
       // Remote Tailscale low-power mode: ZERO background polling on collapsed home!
-      // Only refresh live traffic gently (10s) while user explicitly opened the Internet drawer/panel.
+      // Only refresh live traffic gently (10s serial with backoff) while user explicitly opened the Internet drawer/panel.
       if (isMobCollapsed) {
         stopInetPolling();
         return;
       }
-      if (inetPollingMode === "remote10" && inetTrafficTimer) return;
+      if (inetPollingMode === "remote10" && refreshScheduler.isActive("inetTraffic")) return;
       stopInetPolling();
       inetPollingMode = "remote10";
-      inetTrafficTimer = setInterval(() => {
+      refreshScheduler.start("inetTraffic", 10000, () => {
         if (isInternetVisible() && !document.hidden && navigator.onLine && (inetMobileOpen || window.innerWidth >= 960)) {
-          fetchInternetTraffic();
+          return fetchInternetTraffic();
         }
-      }, 10000);
+        return true;
+      }, { maxBackoffMs: 40000 });
       return;
     }
     const nextMode = isMobCollapsed ? "mob30" : "live5";
-    if (inetPollingMode === nextMode && inetTrafficTimer && inetFullTimer) return;
+    if (inetPollingMode === nextMode && refreshScheduler.isActive("inetTraffic") && refreshScheduler.isActive("inetFull")) return;
     stopInetPolling();
     inetPollingMode = nextMode;
     const trafficIntervalMs = isMobCollapsed ? 30000 : 5000;
-    inetTrafficTimer = setInterval(() => {
+    refreshScheduler.start("inetTraffic", trafficIntervalMs, () => {
       if (isInternetVisible() && !document.hidden && navigator.onLine) {
-        if (isMobCollapsed && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 15000) return;
-        fetchInternetTraffic();
+        if (isMobCollapsed && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 15000) return true;
+        return fetchInternetTraffic();
       }
-    }, trafficIntervalMs);
-    inetFullTimer = setInterval(() => {
-      if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, false);
-    }, 45000);
+      return true;
+    }, { maxBackoffMs: 30000 });
+    refreshScheduler.start("inetFull", 45000, () => {
+      if (isInternetVisible() && !document.hidden && navigator.onLine) {
+        return fetchInternetSnapshot(false, false).then((d) => Boolean(d));
+      }
+      return true;
+    }, { maxBackoffMs: 120000 });
   }
 
   async function fetchInternetSnapshot(force = false, manual = false, channel = "internet") {
@@ -7189,12 +7263,15 @@
   async function fetchInternetTraffic() {
     try {
       const { res, data } = await fetchJsonWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic", true);
-      if (!res.ok) return;
+      if (!res.ok) return false;
       if (data.ok && data.traffic && internetPayload) {
         internetPayload.traffic = data.traffic;
         renderInternetTrafficOnly();
       }
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function formatUptime(sec) {
@@ -8736,14 +8813,16 @@
   }
 
   function startProxyEgressScheduler() {
-    clearInterval(proxyClientTimer);
-    proxyClientTimer = null;
+    refreshScheduler.stop("proxyClient");
     const cfg = getProxyEgressConfig();
     if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden || isRemoteLowPowerMode()) return;
     const ms = Math.max(1, Math.min(60, Number(cfg.clientIntervalMin) || 5)) * 60000;
-    proxyClientTimer = setInterval(() => {
-      if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) runClientEgressCheck(false, false);
-    }, ms);
+    refreshScheduler.start("proxyClient", ms, () => {
+      if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) {
+        return runClientEgressCheck(false, false);
+      }
+      return true;
+    }, { maxBackoffMs: Math.max(ms, 300000) });
   }
 
   function scheduleClientEgressOnNetChange(forceNow = false) {
@@ -9624,18 +9703,21 @@
 
   function startPolling(ms = 30000) {
     activePollMs = Math.max(10000, Math.min(300000, Number(ms) || 30000));
-    clearInterval(pollTimer);
-    pollTimer = null;
     // Strictly disable continuous background polling while access mode is remote Tailscale or unconfirmed
-    if (document.hidden || getPowerAccessMode() !== "local") return;
-    pollTimer = setInterval(() => {
+    if (document.hidden || getPowerAccessMode() !== "local") {
+      refreshScheduler.stop("status");
+      return;
+    }
+    refreshScheduler.start("status", activePollMs, async () => {
       if (!document.hidden && navigator.onLine && getPowerAccessMode() === "local") {
-        refreshStatus(false, false);
+        await refreshStatus(false, false);
         if ((getProxyEgressConfig().mode || "client") === "openwrt_proxy") {
-          fetchProxyEgress(false, false);
+          await fetchProxyEgress(false, false);
         }
+        return !isStale;
       }
-    }, activePollMs);
+      return true;
+    }, { maxBackoffMs: Math.max(60000, activePollMs * 2) });
   }
 
   function registerServiceWorker() {

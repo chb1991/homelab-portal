@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.29.19 (2026-12-13)
+
+- **专项性能优化与网络连接稳定性加固（消除升级期 47 次短连接爆发与 TCP `Connection reset`）**：
+  - **有界 HTTP/1.1 Keep-Alive 与防 `RST` 保护**（`portal/server.py`）：静态资源（`200`/`304`）与 JSON API 升级为受控 HTTP/1.1 Keep-Alive 复用（单连接最多 50 次请求、15s 空闲回收远低于 Tailscale 120s 回收阈值、活跃连接 >20/32 自动降级 `Connection: close` 防止连接堆积与槽位饥饿、4xx/5xx 强制关闭、启用 `TCP_NODELAY`、监听队列扩容至 `128`）；并发满载返回 503 前排空对端请求缓冲，消除内核 TCP `RST`（`LNWGv2TCPPCBHolder -14`）。
+  - **Service Worker 有界并发预缓存**（`html/sw.js`）：`install` 阶段将核心外壳与 24 张静态图片的预缓存由 30 路无限制并发改为 `INSTALL_CONCURRENCY = 3` 限流池，彻底消除升级重载瞬间 30～47 条 TCP 建连风暴。
+  - **统一前端无重叠刷新调度器 `refreshScheduler`**（`html/app.js`）：以串行自调度 `setTimeout` + 自动失败退避 + 后台一键 `stopAll()` 全面替换全站剩余 4 处 `setInterval`（全站 `0` 个 `setInterval`），杜绝慢请求重叠与异常持续空打。
+  - **在线终端后端缓存对齐 60s**（`portal/presence.py`）：将默认缓存 TTL 从 `30s` 调整为 `60s`，局域网 ARP/MiIO/TCP 探测频率减半（手动刷新仍即时探测）。
+
 ## v2.29.18 (2026-12-13)
 
 - **基于真实 Loon 日志的网络请求审计与移动端低功耗专项优化**：

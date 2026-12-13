@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 import signal
+import socket
 import socketserver
 import sys
 import threading
@@ -233,6 +234,13 @@ class PortalApp:
             return True
 
 
+MAX_CONCURRENT_CONNS = 32
+KEEP_ALIVE_SOFT_CAP = 20
+KEEP_ALIVE_IDLE_TIMEOUT = 15.0
+KEEP_ALIVE_MAX_REQUESTS = 50
+REQUEST_TIMEOUT = 10.0
+
+
 def make_handler(app: PortalApp):
     class PortalHandler(http.server.SimpleHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -243,20 +251,65 @@ def make_handler(app: PortalApp):
         }
 
         def __init__(self, *args, **kwargs):
+            self._ka_count = 0
             super().__init__(*args, directory=app.html_dir, **kwargs)
 
         def setup(self):
             super().setup()
             try:
-                self.request.settimeout(10.0)
+                self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except (AttributeError, OSError):
+                pass
+            try:
+                self.request.settimeout(REQUEST_TIMEOUT)
             except OSError:
                 pass
+
+        def handle_one_request(self):
+            if self._ka_count > 0:
+                try:
+                    self.request.settimeout(KEEP_ALIVE_IDLE_TIMEOUT)
+                except OSError:
+                    pass
+            super().handle_one_request()
+            if not self.close_connection:
+                try:
+                    self.request.settimeout(REQUEST_TIMEOUT)
+                except OSError:
+                    pass
 
         def handle(self):
             try:
                 super().handle()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
                 pass
+
+        def _should_keep_alive(self, status_code):
+            if status_code >= 400:
+                return False
+            req_ver = getattr(self, "request_version", "") or ""
+            if req_ver < "HTTP/1.1":
+                return False
+            conn_hdr = (self.headers.get("Connection") or "").lower() if getattr(self, "headers", None) else ""
+            if "close" in conn_hdr:
+                return False
+            if self._ka_count >= KEEP_ALIVE_MAX_REQUESTS:
+                return False
+            active_fn = getattr(self.server, "active_connections", None)
+            if callable(active_fn) and active_fn() > KEEP_ALIVE_SOFT_CAP:
+                return False
+            return True
+
+        def _apply_connection_headers(self, status_code):
+            self._ka_count += 1
+            if self._should_keep_alive(status_code):
+                self.close_connection = False
+                remaining = max(0, KEEP_ALIVE_MAX_REQUESTS - self._ka_count)
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Keep-Alive", f"timeout={int(KEEP_ALIVE_IDLE_TIMEOUT)}, max={remaining}")
+            else:
+                self.close_connection = True
+                self.send_header("Connection", "close")
 
         def _client_ip(self):
             trusted = (app.config.get("security") or {}).get("trusted_proxies") or []
@@ -315,9 +368,8 @@ def make_handler(app: PortalApp):
                 self.send_header("Content-Encoding", "gzip")
                 self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-            self.close_connection = True
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Connection", "close")
+            self._apply_connection_headers(status_code)
             self.end_headers()
             self._safe_write(body)
 
@@ -353,7 +405,7 @@ def make_handler(app: PortalApp):
                 self.send_header("X-Portal-Version", __version__)
                 if compressible:
                     self.send_header("Vary", "Accept-Encoding")
-                self.send_header("Connection", "close")
+                self._apply_connection_headers(304)
                 self.end_headers()
                 return
 
@@ -383,7 +435,7 @@ def make_handler(app: PortalApp):
             self.send_header("Cache-Control", cache_ctl)
             self.send_header("X-Portal-Version", __version__)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Connection", "close")
+            self._apply_connection_headers(200)
             self.end_headers()
             if not head_only:
                 self._safe_write(body)
@@ -393,10 +445,10 @@ def make_handler(app: PortalApp):
                 return
             if not self._check_network_access():
                 self.send_response(403)
+                self.close_connection = True
                 self.send_header("Connection", "close")
                 self.end_headers()
                 return
-            self.close_connection = True
             self._serve_static(head_only=True)
 
         def _read_json_body(self):
@@ -594,7 +646,6 @@ def make_handler(app: PortalApp):
                 self.send_json(404, {"ok": False, "error": "not_found"})
                 return
 
-            self.close_connection = True
             self._serve_static(head_only=False)
 
         def do_POST(self):
@@ -829,17 +880,40 @@ def make_handler(app: PortalApp):
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-    request_queue_size = 64
+    request_queue_size = 128
 
     def __init__(self, server_address, RequestHandlerClass, req_sem=None):
-        self._req_sem = req_sem or threading.BoundedSemaphore(32)
+        self._req_sem = req_sem or threading.BoundedSemaphore(MAX_CONCURRENT_CONNS)
+        self._conn_lock = threading.Lock()
+        self._active_conns = 0
         super().__init__(server_address, RequestHandlerClass)
 
+    def _conn_delta(self, delta):
+        lock = getattr(self, "_conn_lock", None)
+        if lock is None:
+            return
+        with lock:
+            self._active_conns = max(0, getattr(self, "_active_conns", 0) + delta)
+
+    def active_connections(self):
+        lock = getattr(self, "_conn_lock", None)
+        if lock is None:
+            return 0
+        with lock:
+            return getattr(self, "_active_conns", 0)
+
     def process_request(self, request, client_address):
-        """Enforce bounded concurrency BEFORE spawning a request thread."""
+        """Enforce bounded concurrency BEFORE spawning a request thread; drain gracefully on 503 to avoid TCP RST."""
         if not self._req_sem.acquire(blocking=False):
             _sec_log("concurrency_limit_reached")
             try:
+                if hasattr(request, "settimeout"):
+                    request.settimeout(0.15)
+                if hasattr(request, "recv"):
+                    try:
+                        request.recv(2048)
+                    except OSError:
+                        pass
                 body = b'{"ok":false,"error":"server_busy"}'
                 resp = (
                     b"HTTP/1.1 503 Service Unavailable\r\n"
@@ -854,6 +928,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             self.shutdown_request(request)
             return
 
+        self._conn_delta(1)
         try:
             t = threading.Thread(
                 target=self.process_request_thread,
@@ -862,6 +937,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             )
             t.start()
         except Exception:
+            self._conn_delta(-1)
             self._req_sem.release()
             self.shutdown_request(request)
             raise
@@ -870,6 +946,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         try:
             super().process_request_thread(request, client_address)
         finally:
+            self._conn_delta(-1)
             self._req_sem.release()
 
     def handle_error(self, request, client_address):

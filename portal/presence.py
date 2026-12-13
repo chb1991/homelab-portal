@@ -633,7 +633,7 @@ class PresenceMonitor:
         self._lock = threading.Lock()
         self._refreshing = False
         self._generation = 1
-        self._cache_ttl = 30.0
+        self._cache_ttl = 60.0
         self._last_checked_mono = 0.0
         self._checked_at = ""
         self._results = {}

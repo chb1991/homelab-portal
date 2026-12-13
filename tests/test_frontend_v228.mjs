@@ -1127,14 +1127,16 @@ await test("v2.29.18: Zero automatic browser HEAD probes, API singleflight dedup
   assert.equal(r1.data.n, 42);
   assert.equal(r2.data.n, 42);
 
-  // 3. P1-1: getPowerAccessMode identifies Tailscale access even on 192.168.31.188 URL & pauses timers
-  let intervalCount = 0;
+  // 3. P1-1: getPowerAccessMode identifies Tailscale access even on 192.168.31.188 URL & pauses scheduler tasks
+  let startedTasks = [];
+  let stoppedTasks = [];
   const pwrCode = [
     "let statusPayload = null;",
-    "let pollTimer = null, activePollMs = 30000;",
+    "let activePollMs = 30000;",
     "const document = { hidden: false };",
     "const navigator = { onLine: true };",
     "const window = { location: { hostname: '192.168.31.188' }, innerWidth: 390 };",
+    "const refreshScheduler = { start: (n, ms) => startedTasks.push([n, ms]), stop: (n) => stoppedTasks.push(n), isActive: () => false };",
     extractFn(APP_JS, "isTailscaleHostStr"),
     extractFn(APP_JS, "getPowerAccessMode"),
     extractFn(APP_JS, "isRemoteLowPowerMode"),
@@ -1142,32 +1144,103 @@ await test("v2.29.18: Zero automatic browser HEAD probes, API singleflight dedup
     "({ getPowerAccessMode, isRemoteLowPowerMode, startPolling, setStatus: (s) => { statusPayload = s; } })"
   ].join("\n");
   const pwrCtx = vm.runInNewContext(pwrCode, {
-    String, Number, Math, Boolean, parseInt,
-    setInterval: () => { intervalCount += 1; return intervalCount; },
-    clearInterval: () => {}
+    String, Number, Math, Boolean, parseInt, startedTasks, stoppedTasks
   });
   // Before /api/status arrives on 192.168.31.188: MUST stay "pending" and NOT start polling yet!
   assert.equal(pwrCtx.getPowerAccessMode(), "pending");
   pwrCtx.startPolling(30000);
-  assert.equal(intervalCount, 0, "Must NOT start 30s polling before entry source is confirmed");
+  assert.equal(startedTasks.length, 0, "Must NOT start 30s polling before entry source is confirmed");
 
   // Remote Tailscale client accessing http://192.168.31.188:5005 via Loon subnet route -> remote low-power, 0 timers!
   pwrCtx.setStatus({ entry: { accessType: "remote", clientIsTailscale: true, hostIsTailscale: false }, tailscale: { isTailscaleClient: true } });
   assert.equal(pwrCtx.getPowerAccessMode(), "remote");
   assert.equal(pwrCtx.isRemoteLowPowerMode(), true);
   pwrCtx.startPolling(30000);
-  assert.equal(intervalCount, 0, "Remote Tailscale mode must NOT start continuous 30s polling");
+  assert.equal(startedTasks.length, 0, "Remote Tailscale mode must NOT start continuous 30s polling");
 
-  // Confirmed local LAN client -> local mode, starts 1 polling timer
+  // Confirmed local LAN client -> local mode, starts 1 polling task in refreshScheduler
   pwrCtx.setStatus({ entry: { accessType: "local", clientIsTailscale: false, hostIsTailscale: false }, tailscale: { isTailscaleClient: false } });
   assert.equal(pwrCtx.getPowerAccessMode(), "local");
   pwrCtx.startPolling(30000);
-  assert.equal(intervalCount, 1, "Local LAN mode starts single foreground polling timer");
+  assert.equal(startedTasks.length, 1, "Local LAN mode starts single foreground polling task");
+  assert.equal(startedTasks[0][0], "status");
 
   // 4. P1-2 & P1-3: Upgrade restart backoff, silent check cooldown, debounced foreground resume
   assert.ok(APP_JS.includes("AUTO_UPDATE_CHECK_COOLDOWN_MS") && APP_JS.includes("UPDATE_CHECK_TS_KEY"), "30-min silent update check cooldown present");
   assert.ok(APP_JS.includes("scheduleForegroundResume") && APP_JS.includes("resumeDebounceTimer"), "Debounced foreground resume present");
   assert.ok(APP_JS.includes("upgradeConsecErrors") && APP_JS.includes("[2500, 3500, 5000, 6000]"), "Upgrade restart backoff present");
+});
+
+/* ==================== 19. v2.29.19 Unified RefreshScheduler (Zero setInterval) & SW Bounded Install Concurrency ==================== */
+await test("v2.29.19: Zero setInterval in app.js, RefreshScheduler serial backoff, and SW <= 3 concurrent precache", async () => {
+  // 1. Zero setInterval calls anywhere in html/app.js
+  assert.equal((APP_JS.match(/\bsetInterval\s*\(/g) || []).length, 0, "app.js must have zero setInterval timers");
+
+  // 2. RefreshScheduler serial execution & exponential backoff on failure
+  const schedStart = APP_JS.indexOf("const refreshScheduler = (() => {");
+  const schedEnd = APP_JS.indexOf("function abortAllReadRequests()");
+  assert.ok(schedStart > 0 && schedEnd > schedStart);
+  const scheduled = [];
+  const doc = { hidden: false };
+  const sCtx = vm.runInNewContext(
+    `${APP_JS.slice(schedStart, schedEnd)}\n({ refreshScheduler })`,
+    {
+      Map, Math, Number, Boolean, Promise, document: doc,
+      setTimeout: (fn, ms) => { scheduled.push({ fn, ms, cleared: false }); return scheduled.length; },
+      clearTimeout: (id) => { if (scheduled[id - 1]) scheduled[id - 1].cleared = true; }
+    }
+  );
+  let runs = 0;
+  let nextResult = false;
+  sCtx.refreshScheduler.start("inetTraffic", 5000, async () => { runs++; return nextResult; }, { maxBackoffMs: 30000 });
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].ms, 5000);
+  // Duplicate start with same interval must NOT register a second timer
+  sCtx.refreshScheduler.start("inetTraffic", 5000, async () => { runs++; return nextResult; }, { maxBackoffMs: 30000 });
+  assert.equal(scheduled.length, 1, "Duplicate start must not register a second timer");
+  // Tick 1 fails -> backs off to 10000ms
+  scheduled[0].fn();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(runs, 1);
+  assert.equal(scheduled.length, 2);
+  assert.equal(scheduled[1].ms, 10000, "First failure backs off 5s -> 10s");
+  // Tick 2 succeeds -> resets back to 5000ms
+  nextResult = true;
+  scheduled[1].fn();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(scheduled[2].ms, 5000, "Success resets interval back to 5s");
+  // stopAll cancels pending timer cleanly
+  sCtx.refreshScheduler.stopAll();
+  assert.equal(scheduled[2].cleared, true);
+  assert.equal(sCtx.refreshScheduler.isActive("inetTraffic"), false);
+
+  // 3. SW install must cap concurrent fetches to <= 3 (prevents 30-way TCP burst)
+  let inFlight = 0;
+  let peakInFlight = 0;
+  const mkBasic = (body, init) => {
+    const r = new Response(body, init);
+    Object.defineProperty(r, "type", { value: "basic" });
+    return r;
+  };
+  const swEnv = loadServiceWorkerEnv(async (req) => {
+    inFlight += 1;
+    if (inFlight > peakInFlight) peakInFlight = inFlight;
+    await new Promise((r) => setTimeout(r, 8));
+    inFlight -= 1;
+    const u = typeof req === "string" ? new URL(req, "http://192.168.10.10:5005") : new URL(req.url);
+    if (u.pathname === "/" || u.pathname === "/index.html") {
+      return mkBasic(`<link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}">`, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+      });
+    }
+    return mkBasic("ok", {
+      status: 200,
+      headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION }
+    });
+  });
+  await swEnv.fireInstall();
+  assert.ok(peakInFlight >= 1 && peakInFlight <= 3, `SW install peak concurrency must be <= 3, got ${peakInFlight}`);
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

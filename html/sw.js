@@ -1,4 +1,4 @@
-const APP_VERSION = "2.29.18";
+const APP_VERSION = "2.29.19";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 
@@ -55,6 +55,19 @@ const NAV_TIMEOUT_MS = 4500;
 const INSTALL_CORE_TIMEOUT_MS = 8000;
 const OPT_IMG_TIMEOUT_MS = 2500;
 const OPT_IMG_TOTAL_BUDGET_MS = 6000;
+const INSTALL_CONCURRENCY = 3;
+
+async function runWithConcurrency(items, limit, workerFn) {
+  const cap = Math.max(1, Math.min(limit, items.length));
+  let idx = 0;
+  const workers = Array.from({ length: cap }, async () => {
+    while (idx < items.length) {
+      const cur = items[idx++];
+      await workerFn(cur);
+    }
+  });
+  await Promise.all(workers);
+}
 
 function raceWithTimeout(promise, timeoutMs, ctrl) {
   let timer = null;
@@ -150,8 +163,8 @@ async function safeCachePut(cache, key, response) {
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    // 1. Core shell MUST succeed atomically with fresh, version-verified responses under a bounded deadline
-    await Promise.all(CORE_ASSETS.map(async (assetUrl) => {
+    // 1. Core shell MUST succeed atomically with bounded concurrency (avoids TCP connection storm on upgrade)
+    await runWithConcurrency(CORE_ASSETS, INSTALL_CONCURRENCY, async (assetUrl) => {
       const assetPath = assetUrl.split("?")[0];
       const fetched = await fetchBufferedShellWithTimeout(assetUrl, { cache: "no-cache" }, INSTALL_CORE_TIMEOUT_MS);
       if (!fetched || fetched.status !== 200 || fetched.rawType !== "basic") {
@@ -161,11 +174,11 @@ self.addEventListener("install", (event) => {
         throw new Error(`core_asset_version_mismatch:${assetUrl}`);
       }
       await cache.put(assetUrl, fetched.response);
-    }));
+    });
 
-    // 2. Optional images cached best-effort with per-image timeout AND bounded total install budget
+    // 2. Optional images cached best-effort with bounded concurrency (max 3) & overall budget so upgrade never triggers 30-way TCP burst
     const optStart = Date.now();
-    const imgTasks = Promise.allSettled(OPTIONAL_IMAGES.map(async (imgPath) => {
+    const imgTasks = runWithConcurrency(OPTIONAL_IMAGES, INSTALL_CONCURRENCY, async (imgPath) => {
       const elapsed = Date.now() - optStart;
       const budgetLeft = OPT_IMG_TOTAL_BUDGET_MS - elapsed;
       if (budgetLeft <= 200) return;
@@ -177,7 +190,7 @@ self.addEventListener("install", (event) => {
       } catch {
         // Best-effort optional image: fetch on demand later
       }
-    }));
+    });
     await raceWithTimeout(imgTasks, OPT_IMG_TOTAL_BUDGET_MS + 300, null).catch(() => {});
 
     await self.skipWaiting();
