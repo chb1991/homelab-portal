@@ -438,6 +438,7 @@ class InternetMonitor:
 
         # NIC counters
         self._iface = ""
+        self._last_iface = ""
         self._gateway_ip = ""
         self._last_rx = None
         self._last_tx = None
@@ -650,38 +651,60 @@ class InternetMonitor:
                     "sourceLabel": "当前系统不支持 /proc/net/dev 速率采集",
                     "downMbps": None,
                     "upMbps": None,
+                    "calibrating": False,
+                    "samplingState": "unavailable",
                     "series": list(self._traffic_series),
                 }
 
-            if self._last_rx is not None and self._last_nic_ts > 0:
-                dt = now - self._last_nic_ts
-                if dt >= 0.8:
-                    drx = rx - self._last_rx
-                    dtx = tx - self._last_tx
-                    if drx >= 0 and dtx >= 0:
-                        down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 2)
-                        up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 2)
-                        self._current_rx_mbps = down_mbps
-                        self._current_tx_mbps = up_mbps
-                        self._traffic_series.append({
-                            "ts": _now_iso(),
-                            "downMbps": down_mbps,
-                            "upMbps": up_mbps,
-                        })
-                    self._last_rx = rx
-                    self._last_tx = tx
-                    self._last_nic_ts = now
-            else:
+            nic_switched = bool(self._last_iface and nic and nic != self._last_iface)
+            if nic_switched:
+                self._traffic_series.clear()
+
+            if self._last_rx is None or self._last_nic_ts <= 0 or nic_switched:
+                # Cold start or NIC switched: establish fresh baseline without fabricating 0 Mbps
                 self._last_rx = rx
                 self._last_tx = tx
                 self._last_nic_ts = now
+                self._last_iface = nic
+                self._current_rx_mbps = None
+                self._current_tx_mbps = None
+            else:
+                dt = now - self._last_nic_ts
+                if dt <= 0 or dt > 60.0 or rx < self._last_rx or tx < self._last_tx:
+                    # Stale gap (>60s), clock anomaly, or counter reset/wrap/reboot: reset baseline cleanly
+                    self._last_rx = rx
+                    self._last_tx = tx
+                    self._last_nic_ts = now
+                    self._last_iface = nic
+                    self._current_rx_mbps = None
+                    self._current_tx_mbps = None
+                elif dt >= 0.8:
+                    drx = rx - self._last_rx
+                    dtx = tx - self._last_tx
+                    down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 2)
+                    up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 2)
+                    self._current_rx_mbps = down_mbps
+                    self._current_tx_mbps = up_mbps
+                    self._traffic_series.append({
+                        "ts": _now_iso(),
+                        "downMbps": down_mbps,
+                        "upMbps": up_mbps,
+                    })
+                    self._last_rx = rx
+                    self._last_tx = tx
+                    self._last_nic_ts = now
+                    self._last_iface = nic
+                # else 0 < dt < 0.8: retain prior baseline & cached rate to prevent sub-second noise spikes
 
+            calibrating = self._current_rx_mbps is None
             return {
                 "available": True,
                 "iface": self._iface,
                 "sourceLabel": f"节点流量 ({self._iface})",
                 "downMbps": self._current_rx_mbps,
                 "upMbps": self._current_tx_mbps,
+                "calibrating": calibrating,
+                "samplingState": "calibrating" if calibrating else "ok",
                 "series": list(self._traffic_series),
             }
 
@@ -980,7 +1003,8 @@ class InternetMonitor:
 
     @staticmethod
     def _build_48_bins(buckets, now_epoch):
-        """Aggregate rolling 24h minute samples into 48 real 30-minute time-aligned bins."""
+        """Aggregate rolling 24h minute samples into 48 real 30-minute time-aligned bins
+        using 5-tier proportional health semantics (ok / minor / degraded / down / nodata)."""
         bin_sec = 1800.0
         end_epoch = now_epoch
         start_epoch = end_epoch - 86400.0
@@ -996,8 +1020,11 @@ class InternetMonitor:
                 "okCount": 0,
                 "totalCount": 0,
                 "samples": 0,
-                "_hasDown": False,
-                "_hasDegraded": False,
+                "okSamples": 0,
+                "degradedSamples": 0,
+                "downSamples": 0,
+                "maxConsecDown": 0,
+                "_curConsecDown": 0,
             })
 
         for b in buckets:
@@ -1012,21 +1039,34 @@ class InternetMonitor:
             slot["totalCount"] += int(b.get("totalCount", 0) or 0)
             st = b.get("status", "ok")
             if st == "down":
-                slot["_hasDown"] = True
+                slot["downSamples"] += 1
+                slot["_curConsecDown"] += 1
+                if slot["_curConsecDown"] > slot["maxConsecDown"]:
+                    slot["maxConsecDown"] = slot["_curConsecDown"]
             elif st == "degraded":
-                slot["_hasDegraded"] = True
+                slot["degradedSamples"] += 1
+                slot["_curConsecDown"] = 0
+            else:
+                slot["okSamples"] += 1
+                slot["_curConsecDown"] = 0
 
         out = []
         for slot in bins:
-            if slot["samples"] > 0:
-                if slot["_hasDown"]:
+            samples = slot["samples"]
+            if samples > 0:
+                down_s = slot["downSamples"]
+                deg_s = slot["degradedSamples"]
+                down_ratio = down_s / samples
+                fail_ratio = (down_s + 0.5 * deg_s) / samples
+                if down_ratio >= 0.5 or (slot["maxConsecDown"] >= 3 and down_ratio >= 0.25):
                     slot["status"] = "down"
-                elif slot["_hasDegraded"]:
+                elif down_s >= 1 or fail_ratio >= 0.25:
                     slot["status"] = "degraded"
+                elif deg_s >= 1:
+                    slot["status"] = "minor"
                 else:
                     slot["status"] = "ok"
-            slot.pop("_hasDown", None)
-            slot.pop("_hasDegraded", None)
+            slot.pop("_curConsecDown", None)
             out.append(slot)
         return out
 

@@ -33,6 +33,7 @@
   /* 4. Semantic Status & Chart Palette */
   --st-ok: #159A77;
   --st-ok-soft: rgba(21, 154, 119, 0.10);
+  --st-minor: #7CC88E;
   --st-ts: #087DF0;
   --st-socks: #8B5CF6;
   --st-relay: #D99A36;
@@ -152,6 +153,7 @@
   /* Semantic Status & Chart Palette */
   --st-ok: #35C69B;
   --st-ok-soft: rgba(53, 198, 155, 0.14);
+  --st-minor: #7FD49A;
   --st-ts: #4295FF;
   --st-socks: #A78BFA;
   --st-relay: #E8AF59;
@@ -2977,6 +2979,7 @@ body[data-motion="light"] .inet-series-slide {
 }
 
 .health-slot.ok       { background: var(--st-ok); }
+.health-slot.minor    { background: var(--st-minor); }
 .health-slot.degraded { background: var(--st-relay); }
 .health-slot.down     { background: var(--st-err); }
 .health-slot.nodata   { background: var(--border); opacity: 0.65; }
@@ -9487,6 +9490,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 .hl-sw.ok       { background: var(--st-ok); }
+.hl-sw.minor    { background: var(--st-minor); }
 .hl-sw.degraded { background: var(--st-relay); }
 .hl-sw.down     { background: var(--st-err); }
 .hl-sw.sparse   { background: var(--st-ok); opacity: 0.42; }

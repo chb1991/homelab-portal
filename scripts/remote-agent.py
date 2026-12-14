@@ -12,6 +12,7 @@ Improvements in v2.29.0:
 """
 
 import argparse
+import collections
 import concurrent.futures
 import hmac
 import http.server
@@ -117,6 +118,8 @@ class Collector:
         self._down_mbps = None
         self._up_mbps = None
         self._iface = ""
+        self._last_iface = ""
+        self._series = collections.deque(maxlen=24)
         self._v4 = ""
         self._v6 = ""
         self._ip_at = 0.0
@@ -160,17 +163,37 @@ class Collector:
         with self._lock:
             if nic and rx is not None:
                 self._iface = nic
-                if self._last_rx is not None and (now - self._last_ts) >= 0.5:
+                nic_switched = bool(self._last_iface and nic != self._last_iface)
+                if nic_switched:
+                    self._series.clear()
+                if self._last_rx is None or self._last_ts <= 0 or nic_switched:
+                    self._last_rx, self._last_tx, self._last_ts = rx, tx, now
+                    self._last_iface = nic
+                    self._down_mbps = None
+                    self._up_mbps = None
+                else:
                     dt = now - self._last_ts
-                    if rx >= self._last_rx and tx >= self._last_tx:
+                    if dt <= 0 or dt > 60.0 or rx < self._last_rx or tx < self._last_tx:
+                        self._last_rx, self._last_tx, self._last_ts = rx, tx, now
+                        self._last_iface = nic
+                        self._down_mbps = None
+                        self._up_mbps = None
+                    elif dt >= 0.5:
                         self._down_mbps = round(((rx - self._last_rx) * 8) / dt / 1_000_000, 2)
                         self._up_mbps = round(((tx - self._last_tx) * 8) / dt / 1_000_000, 2)
-                self._last_rx, self._last_tx, self._last_ts = rx, tx, now
+                        self._series.append({
+                            "ts": _now_iso(),
+                            "downMbps": self._down_mbps,
+                            "upMbps": self._up_mbps,
+                        })
+                        self._last_rx, self._last_tx, self._last_ts = rx, tx, now
+                        self._last_iface = nic
             need_ip = (self._ip_at == 0.0) or ((now - self._ip_at) > 300.0)
             need_tgt = (self._tgt_at == 0.0) or ((now - self._tgt_at) > 30.0)
             if (need_ip or need_tgt) and not self._refreshing:
                 self._refreshing = True
                 spawn = True
+            calibrating = bool(self._iface) and (self._down_mbps is None)
             snap = {
                 "ok": True,
                 "collectedAt": _now_iso(),
@@ -186,6 +209,9 @@ class Collector:
                     "sourceLabel": f"远端节点流量 ({self._iface})" if self._iface else "不可用",
                     "downMbps": self._down_mbps,
                     "upMbps": self._up_mbps,
+                    "calibrating": calibrating,
+                    "samplingState": "unavailable" if not self._iface else ("calibrating" if calibrating else "ok"),
+                    "series": list(self._series),
                 },
                 "targets": list(self._targets),
             }

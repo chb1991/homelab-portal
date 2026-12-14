@@ -1565,7 +1565,7 @@ await test("v2.30.6+: Brand/model split, compact IP, Brother optical scaling & u
 
   assert.ok(HTML.includes('id="inetQualitySec"') && HTML.includes('class="inet-health-legend"'), "Unified Network Quality card + 5-state legend present");
   assert.ok(HTML.includes('id="recentHideBtn"'), "Recent strip supports hiding");
-  assert.ok(APP_JS.includes("b.startTs || b.startAt") && !APP_JS.includes("b.okSamples"), "Internet Health tooltip uses real startTs/endTs & okCount/totalCount");
+  assert.ok(APP_JS.includes("b.startTs || b.startAt") && APP_JS.includes("b.okSamples"), "Internet Health tooltip uses real startTs/endTs, okCount/totalCount & 5-tier okSamples breakdown");
   assert.ok(APP_JS.includes("isSparse = status !== \"nodata\" && samples > 0 && samples < 6"), "Internet Health distinguishes sparse samples (<6)");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
@@ -1828,6 +1828,65 @@ await test("v2.32.0: SW Cache-First pinned bundles, waiting upgrade + SKIP_WAITI
   assert.ok(!APP_JS.includes("ind.style.height"), "PTR must use zero inline styles");
   assert.ok(APP_JS.includes('getElementById("detailDrawer")'), "Detail drawer swipe-to-close uses real #detailDrawer ID");
   assert.ok(APP_JS.includes("isUserEditingOrBusy") && APP_JS.includes("canTriggerSwReload"), "SW reload guard present");
+});
+
+/* ==================== 26. v2.33.0 Stage 1: Data Accuracy (A01-A06) ==================== */
+await test("v2.33.0 Stage 1 (A01-A06): Multi-site isolation, events fields, Chinese states, null-safe rate, proportional time X-axis & 5-tier health", () => {
+  const helperCode = [
+    extractFn(APP_JS, "formatServiceStateZh"),
+    extractFn(APP_JS, "computeProportionalTimeX"),
+    extractFn(APP_JS, "splitRunsByGap"),
+    "({ formatServiceStateZh, computeProportionalTimeX, splitRunsByGap })"
+  ].join("\n");
+  const h = vm.runInNewContext(helperCode, { Number, Array, Date, String, Infinity, NaN });
+
+  // A03: Complete Chinese mappings for all backend serviceState values
+  assert.equal(h.formatServiceStateZh("tcp_only", null), "仅端口可达");
+  assert.equal(h.formatServiceStateZh("http_error", 502), "HTTP 异常 (HTTP 502)");
+  assert.equal(h.formatServiceStateZh("http_ok", 200), "服务正常 (HTTP 200)");
+  assert.equal(h.formatServiceStateZh("auth_required", 401), "需认证 (HTTP 401)");
+  assert.equal(h.formatServiceStateZh("shortcut_only", null), "快捷访问");
+  assert.equal(h.formatServiceStateZh("unknown", null), "未探测");
+  assert.ok(!APP_JS.includes('${p.serviceState || "不可达"}'), "renderOverview abnormal list must use formatServiceStateZh (A03)");
+
+  // A05: Real proportional time X-axis + gap breaking (>10m for trend, >65s for traffic)
+  const samplePts = [
+    { ts: "2026-12-14T10:00:00Z", avgTcpMs: 10 },
+    { ts: "2026-12-14T10:10:00Z", avgTcpMs: 12 },
+    { ts: "2026-12-14T11:00:00Z", avgTcpMs: 20 }, // 50-min gap!
+    { ts: "2026-12-14T11:05:00Z", avgTcpMs: 18 },
+  ];
+  const scale = h.computeProportionalTimeX(samplePts, 40, 650);
+  assert.equal(scale.isProportional, true);
+  // Span is 65 min -> 10 min is 10/65 of plotW, NOT 1/3!
+  assert.ok(Math.abs(scale.xAt(1) - (40 + (10 / 65) * 650)) < 0.01, "10-min offset must be proportional to 65-min total span");
+  assert.ok(Math.abs(scale.xAt(2) - (40 + (60 / 65) * 650)) < 0.01, "60-min offset must be proportional to 65-min total span");
+
+  const runs = h.splitRunsByGap(samplePts, scale.tsMs, 10 * 60000, (p) => p.avgTcpMs);
+  assert.equal(runs.length, 2, "50-minute gap must break line into 2 disjoint runs");
+  assert.equal(runs[0].length, 2);
+  assert.equal(runs[1].length, 2);
+
+  // A01: Multi-site isolation & race-condition guards
+  assert.ok(APP_JS.includes("function resolveSelectedInternetSite("), "Shared resolveSelectedInternetSite helper present");
+  assert.ok(APP_JS.includes("let inetSiteSwitchSeq = 0;"), "Site switch sequence guard present");
+  assert.ok(APP_JS.includes("function cancelRateAnim("), "Rate animation cancel helper prevents stale local rAF overwrite");
+  const trafficFn = extractFn(APP_JS, "renderInternetTrafficOnly");
+  assert.ok(trafficFn.includes("resolveSelectedInternetSite("), "renderInternetTrafficOnly must honor manual site selection (A01)");
+  const healthFn = extractFn(APP_JS, "renderInternetHealthBar");
+  assert.ok(healthFn.includes("resolveSelectedInternetSite(") && healthFn.includes("if (!isLocal)"), "renderInternetHealthBar must isolate remote sites from local health (A01)");
+
+  // A02: Diagnostics events read backend device & time fields (with name/at fallback)
+  assert.ok(APP_JS.includes("ev.device || ev.name || ev.id"), "Diagnostics events must read backend ev.device (A02)");
+  assert.ok(APP_JS.includes("ev.time || ev.at"), "Diagnostics events must read backend ev.time (A02)");
+
+  // A04: animateRateValue guards null BEFORE Number(null) === 0
+  const animFn = extractFn(APP_JS, "animateRateValue");
+  assert.ok(animFn.includes("nextMbps == null"), "animateRateValue must guard null before Number() coercion (A04)");
+
+  // A06: 5-tier Internet Health legend & minor CSS class
+  assert.ok(HTML.includes('class="hl-sw minor"'), "HTML legend includes 5-tier minor swatch (A06)");
+  assert.ok(CSS.includes(".health-slot.minor") && CSS.includes("--st-minor:"), "CSS defines minor health slot & token (A06)");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

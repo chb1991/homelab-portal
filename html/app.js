@@ -532,10 +532,22 @@
     });
   }
 
+  function cancelRateAnim(el) {
+    if (!el) return;
+    const prev = rateAnimState.get(el);
+    if (prev && prev.raf) cancelAnimationFrame(prev.raf);
+    rateAnimState.set(el, { val: null, raf: 0 });
+  }
+
   function animateRateValue(el, nextMbps) {
     if (!el) return;
     const prev = rateAnimState.get(el);
     if (prev && prev.raf) cancelAnimationFrame(prev.raf);
+    if (nextMbps == null || nextMbps === "") {
+      el.textContent = "—";
+      rateAnimState.set(el, { val: null, raf: 0 });
+      return;
+    }
     const target = Number(nextMbps);
     if (!Number.isFinite(target)) {
       el.textContent = "—";
@@ -740,6 +752,7 @@
   let internetPayload = null;
   let inetSelectedSite = "";
   let inetManualSite = ""; // "" = auto-detected site; non-empty = user-selected monitoring site view
+  let inetSiteSwitchSeq = 0;
   let inetMasked = localStorage.getItem(INET_MASK_KEY) === "1";
   let railCollapsed = localStorage.getItem(RAIL_KEY) === "1";
   let inetMobileOpen = false;
@@ -2797,32 +2810,42 @@
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const curSite = resolveAutoInternetSite(sites, ts);
+    const isLocalCur = isLocalSite(curSite, ts);
+    const remCur = (!isLocalCur && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
     const ispName = (curSite && curSite.internet && curSite.internet.isp) || "";
     if (ispEl) {
       ispEl.hidden = !ispName;
       ispEl.textContent = ispName ? `· ${ispName}` : "";
     }
 
-    const traffic = internetPayload && internetPayload.traffic;
-    if (traffic && traffic.available) {
+    const traffic = isLocalCur
+      ? (internetPayload && internetPayload.traffic)
+      : (remCur && remCur.ok ? remCur.traffic : null);
+    if (traffic && traffic.available && !traffic.calibrating && (traffic.downMbps != null || traffic.upMbps != null)) {
       dnEl.textContent = formatCompactRate(traffic.downMbps);
       upEl.textContent = formatCompactRate(traffic.upMbps);
-      const ifMatch = traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
-      if (srcEl) srcEl.textContent = ifMatch ? `节点 · ${ifMatch}` : "节点流量";
+      const ifMatch = traffic.iface || traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+      if (srcEl) srcEl.textContent = ifMatch ? (isLocalCur ? `节点 · ${ifMatch}` : `远端 · ${ifMatch}`) : (isLocalCur ? "节点流量" : "远端流量");
+    } else if (traffic && traffic.available && traffic.calibrating) {
+      dnEl.textContent = "—";
+      upEl.textContent = "—";
+      if (srcEl) srcEl.textContent = "校准中";
     } else {
       dnEl.textContent = "—";
       upEl.textContent = "—";
-      if (srcEl) srcEl.textContent = "节点流量";
+      if (srcEl) srcEl.textContent = isLocalCur ? "节点流量" : (remCur && remCur.stale ? "远端过期" : "远端未采集");
     }
 
-    // Honest latency: prefer primary critical server target; label accurately without mixing server/client semantics
-    const targets = (internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [];
+    // Honest latency: prefer primary critical server target; never mix remote site with local OECT targets
+    const targets = isLocalCur
+      ? ((internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [])
+      : ((remCur && (remCur.ok || remCur.stale) && Array.isArray(remCur.targets)) ? remCur.targets : []);
     const primaryTarget = targets.find((t) => t && t.critical !== false && t.ok && t.ms != null)
       || targets.find((t) => t && t.ok && t.ms != null);
     if (primaryTarget) {
       if (latLbl) latLbl.textContent = primaryTarget.name ? `${primaryTarget.name}` : "服务端延迟";
       latEl.textContent = `${Math.round(primaryTarget.ms)}ms`;
-    } else if (clientGoogleProbe && clientGoogleProbe.checked && clientGoogleProbe.ok && clientGoogleProbe.ms != null) {
+    } else if (isLocalCur && clientGoogleProbe && clientGoogleProbe.checked && clientGoogleProbe.ok && clientGoogleProbe.ms != null) {
       if (latLbl) latLbl.textContent = "客户端";
       latEl.textContent = `${Math.round(clientGoogleProbe.ms)}ms`;
     } else {
@@ -2830,7 +2853,7 @@
       latEl.textContent = "—";
     }
 
-    // Ultra-thin mini sparkline (only when real sampled series >= 2 points)
+    // Ultra-thin mini sparkline (real proportional time X-axis + gap breaks > 65s)
     if (sparkEl) {
       const series = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
       if (series.length >= 2) {
@@ -2838,11 +2861,21 @@
         const w = 64, h = 20;
         const tail = series.slice(-24);
         const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
-        const mkPts = (k) => tail.map((p, i) => {
-          const x = 1 + (i / (tail.length - 1)) * (w - 2);
-          const y = (h - 2) - ((p[k] || 0) / maxV) * (h - 4);
-          return `${x.toFixed(1)},${y.toFixed(1)}`;
-        }).join(" ");
+        const xScale = computeProportionalTimeX(tail, 1, w - 2);
+        const mkPathD = (k) => {
+          const runs = splitRunsByGap(tail, xScale.tsMs, 65000, (p) => (typeof p[k] === "number" ? p[k] : null));
+          let d = "";
+          for (const run of runs) {
+            if (run.length < 2) continue;
+            for (let j = 0; j < run.length; j++) {
+              const idx = run[j].idx;
+              const x = xScale.xAt(idx);
+              const y = (h - 2) - ((run[j].val || 0) / maxV) * (h - 4);
+              d += `${j === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)} `;
+            }
+          }
+          return d.trim();
+        };
         let svg = sparkEl.querySelector("svg[data-home-spark='1']");
         if (!svg) {
           sparkEl.textContent = "";
@@ -2851,13 +2884,13 @@
           svg.setAttribute("width", String(w));
           svg.setAttribute("height", String(h));
           svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-          const pUp = document.createElementNS(ns, "polyline");
+          const pUp = document.createElementNS(ns, "path");
           pUp.setAttribute("data-role", "up");
           pUp.setAttribute("fill", "none");
           pUp.setAttribute("stroke", "var(--inet-up)");
           pUp.setAttribute("stroke-width", "1.1");
           pUp.setAttribute("stroke-opacity", "0.75");
-          const pDn = document.createElementNS(ns, "polyline");
+          const pDn = document.createElementNS(ns, "path");
           pDn.setAttribute("data-role", "dn");
           pDn.setAttribute("fill", "none");
           pDn.setAttribute("stroke", "var(--inet-down)");
@@ -2865,8 +2898,8 @@
           svg.append(pUp, pDn);
           sparkEl.appendChild(svg);
         }
-        svg.querySelector("[data-role='up']").setAttribute("points", mkPts("upMbps"));
-        svg.querySelector("[data-role='dn']").setAttribute("points", mkPts("downMbps"));
+        svg.querySelector("[data-role='up']").setAttribute("d", mkPathD("upMbps"));
+        svg.querySelector("[data-role='dn']").setAttribute("d", mkPathD("downMbps"));
       } else {
         sparkEl.textContent = "";
       }
@@ -4469,7 +4502,7 @@
       kv.className = "kv-table";
       for (const d of abnormal) {
         const p = probes[d.id] || {};
-        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${p.serviceState || "不可达"}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`)));
+        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${formatServiceStateZh(p.serviceState, p.httpStatus)}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`)));
       }
       abBody.appendChild(kv);
     }
@@ -4589,7 +4622,8 @@
         const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
         const maxV = yStep * 3;
 
-        const xAt = (i) => padL + (i / (validHist.length - 1)) * plotW;
+        const xScale = computeProportionalTimeX(validHist, padL, plotW);
+        const xAt = (i) => xScale.xAt(i);
         const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
         for (let g = 0; g <= 3; g++) {
@@ -4615,18 +4649,36 @@
 
         const nPts = validHist.length;
         const maxTicks = W < 340 ? 3 : (W >= 960 ? 6 : (W >= 640 ? 5 : 4));
-        const tickIdxs = nPts <= 2
-          ? [...new Set([0, nPts - 1])]
-          : [...new Set(Array.from({ length: Math.min(maxTicks, nPts) }, (_, k) =>
-              Math.round((k * (nPts - 1)) / (Math.min(maxTicks, nPts) - 1))
-            ))];
-        for (const ti of tickIdxs) {
-          const tx = document.createElementNS(ns, "text");
-          tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
-          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
-          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-          tx.textContent = fmtT(validHist[ti].ts);
-          svg.appendChild(tx);
+        if (xScale.isProportional && xScale.spanMs > 0) {
+          const tickCnt = Math.min(maxTicks, Math.max(2, nPts));
+          let prevLbl = "";
+          for (let k = 0; k < tickCnt; k++) {
+            const frac = tickCnt === 1 ? 0 : k / (tickCnt - 1);
+            const tVal = xScale.minTs + frac * xScale.spanMs;
+            const lbl = fmtT(tVal);
+            if (k > 0 && k < tickCnt - 1 && lbl === prevLbl) continue;
+            prevLbl = lbl;
+            const tx = document.createElementNS(ns, "text");
+            tx.setAttribute("x", String((padL + frac * plotW).toFixed(1))); tx.setAttribute("y", String(H - 6));
+            tx.setAttribute("text-anchor", k === 0 ? "start" : (k === tickCnt - 1 ? "end" : "middle"));
+            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+            tx.textContent = lbl;
+            svg.appendChild(tx);
+          }
+        } else {
+          const tickIdxs = nPts <= 2
+            ? [...new Set([0, nPts - 1])]
+            : [...new Set(Array.from({ length: Math.min(maxTicks, nPts) }, (_, k) =>
+                Math.round((k * (nPts - 1)) / (Math.min(maxTicks, nPts) - 1))
+              ))];
+          for (const ti of tickIdxs) {
+            const tx = document.createElementNS(ns, "text");
+            tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
+            tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
+            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+            tx.textContent = fmtT(validHist[ti].ts);
+            svg.appendChild(tx);
+          }
         }
 
         const mkSmoothSegments = (coords) => {
@@ -4670,7 +4722,7 @@
           return d;
         };
 
-        const mkCoords = (key) => validHist.map((h, i) => (typeof h[key] === "number" ? [xAt(i), yAt(h[key])] : null)).filter(Boolean);
+        const TREND_GAP_MS = 10 * 60000;
         const mkSmoothAreaPath = (coords) => {
           if (coords.length < 2) return "";
           const baseY = padT + plotH;
@@ -4717,42 +4769,40 @@
           svg.appendChild(c);
         };
 
-        if (showSeriesHttp) {
-          const coords = mkCoords("avgHttpMs");
-          if (coords.length >= 2) {
-            const area = document.createElementNS(ns, "path");
-            area.setAttribute("d", mkSmoothAreaPath(coords));
-            area.setAttribute("fill", "url(#trendGradHttp)");
-            svg.appendChild(area);
-            const pHttp = document.createElementNS(ns, "path");
-            pHttp.setAttribute("pathLength", "100");
-            pHttp.setAttribute("data-trend-line", "1");
-            if (animCls) pHttp.setAttribute("class", animCls);
-            pHttp.setAttribute("fill", "none"); pHttp.setAttribute("stroke", "var(--st-ok)"); pHttp.setAttribute("stroke-width", "1.8");
-            pHttp.setAttribute("stroke-linecap", "round"); pHttp.setAttribute("stroke-linejoin", "round");
-            pHttp.setAttribute("d", mkSmoothSegments(coords));
-            svg.appendChild(pHttp);
-            appendLatestDot(coords, "var(--st-ok)");
+        const drawSeriesRuns = (key, gradId, colorVar) => {
+          const runs = splitRunsByGap(validHist, xScale.tsMs, TREND_GAP_MS, (h) => (typeof h[key] === "number" ? h[key] : null));
+          let lastCoord = null;
+          for (const run of runs) {
+            const coords = run.map((pt) => [xAt(pt.idx), yAt(pt.val)]);
+            if (coords.length >= 2) {
+              const area = document.createElementNS(ns, "path");
+              area.setAttribute("d", mkSmoothAreaPath(coords));
+              area.setAttribute("fill", `url(#${gradId})`);
+              svg.appendChild(area);
+              const linePath = document.createElementNS(ns, "path");
+              linePath.setAttribute("pathLength", "100");
+              linePath.setAttribute("data-trend-line", "1");
+              if (animCls) linePath.setAttribute("class", animCls);
+              linePath.setAttribute("fill", "none"); linePath.setAttribute("stroke", colorVar); linePath.setAttribute("stroke-width", "1.8");
+              linePath.setAttribute("stroke-linecap", "round"); linePath.setAttribute("stroke-linejoin", "round");
+              linePath.setAttribute("d", mkSmoothSegments(coords));
+              svg.appendChild(linePath);
+            } else if (coords.length === 1) {
+              const isoDot = document.createElementNS(ns, "circle");
+              isoDot.setAttribute("cx", coords[0][0].toFixed(1));
+              isoDot.setAttribute("cy", coords[0][1].toFixed(1));
+              isoDot.setAttribute("r", "2.6");
+              isoDot.setAttribute("fill", colorVar);
+              isoDot.setAttribute("opacity", "0.85");
+              svg.appendChild(isoDot);
+            }
+            if (coords.length) lastCoord = coords[coords.length - 1];
           }
-        }
-        if (showSeriesTcp) {
-          const coords = mkCoords("avgTcpMs");
-          if (coords.length >= 2) {
-            const area = document.createElementNS(ns, "path");
-            area.setAttribute("d", mkSmoothAreaPath(coords));
-            area.setAttribute("fill", "url(#trendGradTcp)");
-            svg.appendChild(area);
-            const pTcp = document.createElementNS(ns, "path");
-            pTcp.setAttribute("pathLength", "100");
-            pTcp.setAttribute("data-trend-line", "1");
-            if (animCls) pTcp.setAttribute("class", animCls);
-            pTcp.setAttribute("fill", "none"); pTcp.setAttribute("stroke", "var(--brand)"); pTcp.setAttribute("stroke-width", "1.8");
-            pTcp.setAttribute("stroke-linecap", "round"); pTcp.setAttribute("stroke-linejoin", "round");
-            pTcp.setAttribute("d", mkSmoothSegments(coords));
-            svg.appendChild(pTcp);
-            appendLatestDot(coords, "var(--brand)");
-          }
-        }
+          if (lastCoord) appendLatestDot([lastCoord], colorVar);
+        };
+
+        if (showSeriesHttp) drawSeriesRuns("avgHttpMs", "trendGradHttp", "var(--st-ok)");
+        if (showSeriesTcp) drawSeriesRuns("avgTcpMs", "trendGradTcp", "var(--brand)");
 
         const crosshair = document.createElementNS(ns, "line");
         crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
@@ -5439,15 +5489,20 @@
     const map = {
       http_ok: "服务正常",
       auth_required: "需认证",
+      http_error: "HTTP 异常",
       tcp_ok_http_err: "HTTP 异常",
+      tcp_only: "仅端口可达",
       tcp_only_ok: "仅端口可达",
       tls_error: "TLS 异常",
       timeout: "连接超时",
       unreachable: "服务不可达",
       checking_retry: "重试中",
-      policy_blocked: "策略受限"
+      policy_blocked: "策略受限",
+      shortcut_only: "快捷访问",
+      invalid_url: "地址无效",
+      unknown: "未探测"
     };
-    const base = map[state] || state || "未知";
+    const base = map[state] || (state ? String(state) : "未知");
     return httpStatus ? `${base} (HTTP ${httpStatus})` : base;
   }
 
@@ -5692,7 +5747,14 @@
       evKv.appendChild(makeKvRow("事件记录", "近期无离线或恢复事件"));
     } else {
       for (const ev of events.slice(0, 15)) {
-        evKv.appendChild(makeKvRow(ev.name || ev.id, `${ev.event === "recovered" ? "恢复正常" : "服务不可达"} · ${ev.at ? new Date(ev.at).toLocaleString() : ""}`));
+        const evDevice = ev.device || ev.name || ev.id || "未知设备";
+        const evTsRaw = ev.time || ev.at || "";
+        const evTsDate = evTsRaw ? new Date(evTsRaw) : null;
+        const evTsStr = (evTsDate && !Number.isNaN(evTsDate.getTime())) ? evTsDate.toLocaleString() : "";
+        const evKindZh = ev.event === "recovered"
+          ? "恢复正常"
+          : (ev.event === "unreachable" ? "服务不可达" : (ev.event || "状态变更"));
+        evKv.appendChild(makeKvRow(evDevice, evTsStr ? `${evKindZh} · ${evTsStr}` : evKindZh));
       }
     }
   }
@@ -8785,12 +8847,19 @@
   }
 
   async function fetchInternetTraffic() {
+    const reqSiteSeq = inetSiteSwitchSeq;
     try {
       const { res, data } = await fetchJsonWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic", true);
       if (!res.ok) return false;
       if (data.ok && data.traffic && internetPayload) {
         internetPayload.traffic = data.traffic;
-        renderInternetTrafficOnly();
+        renderHomeNetworkSummary();
+        const sites = getInternetSites();
+        const ts = (statusPayload && statusPayload.tailscale) || {};
+        const curSite = resolveSelectedInternetSite(sites, ts);
+        if (reqSiteSeq === inetSiteSwitchSeq && isLocalSite(curSite, ts)) {
+          renderInternetTrafficOnly();
+        }
       }
       return true;
     } catch {
@@ -8873,76 +8942,95 @@
     return false;
   }
 
-  function renderInternetTrafficOnly() {
-    const sites = getInternetSites();
-    const ts = (statusPayload && statusPayload.tailscale) || {};
-    const curSite = resolveAutoInternetSite(sites, ts);
-    inetSelectedSite = curSite.name;
-    const isLocalSelected = isLocalSite(curSite, ts);
-    const traffic = internetPayload && internetPayload.traffic;
-    const downEl = document.getElementById("inetDownVal");
-    const upEl = document.getElementById("inetUpVal");
-    const srcEl = document.getElementById("inetTrafficSource");
-    const chartHost = document.getElementById("inetTrafficChart");
-
-    if (!isLocalSelected) {
-      chartHost.textContent = "";
-      const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[curSite.name];
-      if (rem && rem.ok && rem.traffic && rem.traffic.available) {
-        renderRateInto(downEl, rem.traffic.downMbps);
-        renderRateInto(upEl, rem.traffic.upMbps);
-        const remIf = rem.traffic.interface || ((rem.traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
-        srcEl.textContent = remIf ? `节点流量 · ${remIf}` : (rem.traffic.sourceLabel || "远端节点流量");
-        return;
+  function computeProportionalTimeX(items, padL, plotW) {
+    const n = Array.isArray(items) ? items.length : 0;
+    const tsMs = new Array(n);
+    let validCount = 0;
+    let minTs = Infinity;
+    let maxTs = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const raw = items[i] && items[i].ts;
+      const t = raw ? Date.parse(raw) : NaN;
+      if (Number.isFinite(t)) {
+        tsMs[i] = t;
+        validCount += 1;
+        if (t < minTs) minTs = t;
+        if (t > maxTs) maxTs = t;
+      } else {
+        tsMs[i] = NaN;
       }
-      downEl.textContent = "—";
-      upEl.textContent = "—";
-      srcEl.textContent = "远端节点未配置采集";
-      return;
     }
+    const spanMs = (validCount === n && maxTs > minTs) ? (maxTs - minTs) : 0;
+    const isProportional = spanMs > 0;
+    const xAt = (i) => {
+      if (n <= 1) return padL;
+      if (isProportional) return padL + ((tsMs[i] - minTs) / spanMs) * plotW;
+      return padL + (i / (n - 1)) * plotW;
+    };
+    return { tsMs, minTs: isProportional ? minTs : 0, maxTs: isProportional ? maxTs : 0, spanMs, isProportional, xAt };
+  }
 
-    if (!traffic || !traffic.available) {
-      chartHost.textContent = "";
-      downEl.textContent = "—";
-      upEl.textContent = "—";
-      srcEl.textContent = (traffic && traffic.sourceLabel) || "暂不支持速率采集";
-      return;
+  function splitRunsByGap(items, tsMs, gapMs, valueFn) {
+    const runs = [];
+    let cur = [];
+    let prevTs = NaN;
+    for (let i = 0; i < items.length; i++) {
+      const v = valueFn(items[i], i);
+      const t = tsMs[i];
+      if (v == null || !Number.isFinite(v)) {
+        if (cur.length) { runs.push(cur); cur = []; }
+        prevTs = NaN;
+        continue;
+      }
+      if (cur.length && Number.isFinite(prevTs) && Number.isFinite(t) && (t - prevTs) > gapMs) {
+        runs.push(cur);
+        cur = [];
+      }
+      cur.push({ idx: i, val: v });
+      prevTs = t;
     }
+    if (cur.length) runs.push(cur);
+    return runs;
+  }
 
-    animateRateValue(downEl, traffic.downMbps);
-    animateRateValue(upEl, traffic.upMbps);
-    const mobDn = document.getElementById("mobInetDown");
-    const mobUp = document.getElementById("mobInetUp");
-    if (mobDn) animateRateValue(mobDn, traffic.downMbps);
-    if (mobUp) animateRateValue(mobUp, traffic.upMbps);
-    renderHomeNetworkSummary();
-    const ifMatch = traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
-    srcEl.textContent = ifMatch ? `节点流量 · ${ifMatch}` : (traffic.sourceLabel || "节点流量");
+  function resolveSelectedInternetSite(sites, ts) {
+    const autoSite = resolveAutoInternetSite(sites, ts);
+    const manualMatch = inetManualSite ? sites.find((s) => s.name === inetManualSite) : null;
+    return manualMatch || autoSite;
+  }
 
-    const series = traffic.series || [];
+  function renderTrafficSeriesSvg(chartHost, series, animateSlide = false) {
     if (!chartHost || chartHost.offsetParent === null || chartHost.classList.contains("offscreen-paused")) {
       return;
     }
     const ns = "http://www.w3.org/2000/svg";
     const vw = Math.max(240, Math.round(chartHost.clientWidth || 260));
     const vh = window.innerWidth < 960 ? 64 : 56;
-    if (series.length >= 2) {
-      const maxV = Math.max(0.25, ...series.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+    const list = Array.isArray(series) ? series : [];
+    if (list.length >= 2) {
+      const maxV = Math.max(0.25, ...list.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const padL = 2;
       const padR = 4;
       const spanX = Math.max(40, vw - padL - padR);
-      const mkPts = (k) => series.map((p, i) => {
-        const x = padL + (i / (series.length - 1)) * spanX;
-        const y = (vh - 4) - ((p[k] || 0) / maxV) * (vh - 10);
-        return [x, y];
-      });
-      const mkArea = (pts) => `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z`;
-      const upPts = mkPts("upMbps");
-      const dnPts = mkPts("downMbps");
-      const upStr = upPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
-      const dnStr = dnPts.map((c) => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
-      const lastUp = upPts[upPts.length - 1];
-      const lastDn = dnPts[dnPts.length - 1];
+      const xScale = computeProportionalTimeX(list, padL, spanX);
+      const yOf = (v) => (vh - 4) - (Math.max(0, v || 0) / maxV) * (vh - 10);
+      const buildRuns = (k) => splitRunsByGap(list, xScale.tsMs, 65000, (p) => (typeof p[k] === "number" ? p[k] : null));
+      const buildPaths = (runs) => {
+        let lineD = "";
+        let areaD = "";
+        let lastPt = null;
+        for (const run of runs) {
+          const pts = run.map((pt) => [xScale.xAt(pt.idx), yOf(pt.val)]);
+          if (pts.length >= 2) {
+            lineD += `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)} ` + pts.slice(1).map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + " ";
+            areaD += `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z `;
+          }
+          if (pts.length) lastPt = pts[pts.length - 1];
+        }
+        return { lineD: lineD.trim(), areaD: areaD.trim(), lastPt };
+      };
+      const upP = buildPaths(buildRuns("upMbps"));
+      const dnP = buildPaths(buildRuns("downMbps"));
 
       let svg = chartHost.querySelector("svg[data-inet-svg='1']");
       if (!svg) {
@@ -8971,9 +9059,9 @@
         aUp.setAttribute("data-role", "up-area"); aUp.setAttribute("fill", "url(#inetGradUp)");
         const aDn = document.createElementNS(ns, "path");
         aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "url(#inetGradDn)");
-        const pUp = document.createElementNS(ns, "polyline");
+        const pUp = document.createElementNS(ns, "path");
         pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.35");
-        const pDn = document.createElementNS(ns, "polyline");
+        const pDn = document.createElementNS(ns, "path");
         pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.5");
         const dUp = document.createElementNS(ns, "circle");
         dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.4"); dUp.setAttribute("fill", "var(--inet-up)");
@@ -8985,17 +9073,23 @@
       }
       svg.setAttribute("height", String(vh));
       svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
-      svg.querySelector("[data-role='up-area']").setAttribute("d", mkArea(upPts));
-      svg.querySelector("[data-role='dn-area']").setAttribute("d", mkArea(dnPts));
-      svg.querySelector("[data-role='up-line']").setAttribute("points", upStr);
-      svg.querySelector("[data-role='dn-line']").setAttribute("points", dnStr);
+      svg.querySelector("[data-role='up-area']").setAttribute("d", upP.areaD);
+      svg.querySelector("[data-role='dn-area']").setAttribute("d", dnP.areaD);
+      svg.querySelector("[data-role='up-line']").setAttribute("d", upP.lineD);
+      svg.querySelector("[data-role='dn-line']").setAttribute("d", dnP.lineD);
       const uDot = svg.querySelector("[data-role='up-dot']");
       const dDot = svg.querySelector("[data-role='dn-dot']");
-      if (uDot) { uDot.setAttribute("cx", lastUp[0].toFixed(1)); uDot.setAttribute("cy", lastUp[1].toFixed(1)); }
-      if (dDot) { dDot.setAttribute("cx", lastDn[0].toFixed(1)); dDot.setAttribute("cy", lastDn[1].toFixed(1)); }
+      if (uDot) {
+        if (upP.lastPt) { uDot.setAttribute("cx", upP.lastPt[0].toFixed(1)); uDot.setAttribute("cy", upP.lastPt[1].toFixed(1)); uDot.classList.remove("svg-hidden"); }
+        else uDot.classList.add("svg-hidden");
+      }
+      if (dDot) {
+        if (dnP.lastPt) { dDot.setAttribute("cx", dnP.lastPt[0].toFixed(1)); dDot.setAttribute("cy", dnP.lastPt[1].toFixed(1)); dDot.classList.remove("svg-hidden"); }
+        else dDot.classList.add("svg-hidden");
+      }
 
-      const newestTs = String((series[series.length - 1] && series[series.length - 1].ts) || "");
-      if (motionLevel === "enhanced" && lastTrafficPointTs && newestTs && newestTs !== lastTrafficPointTs) {
+      const newestTs = String((list[list.length - 1] && list[list.length - 1].ts) || "");
+      if (animateSlide && motionLevel === "enhanced" && lastTrafficPointTs && newestTs && newestTs !== lastTrafficPointTs) {
         const grp = svg.querySelector("[data-role='series-group']");
         if (grp && typeof grp.animate === "function") {
           grp.animate(
@@ -9012,11 +9106,92 @@
       svg.setAttribute("class", "svg-block");
       svg.setAttribute("width", "100%"); svg.setAttribute("height", String(vh)); svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
       const l = document.createElementNS(ns, "line");
-      l.setAttribute("x1", "4"); l.setAttribute("y1", "23"); l.setAttribute("x2", String(vw - 4)); l.setAttribute("y2", "23");
+      l.setAttribute("x1", "4"); l.setAttribute("y1", String(Math.round(vh * 0.5))); l.setAttribute("x2", String(vw - 4)); l.setAttribute("y2", String(Math.round(vh * 0.5)));
       l.setAttribute("stroke", "var(--border)"); l.setAttribute("stroke-dasharray", "3 3");
       svg.appendChild(l);
       chartHost.appendChild(svg);
     }
+  }
+
+  function renderInternetTrafficOnly() {
+    const sites = getInternetSites();
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const curSite = resolveSelectedInternetSite(sites, ts);
+    inetSelectedSite = curSite.name;
+    const isLocalSelected = isLocalSite(curSite, ts);
+    const traffic = internetPayload && internetPayload.traffic;
+    const downEl = document.getElementById("inetDownVal");
+    const upEl = document.getElementById("inetUpVal");
+    const srcEl = document.getElementById("inetTrafficSource");
+    const chartHost = document.getElementById("inetTrafficChart");
+
+    if (!isLocalSelected) {
+      cancelRateAnim(downEl);
+      cancelRateAnim(upEl);
+      const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[curSite.name];
+      if (rem && rem.ok && rem.traffic && rem.traffic.available) {
+        if (rem.traffic.calibrating || (rem.traffic.downMbps == null && rem.traffic.upMbps == null)) {
+          downEl.textContent = "—";
+          upEl.textContent = "—";
+        } else {
+          renderRateInto(downEl, rem.traffic.downMbps);
+          renderRateInto(upEl, rem.traffic.upMbps);
+        }
+        const remIf = rem.traffic.iface || rem.traffic.interface || ((rem.traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+        const remCal = rem.traffic.calibrating ? "（校准中）" : "";
+        const remClock = rem.collectedAt ? new Date(rem.collectedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        const baseLbl = remIf ? `远端流量 · ${remIf}${remCal}` : `${rem.traffic.sourceLabel || "远端节点流量"}${remCal}`;
+        srcEl.textContent = remClock ? `${baseLbl} · ${remClock}` : baseLbl;
+        const remSeries = Array.isArray(rem.traffic.series) ? rem.traffic.series : [];
+        if (remSeries.length >= 2) {
+          renderTrafficSeriesSvg(chartHost, remSeries, false);
+        } else {
+          chartHost.textContent = "";
+        }
+        return;
+      }
+      chartHost.textContent = "";
+      downEl.textContent = "—";
+      upEl.textContent = "—";
+      if (rem && rem.stale) {
+        srcEl.textContent = `远端数据已过期${rem.lastError ? `（${rem.lastError}）` : ""}`;
+      } else if (rem && rem.lastError) {
+        srcEl.textContent = `远端节点不可用（${rem.lastError}）`;
+      } else {
+        srcEl.textContent = "远端节点未配置采集";
+      }
+      return;
+    }
+
+    if (!traffic || !traffic.available) {
+      cancelRateAnim(downEl);
+      cancelRateAnim(upEl);
+      chartHost.textContent = "";
+      downEl.textContent = "—";
+      upEl.textContent = "—";
+      srcEl.textContent = (traffic && traffic.sourceLabel) || "暂不支持速率采集";
+      return;
+    }
+
+    const ifMatch = traffic.iface || traffic.interface || ((traffic.sourceLabel || "").match(/\(([^)]+)\)/) || [])[1];
+    if (traffic.calibrating || (traffic.downMbps == null && traffic.upMbps == null)) {
+      cancelRateAnim(downEl);
+      cancelRateAnim(upEl);
+      downEl.textContent = "—";
+      upEl.textContent = "—";
+      srcEl.textContent = ifMatch ? `节点流量 · ${ifMatch}（校准中）` : "节点流量（校准中）";
+    } else {
+      animateRateValue(downEl, traffic.downMbps);
+      animateRateValue(upEl, traffic.upMbps);
+      srcEl.textContent = ifMatch ? `节点流量 · ${ifMatch}` : (traffic.sourceLabel || "节点流量");
+    }
+    const mobDn = document.getElementById("mobInetDown");
+    const mobUp = document.getElementById("mobInetUp");
+    if (mobDn) animateRateValue(mobDn, traffic.downMbps);
+    if (mobUp) animateRateValue(mobUp, traffic.upMbps);
+    renderHomeNetworkSummary();
+
+    renderTrafficSeriesSvg(chartHost, traffic.series || [], true);
   }
 
   function detectCurrentNetworkContext(sites, ts) {
@@ -9092,7 +9267,7 @@
     return defaultSite;
   }
 
-  function renderInternetHeader(curSite, ts, isLocal, targets) {
+  function renderInternetHeader(curSite, ts, isLocal, targets, remoteData) {
     const inetCfg = curSite.internet || {};
     const ispHead = document.getElementById("inetIspHead");
     ispHead.textContent = "";
@@ -9114,11 +9289,31 @@
     brandWrap.append(badge, txts);
 
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
-    const domesticCrit = targets.filter((t) => t.critical !== false && !isBuiltInClientGoogleTarget(t));
-    const critTargets = domesticCrit.length ? domesticCrit : targets.filter((t) => t.critical !== false);
-    const critOk = critTargets.length ? critTargets.every((t) => t.ok) : targets.some((t) => t.ok);
-    const connTone = isLocal ? (targets.length ? (critOk ? "ok" : "relay") : "unk") : (siteLink ? formatLink(siteLink).tone : "unk");
-    const connLbl = isLocal ? (targets.length ? (critOk ? "在线" : "部分异常") : "检测中") : (siteLink ? formatLink(siteLink).label : "未知");
+    let connTone = "unk";
+    let connLbl = "未知";
+    if (isLocal) {
+      const domesticCrit = targets.filter((t) => t.critical !== false && !isBuiltInClientGoogleTarget(t));
+      const critTargets = domesticCrit.length ? domesticCrit : targets.filter((t) => t.critical !== false);
+      const critOk = critTargets.length ? critTargets.every((t) => t.ok) : targets.some((t) => t.ok);
+      connTone = targets.length ? (critOk ? "ok" : "relay") : "unk";
+      connLbl = targets.length ? (critOk ? "在线" : "部分异常") : "检测中";
+    } else if (remoteData && remoteData.ok) {
+      const remTargets = Array.isArray(remoteData.targets) ? remoteData.targets : [];
+      const remCrit = remTargets.filter((t) => t.critical !== false);
+      const remOk = remCrit.length ? remCrit.every((t) => t.ok) : (remTargets.length ? remTargets.some((t) => t.ok) : true);
+      connTone = remOk ? "ok" : "relay";
+      connLbl = remOk ? "远端在线" : "部分异常";
+    } else if (remoteData && remoteData.stale) {
+      connTone = "relay";
+      connLbl = "数据过期";
+    } else if (remoteData && remoteData.lastError) {
+      connTone = "err";
+      connLbl = "采集异常";
+    } else if (siteLink) {
+      const fl = formatLink(siteLink);
+      connTone = fl.tone;
+      connLbl = fl.label;
+    }
     document.getElementById("inetGlobalDot").className = `dot dot-${connTone}`;
     const miniDot = document.getElementById("inetMiniDot");
     if (miniDot) miniDot.className = `dot dot-${connTone} rail-mini-dot`;
@@ -9475,26 +9670,73 @@
   }
 
   function renderInternetHealthBar() {
-    const health = (internetPayload && internetPayload.health) || { bins48: [], buckets: [], availabilityPct: null, sampleCount: 0, coverageComplete24h: false };
-    document.getElementById("inetAvailPct").textContent = health.availabilityPct != null
-      ? (health.coverageComplete24h ? `24h ${health.availabilityPct}%` : `采样期 ${health.availabilityPct}%`)
-      : "待采集";
+    const sites = getInternetSites();
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const curSite = resolveSelectedInternetSite(sites, ts);
+    const isLocal = isLocalSite(curSite, ts);
+    const rem = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
+    const hBar = document.getElementById("inetHealthBar");
+    const hTip = document.getElementById("inetHealthTip");
+    const availEl = document.getElementById("inetAvailPct");
     const hStart = document.getElementById("inetHealthStart");
+    const hMeta = document.getElementById("inetHealthMeta");
+    ensureHealthBarSlots(hBar, hTip);
+
+    // Strict site isolation: remote sites NEVER reuse local OECT 24h Internet Health
+    if (!isLocal) {
+      const remHealth = rem && rem.ok && rem.health && Array.isArray(rem.health.bins48) && rem.health.bins48.length === 48 ? rem.health : null;
+      if (!remHealth) {
+        let pctTxt = "暂无数据";
+        let metaTxt = `${curSite.name} 未采集 24h 健康序列`;
+        if (rem && rem.stale) {
+          pctTxt = "远端过期";
+          metaTxt = `远端节点数据已过期${rem.lastError ? `（${rem.lastError}）` : ""}`;
+        } else if (rem && rem.lastError) {
+          pctTxt = "远端不可用";
+          metaTxt = `远端节点不可用（${rem.lastError}）`;
+        }
+        if (availEl) availEl.textContent = pctTxt;
+        if (hStart) hStart.textContent = "";
+        if (hMeta) hMeta.textContent = metaTxt;
+        healthSlotData = new Array(48);
+        for (let i = 0; i < 48; i++) {
+          hBar.children[i].className = "health-slot nodata";
+          healthSlotData[i] = { tip: metaTxt };
+        }
+        return;
+      }
+      renderHealthDataIntoBar(remHealth, hBar, availEl, hStart, hMeta);
+      return;
+    }
+
+    const health = (internetPayload && internetPayload.health) || { bins48: [], buckets: [], availabilityPct: null, sampleCount: 0, coverageComplete24h: false };
+    renderHealthDataIntoBar(health, hBar, availEl, hStart, hMeta);
+  }
+
+  function renderHealthDataIntoBar(health, hBar, availEl, hStart, hMeta) {
+    if (availEl) {
+      availEl.textContent = health.availabilityPct != null
+        ? (health.coverageComplete24h ? `24h ${health.availabilityPct}%` : `采样期 ${health.availabilityPct}%`)
+        : "待采集";
+    }
     if (hStart) hStart.textContent = health.coverageComplete24h ? "24h 前" : "";
     const metaParts = [];
     if (health.sampleCount > 0) metaParts.push(formatCoverageDuration(health.sampleCount));
     if (typeof health.coveragePct === "number" && health.sampleCount > 0 && !health.coverageComplete24h) {
       metaParts.push(`覆盖 ${health.coveragePct}%`);
     }
-    document.getElementById("inetHealthMeta").textContent = metaParts.length ? metaParts.join(" · ") : "暂无采样";
-
-    const hBar = document.getElementById("inetHealthBar");
-    const hTip = document.getElementById("inetHealthTip");
-    ensureHealthBarSlots(hBar, hTip);
+    if (hMeta) hMeta.textContent = metaParts.length ? metaParts.join(" · ") : "暂无采样";
 
     const fmtHM = (iso) => {
       const d = new Date(iso);
       return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    };
+    const statusLabelMap = {
+      ok: "正常",
+      minor: "轻微波动",
+      degraded: "网络降级",
+      down: "严重异常",
+      nodata: "未采样"
     };
 
     const bins48 = Array.isArray(health.bins48) && health.bins48.length === 48 ? health.bins48 : null;
@@ -9512,12 +9754,17 @@
         if (!b || status === "nodata" || !samples) {
           healthSlotData[i] = { tip: `${span ? span + " · " : ""}未采样（无采集数据）` };
         } else {
-          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分异常" : "探测失败");
+          const stTxt = statusLabelMap[status] || "异常";
           const okC = Number(b.okCount || 0);
           const totC = Number(b.totalCount || 0);
           const ratioTxt = totC > 0 ? `${okC}/${totC} 次探测成功` : `${samples} 次采样`;
-          const sparseNote = isSparse ? ` · 采样不足（仅 ${samples} 次）` : ` · ${samples} 次采样`;
-          healthSlotData[i] = { tip: `${span ? span + " · " : ""}${stTxt}（${ratioTxt}${sparseNote}）` };
+          const detailParts = [];
+          if (typeof b.okSamples === "number" && (b.degradedSamples > 0 || b.downSamples > 0)) {
+            detailParts.push(`正常${b.okSamples}/降级${b.degradedSamples || 0}/失败${b.downSamples || 0}`);
+          }
+          const sparseNote = isSparse ? `采样不足（仅 ${samples} 次）` : `${samples} 次采样`;
+          detailParts.push(sparseNote);
+          healthSlotData[i] = { tip: `${span ? span + " · " : ""}${stTxt}（${ratioTxt} · ${detailParts.join(" · ")}）` };
         }
       }
     } else {
@@ -9530,7 +9777,7 @@
         if (!b) {
           healthSlotData[i] = { tip: "未采样（运行前时段）" };
         } else {
-          const stTxt = status === "ok" ? "正常" : (status === "degraded" ? "部分异常" : "探测失败");
+          const stTxt = statusLabelMap[status] || "异常";
           healthSlotData[i] = { tip: `${fmtHM(b.ts)} · ${stTxt} (${b.okCount}/${b.totalCount})` };
         }
       }
@@ -9680,6 +9927,12 @@
       btn.addEventListener("click", () => {
         if (curSite && s.name === curSite.name) return;
         inetManualSite = s.name;
+        inetSiteSwitchSeq += 1;
+        lastTrafficPointTs = "";
+        cancelRateAnim(document.getElementById("inetDownVal"));
+        cancelRateAnim(document.getElementById("inetUpVal"));
+        const chartHost = document.getElementById("inetTrafficChart");
+        if (chartHost) chartHost.textContent = "";
         renderInternetSidebar();
       });
       seg.appendChild(btn);
@@ -9689,16 +9942,14 @@
   function renderInternetSidebar() {
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
-    const autoSite = resolveAutoInternetSite(sites, ts);
-    const manualMatch = inetManualSite ? sites.find((s) => s.name === inetManualSite) : null;
-    const curSite = manualMatch || autoSite;
+    const curSite = resolveSelectedInternetSite(sites, ts);
     inetSelectedSite = curSite.name;
     const isLocal = isLocalSite(curSite, ts);
     const targets = (internetPayload && internetPayload.targets) || [];
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
 
     renderInternetSiteSwitcher(sites, curSite);
-    renderInternetHeader(curSite, ts, isLocal, targets);
+    renderInternetHeader(curSite, ts, isLocal, targets, remoteData);
     renderInternetTrafficOnly();
     renderInternetIpSection(curSite, ts, isLocal, remoteData);
     renderInternetTargets(isLocal, targets, remoteData);
