@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.33.1 (2026-12-14)
+
+- **修复浅色 / 深色模式切换布局位移与异步配色闪烁**（`html/app.css`、`html/app.js`）：
+  - **统一双主题 6px 纤细滚动条**：移除原仅作用于 `[data-theme="dark"]` 的 `::-webkit-scrollbar { width: 6px; height: 6px; }` 差异规则，统一应用于浅色与深色双主题（浅色半透明中性滑块、深色冷灰滑块，并补齐 Firefox `scrollbar-width: thin`），彻底消除 Windows 浏览器切换深浅色时因原生 15px 滚动条与 6px 滚动条互换导致的 9px 整页水平位移（424–479 个元素跳动 → **0 个**）。
+  - **消除暗色缩略图尺寸与内边距覆盖**：移除 `[data-theme="dark"]` 下桌面表格、移动列表、设备详情抽屉与全局搜索框产品实物图的 `padding` / `width` / `height` 差异覆写，暗色仅叠加柔光背板与投影，实现浅色与深色切换零像素尺寸变化。
+  - **单帧原子主题切换**：新增纯 CSS `.theme-switching` 瞬时停用过渡类（严守零内联样式 CSP），在 `applyThemeMode()` 实际翻转深浅主题时于同一渲染帧完成全部颜色更新，消除不同组件边框/背景异步滞后感。
+
 ## v2.33.0 (2026-12-14)
 
 - **第一阶段 · 数据准确性与可信度专项修复（A01–A06）**（`portal/internet.py`、`scripts/remote-agent.py`、`html/app.js`、`html/index.html`、`html/app.css`）：

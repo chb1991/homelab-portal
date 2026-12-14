@@ -108,7 +108,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.33.0";
+  const CLIENT_APP_VERSION = "2.33.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1541,10 +1541,26 @@
     return (v === "light" || v === "dark" || v === "auto") ? v : "auto";
   }
 
+  let themeSwitchRaf = 0;
+
   function applyThemeMode(mode) {
     localStorage.setItem(THEME_KEY, mode);
     const resolved = mode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : mode;
-    document.documentElement.setAttribute("data-theme", resolved);
+    const root = document.documentElement;
+    const prevTheme = root.getAttribute("data-theme");
+    const isToggle = Boolean(prevTheme && prevTheme !== resolved);
+    if (isToggle) {
+      root.classList.add("theme-switching");
+      if (themeSwitchRaf) cancelAnimationFrame(themeSwitchRaf);
+    }
+    root.setAttribute("data-theme", resolved);
+    if (isToggle) {
+      void root.offsetHeight;
+      themeSwitchRaf = requestAnimationFrame(() => {
+        themeSwitchRaf = 0;
+        root.classList.remove("theme-switching");
+      });
+    }
     const metaLight = document.getElementById("themeColorMeta");
     const metaDark = document.getElementById("themeColorDarkMeta");
     const iosBar = document.getElementById("iosStatusBarMeta");
@@ -8003,6 +8019,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.33.1", "修复浅色与深色模式快速切换时的布局跳动与异步闪烁：将 6px 纤细滚动条统一应用于浅色与深色双主题（消除 Windows 浏览器切换暗色时 9px 整页宽度位移），移除暗色模式下表格/列表/抽屉/搜索框设备缩略图的额外 padding 与尺寸覆盖（零像素尺寸变化），并在 applyThemeMode() 中加入单帧原子切换类 .theme-switching，使全屏配色在同一帧同步完成切换。"],
         ["v2.33.0", "全平台数据准确性、移动端低功耗、局域网 HTTP 一等体验与稳定性专项升级：修复远端站点切换流量与健康度串台并引入切换序列号竞态防护；修复链路页事件记录字段错位、补全中文状态映射、消除速率采样长间隔/计数器回绕/null 归零异常，将响应趋势与流量图升级为真实时间比例 X 轴与断点断线；Internet Health 升级为 5 态比例分桶；修复手机首屏误唤醒后台流量轮询，设备卡片/表格/列表改用原地遥测补丁实现 30 秒刷零 DOM 重建；优化局域网 HTTP 设置体验与非侵入式服务端版本更新提示、加固 iOS Safari 剪贴板复制、解除手机拓扑遮挡并异常优先；精修平板/桌面响应式与 36px 触控热区、诚实化 Speedtest 单流下载呈现、补充腾讯 DNS 本地 SVG；清理 ~725KB 冗余资产与 ~1500 行失效代码；install.sh 增加升级前双挂载点磁盘空间预检与 systemd 内存/任务上限；新增设备监控策略（常驻在线 / 按需在线 / 仅快捷访问）。"],
         ["v2.32.0", "Enhanced PWA 专项能力完整移植至 Precision UI 架构：完善 Web App Manifest（独立 `id`、分离 `any`/`maskable` 图标、深浅双色 `theme-color` 与深蓝板岩暗色冷启防闪白）；Service Worker 融合持久媒体桶（升级零重下设备图）与版本锁定 JS/CSS Cache-First 秒开、2.2s HTML 快速离线回退、受控 `waiting` 更新态（`SKIP_WAITING` / 编辑态防打断门禁 / 15s 重载防循环熔断）及 `GET_SW_INFO` / `PURGE_OLD_CACHES` 协议；修复可信本机反代下私有 HTTPS 域名局域网入口分类误判并附独立 HTTPS 部署文档；强化 `/api/health` 连通检测与恢复横幅、iPhone 横屏左右安全区、零内联样式防误触下拉刷新，以及 iOS 分组设置中的 13 项实测 PWA 状态诊断与安全清旧缓存工具。"],
         ["v2.31.0", "Homelab Precision UI 全平台高级视觉设计升级：确立统一「首页 · 链路 · 设置」三入口架构；重构统一设计 Token 体系（浅色 `#F2F4F7 / #FFFFFF / #087DF0` 与线性深蓝灰暗色 `#10141B / #1A202A / #4295FF`）、4px 间距与 500–650 字重层级；首页顶部融合站点/运营商/节点速率/响应延迟与极细 Sparkline 摘要，下方 Bento Grid 融合网络概览并引入 `IntersectionObserver` 视口驱动降耗调度；链路页采用点阵工程控制台与清晰静态连线（取消持续流光）；设置页重构为 iOS 原生分组列表；全站取消持续闪烁/呼吸动画并补齐兄弟打印机光学比例补偿。"],

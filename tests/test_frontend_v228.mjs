@@ -2048,5 +2048,17 @@ await test("v2.33.0 Stage 5 (C04): always / on_demand / shortcut_only monitorMod
   assert.equal(hcOn.standbyCount, 1);
 });
 
+/* ==================== 31. v2.33.1: Zero Layout-Shift Atomic Light/Dark Theme Switching ==================== */
+await test("v2.33.1: Unified Light/Dark scrollbar width, zero dark thumbnail size overrides & atomic .theme-switching class", () => {
+  assert.ok(!CSS.includes('[data-theme="dark"] ::-webkit-scrollbar {'), "Scrollbar width must not differ between Light and Dark themes");
+  assert.ok(CSS.includes("::-webkit-scrollbar {\n  width: 6px;\n  height: 6px;") || CSS.includes("::-webkit-scrollbar {\r\n  width: 6px;\r\n  height: 6px;"), "Unified 6px scrollbar applies to both Light and Dark themes");
+  assert.ok(CSS.includes("html.theme-switching") && APP_JS.includes('root.classList.add("theme-switching")'), "Atomic single-frame .theme-switching class present without inline styles");
+  // Ensure dark product-photo rules do not override box-model width/height/padding
+  const darkTblImg = CSS.match(/\[data-theme="dark"\]\s*\.unifi-table\s*\.dev-thumb-box\.is-product-photo\s*img\s*\{[^}]*\}/);
+  assert.ok(darkTblImg && !/\b(width|height)\s*:/.test(darkTblImg[0]), "Dark desktop table thumb img must keep identical Light dimensions");
+  const darkMobImg = CSS.match(/\[data-theme="dark"\]\s*\.mob-dev-row\s*\.dev-thumb\.is-product-photo\s*img\s*\{[^}]*\}/);
+  assert.ok(darkMobImg && !/\b(width|height)\s*:/.test(darkMobImg[0]), "Dark mobile list thumb img must keep identical Light dimensions");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
