@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 24+ Network Security Config (ignored cleanly on API 23 where usesCleartextTraffic applies).
+     Allows LAN HTTP Portal access while strictly enforcing standard system CA validation for HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

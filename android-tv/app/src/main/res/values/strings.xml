@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Homelab Portal TV</string>
+    <string name="setup_title">连接 Homelab Portal</string>
+    <string name="setup_subtitle">请输入局域网或内网 Portal 服务地址（支持 HTTP / HTTPS 与自定义端口）</string>
+    <string name="setup_url_hint">例如：http://192.168.1.100:5005</string>
+    <string name="setup_btn_test">测试连接</string>
+    <string name="setup_btn_save">保存并进入</string>
+    <string name="setup_btn_cancel">返回</string>
+    <string name="err_title">无法连接到 Homelab Portal</string>
+    <string name="err_btn_retry">立即重连</string>
+    <string name="err_btn_config">修改服务器地址</string>
+    <string name="err_btn_wifi">系统网络设置</string>
+    <string name="err_btn_exit">退出应用</string>
+    <string name="ext_bar_hint">正在浏览设备管理后台 · 按遥控器返回键回到 Homelab Portal</string>
+    <string name="ext_bar_back">返回 Portal</string>
+</resources>

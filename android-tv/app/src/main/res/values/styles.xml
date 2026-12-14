@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme.TV" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/tv_bg</item>
+        <item name="android:colorPrimary">#0A84FF</item>
+        <item name="android:colorPrimaryDark">#0B0F17</item>
+        <item name="android:colorAccent">#4DA3FF</item>
+        <item name="android:textColorPrimary">#EDF2F8</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <color name="tv_bg">#0B0F17</color>
+    <color name="tv_panel">#131A26</color>
+    <color name="tv_border">#273549</color>
+    <color name="tv_brand">#0A84FF</color>
+    <color name="tv_text">#EDF2F8</color>
+    <color name="tv_muted">#94A3B8</color>
+</resources>
