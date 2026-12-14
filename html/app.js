@@ -108,7 +108,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.33.1";
+  const CLIENT_APP_VERSION = "2.33.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2948,28 +2948,26 @@
       latEl.textContent = "—";
     }
 
-    // Ultra-thin mini sparkline (real proportional time X-axis + gap breaks > 65s)
+    // Ultra-thin mini sparkline (continuous even sample-index X-axis for on-demand low-power sampling)
     if (sparkEl) {
-      const series = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
+      const rawSeries = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
+      const series = rawSeries.filter((p) => p && (typeof p.downMbps === "number" || typeof p.upMbps === "number"));
       if (series.length >= 2) {
         const ns = "http://www.w3.org/2000/svg";
         const w = 64, h = 20;
         const tail = series.slice(-24);
         const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
-        const xScale = computeProportionalTimeX(tail, 1, w - 2);
+        const xAt = (i) => 1 + (i / (tail.length - 1)) * (w - 2);
         const mkPathD = (k) => {
-          const runs = splitRunsByGap(tail, xScale.tsMs, 65000, (p) => (typeof p[k] === "number" ? p[k] : null));
-          let d = "";
-          for (const run of runs) {
-            if (run.length < 2) continue;
-            for (let j = 0; j < run.length; j++) {
-              const idx = run[j].idx;
-              const x = xScale.xAt(idx);
-              const y = (h - 2) - ((run[j].val || 0) / maxV) * (h - 4);
-              d += `${j === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)} `;
-            }
+          const pts = [];
+          for (let i = 0; i < tail.length; i++) {
+            const v = tail[i][k];
+            if (typeof v !== "number" || !Number.isFinite(v)) continue;
+            const x = xAt(i);
+            const y = (h - 2) - (Math.max(0, v) / maxV) * (h - 4);
+            pts.push(`${pts.length === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
           }
-          return d.trim();
+          return pts.length >= 2 ? pts.join(" ") : "";
         };
         let svg = sparkEl.querySelector("svg[data-home-spark='1']");
         if (!svg) {
@@ -4874,8 +4872,8 @@
         const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
         const maxV = yStep * 3;
 
-        const xScale = computeProportionalTimeX(validHist, padL, plotW);
-        const xAt = (i) => xScale.xAt(i);
+        const nPts = validHist.length;
+        const xAt = (i) => (nPts <= 1 ? padL : padL + (i / (nPts - 1)) * plotW);
         const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
         for (let g = 0; g <= 3; g++) {
@@ -4899,38 +4897,25 @@
           return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
         };
 
-        const nPts = validHist.length;
         const maxTicks = W < 340 ? 3 : (W >= 960 ? 6 : (W >= 640 ? 5 : 4));
-        if (xScale.isProportional && xScale.spanMs > 0) {
-          const tickCnt = Math.min(maxTicks, Math.max(2, nPts));
-          let prevLbl = "";
-          for (let k = 0; k < tickCnt; k++) {
-            const frac = tickCnt === 1 ? 0 : k / (tickCnt - 1);
-            const tVal = xScale.minTs + frac * xScale.spanMs;
-            const lbl = fmtT(tVal);
-            if (k > 0 && k < tickCnt - 1 && lbl === prevLbl) continue;
-            prevLbl = lbl;
-            const tx = document.createElementNS(ns, "text");
-            tx.setAttribute("x", String((padL + frac * plotW).toFixed(1))); tx.setAttribute("y", String(H - 6));
-            tx.setAttribute("text-anchor", k === 0 ? "start" : (k === tickCnt - 1 ? "end" : "middle"));
-            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-            tx.textContent = lbl;
-            svg.appendChild(tx);
-          }
-        } else {
-          const tickIdxs = nPts <= 2
-            ? [...new Set([0, nPts - 1])]
-            : [...new Set(Array.from({ length: Math.min(maxTicks, nPts) }, (_, k) =>
-                Math.round((k * (nPts - 1)) / (Math.min(maxTicks, nPts) - 1))
-              ))];
-          for (const ti of tickIdxs) {
-            const tx = document.createElementNS(ns, "text");
-            tx.setAttribute("x", String(xAt(ti))); tx.setAttribute("y", String(H - 6));
-            tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
-            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-            tx.textContent = fmtT(validHist[ti].ts);
-            svg.appendChild(tx);
-          }
+        const tickCount = Math.min(maxTicks, nPts);
+        const tickIdxs = tickCount <= 2
+          ? [...new Set([0, nPts - 1])]
+          : [...new Set(Array.from({ length: tickCount }, (_, k) =>
+              Math.round((k * (nPts - 1)) / (tickCount - 1))
+            ))];
+        let prevTickLbl = "";
+        for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
+          const ti = tickIdxs[idxPos];
+          const lbl = fmtT(validHist[ti].ts);
+          if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
+          prevTickLbl = lbl;
+          const tx = document.createElementNS(ns, "text");
+          tx.setAttribute("x", String(xAt(ti).toFixed(1))); tx.setAttribute("y", String(H - 6));
+          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
+          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+          tx.textContent = lbl;
+          svg.appendChild(tx);
         }
 
         const mkSmoothSegments = (coords) => {
@@ -4974,7 +4959,6 @@
           return d;
         };
 
-        const TREND_GAP_MS = 10 * 60000;
         const mkSmoothAreaPath = (coords) => {
           if (coords.length < 2) return "";
           const baseY = padT + plotH;
@@ -5021,40 +5005,33 @@
           svg.appendChild(c);
         };
 
-        const drawSeriesRuns = (key, gradId, colorVar) => {
-          const runs = splitRunsByGap(validHist, xScale.tsMs, TREND_GAP_MS, (h) => (typeof h[key] === "number" ? h[key] : null));
-          let lastCoord = null;
-          for (const run of runs) {
-            const coords = run.map((pt) => [xAt(pt.idx), yAt(pt.val)]);
-            if (coords.length >= 2) {
-              const area = document.createElementNS(ns, "path");
-              area.setAttribute("d", mkSmoothAreaPath(coords));
-              area.setAttribute("fill", `url(#${gradId})`);
-              svg.appendChild(area);
-              const linePath = document.createElementNS(ns, "path");
-              linePath.setAttribute("pathLength", "100");
-              linePath.setAttribute("data-trend-line", "1");
-              if (animCls) linePath.setAttribute("class", animCls);
-              linePath.setAttribute("fill", "none"); linePath.setAttribute("stroke", colorVar); linePath.setAttribute("stroke-width", "1.8");
-              linePath.setAttribute("stroke-linecap", "round"); linePath.setAttribute("stroke-linejoin", "round");
-              linePath.setAttribute("d", mkSmoothSegments(coords));
-              svg.appendChild(linePath);
-            } else if (coords.length === 1) {
-              const isoDot = document.createElementNS(ns, "circle");
-              isoDot.setAttribute("cx", coords[0][0].toFixed(1));
-              isoDot.setAttribute("cy", coords[0][1].toFixed(1));
-              isoDot.setAttribute("r", "2.6");
-              isoDot.setAttribute("fill", colorVar);
-              isoDot.setAttribute("opacity", "0.85");
-              svg.appendChild(isoDot);
+        const drawSeriesContinuous = (key, gradId, colorVar) => {
+          const coords = [];
+          for (let i = 0; i < validHist.length; i++) {
+            const v = validHist[i][key];
+            if (typeof v === "number" && Number.isFinite(v)) {
+              coords.push([xAt(i), yAt(v)]);
             }
-            if (coords.length) lastCoord = coords[coords.length - 1];
           }
-          if (lastCoord) appendLatestDot([lastCoord], colorVar);
+          if (coords.length >= 2) {
+            const area = document.createElementNS(ns, "path");
+            area.setAttribute("d", mkSmoothAreaPath(coords));
+            area.setAttribute("fill", `url(#${gradId})`);
+            svg.appendChild(area);
+            const linePath = document.createElementNS(ns, "path");
+            linePath.setAttribute("pathLength", "100");
+            linePath.setAttribute("data-trend-line", "1");
+            if (animCls) linePath.setAttribute("class", animCls);
+            linePath.setAttribute("fill", "none"); linePath.setAttribute("stroke", colorVar); linePath.setAttribute("stroke-width", "1.8");
+            linePath.setAttribute("stroke-linecap", "round"); linePath.setAttribute("stroke-linejoin", "round");
+            linePath.setAttribute("d", mkSmoothSegments(coords));
+            svg.appendChild(linePath);
+          }
+          if (coords.length) appendLatestDot(coords, colorVar);
         };
 
-        if (showSeriesHttp) drawSeriesRuns("avgHttpMs", "trendGradHttp", "var(--st-ok)");
-        if (showSeriesTcp) drawSeriesRuns("avgTcpMs", "trendGradTcp", "var(--brand)");
+        if (showSeriesHttp) drawSeriesContinuous("avgHttpMs", "trendGradHttp", "var(--st-ok)");
+        if (showSeriesTcp) drawSeriesContinuous("avgTcpMs", "trendGradTcp", "var(--brand)");
 
         const crosshair = document.createElementNS(ns, "line");
         crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
@@ -8030,6 +8007,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.33.2", "修复手机端顶部摘要、PC/移动端 Internet 实时节点流量与响应趋势三处折线图在按需低功耗采样下出现空白断层与孤立散点的问题（统一改用连续等距真实样本轴，零数据伪造且零额外后台轮询）；升级网络质量 Google 浏览器直测为 Happy Eyeballs 双节点接力探测（www.google.com/generate_204 5.5s 主测 + 1.8s 慢响应自动接力 clients3.google.com/generate_204 5s、严格限定 *.google.com 零误判、失败冷却缩至 15s、点击重测即时展示检测中并自动中止过期/后台请求）。"],
         ["v2.33.1", "修复浅色与深色模式快速切换时的布局跳动与异步闪烁（统一双主题 6px 滚动条、消除暗色缩略图尺寸覆写、新增单帧原子 .theme-switching 切换）；修复远程/Tailscale 访问模式下 Internet 侧栏可见时代理出口（客户端出口 / 服务端代理出口）被低功耗门控跳过而消失的问题，同时保持后台零持续轮询。"],
         ["v2.33.0", "全平台数据准确性、移动端低功耗、局域网 HTTP 一等体验与稳定性专项升级：修复远端站点切换流量与健康度串台并引入切换序列号竞态防护；修复链路页事件记录字段错位、补全中文状态映射、消除速率采样长间隔/计数器回绕/null 归零异常，将响应趋势与流量图升级为真实时间比例 X 轴与断点断线；Internet Health 升级为 5 态比例分桶；修复手机首屏误唤醒后台流量轮询，设备卡片/表格/列表改用原地遥测补丁实现 30 秒刷零 DOM 重建；优化局域网 HTTP 设置体验与非侵入式服务端版本更新提示、加固 iOS Safari 剪贴板复制、解除手机拓扑遮挡并异常优先；精修平板/桌面响应式与 36px 触控热区、诚实化 Speedtest 单流下载呈现、补充腾讯 DNS 本地 SVG；清理 ~725KB 冗余资产与 ~1500 行失效代码；install.sh 增加升级前双挂载点磁盘空间预检与 systemd 内存/任务上限；新增设备监控策略（常驻在线 / 按需在线 / 仅快捷访问）。"],
         ["v2.32.0", "Enhanced PWA 专项能力完整移植至 Precision UI 架构：完善 Web App Manifest（独立 `id`、分离 `any`/`maskable` 图标、深浅双色 `theme-color` 与深蓝板岩暗色冷启防闪白）；Service Worker 融合持久媒体桶（升级零重下设备图）与版本锁定 JS/CSS Cache-First 秒开、2.2s HTML 快速离线回退、受控 `waiting` 更新态（`SKIP_WAITING` / 编辑态防打断门禁 / 15s 重载防循环熔断）及 `GET_SW_INFO` / `PURGE_OLD_CACHES` 协议；修复可信本机反代下私有 HTTPS 域名局域网入口分类误判并附独立 HTTPS 部署文档；强化 `/api/health` 连通检测与恢复横幅、iPhone 横屏左右安全区、零内联样式防误触下拉刷新，以及 iOS 分组设置中的 13 项实测 PWA 状态诊断与安全清旧缓存工具。"],
@@ -8257,6 +8235,8 @@
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
     clientProbeSeq += 1;
     clientProbesRunning = false;
+    abortActiveClientGoogleProbe();
+    clientGoogleProbe.probing = false;
     abortAllReadRequests();
   }
 
@@ -8304,6 +8284,8 @@
     if (!lowPower) {
       scheduleClientEgressOnNetChange(fromBfCache || fromOnline);
       if (isInternetVisible()) probeClientGoogle(fromBfCache || fromOnline);
+    } else if (isInternetVisible() && (fromOnline || !clientGoogleProbe.checked || !clientGoogleProbe.ok)) {
+      probeClientGoogle(fromOnline);
     }
     if (activeSpeedtestStartedAt && !inetSpeedPollTimer) {
       scheduleSpeedtestPoll(600);
@@ -8809,31 +8791,32 @@
     const ns = "http://www.w3.org/2000/svg";
     const vw = Math.max(240, Math.round(chartHost.clientWidth || 260));
     const vh = window.innerWidth < 960 ? 64 : 56;
-    const list = Array.isArray(series) ? series : [];
+    const rawList = Array.isArray(series) ? series : [];
+    const list = rawList.filter((p) => p && (typeof p.downMbps === "number" || typeof p.upMbps === "number"));
     if (list.length >= 2) {
       const maxV = Math.max(0.25, ...list.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
       const padL = 2;
       const padR = 4;
       const spanX = Math.max(40, vw - padL - padR);
-      const xScale = computeProportionalTimeX(list, padL, spanX);
+      const xOf = (i) => padL + (i / (list.length - 1)) * spanX;
       const yOf = (v) => (vh - 4) - (Math.max(0, v || 0) / maxV) * (vh - 10);
-      const buildRuns = (k) => splitRunsByGap(list, xScale.tsMs, 65000, (p) => (typeof p[k] === "number" ? p[k] : null));
-      const buildPaths = (runs) => {
-        let lineD = "";
-        let areaD = "";
-        let lastPt = null;
-        for (const run of runs) {
-          const pts = run.map((pt) => [xScale.xAt(pt.idx), yOf(pt.val)]);
-          if (pts.length >= 2) {
-            lineD += `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)} ` + pts.slice(1).map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + " ";
-            areaD += `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z `;
+      const buildContinuousPath = (k) => {
+        const pts = [];
+        for (let i = 0; i < list.length; i++) {
+          const v = list[i][k];
+          if (typeof v === "number" && Number.isFinite(v)) {
+            pts.push([xOf(i), yOf(v)]);
           }
-          if (pts.length) lastPt = pts[pts.length - 1];
         }
-        return { lineD: lineD.trim(), areaD: areaD.trim(), lastPt };
+        if (pts.length < 2) {
+          return { lineD: "", areaD: "", lastPt: pts.length ? pts[pts.length - 1] : null };
+        }
+        const lineD = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)} ` + pts.slice(1).map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ");
+        const areaD = `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z`;
+        return { lineD, areaD, lastPt: pts[pts.length - 1] };
       };
-      const upP = buildPaths(buildRuns("upMbps"));
-      const dnP = buildPaths(buildRuns("downMbps"));
+      const upP = buildContinuousPath("upMbps");
+      const dnP = buildContinuousPath("downMbps");
 
       let svg = chartHost.querySelector("svg[data-inet-svg='1']");
       if (!svg) {
@@ -9134,6 +9117,14 @@
     return { short: "不可达", detail: `连接异常 (${raw})` };
   }
 
+  const GOOGLE_CLIENT_PROBE_ENDPOINTS = [
+    { url: "https://www.google.com/generate_204", label: "www.google.com/generate_204", timeoutMs: 5500 },
+    { url: "https://clients3.google.com/generate_204", label: "clients3.google.com/generate_204", timeoutMs: 5000 }
+  ];
+  const GOOGLE_PROBE_STAGGER_MS = 1800;
+  const GOOGLE_PROBE_OK_TTL_MS = 60000;
+  const GOOGLE_PROBE_FAIL_TTL_MS = 15000;
+
   const clientGoogleProbe = {
     checked: false,
     probing: false,
@@ -9141,9 +9132,19 @@
     ms: null,
     checkedAt: 0,
     error: "",
+    endpoint: GOOGLE_CLIENT_PROBE_ENDPOINTS[0].label,
     seq: 0
   };
+  let clientGoogleActiveAbort = null;
   let lastInetTargetsArgs = null;
+
+  function abortActiveClientGoogleProbe() {
+    if (typeof clientGoogleActiveAbort === "function") {
+      const fn = clientGoogleActiveAbort;
+      clientGoogleActiveAbort = null;
+      try { fn(); } catch (_) {}
+    }
+  }
 
   /** Only treat an explicit local www.google.com / google.com target as the built-in browser direct probe (P1-24). */
   function isBuiltInClientGoogleTarget(t) {
@@ -9164,6 +9165,95 @@
     renderInternetTargets(lastInetTargetsArgs.isLocal, lastInetTargetsArgs.targets, lastInetTargetsArgs.remoteData);
   }
 
+  function runHappyEyeballsGoogleProbe(endpoints, staggerMs, onRegisterAbort) {
+    return new Promise((resolve) => {
+      const list = Array.isArray(endpoints) && endpoints.length ? endpoints : GOOGLE_CLIENT_PROBE_ENDPOINTS;
+      const ctrls = [];
+      const timers = [];
+      let settled = false;
+      let secondaryStarted = false;
+      let finishedCount = 0;
+      let lastError = "timeout";
+      let staggerTimer = null;
+
+      const cleanupAll = () => {
+        if (staggerTimer) { clearTimeout(staggerTimer); staggerTimer = null; }
+        while (timers.length) clearTimeout(timers.pop());
+        while (ctrls.length) {
+          const c = ctrls.pop();
+          try { c.abort(); } catch (_) {}
+        }
+      };
+
+      const finish = (outcome) => {
+        if (settled) return;
+        settled = true;
+        cleanupAll();
+        resolve(outcome);
+      };
+
+      if (typeof onRegisterAbort === "function") {
+        onRegisterAbort(() => finish({ cancelled: true }));
+      }
+
+      const startAttempt = (epIdx) => {
+        if (settled) return;
+        const ep = list[epIdx];
+        const ctrl = new AbortController();
+        ctrls.push(ctrl);
+        let timedOut = false;
+        const tmr = setTimeout(() => {
+          timedOut = true;
+          try { ctrl.abort(); } catch (_) {}
+        }, ep.timeoutMs || 5000);
+        timers.push(tmr);
+        const t0 = performance.now();
+        const nonce = `${Date.now()}_${epIdx}`;
+        fetch(`${ep.url}?_t=${nonce}`, {
+          mode: "no-cors",
+          cache: "no-store",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal: ctrl.signal
+        }).then(() => {
+          clearTimeout(tmr);
+          finish({
+            ok: true,
+            ms: Math.max(1, Math.round(performance.now() - t0)),
+            endpoint: ep.label,
+            error: ""
+          });
+        }).catch((err) => {
+          clearTimeout(tmr);
+          if (settled) return;
+          lastError = (timedOut || (err && err.name === "AbortError")) ? "timeout" : "unreachable";
+          finishedCount += 1;
+          if (epIdx === 0 && !secondaryStarted && list.length > 1) {
+            secondaryStarted = true;
+            if (staggerTimer) { clearTimeout(staggerTimer); staggerTimer = null; }
+            startAttempt(1);
+            return;
+          }
+          const expectedTotal = secondaryStarted ? list.length : 1;
+          if (finishedCount >= expectedTotal) {
+            finish({ ok: false, ms: null, endpoint: list[0].label, error: lastError });
+          }
+        });
+      };
+
+      startAttempt(0);
+      if (list.length > 1) {
+        staggerTimer = setTimeout(() => {
+          staggerTimer = null;
+          if (!settled && !secondaryStarted) {
+            secondaryStarted = true;
+            startAttempt(1);
+          }
+        }, Math.max(200, staggerMs || GOOGLE_PROBE_STAGGER_MS));
+      }
+    });
+  }
+
   async function probeClientGoogle(force = false) {
     if (document.hidden || !navigator.onLine) return;
     if (!force && !isInternetVisible()) return;
@@ -9171,41 +9261,32 @@
     if (!hasConfiguredLocalGoogleTarget()) return;
     const now = Date.now();
     if (!force && clientGoogleProbe.probing) return;
-    if (!force && clientGoogleProbe.checked && (now - clientGoogleProbe.checkedAt) < 60000) return;
+    const ttlMs = clientGoogleProbe.ok ? GOOGLE_PROBE_OK_TTL_MS : GOOGLE_PROBE_FAIL_TTL_MS;
+    if (!force && clientGoogleProbe.checked && (now - clientGoogleProbe.checkedAt) < ttlMs) return;
 
+    abortActiveClientGoogleProbe();
     const mySeq = ++clientGoogleProbe.seq;
     clientGoogleProbe.probing = true;
-    if (!clientGoogleProbe.checked) renderInternetTargetsOnlySafe();
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
-    const t0 = performance.now();
-    try {
-      await fetch(`https://www.google.com/generate_204?_t=${now}`, {
-        mode: "no-cors",
-        cache: "no-store",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        signal: ctrl.signal
-      });
-      if (mySeq !== clientGoogleProbe.seq) return;
-      clientGoogleProbe.ok = true;
-      clientGoogleProbe.ms = Math.max(1, Math.round(performance.now() - t0));
-      clientGoogleProbe.error = "";
-    } catch (err) {
-      if (mySeq !== clientGoogleProbe.seq) return;
-      clientGoogleProbe.ok = false;
-      clientGoogleProbe.ms = null;
-      clientGoogleProbe.error = (err && err.name === "AbortError") ? "timeout" : "unreachable";
-    } finally {
-      clearTimeout(timer);
-      if (mySeq === clientGoogleProbe.seq) {
-        clientGoogleProbe.checked = true;
-        clientGoogleProbe.probing = false;
-        clientGoogleProbe.checkedAt = Date.now();
-        renderInternetTargetsOnlySafe();
-      }
+    if (!clientGoogleProbe.checked || force || !clientGoogleProbe.ok) {
+      renderInternetTargetsOnlySafe();
     }
+
+    const outcome = await runHappyEyeballsGoogleProbe(
+      GOOGLE_CLIENT_PROBE_ENDPOINTS,
+      GOOGLE_PROBE_STAGGER_MS,
+      (abortFn) => { clientGoogleActiveAbort = abortFn; }
+    );
+    if (mySeq !== clientGoogleProbe.seq || (outcome && outcome.cancelled)) return;
+    clientGoogleActiveAbort = null;
+    clientGoogleProbe.ok = Boolean(outcome && outcome.ok);
+    clientGoogleProbe.ms = outcome && outcome.ok ? outcome.ms : null;
+    clientGoogleProbe.error = outcome && !outcome.ok ? (outcome.error || "timeout") : "";
+    clientGoogleProbe.endpoint = (outcome && outcome.endpoint) || GOOGLE_CLIENT_PROBE_ENDPOINTS[0].label;
+    clientGoogleProbe.checked = true;
+    clientGoogleProbe.probing = false;
+    clientGoogleProbe.checkedAt = Date.now();
+    renderInternetTargetsOnlySafe();
+    renderHomeNetworkSummary();
   }
 
   function renderInternetTargets(isLocal, targets, remoteData) {
@@ -9239,19 +9320,20 @@
         let toneCls = "err";
 
         if (isGoogleClient) {
-          if (!clientGoogleProbe.checked) {
+          const epLabel = clientGoogleProbe.endpoint || "www.google.com/generate_204";
+          if (!clientGoogleProbe.checked || (clientGoogleProbe.probing && !clientGoogleProbe.ok)) {
             shortTxt = "检测中";
             toneCls = "relay";
-            detailTxt = `${t.name} · www.google.com/generate_204 · 浏览器当前网络直测 (HTTPS) · 检测中...`;
+            detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · 检测中...`;
           } else if (clientGoogleProbe.ok) {
             shortTxt = `${clientGoogleProbe.ms}ms`;
             toneCls = "ok";
-            detailTxt = `${t.name} · www.google.com/generate_204 · 浏览器当前网络直测 (HTTPS) · ${clientGoogleProbe.ms} ms（点击重测）`;
+            detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · ${clientGoogleProbe.ms} ms（点击重测）`;
           } else {
             const isTo = clientGoogleProbe.error === "timeout";
             shortTxt = isTo ? "超时" : "不可达";
             toneCls = "relay";
-            detailTxt = `${t.name} · www.google.com/generate_204 · 浏览器当前网络直测 (HTTPS) · ${isTo ? "连接超时" : "当前网络未连通"}（点击重测）`;
+            detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · ${isTo ? "连接超时" : "当前网络未连通"}（点击重测）`;
           }
         } else {
           const metricTxt = t.metric || "TCP 建连";

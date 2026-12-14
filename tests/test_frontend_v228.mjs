@@ -2063,5 +2063,102 @@ await test("v2.33.1: Unified Light/Dark scrollbar width, zero dark thumbnail siz
   assert.ok(APP_JS.includes("if (!lowPower || isInternetVisible())"), "boot must load proxy egress when Internet panel is visible even in remote mode");
 });
 
+/* ==================== 32. v2.33.2: Continuous On-Demand Charts & Happy Eyeballs Google Probe ==================== */
+await test("v2.33.2: Continuous sample-index charts (zero on-demand gaps) & Happy Eyeballs Google client probe", async () => {
+  // 1. All 3 on-demand chart renderers must render continuous curves without blank gap canyons
+  const homeSummaryFn = extractFn(APP_JS, "renderHomeNetworkSummary");
+  assert.ok(!homeSummaryFn.includes("splitRunsByGap("), "Mobile hero sparkline must not chop on-demand series into broken gaps");
+  const trafficSvgFn = extractFn(APP_JS, "renderTrafficSeriesSvg");
+  assert.ok(!trafficSvgFn.includes("splitRunsByGap("), "Internet traffic chart must not chop on-demand series into broken gaps");
+  assert.ok(trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart uses continuous sample-index path builder");
+  const overviewFn = extractFn(APP_JS, "renderOverview");
+  assert.ok(!overviewFn.includes("splitRunsByGap("), "Response trend chart must not fragment on-demand history into isolated dots");
+  assert.ok(overviewFn.includes("drawSeriesContinuous"), "Response trend chart uses continuous monotone cubic curve");
+
+  // 2. Google probe contract: strict *.google.com only (no gstatic China CN false positives) & adaptive TTL
+  assert.ok(APP_JS.includes("https://www.google.com/generate_204"), "Primary Google 204 endpoint present");
+  assert.ok(APP_JS.includes("https://clients3.google.com/generate_204"), "Secondary strict *.google.com 204 endpoint present");
+  assert.ok(!APP_JS.includes("gstatic.com/generate_204"), "Must not use gstatic.com which can false-positive via mainland China CDN");
+  assert.ok(APP_JS.includes("GOOGLE_PROBE_FAIL_TTL_MS = 15000") && APP_JS.includes("GOOGLE_PROBE_OK_TTL_MS = 60000"), "Failure cooldown must be 15s while success TTL stays 60s");
+  const suspendFn = extractFn(APP_JS, "suspendBackgroundTasks");
+  assert.ok(suspendFn.includes("abortActiveClientGoogleProbe()"), "Background hide must abort any in-flight Google probe");
+
+  // 3. Behavioral VM tests for runHappyEyeballsGoogleProbe
+  const probeCode = [
+    "const GOOGLE_CLIENT_PROBE_ENDPOINTS = [",
+    "  { url: 'https://www.google.com/generate_204', label: 'www.google.com/generate_204', timeoutMs: 300 },",
+    "  { url: 'https://clients3.google.com/generate_204', label: 'clients3.google.com/generate_204', timeoutMs: 300 }",
+    "];",
+    "const GOOGLE_PROBE_STAGGER_MS = 80;",
+    extractFn(APP_JS, "runHappyEyeballsGoogleProbe"),
+    "runHappyEyeballsGoogleProbe"
+  ].join("\n");
+
+  // Case A: Fast primary succeeds -> secondary is never requested
+  {
+    const called = [];
+    const fn = vm.runInNewContext(probeCode, {
+      Promise, Array, Math, Date, setTimeout, clearTimeout, AbortController,
+      performance: { now: () => Date.now() },
+      fetch: (url) => {
+        called.push(url);
+        return new Promise((res) => setTimeout(() => res({ type: "opaque" }), 10));
+      }
+    });
+    const out = await fn(null, 80, null);
+    assert.equal(out.ok, true);
+    assert.equal(out.endpoint, "www.google.com/generate_204");
+    assert.equal(called.length, 1, "Fast primary must not trigger redundant secondary request");
+  }
+
+  // Case B: Primary stalls/QUIC hangs -> staggered secondary succeeds and aborts primary
+  {
+    const called = [];
+    let primaryAborted = false;
+    const fn = vm.runInNewContext(probeCode, {
+      Promise, Array, Math, Date, setTimeout, clearTimeout, AbortController,
+      performance: { now: () => Date.now() },
+      fetch: (url, opts) => {
+        called.push(url);
+        if (url.includes("www.google.com")) {
+          return new Promise((_, rej) => {
+            opts.signal.addEventListener("abort", () => {
+              primaryAborted = true;
+              const e = new Error("Aborted"); e.name = "AbortError";
+              rej(e);
+            });
+          });
+        }
+        return new Promise((res) => setTimeout(() => res({ type: "opaque" }), 15));
+      }
+    });
+    const out = await fn(null, 60, null);
+    assert.equal(out.ok, true, "Stalled primary must be rescued by clients3.google.com");
+    assert.equal(out.endpoint, "clients3.google.com/generate_204");
+    assert.equal(called.length, 2);
+    assert.equal(primaryAborted, true, "Winning secondary must abort hung primary request");
+  }
+
+  // Case C: Both endpoints time out -> accurately reports timeout
+  {
+    const fn = vm.runInNewContext(probeCode, {
+      Promise, Array, Math, Date, setTimeout, clearTimeout, AbortController,
+      performance: { now: () => Date.now() },
+      fetch: (_url, opts) => new Promise((_, rej) => {
+        opts.signal.addEventListener("abort", () => {
+          const e = new Error("Aborted"); e.name = "AbortError";
+          rej(e);
+        });
+      })
+    });
+    const out = await fn([
+      { url: "https://www.google.com/generate_204", label: "www.google.com/generate_204", timeoutMs: 90 },
+      { url: "https://clients3.google.com/generate_204", label: "clients3.google.com/generate_204", timeoutMs: 90 }
+    ], 30, null);
+    assert.equal(out.ok, false);
+    assert.equal(out.error, "timeout");
+  }
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
