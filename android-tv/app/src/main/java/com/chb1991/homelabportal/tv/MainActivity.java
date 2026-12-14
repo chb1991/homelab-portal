@@ -21,6 +21,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -276,6 +277,17 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && request.isForMainFrame() && errorResponse != null) {
+                    int status = errorResponse.getStatusCode();
+                    String url = request.getUrl() != null ? request.getUrl().toString() : "";
+                    if (status == 404 && "tv".equals(Prefs.getEntryMode(MainActivity.this)) && UrlValidator.isSameOrigin(url, portalBaseUrl)) {
+                        handleTvRouteNotFoundError(url);
+                    }
+                }
+            }
+
+            @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 // Security policy: NEVER bypass HTTPS certificate verification!
                 handler.cancel();
@@ -363,6 +375,24 @@ public class MainActivity extends Activity {
         loadingOverlay.setVisibility(View.VISIBLE);
         webView.clearHistory();
         webView.loadUrl(portalEntryUrl);
+    }
+
+    private void handleTvRouteNotFoundError(String failingUrl) {
+        cancelPendingRetry();
+        mainFrameFailed = true;
+        loadingOverlay.setVisibility(View.GONE);
+        errorOverlay.setVisibility(View.VISIBLE);
+        int chromeMaj = WebViewCompat.parseChromeMajor(detectedUa);
+        String diag = "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
+            + " · " + WebViewCompat.getWebViewPackageInfo(this)
+            + (chromeMaj > 0 ? (" · Chromium " + chromeMaj) : "");
+        errorDetailText.setText(
+            "目标服务端暂未部署 /tv/ 专属电视页 (HTTP 404)\n"
+            + "当前电视 WebView：" + diag + "\n"
+            + "可先按「修改地址」切至「完整版 Web (/)」测试电视兼容性，或待服务端更新含 /tv/ 版本后重试。"
+        );
+        errorRetryCountdown.setText("按遥控器「菜单键」也可随时查看客户端与 WebView 诊断信息");
+        errConfigBtn.requestFocus();
     }
 
     private void handleMainFrameError(String reason, String failingUrl) {

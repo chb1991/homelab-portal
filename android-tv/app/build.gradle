@@ -15,6 +15,10 @@ android {
     }
 
     signingConfigs {
+        debug {
+            enableV1Signing true
+            enableV2Signing true
+        }
         release {
             def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
             def ksPass = System.getenv("ANDROID_KEYSTORE_PASS")

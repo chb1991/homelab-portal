@@ -183,7 +183,12 @@ public class SetupActivity extends Activity {
                         String ver = json.optString("version", "未知");
                         String app = json.optString("app", "");
                         if ("homelab-portal".equals(app) || json.optBoolean("ok", false)) {
-                            setStatus("连接成功！Homelab Portal v" + ver + "（耗时 " + rtt + "ms），请点击「保存并进入」", false);
+                            boolean hasTvRoute = checkTvRouteAvailable(normalized);
+                            if (hasTvRoute) {
+                                setStatus("连接成功！Homelab Portal v" + ver + "（已支持 /tv/ 专属页，耗时 " + rtt + "ms），请点击「保存并进入」", false);
+                            } else {
+                                setStatus("连接成功！Homelab Portal v" + ver + "（耗时 " + rtt + "ms），当前服务端未含 /tv/ 页，可切为「完整版 (/)」直接测试", false);
+                            }
                         } else {
                             setStatus("目标端口可访问（HTTP " + code + "），但未识别到 Homelab Portal 响应", true);
                         }
@@ -200,5 +205,24 @@ public class SetupActivity extends Activity {
                 }
             }
         }, "portal-tv-health-test").start();
+    }
+
+    private boolean checkTvRouteAvailable(String normalizedBase) {
+        HttpURLConnection tvConn = null;
+        try {
+            URL u = new URL(normalizedBase + "/tv/");
+            tvConn = (HttpURLConnection) u.openConnection();
+            tvConn.setRequestMethod("GET");
+            tvConn.setConnectTimeout(3000);
+            tvConn.setReadTimeout(3000);
+            tvConn.setInstanceFollowRedirects(false);
+            tvConn.setRequestProperty("User-Agent", "HomelabPortalTV/" + BuildConfig.VERSION_NAME);
+            int code = tvConn.getResponseCode();
+            return code >= 200 && code < 400;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (tvConn != null) tvConn.disconnect();
+        }
     }
 }
