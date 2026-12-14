@@ -5726,6 +5726,7 @@
       tls_error: "TLS 异常",
       timeout: "连接超时",
       unreachable: "服务不可达",
+      tcp_unreachable: "端口不可达",
       checking_retry: "重试中",
       policy_blocked: "策略受限",
       shortcut_only: "快捷访问",
@@ -5913,7 +5914,12 @@
       const p = probes[d.id] || {};
       const svc = getServiceStatus(d);
       const cli = getClientReachStatus(d);
-      const zhState = formatServiceStateZh(p.serviceState, p.httpStatus);
+      const devMode = getDeviceMonitorMode(d);
+      const zhState = (devMode === "shortcut_only")
+        ? "快捷访问"
+        : ((devMode === "on_demand" && !p.healthy && p.state && p.state !== "unknown")
+          ? "按需离线"
+          : formatServiceStateZh(p.serviceState, p.httpStatus));
       const errZh = explainErrorZh(p.error);
 
       // Desktop table row (unchanged structure, clearer Chinese label)
@@ -10343,6 +10349,8 @@
     }
   }
 
+  let proxyEgressInFlight = null;
+
   async function fetchProxyEgress(force = false, manual = false) {
     const cfg = getProxyEgressConfig();
     if (!cfg.enabled) {
@@ -10354,29 +10362,38 @@
       await runClientEgressCheck(force, manual);
       return;
     }
+    if (!force && proxyEgressInFlight) return proxyEgressInFlight;
     if (force) proxyFollowupCount = 0;
-    try {
-      const { res, data } = await fetchJsonWithTimeout(
-        force ? "/api/proxy-egress?force=1" : "/api/proxy-egress",
-        { cache: "no-store" },
-        6000,
-        "proxyEgress"
-      );
-      if (!res.ok || !data || !data.ok) return;
-      proxyEgressPayload = data;
-      renderProxyEgress();
-      if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "代理出口状态已刷新");
-      if (data.refreshing && proxyFollowupCount < 3) {
-        proxyFollowupCount += 1;
-        clearTimeout(proxyFollowupTimer);
-        proxyFollowupTimer = setTimeout(() => {
-          if (!document.hidden && navigator.onLine) fetchProxyEgress(false, false);
-        }, 2200);
-      } else {
-        proxyFollowupCount = 0;
+    const req = (async () => {
+      try {
+        const { res, data } = await fetchJsonWithTimeout(
+          force ? "/api/proxy-egress?force=1" : "/api/proxy-egress",
+          { cache: "no-store" },
+          6000,
+          "proxyEgress"
+        );
+        if (!res.ok || !data || !data.ok) return;
+        proxyEgressPayload = data;
+        renderProxyEgress();
+        if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "代理出口状态已刷新");
+        if (data.refreshing && proxyFollowupCount < 3) {
+          proxyFollowupCount += 1;
+          clearTimeout(proxyFollowupTimer);
+          proxyFollowupTimer = setTimeout(() => {
+            if (!document.hidden && navigator.onLine) fetchProxyEgress(false, false);
+          }, 2200);
+        } else {
+          proxyFollowupCount = 0;
+        }
+      } catch {
+        if (manual) showToast("代理出口刷新失败");
       }
-    } catch {
-      if (manual) showToast("代理出口刷新失败");
+    })();
+    proxyEgressInFlight = req;
+    try {
+      await req;
+    } finally {
+      if (proxyEgressInFlight === req) proxyEgressInFlight = null;
     }
   }
 

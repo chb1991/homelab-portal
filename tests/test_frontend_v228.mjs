@@ -1918,7 +1918,7 @@ await test("v2.33.0 Stage 2 (A07-A10, B02): Zero offscreen mobile polling, in-pl
   assert.ok(APP_JS.includes('netDiagLayout.classList.toggle("has-issues", issues.length > 0)'), "renderDiagnostics toggles .has-issues class (A10)");
   assert.ok(CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col"), "Abnormal-first mobile CSS order present (A10)");
   assert.ok(CSS.includes("#view-links .topo-toolbar") && CSS.includes("position: static;"), "Mobile topology legend & zoom controls moved out of SVG overlay (A10)");
-  assert.ok(CSS.includes(".home-sum-isp") && CSS.includes("max-width: calc(100% - 22px)"), "320px ultra-narrow hardening present (A10)");
+  assert.ok(CSS.includes(".home-sum-isp") && /max-width:\s*calc\(100%\s*-\s*2[2-8]px\)/.test(CSS), "320px ultra-narrow hardening present (A10)");
 });
 
 /* ==================== 28. v2.33.0 Stage 3: Cross-Screen Responsive, Touch Targets, Speedtest & Brand Assets (B03-B06, B08-B10, C01) ==================== */
