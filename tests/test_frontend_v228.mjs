@@ -2160,5 +2160,45 @@ await test("v2.33.2: Continuous sample-index charts (zero on-demand gaps) & Happ
   }
 });
 
+/* ==================== 33. v2.33.3: Client Egress Copy, Chinese GeoIP, Local SVG Flags & Concise Layout ==================== */
+await test("v2.33.3: Client Egress concise 5-field layout, Chinese GeoIP mapping, local SVG flags & zero direct-bypass misnomers", () => {
+  // 1. Copy hygiene: no "浏览器直测", "浏览器直连", or "客户端浏览器直连检测" in client egress UI
+  const renderFn = extractFn(APP_JS, "renderProxyEgress");
+  assert.ok(renderFn.includes('"客户端出口"'), "Client egress heading preserved");
+  assert.ok(renderFn.includes('"客户端实测"'), "Client egress status badge uses 客户端实测");
+  assert.ok(!renderFn.includes("浏览器直测") && !renderFn.includes("浏览器直连"), "Must not use 浏览器直测 or 浏览器直连");
+  assert.ok(!renderFn.includes("检测方式"), "Duplicate 检测方式 row removed from client egress");
+  assert.ok(renderFn.includes('"服务商"') && renderFn.includes('"ASN"') && renderFn.includes('"协议"') && renderFn.includes('"查询耗时"') && renderFn.includes('"更新于"'), "Concise 5 detail fields present");
+  assert.ok(renderFn.includes('"GeoIP 归属地仅供参考。"'), "Concise GeoIP footnote present");
+  assert.ok(HTML.includes('<span id="proxyStatusTag">客户端实测</span>'), "Initial HTML badge uses 客户端实测");
+  assert.ok(!APP_JS.includes("客户端浏览器直连检测"), "Misleading 客户端浏览器直连检测 copy removed");
+
+  // 2. Chinese GeoIP formatting & deduplication
+  const geoStart = APP_JS.indexOf("const GEO_COUNTRY_ZH = {");
+  const geoEnd = APP_JS.indexOf("function makeLocalCountryFlagSvg(");
+  assert.ok(geoStart > 0 && geoEnd > geoStart, "GeoIP helpers block present");
+  const geoCtx = vm.runInNewContext(
+    APP_JS.slice(geoStart, geoEnd) + "\n({ formatGeoLocationZh, resolveProxyProtocolLabel })",
+    { String, Boolean, Intl, Object }
+  );
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "US", country: "United States", city: "Los Angeles" }), "美国 · 洛杉矶");
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "JP", country: "Japan", city: "Tokyo" }), "日本 · 东京");
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "SG", country: "Singapore", city: "Singapore" }), "新加坡");
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "HK", country: "Hong Kong", city: "Hong Kong" }), "中国香港");
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "US", country: "United States", city: "UnmappedTown" }), "美国 · UnmappedTown");
+  assert.equal(geoCtx.formatGeoLocationZh({ countryCode: "ZZ", country: "Unknownland", city: "Nowhere" }), "Unknownland · Nowhere");
+
+  // Protocol derivation
+  assert.equal(geoCtx.resolveProxyProtocolLabel({ mode: "client" }, { ipv4: "198.51.100.1" }, {}, { ipType: "IPv4" }), "IPv4");
+  assert.equal(geoCtx.resolveProxyProtocolLabel({ mode: "client" }, { ipv4: "198.51.100.1" }, {}, { ipType: "" }), "IPv4");
+  assert.equal(geoCtx.resolveProxyProtocolLabel({ mode: "openwrt_proxy" }, { ipv4: "198.51.100.1" }, { protocol: "Trojan" }, {}), "Trojan");
+
+  // 3. CSS checks: flexible narrow-sidebar value width + mono class + local SVG flag styling
+  assert.ok(CSS.includes(".ipe-kv .kv-v.is-mono"), "Monospace tabular class for ASN/duration/time present");
+  assert.ok(CSS.includes(".ipe-flag-svg"), "Local zero-network SVG flag styling present");
+  const kvVBlock = CSS.match(/\.ipe-kv \.kv-v\s*\{[^}]*\}/);
+  assert.ok(kvVBlock && kvVBlock[0].includes("max-width: none"), "Hardcoded 148px narrow-sidebar truncation removed");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

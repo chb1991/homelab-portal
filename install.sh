@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.33.2 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v2.33.3 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.33.2}"
+REF="${REF:-v2.33.3}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"

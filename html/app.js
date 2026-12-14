@@ -108,7 +108,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.33.2";
+  const CLIENT_APP_VERSION = "2.33.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1317,16 +1317,17 @@
     return span;
   }
 
-  function makeKvRow(k, vNodeOrText) {
+  function makeKvRow(k, vNodeOrText, opts = null) {
     const row = document.createElement("div");
     row.className = "kv-row";
     const kEl = document.createElement("span");
     kEl.className = "kv-k";
     kEl.textContent = k;
     const vEl = document.createElement("span");
-    vEl.className = "kv-v";
+    vEl.className = opts && opts.mono ? "kv-v is-mono" : "kv-v";
     if (vNodeOrText instanceof Node) vEl.appendChild(vNodeOrText);
     else vEl.textContent = String(vNodeOrText);
+    if (opts && opts.title) vEl.title = opts.title;
     row.append(kEl, vEl);
     return row;
   }
@@ -8007,6 +8008,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.33.3", "「客户端出口」信息层级与文案精修：将「浏览器直测」统一更正为「客户端实测」（避免误导为绕过代理的直连检测）；IP 归属地升级为中文优先显示（如「美国 · 洛杉矶」，内置本地零外链矢量国旗 SVG 彻底解决 Windows 端国旗退化为重复字母 US 的问题，无可靠映射保留原始名称）；明细字段统一精简为服务商（保留原始企业名）、ASN、协议、查询耗时（准确标明 IP 接口请求耗时）与更新于，删除重复检测方式行并精简底部 GeoIP 说明；统一等宽数字排版并移除窄侧栏硬编码截断上限。"],
         ["v2.33.2", "修复手机端顶部摘要、PC/移动端 Internet 实时节点流量与响应趋势三处折线图在按需低功耗采样下出现空白断层与孤立散点的问题（统一改用连续等距真实样本轴，零数据伪造且零额外后台轮询）；升级网络质量 Google 浏览器直测为 Happy Eyeballs 双节点接力探测（www.google.com/generate_204 5.5s 主测 + 1.8s 慢响应自动接力 clients3.google.com/generate_204 5s、严格限定 *.google.com 零误判、失败冷却缩至 15s、点击重测即时展示检测中并自动中止过期/后台请求）。"],
         ["v2.33.1", "修复浅色与深色模式快速切换时的布局跳动与异步闪烁（统一双主题 6px 滚动条、消除暗色缩略图尺寸覆写、新增单帧原子 .theme-switching 切换）；修复远程/Tailscale 访问模式下 Internet 侧栏可见时代理出口（客户端出口 / 服务端代理出口）被低功耗门控跳过而消失的问题，同时保持后台零持续轮询。"],
         ["v2.33.0", "全平台数据准确性、移动端低功耗、局域网 HTTP 一等体验与稳定性专项升级：修复远端站点切换流量与健康度串台并引入切换序列号竞态防护；修复链路页事件记录字段错位、补全中文状态映射、消除速率采样长间隔/计数器回绕/null 归零异常，将响应趋势与流量图升级为真实时间比例 X 轴与断点断线；Internet Health 升级为 5 态比例分桶；修复手机首屏误唤醒后台流量轮询，设备卡片/表格/列表改用原地遥测补丁实现 30 秒刷零 DOM 重建；优化局域网 HTTP 设置体验与非侵入式服务端版本更新提示、加固 iOS Safari 剪贴板复制、解除手机拓扑遮挡并异常优先；精修平板/桌面响应式与 36px 触控热区、诚实化 Speedtest 单流下载呈现、补充腾讯 DNS 本地 SVG；清理 ~725KB 冗余资产与 ~1500 行失效代码；install.sh 增加升级前双挂载点磁盘空间预检与 systemd 内存/任务上限；新增设备监控策略（常驻在线 / 按需在线 / 仅快捷访问）。"],
@@ -10338,8 +10340,8 @@
         ipv6: "",
         probeMs: rec && typeof rec.probeMs === "number" ? rec.probeMs : null,
         probeTarget: (rec && rec.probeTarget) || "api.ipify.org",
-        probePath: "客户端浏览器直连检测",
-        dataSource: "浏览器直连 api.ipify.org"
+        probePath: "",
+        dataSource: "客户端实测 api.ipify.org"
       },
       geo: {
         country: geo.country || "",
@@ -10351,7 +10353,7 @@
         asn: geo.asn || "",
         ipType: geo.ipType || "",
         provider: geo.provider || "",
-        note: geo.note || "归属地仅供参考，非物理机房验证"
+        note: "GeoIP 归属地仅供参考。"
       }
     };
   }
@@ -10598,6 +10600,398 @@
     }, 1500);
   }
 
+  const GEO_COUNTRY_ZH = {
+    US: "美国", CN: "中国", HK: "中国香港", TW: "中国台湾", MO: "中国澳门",
+    JP: "日本", SG: "新加坡", KR: "韩国", GB: "英国", UK: "英国",
+    DE: "德国", FR: "法国", NL: "荷兰", CA: "加拿大", AU: "澳大利亚",
+    RU: "俄罗斯", IN: "印度", BR: "巴西", CH: "瑞士", SE: "瑞典",
+    IT: "意大利", ES: "西班牙", MY: "马来西亚", TH: "泰国", VN: "越南",
+    PH: "菲律宾", ID: "印度尼西亚", TR: "土耳其", AE: "阿联酋", ZA: "南非",
+    FI: "芬兰", NO: "挪威", PL: "波兰", IE: "爱尔兰", NZ: "新西兰",
+    MX: "墨西哥", AR: "阿根廷", IL: "以色列", UA: "乌克兰", CZ: "捷克",
+    AT: "奥地利", BE: "比利时", DK: "丹麦", PT: "葡萄牙", RO: "罗马尼亚",
+    LU: "卢森堡", IS: "冰岛", CL: "智利", CO: "哥伦比亚", PE: "秘鲁",
+    HU: "匈牙利", BG: "保加利亚", GR: "希腊", SK: "斯洛伐克", EE: "爱沙尼亚",
+    LV: "拉脱维亚", LT: "立陶宛", RS: "塞尔维亚", KZ: "哈萨克斯坦", SA: "沙特阿拉伯",
+    "united states": "美国", "united states of america": "美国", "usa": "美国",
+    "china": "中国", "hong kong": "中国香港", "taiwan": "中国台湾", "macao": "中国澳门", "macau": "中国澳门",
+    "japan": "日本", "singapore": "新加坡", "south korea": "韩国", "korea": "韩国", "republic of korea": "韩国",
+    "united kingdom": "英国", "germany": "德国", "france": "法国", "netherlands": "荷兰",
+    "canada": "加拿大", "australia": "澳大利亚", "russia": "俄罗斯", "russian federation": "俄罗斯",
+    "india": "印度", "brazil": "巴西", "switzerland": "瑞士", "sweden": "瑞典",
+    "italy": "意大利", "spain": "西班牙", "malaysia": "马来西亚", "thailand": "泰国",
+    "vietnam": "越南", "viet nam": "越南", "philippines": "菲律宾", "indonesia": "印度尼西亚",
+    "turkey": "土耳其", "türkiye": "土耳其", "united arab emirates": "阿联酋", "finland": "芬兰",
+    "norway": "挪威", "poland": "波兰", "ireland": "爱尔兰", "new zealand": "新西兰",
+    "luxembourg": "卢森堡", "austria": "奥地利", "belgium": "比利时", "denmark": "丹麦"
+  };
+
+  const GEO_CITY_ZH = {
+    "los angeles": "洛杉矶", "san jose": "圣何塞", "san francisco": "旧金山", "seattle": "西雅图",
+    "new york": "纽约", "newark": "纽瓦克", "ashburn": "阿什本", "dallas": "达拉斯",
+    "chicago": "芝加哥", "miami": "迈阿密", "atlanta": "亚特兰大", "phoenix": "菲尼克斯",
+    "denver": "丹佛", "las vegas": "拉斯维加斯", "santa clara": "圣克拉拉", "fremont": "弗里蒙特",
+    "silicon valley": "硅谷", "portland": "波特兰", "boston": "波士顿", "washington": "华盛顿",
+    "houston": "休斯顿", "piscataway": "皮斯卡塔韦", "secaucus": "锡考克斯", "salt lake city": "盐湖城",
+    "kansas city": "堪萨斯城", "buffalo": "布法罗", "boardman": "博德曼", "columbus": "哥伦布",
+    "manassas": "马纳萨斯", "reston": "雷斯顿", "san diego": "圣地亚哥", "sacramento": "萨克拉门托",
+    "austin": "奥斯汀", "orlando": "奥兰多", "tampa": "坦帕", "minneapolis": "明尼阿波利斯",
+    "detroit": "底特律", "philadelphia": "费城", "clifton": "克利夫顿", "san mateo": "圣马特奥",
+    "tokyo": "东京", "osaka": "大阪", "nagoya": "名古屋", "fukuoka": "福冈", "sapporo": "札幌",
+    "chiba": "千叶", "yokohama": "横滨", "seoul": "首尔", "busan": "釜山", "incheon": "仁川",
+    "chuncheon": "春川", "singapore": "新加坡", "hong kong": "香港", "kowloon": "九龙", "central": "中环",
+    "taipei": "台北", "taichung": "台中", "kaohsiung": "高雄", "new taipei": "新北", "changhua": "彰化",
+    "macau": "澳门", "macao": "澳门", "sydney": "悉尼", "melbourne": "墨尔本", "brisbane": "布里斯班",
+    "perth": "珀斯", "auckland": "奥克兰", "kuala lumpur": "吉隆坡", "bangkok": "曼谷",
+    "jakarta": "雅加达", "manila": "马尼拉", "ho chi minh city": "胡志明市", "hanoi": "河内",
+    "mumbai": "孟买", "new delhi": "新德里", "delhi": "德里", "bengaluru": "班加罗尔", "bangalore": "班加罗尔",
+    "chennai": "金奈", "hyderabad": "海得拉巴", "dubai": "迪拜", "abu dhabi": "阿布扎比",
+    "london": "伦敦", "manchester": "曼彻斯特", "frankfurt": "法兰克福", "frankfurt am main": "法兰克福",
+    "munich": "慕尼黑", "berlin": "柏林", "dusseldorf": "杜塞尔多夫", "düsseldorf": "杜塞尔多夫",
+    "falkenstein": "法尔肯施泰因", "nuremberg": "纽伦堡", "amsterdam": "阿姆斯特丹", "rotterdam": "鹿特丹",
+    "haarlem": "哈勒姆", "paris": "巴黎", "marseille": "马赛", "zurich": "苏黎世", "zürich": "苏黎世",
+    "geneva": "日内瓦", "milan": "米兰", "rome": "罗马", "madrid": "马德里", "barcelona": "巴塞罗那",
+    "stockholm": "斯德哥尔摩", "helsinki": "赫尔辛基", "oslo": "奥斯陆", "copenhagen": "哥本哈根",
+    "dublin": "都柏林", "warsaw": "华沙", "vienna": "维也纳", "brussels": "布鲁塞尔", "prague": "布拉格",
+    "bucharest": "布加勒斯特", "sofia": "索非亚", "istanbul": "伊斯坦布尔", "moscow": "莫斯科",
+    "saint petersburg": "圣彼得堡", "lisbon": "里斯本", "athens": "雅典", "luxembourg": "卢森堡",
+    "reykjavik": "雷克雅未克", "toronto": "多伦多", "vancouver": "温哥华", "montreal": "蒙特利尔",
+    "montréal": "蒙特利尔", "calgary": "卡尔加里", "sao paulo": "圣保罗", "são paulo": "圣保罗",
+    "rio de janeiro": "里约热内卢", "mexico city": "墨西哥城", "santiago": "圣地亚哥",
+    "bogota": "波哥大", "bogotá": "波哥大", "buenos aires": "布宜诺斯艾利斯",
+    "beijing": "北京", "shanghai": "上海", "guangzhou": "广州", "shenzhen": "深圳", "hangzhou": "杭州",
+    "chengdu": "成都", "wuhan": "武汉", "nanjing": "南京", "xi'an": "西安", "xian": "西安",
+    "chongqing": "重庆", "tianjin": "天津", "suzhou": "苏州", "zhengzhou": "郑州", "changsha": "长沙",
+    "qingdao": "青岛", "dalian": "大连", "xiamen": "厦门", "fuzhou": "福州", "shenyang": "沈阳",
+    "harbin": "哈尔滨", "jinan": "济南", "kunming": "昆明", "nanning": "南宁", "hefei": "合肥",
+    "ningbo": "宁波", "wuxi": "无锡", "shijiazhuang": "石家庄", "taiyuan": "太原", "guiyang": "贵阳",
+    "lanzhou": "兰州", "urumqi": "乌鲁木齐", "haikou": "海口"
+  };
+
+  let _zhRegionDisplayNames = null;
+  function resolveCountryZh(countryCode, rawCountry) {
+    const cc = String(countryCode || "").trim().toUpperCase();
+    if (cc && GEO_COUNTRY_ZH[cc]) return GEO_COUNTRY_ZH[cc];
+    const raw = String(rawCountry || "").trim();
+    const rawLow = raw.toLowerCase();
+    if (rawLow && GEO_COUNTRY_ZH[rawLow]) return GEO_COUNTRY_ZH[rawLow];
+    if (cc && /^[A-Z]{2}$/.test(cc) && cc !== "ZZ" && cc !== "XX" && typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function") {
+      try {
+        if (!_zhRegionDisplayNames) {
+          _zhRegionDisplayNames = new Intl.DisplayNames(["zh-CN"], { type: "region" });
+        }
+        const localized = _zhRegionDisplayNames.of(cc);
+        if (localized && localized !== cc && localized !== "未知地区" && localized !== "Unknown Region") return localized;
+      } catch {}
+    }
+    return raw || cc || "";
+  }
+
+  function resolveCityZh(rawCity) {
+    const raw = String(rawCity || "").trim();
+    if (!raw) return "";
+    const mapped = GEO_CITY_ZH[raw.toLowerCase()];
+    return mapped || raw;
+  }
+
+  function formatGeoLocationZh(geo) {
+    if (!geo || typeof geo !== "object") return "";
+    const countryZh = resolveCountryZh(geo.countryCode, geo.country);
+    const cityZh = resolveCityZh(geo.city);
+    if (!countryZh && !cityZh) return "";
+    if (!cityZh) return countryZh;
+    if (!countryZh) return cityZh;
+    if (countryZh === cityZh || countryZh.endsWith(cityZh)) return countryZh;
+    return `${countryZh} · ${cityZh}`;
+  }
+
+  function resolveProxyProtocolLabel(pe, eg, ctrl, geo) {
+    const isClientMode = ((pe && pe.mode) || "client") === "client";
+    if (!isClientMode && ctrl && ctrl.protocol) return String(ctrl.protocol).trim();
+    const ipType = String((geo && geo.ipType) || "").trim();
+    if (/^ipv[46]$/i.test(ipType)) return ipType.toUpperCase().replace("IPV", "IPv");
+    const has4 = Boolean(eg && eg.ipv4);
+    const has6 = Boolean(eg && eg.ipv6);
+    if (has4 && has6) return "IPv4 / IPv6";
+    if (has4) return "IPv4";
+    if (has6) return "IPv6";
+    return ipType || "";
+  }
+
+  function makeLocalCountryFlagSvg(countryCode) {
+    const cc = String(countryCode || "").trim().toUpperCase();
+    if (!cc || !/^[A-Z]{2}$/.test(cc)) return null;
+    const ns = "http://www.w3.org/2000/svg";
+    const mk = (tag, attrs) => {
+      const el = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      return el;
+    };
+    const svg = mk("svg", {
+      class: "ipe-flag-svg",
+      viewBox: "0 0 18 12",
+      width: "16",
+      height: "11",
+      "aria-hidden": "true"
+    });
+    const addH3 = (c1, c2, c3) => {
+      svg.append(
+        mk("rect", { x: 0, y: 0, width: 18, height: 4, fill: c1 }),
+        mk("rect", { x: 0, y: 4, width: 18, height: 4, fill: c2 }),
+        mk("rect", { x: 0, y: 8, width: 18, height: 4, fill: c3 })
+      );
+    };
+    const addV3 = (c1, c2, c3) => {
+      svg.append(
+        mk("rect", { x: 0, y: 0, width: 6, height: 12, fill: c1 }),
+        mk("rect", { x: 6, y: 0, width: 6, height: 12, fill: c2 }),
+        mk("rect", { x: 12, y: 0, width: 6, height: 12, fill: c3 })
+      );
+    };
+    const addH2 = (c1, c2) => {
+      svg.append(
+        mk("rect", { x: 0, y: 0, width: 18, height: 6, fill: c1 }),
+        mk("rect", { x: 0, y: 6, width: 18, height: 6, fill: c2 })
+      );
+    };
+    const addNordic = (bg, cross, inner) => {
+      svg.append(
+        mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: bg }),
+        mk("rect", { x: 5, y: 0, width: 3, height: 12, fill: cross }),
+        mk("rect", { x: 0, y: 4.5, width: 18, height: 3, fill: cross })
+      );
+      if (inner) {
+        svg.append(
+          mk("rect", { x: 5.75, y: 0, width: 1.5, height: 12, fill: inner }),
+          mk("rect", { x: 0, y: 5.25, width: 18, height: 1.5, fill: inner })
+        );
+      }
+    };
+
+    switch (cc) {
+      case "US":
+        svg.append(mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }));
+        for (let y = 0; y < 12; y += 2) svg.append(mk("rect", { x: 0, y, width: 18, height: 1.1, fill: "#C8102E" }));
+        svg.append(mk("rect", { x: 0, y: 0, width: 8, height: 6.5, fill: "#1D3C78" }));
+        svg.append(
+          mk("circle", { cx: 2.2, cy: 2, r: 0.65, fill: "#FFFFFF" }),
+          mk("circle", { cx: 5.2, cy: 2, r: 0.65, fill: "#FFFFFF" }),
+          mk("circle", { cx: 3.7, cy: 3.3, r: 0.65, fill: "#FFFFFF" }),
+          mk("circle", { cx: 2.2, cy: 4.6, r: 0.65, fill: "#FFFFFF" }),
+          mk("circle", { cx: 5.2, cy: 4.6, r: 0.65, fill: "#FFFFFF" })
+        );
+        break;
+      case "CN":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#DE2910" }),
+          mk("circle", { cx: 4, cy: 3.6, r: 1.5, fill: "#FFDE00" }),
+          mk("circle", { cx: 6.8, cy: 2.1, r: 0.45, fill: "#FFDE00" }),
+          mk("circle", { cx: 7.4, cy: 3.6, r: 0.45, fill: "#FFDE00" }),
+          mk("circle", { cx: 6.8, cy: 5.1, r: 0.45, fill: "#FFDE00" })
+        );
+        break;
+      case "HK":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#DE2910" }),
+          mk("circle", { cx: 9, cy: 6, r: 2.8, fill: "none", stroke: "#FFFFFF", "stroke-width": 1.3 }),
+          mk("circle", { cx: 9, cy: 6, r: 0.9, fill: "#FFFFFF" })
+        );
+        break;
+      case "MO":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#00785E" }),
+          mk("circle", { cx: 9, cy: 6.6, r: 2.2, fill: "#FFFFFF" }),
+          mk("circle", { cx: 9, cy: 3.1, r: 0.85, fill: "#FFDE00" })
+        );
+        break;
+      case "TW":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#D91E2A" }),
+          mk("rect", { x: 0, y: 0, width: 8.5, height: 6.2, fill: "#0B2E7A" }),
+          mk("circle", { cx: 4.25, cy: 3.1, r: 1.7, fill: "#FFFFFF" })
+        );
+        break;
+      case "JP":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }),
+          mk("circle", { cx: 9, cy: 6, r: 3.2, fill: "#BC002D" })
+        );
+        break;
+      case "SG":
+        addH2("#EF3340", "#FFFFFF");
+        svg.append(
+          mk("circle", { cx: 4.2, cy: 3, r: 1.7, fill: "#FFFFFF" }),
+          mk("circle", { cx: 4.9, cy: 3, r: 1.4, fill: "#EF3340" }),
+          mk("circle", { cx: 6.7, cy: 2.4, r: 0.45, fill: "#FFFFFF" }),
+          mk("circle", { cx: 6.7, cy: 3.6, r: 0.45, fill: "#FFFFFF" })
+        );
+        break;
+      case "KR":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }),
+          mk("path", { d: "M6,6 A3,3 0 0,1 12,6 Z", fill: "#CD2E3A" }),
+          mk("path", { d: "M12,6 A3,3 0 0,1 6,6 Z", fill: "#0047A0" })
+        );
+        break;
+      case "GB":
+      case "UK":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#012169" }),
+          mk("path", { d: "M0,0 L18,12 M18,0 L0,12", stroke: "#FFFFFF", "stroke-width": 2.1 }),
+          mk("path", { d: "M0,0 L18,12 M18,0 L0,12", stroke: "#C8102E", "stroke-width": 1 }),
+          mk("rect", { x: 7.4, y: 0, width: 3.2, height: 12, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 4.4, width: 18, height: 3.2, fill: "#FFFFFF" }),
+          mk("rect", { x: 8.1, y: 0, width: 1.8, height: 12, fill: "#C8102E" }),
+          mk("rect", { x: 0, y: 5.1, width: 18, height: 1.8, fill: "#C8102E" })
+        );
+        break;
+      case "DE": addH3("#111111", "#DD0000", "#FFCE00"); break;
+      case "FR": addV3("#0055A4", "#FFFFFF", "#EF4135"); break;
+      case "NL": addH3("#AE1C28", "#FFFFFF", "#21468B"); break;
+      case "LU": addH3("#ED2939", "#FFFFFF", "#00A1DE"); break;
+      case "IT": addV3("#009246", "#FFFFFF", "#CE2B37"); break;
+      case "IE": addV3("#169B62", "#FFFFFF", "#FF883E"); break;
+      case "BE": addV3("#111111", "#FDDA24", "#EF3340"); break;
+      case "RO": addV3("#002B7F", "#FCD116", "#CE1126"); break;
+      case "RU": addH3("#FFFFFF", "#0039A6", "#D52B1E"); break;
+      case "AT": addH3("#ED2939", "#FFFFFF", "#ED2939"); break;
+      case "HU": addH3("#CE2939", "#FFFFFF", "#477050"); break;
+      case "BG": addH3("#FFFFFF", "#00966E", "#D62612"); break;
+      case "IN":
+        addH3("#FF9933", "#FFFFFF", "#138808");
+        svg.append(mk("circle", { cx: 9, cy: 6, r: 1.3, fill: "none", stroke: "#000080", "stroke-width": 0.7 }));
+        break;
+      case "ES":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 3, fill: "#AA151B" }),
+          mk("rect", { x: 0, y: 3, width: 18, height: 6, fill: "#F1BF00" }),
+          mk("rect", { x: 0, y: 9, width: 18, height: 3, fill: "#AA151B" })
+        );
+        break;
+      case "CA":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 4.5, height: 12, fill: "#D80621" }),
+          mk("rect", { x: 4.5, y: 0, width: 9, height: 12, fill: "#FFFFFF" }),
+          mk("rect", { x: 13.5, y: 0, width: 4.5, height: 12, fill: "#D80621" }),
+          mk("path", { d: "M9,3 L10.2,5.6 L11.5,5.2 L10.5,7.2 L11.3,8 L9.4,7.8 L9.4,9.3 L8.6,9.3 L8.6,7.8 L6.7,8 L7.5,7.2 L6.5,5.2 L7.8,5.6 Z", fill: "#D80621" })
+        );
+        break;
+      case "AU":
+      case "NZ":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#012169" }),
+          mk("rect", { x: 0, y: 0, width: 8, height: 6, fill: "#012169" }),
+          mk("rect", { x: 3.3, y: 0, width: 1.4, height: 6, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 2.3, width: 8, height: 1.4, fill: "#FFFFFF" }),
+          mk("rect", { x: 3.6, y: 0, width: 0.8, height: 6, fill: "#C8102E" }),
+          mk("rect", { x: 0, y: 2.6, width: 8, height: 0.8, fill: "#C8102E" }),
+          mk("circle", { cx: 13.5, cy: 3.5, r: 0.85, fill: cc === "NZ" ? "#C8102E" : "#FFFFFF" }),
+          mk("circle", { cx: 15.2, cy: 6.5, r: 0.75, fill: cc === "NZ" ? "#C8102E" : "#FFFFFF" }),
+          mk("circle", { cx: 12.2, cy: 8.6, r: 0.85, fill: cc === "NZ" ? "#C8102E" : "#FFFFFF" })
+        );
+        break;
+      case "CH":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#D52B1E" }),
+          mk("rect", { x: 7.7, y: 2.5, width: 2.6, height: 7, fill: "#FFFFFF" }),
+          mk("rect", { x: 5.5, y: 4.7, width: 7, height: 2.6, fill: "#FFFFFF" })
+        );
+        break;
+      case "SE": addNordic("#006AA7", "#FECC02"); break;
+      case "FI": addNordic("#FFFFFF", "#003580"); break;
+      case "DK": addNordic("#C60C30", "#FFFFFF"); break;
+      case "NO": addNordic("#BA0C2F", "#FFFFFF", "#00205B"); break;
+      case "IS": addNordic("#02529C", "#FFFFFF", "#DC1E35"); break;
+      case "PL": addH2("#FFFFFF", "#DC143C"); break;
+      case "ID": addH2("#CE1126", "#FFFFFF"); break;
+      case "UA": addH2("#005BBB", "#FFD500"); break;
+      case "VN":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#DA251D" }),
+          mk("circle", { cx: 9, cy: 6, r: 2.2, fill: "#FFFF00" })
+        );
+        break;
+      case "TH":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 2, fill: "#A51931" }),
+          mk("rect", { x: 0, y: 2, width: 18, height: 2, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 4, width: 18, height: 4, fill: "#2D2A4A" }),
+          mk("rect", { x: 0, y: 8, width: 18, height: 2, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 10, width: 18, height: 2, fill: "#A51931" })
+        );
+        break;
+      case "MY":
+        svg.append(mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }));
+        for (let y = 0; y < 12; y += 2) svg.append(mk("rect", { x: 0, y, width: 18, height: 1, fill: "#CC0001" }));
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 8.5, height: 6.5, fill: "#010066" }),
+          mk("circle", { cx: 4.2, cy: 3.2, r: 1.8, fill: "#FFCC00" }),
+          mk("circle", { cx: 5.0, cy: 3.2, r: 1.5, fill: "#010066" })
+        );
+        break;
+      case "PH":
+        addH2("#0038A8", "#CE1126");
+        svg.append(mk("polygon", { points: "0,0 7.5,6 0,12", fill: "#FFFFFF" }), mk("circle", { cx: 2.7, cy: 6, r: 1.4, fill: "#FCD116" }));
+        break;
+      case "BR":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#009B3A" }),
+          mk("polygon", { points: "9,1.5 16,6 9,10.5 2,6", fill: "#FEDF00" }),
+          mk("circle", { cx: 9, cy: 6, r: 2.2, fill: "#002776" })
+        );
+        break;
+      case "TR":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#E30A17" }),
+          mk("circle", { cx: 7.2, cy: 6, r: 2.6, fill: "#FFFFFF" }),
+          mk("circle", { cx: 8.1, cy: 6, r: 2.1, fill: "#E30A17" }),
+          mk("circle", { cx: 11.4, cy: 6, r: 0.9, fill: "#FFFFFF" })
+        );
+        break;
+      case "AE":
+        addH3("#00732F", "#FFFFFF", "#111111");
+        svg.append(mk("rect", { x: 0, y: 0, width: 4.8, height: 12, fill: "#FF0000" }));
+        break;
+      case "CZ":
+        addH2("#FFFFFF", "#D7141A");
+        svg.append(mk("polygon", { points: "0,0 8.5,6 0,12", fill: "#11457E" }));
+        break;
+      case "PT":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 7, height: 12, fill: "#006600" }),
+          mk("rect", { x: 7, y: 0, width: 11, height: 12, fill: "#FF0000" }),
+          mk("circle", { cx: 7, cy: 6, r: 2, fill: "#FFCC00" })
+        );
+        break;
+      case "MX":
+        addV3("#006847", "#FFFFFF", "#CE1126");
+        svg.append(mk("circle", { cx: 9, cy: 6, r: 1.2, fill: "#7C5629" }));
+        break;
+      case "AR":
+        addH3("#74ACDF", "#FFFFFF", "#74ACDF");
+        svg.append(mk("circle", { cx: 9, cy: 6, r: 1.3, fill: "#F6B40E" }));
+        break;
+      case "IL":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 1.5, width: 18, height: 1.6, fill: "#0038B8" }),
+          mk("rect", { x: 0, y: 8.9, width: 18, height: 1.6, fill: "#0038B8" }),
+          mk("circle", { cx: 9, cy: 6, r: 1.6, fill: "none", stroke: "#0038B8", "stroke-width": 0.85 })
+        );
+        break;
+      case "ZA":
+        addH2("#E03C31", "#001489");
+        svg.append(
+          mk("path", { d: "M0,0 L7.5,6 L0,12", fill: "#111111" }),
+          mk("path", { d: "M0,0 L7.5,6 L18,6 M0,12 L7.5,6", fill: "none", stroke: "#007749", "stroke-width": 2.4 })
+        );
+        break;
+      default:
+        return null;
+    }
+    return svg;
+  }
+
   function renderProxyEgress() {
     const grp = document.getElementById("ipEgressProxyGroup");
     const div = document.getElementById("ipEgressDivider");
@@ -10623,10 +11017,10 @@
     if (proxyTitleEl) proxyTitleEl.textContent = isClientMode ? "客户端出口" : "代理出口（服务端）";
 
     const toneMap = {
-      active: ["ok", isClientMode ? "浏览器直测 · 节点匹配" : "服务端代理有效"],
-      client_ok: ["ts", "浏览器直测"],
+      active: ["ok", isClientMode ? "客户端实测 · 节点匹配" : "服务端代理有效"],
+      client_ok: ["ts", "客户端实测"],
       mismatch: ["relay", "出口 IP 不匹配"],
-      direct: ["ts", isClientMode ? "浏览器直连" : "服务端直连"],
+      direct: ["ts", isClientMode ? "客户端实测" : "服务端直连"],
       stopped: ["err", isClientMode ? "检测失败" : "未运行"],
       stale: ["relay", "数据过期"],
       unknown: ["unk", "未知"],
@@ -10639,8 +11033,8 @@
     const ctrl = pe.controller || {};
     const eg = pe.egress || {};
     const geo = pe.geo || {};
-    const locParts = [geo.country, geo.city].filter((x, i, a) => x && a.indexOf(x) === i);
-    const locText = locParts.length ? locParts.join(" · ") : (pe.refreshing ? "正在获取归属地..." : "归属地未知");
+    const locZh = formatGeoLocationZh(geo);
+    const locText = locZh || (pe.refreshing ? "正在获取归属地..." : "归属地未知");
     const ipV4 = eg.ipv4 || "";
     const ipV6 = eg.ipv6 || "";
 
@@ -10650,7 +11044,11 @@
       mobStrip.hidden = !showMobStrip;
       if (showMobStrip) {
         document.getElementById("mobProxyDot").className = `dot dot-${tone}`;
-        document.getElementById("mobProxyLoc").textContent = `${geo.flag ? geo.flag + " " : ""}${locText}`;
+        const mobLocEl = document.getElementById("mobProxyLoc");
+        mobLocEl.textContent = "";
+        const mobFlag = makeLocalCountryFlagSvg(geo.countryCode);
+        if (mobFlag) mobLocEl.appendChild(mobFlag);
+        mobLocEl.appendChild(document.createTextNode(locText));
         document.getElementById("mobProxyIp").textContent = ipV4 ? maskIpText(ipV4) : (ctrl.node || "—");
         const stEl = document.getElementById("mobProxyState");
         stEl.textContent = shortLbl;
@@ -10661,16 +11059,14 @@
 
     body.textContent = "";
 
-    // Single light-grey hero info box: Country/Flag/City (13px/500) + Large Egress IP (22px/700) + Copy button
+    // Compact hero card: Local SVG Country Flag + Localized Location + Monospace Egress IP + Copy button
     const heroBox = document.createElement("div");
     heroBox.className = "ipe-hero-box";
     const locRow = document.createElement("div");
     locRow.className = "ipe-hero-loc";
-    if (geo.flag) {
-      const fl = document.createElement("span");
-      fl.className = "ipe-hero-flag";
-      fl.textContent = geo.flag;
-      locRow.appendChild(fl);
+    const flagSvg = makeLocalCountryFlagSvg(geo.countryCode);
+    if (flagSvg) {
+      locRow.appendChild(flagSvg);
     }
     const locEl = document.createElement("span");
     locEl.className = "ipe-hero-loc-txt";
@@ -10690,14 +11086,14 @@
       const cpBtn = document.createElement("button");
       cpBtn.type = "button";
       cpBtn.className = "ipe-copy-btn";
-      cpBtn.title = "复制出口 IP";
-      cpBtn.setAttribute("aria-label", "复制出口 IP");
+      cpBtn.title = "复制完整 IP";
+      cpBtn.setAttribute("aria-label", "复制完整 IP");
       cpBtn.appendChild(makeSvg(`<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, 14));
       cpBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         copyText(ipV4).then((ok) => {
           if (!ok) { showToast("复制失败，请长按手动复制"); return; }
-          showToast(inetMasked ? "已复制出口 IP" : `已复制 ${ipV4}`);
+          showToast(inetMasked ? "已复制完整出口 IP" : `已复制 ${ipV4}`);
           cpBtn.classList.add("copied");
           setTimeout(() => cpBtn.classList.remove("copied"), 1500);
         });
@@ -10707,50 +11103,51 @@
     heroBox.appendChild(ipRow);
     body.appendChild(heroBox);
 
-    // Unified flat key-value details (ISP and ASN on separate rows to prevent narrow-sidebar truncation)
+    // Concise Precision UI key-value telemetry: 服务商 / ASN / 协议 / 查询耗时 / 更新于
     const kv = document.createElement("div");
     kv.className = "kv-table ipe-kv";
-    if (ipV6) kv.appendChild(makeKvRow("代理 IPv6", makeCopyIpNode(ipV6)));
+    if (ipV6) kv.appendChild(makeKvRow("IPv6", makeCopyIpNode(ipV6), { mono: true }));
     if (isClientMode && pe.expectedIp) {
-      const mTxt = pe.ipMatched ? "固定节点 IP 匹配" : `与预设 ${maskIpText(pe.expectedIp)} 不一致`;
-      kv.appendChild(makeKvRow("节点核对", mTxt));
+      const mTxt = pe.ipMatched ? "节点匹配" : `与预设 ${maskIpText(pe.expectedIp)} 不一致`;
+      kv.appendChild(makeKvRow("节点核对", mTxt, { title: mTxt }));
     }
-    if (ctrl.group || ctrl.node) {
+    if (!isClientMode && (ctrl.group || ctrl.node)) {
       const chainTitle = Array.isArray(ctrl.chain) && ctrl.chain.length > 1 ? ctrl.chain.join(" → ") : "";
       const nodeVal = document.createElement("span");
       nodeVal.textContent = ctrl.node || "—";
       if (chainTitle) nodeVal.title = `策略链路：${chainTitle}`;
-      if (ctrl.group) kv.appendChild(makeKvRow("策略组", ctrl.group));
+      if (ctrl.group) kv.appendChild(makeKvRow("策略组", ctrl.group, { title: ctrl.group }));
       kv.appendChild(makeKvRow("当前节点", nodeVal));
-      if (ctrl.protocol) kv.appendChild(makeKvRow("代理协议", ctrl.protocol));
     }
     const ispName = geo.org || geo.isp || "";
     if (ispName) {
-      const ispEl = document.createElement("span");
-      ispEl.textContent = ispName;
-      ispEl.title = ispName;
-      kv.appendChild(makeKvRow("服务商", ispEl));
+      kv.appendChild(makeKvRow("服务商", ispName, { title: ispName }));
     }
-    if (geo.asn) kv.appendChild(makeKvRow("ASN", geo.asn));
-    if (geo.ipType) kv.appendChild(makeKvRow("IP 类型", geo.ipType));
+    if (geo.asn) {
+      kv.appendChild(makeKvRow("ASN", geo.asn, { mono: true, title: geo.asn }));
+    }
+    const protoLbl = resolveProxyProtocolLabel(pe, eg, ctrl, geo);
+    if (protoLbl) {
+      kv.appendChild(makeKvRow("协议", protoLbl, { mono: true, title: protoLbl }));
+    }
     if (typeof eg.probeMs === "number") {
-      kv.appendChild(makeKvRow("探测耗时", `${eg.probeMs} ms`));
-    } else if (typeof ctrl.controllerDelayMs === "number") {
-      kv.appendChild(makeKvRow("节点记录延迟", `${ctrl.controllerDelayMs} ms`));
+      const durTxt = `${eg.probeMs} ms`;
+      kv.appendChild(makeKvRow("查询耗时", durTxt, { mono: true, title: `IP 查询接口耗时 (${eg.probeTarget || "api.ipify.org"})：${durTxt}` }));
+    } else if (!isClientMode && typeof ctrl.controllerDelayMs === "number") {
+      kv.appendChild(makeKvRow("查询耗时", `${ctrl.controllerDelayMs} ms`, { mono: true }));
     }
-    if (eg.probePath) kv.appendChild(makeKvRow("检测方式", eg.probePath));
     if (pe.updatedAt || pe.egressUpdatedAt || pe.nodeUpdatedAt) {
       const tsIso = pe.egressUpdatedAt || pe.updatedAt || pe.nodeUpdatedAt;
       const d = new Date(tsIso);
       const hm = Number.isNaN(d.getTime()) ? tsIso : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-      kv.appendChild(makeKvRow("最近检测", pe.stale ? `${hm}（已过期）` : hm));
+      kv.appendChild(makeKvRow("更新于", pe.stale ? `${hm}（已过期）` : hm, { mono: true, title: tsIso }));
     }
-    if (pe.lastError) kv.appendChild(makeKvRow("异常说明", pe.lastError));
+    if (pe.lastError) kv.appendChild(makeKvRow("异常", pe.lastError, { title: pe.lastError }));
     body.appendChild(kv);
 
     const note = document.createElement("div");
     note.className = "ipe-note";
-    note.textContent = "归属地由第三方 GeoIP 提供，仅供机房位置参考。";
+    note.textContent = "GeoIP 归属地仅供参考。";
     body.appendChild(note);
   }
 
