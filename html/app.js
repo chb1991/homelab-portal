@@ -1357,15 +1357,45 @@
   }
 
   function fallbackCopy(text) {
+    const val = String(text ?? "");
+    const prevFocus = document.activeElement;
+    const sx = window.scrollX || 0;
+    const sy = window.scrollY || 0;
     const ta = document.createElement("textarea");
-    ta.value = text;
+    ta.value = val;
+    ta.readOnly = true;
+    ta.contentEditable = "true";
+    ta.tabIndex = -1;
     ta.setAttribute("readonly", "");
+    ta.setAttribute("aria-hidden", "true");
     ta.className = "copy-tmp-ta";
     document.body.appendChild(ta);
-    ta.select();
     let ok = false;
-    try { ok = Boolean(document.execCommand("copy")); } catch { ok = false; }
-    document.body.removeChild(ta);
+    try {
+      ta.focus({ preventScroll: true });
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (sel && document.createRange) {
+        const range = document.createRange();
+        range.selectNodeContents(ta);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      if (typeof ta.setSelectionRange === "function") {
+        ta.setSelectionRange(0, val.length);
+      } else {
+        ta.select();
+      }
+      ok = Boolean(document.execCommand("copy"));
+      if (sel) sel.removeAllRanges();
+    } catch {
+      ok = false;
+    } finally {
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+      try { window.scrollTo(sx, sy); } catch {}
+      if (prevFocus && prevFocus !== document.body && prevFocus.isConnected && typeof prevFocus.focus === "function") {
+        try { prevFocus.focus({ preventScroll: true }); } catch {}
+      }
+    }
     return ok;
   }
 
@@ -2512,6 +2542,7 @@
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
         document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || CLIENT_APP_VERSION} · Python stdlib`;
         renderTopbarVersionBtn(false);
+        checkServerVersionDrift(publicConfig.version);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
           document.getElementById("sortModeBtn").hidden = true;
@@ -3036,30 +3067,25 @@
     }
 
     const list = getFilteredDevices();
-    const probes = (statusPayload && statusPayload.probes) || {};
     const isMob = window.innerWidth < 960;
     const entryType = detectPortalEntry().accessType;
-    // Exclude cardSizeMode from render signature: size switching is pure CSS (zero DOM rebuild!)
+    // Exclude cardSizeMode & volatile probe telemetry (latency/status) from structural sig -> zero DOM rebuilds on 30s poll!
     const sig = JSON.stringify([
       revision, editSeq, currentSite, searchQuery, layoutMode, sortMode ? 1 : 0,
-      selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0, isStale ? 1 : 0,
+      selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
       list.map((d) => {
-        const p = probes[d.id] || {};
-        const sl = getServerLinkStatus(d);
         const launch = resolveLaunchUrl(d);
-        const cli = getClientReachStatus(d);
         return [
           d.id, d.name, d.desc || "", d.note || "", d.icon || "", d.image || "", d.assetKey || "",
-          d.pinned ? 1 : 0, d.preferredUrl || "auto",
+          d.pinned ? 1 : 0, d.preferredUrl || "auto", d.monitorMode || "always",
           launch.url, launch.key, launch.autoFallback ? 1 : 0, launch.serviceName || "",
-          (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.isDefault ? 1 : 0}`),
-          p.state || "", p.serviceState || "", p.healthy ? 1 : 0, p.tcpMs ?? "", p.httpMs ?? "", p.error || "",
-          sl.label, cli.label
+          (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.isDefault ? 1 : 0}`)
         ];
       })
     ]);
     if (!force && sig === lastDevicesRenderSig && host.childElementCount > 0) {
+      patchDeviceDynamicTelemetry(host, list);
       return;
     }
     lastDevicesRenderSig = sig;
@@ -3090,6 +3116,157 @@
     }
   }
 
+  function formatMobileDevStatus(dev, svc, srvLink, cli) {
+    let dotTone = svc.tone;
+    let lblTone = svc.tone;
+    let stText = "";
+    let ariaDesc = `${dev.name}：${svc.label}，${srvLink.label}`;
+    if (isStale) {
+      dotTone = "unk";
+      lblTone = "unk";
+      stText = "过期";
+      ariaDesc = `${dev.name}：缓存已过期`;
+    } else if (svc.tone === "ok") {
+      const linkShortMap = {
+        "局域网": "局域网",
+        "TS 直连": "TS 直连",
+        "TS DERP 中继": "DERP 中继",
+        "TS Peer 中继": "Peer 中继",
+        "链路空闲": "TS 空闲",
+        "链路未知": "正常"
+      };
+      stText = linkShortMap[srvLink.label] || srvLink.label || "正常";
+      lblTone = srvLink.label === "链路未知" ? "ok" : srvLink.tone;
+      if (cli && cli.label === "浏览器受限") {
+        ariaDesc = `${dev.name}：服务端正常 · ${srvLink.label}（浏览器探测受限，仍可直接访问）`;
+      }
+    } else {
+      stText = svc.label;
+    }
+    return { dotTone, lblTone, stText, ariaDesc };
+  }
+
+  function patchDeviceDynamicTelemetry(host, list) {
+    if (!host || !Array.isArray(list) || !list.length) return;
+    const byId = new Map(list.map((d) => [d.id, d]));
+
+    // 1. Card mode (in-place status node + recovery animation update)
+    const cards = host.querySelectorAll(".u-card[data-dev-id]");
+    if (cards.length) {
+      for (const card of cards) {
+        const dev = byId.get(card.dataset.devId);
+        if (!dev) continue;
+        const svc = getServiceStatus(dev);
+        const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
+        const stEl = card.querySelector("[data-role='dev-card-status']");
+        if (stEl) {
+          const nextCls = `st-inline ${svc.tone}`;
+          if (stEl.className !== nextCls) stEl.className = nextCls;
+          const dotEl = stEl.querySelector(".dot");
+          if (dotEl) {
+            const dotCls = `dot dot-${svc.tone}`;
+            if (dotEl.className !== dotCls) dotEl.className = dotCls;
+          }
+          const txtEl = stEl.querySelector("span:last-child");
+          if (txtEl && txtEl.textContent !== cardStatusLabel) txtEl.textContent = cardStatusLabel;
+          stEl.title = cardStatusLabel;
+          stEl.setAttribute("aria-label", `服务状态：${cardStatusLabel}`);
+        }
+        const prevTone = prevDeviceToneMap.get(dev.id);
+        if ((prevTone === "err" || prevTone === "relay") && svc.tone === "ok" && motionLevel !== "off") {
+          card.classList.add("halo-recovered");
+          card.addEventListener("animationend", () => card.classList.remove("halo-recovered"), { once: true });
+        }
+        if (svc.tone === "ok" || svc.tone === "err" || svc.tone === "relay") {
+          prevDeviceToneMap.set(dev.id, svc.tone);
+        }
+      }
+      return;
+    }
+
+    // 2. Mobile list mode (in-place status + latency update)
+    const mobRows = host.querySelectorAll(".mob-dev-row[data-dev-id]");
+    if (mobRows.length) {
+      for (const row of mobRows) {
+        const dev = byId.get(row.dataset.devId);
+        if (!dev) continue;
+        const svc = getServiceStatus(dev);
+        const srvLink = getServerLinkStatus(dev);
+        const cli = getClientReachStatus(dev);
+        const info = formatMobileDevStatus(dev, svc, srvLink, cli);
+        const stWrap = row.querySelector("[data-role='mob-st-wrap']");
+        if (stWrap) {
+          stWrap.setAttribute("aria-label", info.ariaDesc);
+          stWrap.title = info.ariaDesc;
+          const dot = stWrap.querySelector(".mob-dev-dot");
+          if (dot) dot.className = `mob-dev-dot dot-${info.dotTone}`;
+          let lbl = stWrap.querySelector(".mob-dev-st-lbl");
+          if (info.stText) {
+            if (!lbl) {
+              lbl = document.createElement("span");
+              stWrap.appendChild(lbl);
+            }
+            lbl.className = `mob-dev-st-lbl ${info.lblTone}`;
+            if (lbl.textContent !== info.stText) lbl.textContent = info.stText;
+          } else if (lbl) {
+            lbl.remove();
+          }
+        }
+        const latEl = row.querySelector("[data-role='mob-lat']");
+        if (latEl) {
+          const latTxt = isStale ? "—" : getLatencyText(dev);
+          if (latEl.textContent !== latTxt) latEl.textContent = latTxt;
+          latEl.title = isStale ? "缓存已过期" : `TCP / HTTP 耗时：${latTxt}`;
+        }
+      }
+      return;
+    }
+
+    // 3. Desktop table mode (in-place status, link, reach, latency cell updates)
+    const rows = host.querySelectorAll("tbody tr[data-dev-id]");
+    for (const tr of rows) {
+      const dev = byId.get(tr.dataset.devId);
+      if (!dev) continue;
+      const svc = getServiceStatus(dev);
+      const srvLink = getServerLinkStatus(dev);
+      const cliReach = getClientReachStatus(dev);
+      const dot = tr.querySelector("[data-role='dev-dot']");
+      if (dot) dot.className = `dot dot-${svc.tone}`;
+      const tdSvc = tr.querySelector("[data-role='dev-service']");
+      if (tdSvc) {
+        const curTxt = tdSvc.textContent;
+        const curCls = tdSvc.firstElementChild ? tdSvc.firstElementChild.className : "";
+        if (curTxt !== svc.label || curCls !== `st-inline ${svc.tone}`) {
+          tdSvc.textContent = "";
+          tdSvc.appendChild(makeStatusInline(svc.tone, svc.label));
+        }
+      }
+      const tdSrv = tr.querySelector("[data-role='dev-srv-link']");
+      if (tdSrv) {
+        const curTxt = tdSrv.textContent;
+        const curCls = tdSrv.firstElementChild ? tdSrv.firstElementChild.className : "";
+        if (curTxt !== srvLink.label || curCls !== `st-inline ${srvLink.tone}`) {
+          tdSrv.textContent = "";
+          tdSrv.appendChild(makeStatusInline(srvLink.tone, srvLink.label));
+        }
+      }
+      const tdCli = tr.querySelector("[data-role='dev-cli-reach']");
+      if (tdCli) {
+        const curTxt = tdCli.textContent;
+        const curCls = tdCli.firstElementChild ? tdCli.firstElementChild.className : "";
+        if (curTxt !== cliReach.label || curCls !== `st-inline ${cliReach.tone}`) {
+          tdCli.textContent = "";
+          tdCli.appendChild(makeStatusInline(cliReach.tone, cliReach.label));
+        }
+      }
+      const tdLat = tr.querySelector("[data-role='dev-latency']");
+      if (tdLat) {
+        const latTxt = getLatencyText(dev);
+        if (tdLat.textContent !== latTxt) tdLat.textContent = latTxt;
+      }
+    }
+  }
+
   function renderDesktopTable(host, list) {
     const panel = document.createElement("div");
     panel.className = "panel";
@@ -3115,6 +3292,7 @@
     const tbody = document.createElement("tbody");
     for (const dev of list) {
       const tr = document.createElement("tr");
+      tr.dataset.devId = dev.id;
       if (dev.id === selectedDeviceId) tr.classList.add("selected");
       tr.draggable = sortMode;
 
@@ -3131,6 +3309,7 @@
       if (!visibleCols.service) {
         const dot = document.createElement("span");
         dot.className = `dot dot-${svc.tone}`;
+        dot.dataset.role = "dev-dot";
         cell.appendChild(dot);
       }
       const thumb = buildThumbNode(dev, "dev-thumb-box", 24);
@@ -3195,22 +3374,26 @@
       }
       if (visibleCols.service) {
         const td = document.createElement("td");
+        td.dataset.role = "dev-service";
         td.appendChild(makeStatusInline(svc.tone, svc.label));
         tr.appendChild(td);
       }
       if (visibleCols.serverLink) {
         const td = document.createElement("td");
+        td.dataset.role = "dev-srv-link";
         td.appendChild(makeStatusInline(srvLink.tone, srvLink.label));
         tr.appendChild(td);
       }
       if (visibleCols.clientReach) {
         const td = document.createElement("td");
+        td.dataset.role = "dev-cli-reach";
         td.appendChild(makeStatusInline(cliReach.tone, cliReach.label));
         tr.appendChild(td);
       }
       if (visibleCols.latency) {
         const td = document.createElement("td");
         td.className = "mono u-td-muted";
+        td.dataset.role = "dev-latency";
         td.textContent = getLatencyText(dev);
         tr.appendChild(td);
       }
@@ -3552,6 +3735,7 @@
 
       const row = document.createElement("div");
       row.className = "mob-dev-row";
+      row.dataset.devId = dev.id;
       row.setAttribute("role", "button");
       row.setAttribute("tabindex", "0");
       row.appendChild(buildThumbNode(dev, "dev-thumb", 20));
@@ -3576,46 +3760,23 @@
 
       const stWrap = document.createElement("span");
       stWrap.className = "mob-dev-status";
-      let dotTone = svc.tone;
-      let lblTone = svc.tone;
-      let stText = "";
-      let ariaDesc = `${dev.name}：${svc.label}，${srvLink.label}`;
-      if (isStale) {
-        dotTone = "unk";
-        lblTone = "unk";
-        stText = "过期";
-        ariaDesc = `${dev.name}：缓存已过期`;
-      } else if (svc.tone === "ok") {
-        const linkShortMap = {
-          "局域网": "局域网",
-          "TS 直连": "TS 直连",
-          "TS DERP 中继": "DERP 中继",
-          "TS Peer 中继": "Peer 中继",
-          "链路空闲": "TS 空闲",
-          "链路未知": "正常"
-        };
-        stText = linkShortMap[srvLink.label] || srvLink.label || "正常";
-        lblTone = srvLink.label === "链路未知" ? "ok" : srvLink.tone;
-        if (cli && cli.label === "浏览器受限") {
-          ariaDesc = `${dev.name}：服务端正常 · ${srvLink.label}（浏览器探测受限，仍可直接访问）`;
-        }
-      } else {
-        stText = svc.label;
-      }
-      stWrap.setAttribute("aria-label", ariaDesc);
-      stWrap.title = ariaDesc;
+      stWrap.dataset.role = "mob-st-wrap";
+      const stInfo = formatMobileDevStatus(dev, svc, srvLink, cli);
+      stWrap.setAttribute("aria-label", stInfo.ariaDesc);
+      stWrap.title = stInfo.ariaDesc;
       const dot = document.createElement("span");
-      dot.className = `mob-dev-dot dot-${dotTone}`;
+      dot.className = `mob-dev-dot dot-${stInfo.dotTone}`;
       stWrap.appendChild(dot);
-      if (stText) {
+      if (stInfo.stText) {
         const lbl = document.createElement("span");
-        lbl.className = `mob-dev-st-lbl ${lblTone}`;
-        lbl.textContent = stText;
+        lbl.className = `mob-dev-st-lbl ${stInfo.lblTone}`;
+        lbl.textContent = stInfo.stText;
         stWrap.appendChild(lbl);
       }
 
       const latEl = document.createElement("span");
       latEl.className = "mob-dev-lat mono";
+      latEl.dataset.role = "mob-lat";
       const latTxt = isStale ? "—" : getLatencyText(dev);
       latEl.textContent = latTxt;
       latEl.title = isStale ? "缓存已过期" : `TCP / HTTP 耗时：${latTxt}`;
@@ -3744,6 +3905,7 @@
 
     const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
     const status = makeStatusInline(svc.tone, cardStatusLabel);
+    status.dataset.role = "dev-card-status";
     status.title = cardStatusLabel;
     status.setAttribute("aria-label", `服务状态：${cardStatusLabel}`);
 
@@ -3841,6 +4003,8 @@
     host.appendChild(grid);
   }
 
+  let lastPinnedRenderSig = "";
+
   function renderPinnedSection() {
     const sec = document.getElementById("pinnedSection");
     const host = document.getElementById("pinnedHost");
@@ -3850,6 +4014,18 @@
       return;
     }
     sec.hidden = false;
+    const pinSig = JSON.stringify([
+      revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref,
+      pinned.map((d) => {
+        const l = resolveLaunchUrl(d);
+        return [d.id, d.name, d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url, l.serviceName || ""];
+      })
+    ]);
+    if (pinSig === lastPinnedRenderSig && host.childElementCount > 0) {
+      patchDeviceDynamicTelemetry(host, pinned);
+      return;
+    }
+    lastPinnedRenderSig = pinSig;
     host.textContent = "";
     renderDeviceCards(host, pinned);
   }
@@ -5604,6 +5780,8 @@
         }
       });
     }
+    const netDiagLayout = document.getElementById("netDiagLayout");
+    if (netDiagLayout) netDiagLayout.classList.toggle("has-issues", issues.length > 0);
     if (abCountEl) {
       abCountEl.textContent = issues.length ? `${issues.length} 项异常` : "全部正常";
     }
@@ -5795,26 +5973,59 @@
     return `${hh}:${mm}:${ss}`;
   }
 
+  const VERSION_DRIFT_DISMISS_KEY = "homelab_ver_drift_dismissed";
+  let lastVersionDriftTarget = "";
+
+  function checkServerVersionDrift(serverVersion) {
+    const bar = document.getElementById("versionDriftBanner");
+    const txt = document.getElementById("versionDriftText");
+    if (!bar) return;
+    const srv = String(serverVersion || "").trim();
+    if (!srv || srv === CLIENT_APP_VERSION) {
+      lastVersionDriftTarget = "";
+      bar.hidden = true;
+      return;
+    }
+    lastVersionDriftTarget = srv;
+    let dismissed = "";
+    try { dismissed = sessionStorage.getItem(VERSION_DRIFT_DISMISS_KEY) || ""; } catch {}
+    if (dismissed === srv || isUserEditingOrBusy()) return;
+    if (txt) txt.textContent = `已检测到服务端更新（v${srv}），刷新页面后即可使用最新版本。`;
+    bar.hidden = false;
+  }
+
   function getPwaDiagnosticItems() {
     const proto = window.location.protocol === "https:" ? "HTTPS" : "HTTP";
     const standalone = isStandalonePwaMode();
     const serverVer = (publicConfig && publicConfig.version) ? `v${publicConfig.version}` : "未获取";
-    const verLabel = publicConfig && publicConfig.version && publicConfig.version !== CLIENT_APP_VERSION
+    const verDrifted = Boolean(publicConfig && publicConfig.version && publicConfig.version !== CLIENT_APP_VERSION);
+    const verLabel = verDrifted
       ? `前端 v${CLIENT_APP_VERSION} / 服务端 ${serverVer}`
       : `v${CLIENT_APP_VERSION}`;
-    const cacheAvail = !swStatusInfo.secureContext
-      ? { val: "受 HTTP 上下文限制", tone: "warn" }
-      : (typeof caches === "undefined"
-        ? { val: "浏览器不支持", tone: "warn" }
-        : (swStatusInfo.cacheEntries !== null
-          ? { val: `可用（${swStatusInfo.cacheEntries} 项）`, tone: "ok" }
-          : { val: "检测中", tone: "muted" }));
+    const oectItem = oectReachable === true
+      ? { val: "在线", tone: "ok" }
+      : (oectReachable === false ? { val: "暂不可达", tone: "err" } : { val: "检测中", tone: "muted" });
+
+    // LAN HTTP first-class mode: concise, calm, zero false HTTPS warning alarms
+    if (!swStatusInfo.secureContext) {
+      return [
+        { k: "访问模式", v: "局域网 HTTP（标准运行）", tone: "ok" },
+        { k: "运行方式", v: standalone ? "主屏幕 Web App" : "浏览器网页", tone: standalone ? "ok" : "muted" },
+        { k: "前端 / 服务端版本", v: verLabel, tone: verDrifted ? "warn" : "ok" },
+        { k: "本地设备缓存", v: devices.length ? `已缓存 ${devices.length} 台设备` : "待同步", tone: devices.length ? "ok" : "muted" },
+        { k: "最后成功同步", v: lastSuccessSyncAt ? formatLocalClockTime(lastSuccessSyncAt) : (lastProbedClock !== "--:--" ? `缓存 ${lastProbedClock}` : "尚未同步"), tone: lastSuccessSyncAt ? "ok" : "muted" },
+        { k: "服务端状态", v: oectItem.val, tone: oectItem.tone }
+      ];
+    }
+
+    const cacheAvail = typeof caches === "undefined"
+      ? { val: "浏览器不支持", tone: "warn" }
+      : (swStatusInfo.cacheEntries !== null
+        ? { val: `可用（${swStatusInfo.cacheEntries} 项）`, tone: "ok" }
+        : { val: "检测中", tone: "muted" });
     const manifestItem = swStatusInfo.manifestOk === true
       ? { val: "已加载（有效）", tone: "ok" }
       : (swStatusInfo.manifestOk === false ? { val: "加载异常", tone: "err" } : { val: "检测中", tone: "muted" });
-    const oectItem = oectReachable === true
-      ? { val: "在线（/api/health 正常）", tone: "ok" }
-      : (oectReachable === false ? { val: "暂不可达", tone: "err" } : { val: "检测中", tone: "muted" });
     const updatePending = swStatusInfo.updateReady
       ? { val: "有新版本就绪（点击更新）", tone: "warn" }
       : ((updateInfo && updateInfo.hasUpdate && updateInfo.latestVersion)
@@ -5822,30 +6033,34 @@
         : { val: "已是最新", tone: "ok" });
 
     return [
-      { k: "访问协议", v: proto, tone: proto === "HTTPS" ? "ok" : "warn" },
+      { k: "访问协议", v: proto, tone: "ok" },
       { k: "运行模式", v: standalone ? "独立 Web App" : "浏览器网页", tone: standalone ? "ok" : "muted" },
-      { k: "安全上下文", v: swStatusInfo.secureContext ? "安全上下文" : "非安全上下文（HTTP 受限）", tone: swStatusInfo.secureContext ? "ok" : "warn" },
+      { k: "安全上下文", v: "安全上下文", tone: "ok" },
       { k: "Manifest 状态", v: manifestItem.val, tone: manifestItem.tone },
       { k: "Service Worker 支持", v: swStatusInfo.supported ? "支持" : "不支持", tone: swStatusInfo.supported ? "ok" : "err" },
-      { k: "Service Worker 注册", v: swStatusInfo.error ? `失败（${swStatusInfo.error}）` : (swStatusInfo.registered ? "已注册" : (swStatusInfo.secureContext ? "未注册" : "HTTP 不可用")), tone: swStatusInfo.registered ? "ok" : (swStatusInfo.error ? "err" : "warn") },
+      { k: "Service Worker 注册", v: swStatusInfo.error ? `失败（${swStatusInfo.error}）` : (swStatusInfo.registered ? "已注册" : "未注册"), tone: swStatusInfo.registered ? "ok" : (swStatusInfo.error ? "err" : "warn") },
       { k: "Service Worker 控制", v: swStatusInfo.controlled ? "已接管当前页面" : "未接管", tone: swStatusInfo.controlled ? "ok" : "muted" },
-      { k: "当前缓存版本", v: swStatusInfo.cacheVersion || (swStatusInfo.secureContext ? "未建立" : "不可用"), tone: swStatusInfo.cacheVersion ? "ok" : "muted" },
-      { k: "前端 / 服务端版本", v: verLabel, tone: (publicConfig && publicConfig.version && publicConfig.version !== CLIENT_APP_VERSION) ? "warn" : "ok" },
+      { k: "当前缓存版本", v: swStatusInfo.cacheVersion || "未建立", tone: swStatusInfo.cacheVersion ? "ok" : "muted" },
+      { k: "前端 / 服务端版本", v: verLabel, tone: verDrifted ? "warn" : "ok" },
       { k: "本地静态缓存", v: cacheAvail.val, tone: cacheAvail.tone },
       { k: "最后成功同步", v: lastSuccessSyncAt ? formatLocalClockTime(lastSuccessSyncAt) : (lastProbedClock !== "--:--" ? `缓存 ${lastProbedClock}` : "尚未同步"), tone: lastSuccessSyncAt ? "ok" : "muted" },
-      { k: "OECT 实际连通", v: oectItem.val, tone: oectItem.tone },
+      { k: "服务端状态", v: oectItem.val, tone: oectItem.tone },
       { k: "待更新版本", v: updatePending.val, tone: updatePending.tone }
     ];
   }
 
   function renderPwaStatus() {
+    swStatusInfo.secureContext = Boolean(window.isSecureContext);
+    swStatusInfo.supported = "serviceWorker" in navigator;
+    const isSecure = swStatusInfo.secureContext;
     const el = document.getElementById("pwaStatusDesc");
     if (el) {
       const isStandalone = isStandalonePwaMode();
-      if (!swStatusInfo.supported) {
-        el.textContent = "当前浏览器不支持 Service Worker，将以普通网页模式运行。";
-      } else if (!swStatusInfo.secureContext) {
-        el.textContent = `当前为 HTTP 非安全上下文（${window.location.origin}），浏览器会禁用 Service Worker 与离线壳缓存；可继续使用网页版与桌面快捷入口，启用私有 HTTPS 后将自动解锁完整离线秒开能力。`;
+      if (!isSecure) {
+        const modeTxt = isStandalone ? "主屏幕独立窗口" : "局域网浏览器";
+        el.textContent = `当前以局域网 HTTP 稳定运行（${modeTxt}），支持离线设备列表缓存与快速启动；浏览器原生 Service Worker 离线外壳仅在 HTTPS 环境下启用，不影响日常访问。`;
+      } else if (!swStatusInfo.supported) {
+        el.textContent = "当前浏览器不支持 Service Worker，将以标准网页模式运行。";
       } else if (swStatusInfo.error) {
         el.textContent = `Service Worker 注册失败（${swStatusInfo.error}），当前以在线模式运行。`;
       } else if (swStatusInfo.registered) {
@@ -5858,6 +6073,15 @@
         el.textContent = "正在检测 Service Worker 与离线缓存状态...";
       }
     }
+    const checkBtn = document.getElementById("pwaCheckUpdateBtn");
+    if (checkBtn) checkBtn.hidden = !isSecure;
+    const clearBtn = document.getElementById("pwaClearOldCacheBtn");
+    if (clearBtn) clearBtn.hidden = !isSecure;
+    const noteEl = document.getElementById("pwaDiagNote");
+    if (noteEl) noteEl.hidden = !isSecure;
+    const copyBtn = document.getElementById("pwaCopyDiagBtn");
+    if (copyBtn) copyBtn.textContent = isSecure ? "复制 PWA 报告" : "复制运行报告";
+
     const grid = document.getElementById("pwaDiagGrid");
     if (!grid) return;
     grid.textContent = "";
@@ -5884,19 +6108,30 @@
       swStatusInfo.registered = true;
       swStatusInfo.updateReady = Boolean(swRegistration.waiting);
     }
-    // 1. Check manifest loadability
-    try {
-      const link = document.querySelector('link[rel="manifest"]');
-      const href = link ? link.getAttribute("href") : "manifest.json";
-      const res = await fetch(href || "manifest.json", { cache: "no-cache" });
-      if (res.ok) {
-        const mj = await res.json();
-        swStatusInfo.manifestOk = Boolean(mj && mj.name && mj.start_url && Array.isArray(mj.icons) && mj.icons.length);
-      } else {
+    // Under LAN HTTP, never spam /manifest.json or /api/health automatically on Settings open
+    if (!swStatusInfo.secureContext) {
+      if (probeHealth) {
+        await probeServerHealth(3500);
+      }
+      swStatusInfo.lastCheckedAt = Date.now();
+      renderPwaStatus();
+      return;
+    }
+    // 1. Check manifest loadability once per session in secure context
+    if (swStatusInfo.manifestOk === null) {
+      try {
+        const link = document.querySelector('link[rel="manifest"]');
+        const href = link ? link.getAttribute("href") : "manifest.json";
+        const res = await fetch(href || "manifest.json", { cache: "no-cache" });
+        if (res.ok) {
+          const mj = await res.json();
+          swStatusInfo.manifestOk = Boolean(mj && mj.name && mj.start_url && Array.isArray(mj.icons) && mj.icons.length);
+        } else {
+          swStatusInfo.manifestOk = false;
+        }
+      } catch {
         swStatusInfo.manifestOk = false;
       }
-    } catch {
-      swStatusInfo.manifestOk = false;
     }
     // 2. Inspect Service Worker & Cache Storage (never touches localStorage!)
     if (swStatusInfo.secureContext && typeof caches !== "undefined") {
@@ -5936,8 +6171,8 @@
         }
       }
     }
-    // 3. Optional real OECT /api/health probe
-    if (probeHealth) {
+    // 3. Reuse fresh status connectivity; only probe /api/health if stale or unknown
+    if (probeHealth && (oectReachable === null || isStale || !lastStatusAutoAt || (Date.now() - lastStatusAutoAt) > 30000)) {
       await probeServerHealth(3500);
     }
     swStatusInfo.lastCheckedAt = Date.now();
@@ -6073,7 +6308,9 @@
       refPolicyEl.textContent = `${getRefreshPolicySummary()} · 非活动页面与后台自动暂停专属图表刷新`;
     }
     renderPwaStatus();
-    refreshPwaDiagnostics(true);
+    if (window.isSecureContext) {
+      refreshPwaDiagnostics(false);
+    }
     loadBackupsList();
   }
 
@@ -7791,7 +8028,7 @@
             if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
           }
           reconcileInternetPolling();
-        }, { rootMargin: "120px 0px", threshold: 0.01 });
+        }, { rootMargin: "0px", threshold: 0.05 });
         inetViewObs.observe(mobInetSlot);
       }
 
@@ -8316,14 +8553,39 @@
     document.getElementById("updateBadgeBtn").addEventListener("click", () => openUpdateModal());
     const legacyCheckBtn = document.getElementById("checkUpdateBtn");
     if (legacyCheckBtn) legacyCheckBtn.addEventListener("click", () => checkForUpdates(true, false));
+    const vDriftLater = document.getElementById("versionDriftLaterBtn");
+    if (vDriftLater) {
+      vDriftLater.addEventListener("click", () => {
+        if (lastVersionDriftTarget) {
+          try { sessionStorage.setItem(VERSION_DRIFT_DISMISS_KEY, lastVersionDriftTarget); } catch {}
+        }
+        const bar = document.getElementById("versionDriftBanner");
+        if (bar) bar.hidden = true;
+      });
+    }
+    const vDriftReload = document.getElementById("versionDriftReloadBtn");
+    if (vDriftReload) {
+      vDriftReload.addEventListener("click", () => {
+        if (isUserEditingOrBusy()) {
+          showToast("当前有未保存编辑或同步任务，请稍后再刷新");
+          return;
+        }
+        if (swRegistration && swRegistration.waiting) {
+          applyWaitingSwUpdate();
+          return;
+        }
+        window.location.reload();
+      });
+    }
+
     const pwaCheckBtn = document.getElementById("pwaCheckUpdateBtn");
     if (pwaCheckBtn) {
       pwaCheckBtn.addEventListener("click", async () => {
-        showToast("正在检查应用与版本更新...");
+        showToast("正在检查离线壳与资源状态...");
         await checkSwUpdateThrottled(true);
-        await checkForUpdates(true, false);
         await refreshPwaDiagnostics(true);
         if (swStatusInfo.updateReady) promptWaitingSwUpdate();
+        else showToast("当前应用资源已是最新");
       });
     }
     const pwaReloadBtn = document.getElementById("pwaReloadAssetsBtn");
@@ -8518,7 +8780,8 @@
     }
     checkSwUpdateThrottled(false);
     if (activeTab === "settings") {
-      refreshPwaDiagnostics(true);
+      if (window.isSecureContext) refreshPwaDiagnostics(false);
+      else renderPwaStatus();
     }
   }
 
@@ -8762,6 +9025,12 @@
     clearTimeout(inetFollowupTimer); inetFollowupTimer = null;
   }
 
+  function isSelectedInternetSiteLocal() {
+    const sites = getInternetSites();
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    return isLocalSite(resolveSelectedInternetSite(sites, ts), ts);
+  }
+
   function reconcileInternetPolling() {
     const mode = getPowerAccessMode();
     if (!isInternetVisible() || document.hidden || mode === "pending") {
@@ -8770,12 +9039,12 @@
     }
     if (mode === "remote") {
       // Remote Tailscale low-power mode: ZERO Internet polling on Devices/Services/Settings/Link-Diagnostics!
-      // Gentle 10s serial refresh ONLY while Internet panel is actively visible (Desktop sidebar or Mobile Network → Overview).
+      // Gentle 10s serial refresh ONLY while Internet panel is actively visible & viewing local node.
       if (inetPollingMode === "remote10" && refreshScheduler.isActive("inetTraffic")) return;
       stopInetPolling();
       inetPollingMode = "remote10";
       refreshScheduler.start("inetTraffic", 10000, () => {
-        if (isInternetVisible() && !document.hidden && navigator.onLine) {
+        if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
           return fetchInternetTraffic();
         }
         return true;
@@ -8786,7 +9055,7 @@
     stopInetPolling();
     inetPollingMode = "live5";
     refreshScheduler.start("inetTraffic", 5000, () => {
-      if (isInternetVisible() && !document.hidden && navigator.onLine) {
+      if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
         return fetchInternetTraffic();
       }
       return true;

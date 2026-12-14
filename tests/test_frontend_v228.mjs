@@ -1889,5 +1889,40 @@ await test("v2.33.0 Stage 1 (A01-A06): Multi-site isolation, events fields, Chin
   assert.ok(CSS.includes(".health-slot.minor") && CSS.includes("--st-minor:"), "CSS defines minor health slot & token (A06)");
 });
 
+/* ==================== 27. v2.33.0 Stage 2: Low-Power Polling, In-Place Patching, HTTP UX & Mobile Links (A07-A10, B02) ==================== */
+await test("v2.33.0 Stage 2 (A07-A10, B02): Zero offscreen mobile polling, in-place device patching, HTTP-first Settings, version drift, iOS copy & Links layout", () => {
+  // A07: inetViewObs uses rootMargin: "0px" & threshold: 0.05 (no false below-the-fold wake at scrollY=0)
+  assert.ok(APP_JS.includes('{ rootMargin: "0px", threshold: 0.05 }'), "inetViewObs must not use 120px rootMargin (A07)");
+  assert.ok(APP_JS.includes("function isSelectedInternetSiteLocal()"), "Traffic scheduler checks local site before polling (A07)");
+
+  // B02: renderDevices excludes volatile latency/status from structural sig & patches telemetry in-place
+  const renderDevSrc = extractFn(APP_JS, "renderDevices");
+  assert.ok(!renderDevSrc.includes("p.tcpMs"), "renderDevices structural sig must exclude volatile tcpMs (B02)");
+  assert.ok(!renderDevSrc.includes("p.httpMs"), "renderDevices structural sig must exclude volatile httpMs (B02)");
+  assert.ok(renderDevSrc.includes("patchDeviceDynamicTelemetry(host, list)"), "renderDevices must patch dynamic telemetry in-place (B02)");
+  assert.ok(APP_JS.includes("function patchDeviceDynamicTelemetry("), "patchDeviceDynamicTelemetry helper present (B02)");
+
+  // A08: LAN HTTP first-class UX + non-intrusive server version drift banner
+  assert.ok(HTML.includes('id="versionDriftBanner"') && HTML.includes('id="versionDriftLaterBtn"') && HTML.includes('id="versionDriftReloadBtn"'), "Version drift banner elements present (A08)");
+  assert.ok(APP_JS.includes("function checkServerVersionDrift(") && APP_JS.includes("VERSION_DRIFT_DISMISS_KEY"), "Non-intrusive dismissible version drift checker present (A08)");
+  const loadSetSrc = extractFn(APP_JS, "loadSettingsView");
+  assert.ok(loadSetSrc.includes("if (window.isSecureContext)"), "Settings open must not auto-probe manifest/health under LAN HTTP (A08)");
+  const pwaItemsSrc = extractFn(APP_JS, "getPwaDiagnosticItems");
+  assert.ok(pwaItemsSrc.includes("局域网 HTTP（标准运行）"), "HTTP mode presents calm first-class status (A08)");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+
+  // A09: fallbackCopy iOS Safari HTTP hardening (selection range + scroll/focus restore + font-size 16px)
+  const copySrc = extractFn(APP_JS, "fallbackCopy");
+  assert.ok(copySrc.includes("selectNodeContents") && copySrc.includes("setSelectionRange") && copySrc.includes("window.scrollTo(sx, sy)"), "fallbackCopy hardened for iOS Safari HTTP (A09)");
+  assert.ok(CSS.includes(".copy-tmp-ta") && CSS.includes("font-size: 16px;"), ".copy-tmp-ta prevents iOS zoom without inline styles (A09)");
+
+  // A10: Mobile Links topology un-overlaid + abnormal-first ordering + 320px hardening
+  assert.ok(HTML.includes('id="netDiagLayout"'), "Links layout exposes #netDiagLayout for abnormal-first ordering (A10)");
+  assert.ok(APP_JS.includes('netDiagLayout.classList.toggle("has-issues", issues.length > 0)'), "renderDiagnostics toggles .has-issues class (A10)");
+  assert.ok(CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col"), "Abnormal-first mobile CSS order present (A10)");
+  assert.ok(CSS.includes("#view-links .topo-toolbar") && CSS.includes("position: static;"), "Mobile topology legend & zoom controls moved out of SVG overlay (A10)");
+  assert.ok(CSS.includes(".home-sum-isp") && CSS.includes("max-width: calc(100% - 22px)"), "320px ultra-narrow hardening present (A10)");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

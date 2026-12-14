@@ -285,6 +285,14 @@
         <button type="button" class="alert-bar-btn" id="offlineRetryBtn" hidden>立即重连</button>
       </div>
 
+      <div class="alert-bar is-info" id="versionDriftBanner" role="status" hidden>
+        <span id="versionDriftText">已检测到服务端更新，刷新页面后即可使用最新版本。</span>
+        <div class="alert-bar-actions">
+          <button type="button" class="alert-bar-btn is-muted" id="versionDriftLaterBtn">稍后</button>
+          <button type="button" class="alert-bar-btn" id="versionDriftReloadBtn">立即刷新</button>
+        </div>
+      </div>
+
       <div class="mobile-search-bar" id="mobileSearchBar" hidden>
         <div class="global-search mob-search-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -561,7 +569,7 @@
         </div>
 
         <!-- 2. Side-by-Side Split on Desktop (62% Topology / 38% Diagnostics), Stacked on Mobile -->
-        <div class="net-diag-layout">
+        <div class="net-diag-layout" id="netDiagLayout">
           <div class="net-diag-topo-col">
             <div class="topo-stage" id="topoStage">
               <div class="topo-toolbar">
@@ -979,12 +987,12 @@
                 </div>
                 <div class="pwa-diag-grid" id="pwaDiagGrid" aria-label="PWA 运行状态明细"></div>
                 <div class="setting-actions-row pwa-diag-actions">
-                  <button type="button" class="btn btn-secondary" id="pwaCheckUpdateBtn">检查版本更新</button>
+                  <button type="button" class="btn btn-secondary" id="pwaCheckUpdateBtn">检查离线壳更新</button>
                   <button type="button" class="btn btn-secondary" id="pwaReloadAssetsBtn">重新加载资源</button>
                   <button type="button" class="btn btn-secondary" id="pwaClearOldCacheBtn">清理旧版静态缓存</button>
-                  <button type="button" class="btn btn-ghost" id="pwaCopyDiagBtn">复制 PWA 报告</button>
+                  <button type="button" class="btn btn-ghost" id="pwaCopyDiagBtn">复制运行报告</button>
                 </div>
-                <div class="setting-desc pwa-diag-note">清理静态资源缓存仅影响浏览器离线外壳（Cache Storage），不会删除设备列表、排序、主题、显示偏好或本地同步草稿。</div>
+                <div class="setting-desc pwa-diag-note" id="pwaDiagNote">清理静态资源缓存仅影响浏览器离线外壳（Cache Storage），不会删除设备列表、排序、主题、显示偏好或本地同步草稿。</div>
               </div>
             </div>
           </div>

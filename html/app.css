@@ -9050,7 +9050,18 @@ body[data-motion="off"] .presence-offline-chev {
 .tone-txt-brand { color: var(--brand); }
 .tone-txt-muted { color: var(--text-muted); }
 .tone-txt-default { color: var(--text); }
-.copy-tmp-ta { position: fixed; opacity: 0; pointer-events: none; }
+.copy-tmp-ta {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+}
 .donut-shimmer-hidden { visibility: hidden; }
 
 /* Native <progress> latency bars (zero inline style.width attributes) */
@@ -10846,8 +10857,21 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 @media (max-width: 359px) {
-  .home-sum-lat-lbl {
+  .home-sum-lat-lbl,
+  .home-sum-isp {
     display: none;
+  }
+
+  body[data-card-size="sm"] .u-card > .st-inline.err,
+  body[data-card-size="sm"] .u-card > .st-inline.relay,
+  body[data-card-size="sm"] .u-card > .st-inline.unk {
+    max-width: calc(100% - 22px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9.5px;
+    padding: 1px 4px;
+    gap: 2.5px;
   }
 }
 
@@ -11053,19 +11077,55 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     padding: 0 10px;
   }
 
+  #view-links .net-diag-layout.has-issues .net-diag-side-col {
+    order: -1;
+  }
+
   #view-links .topo-stage {
-    height: 390px;
-    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
   }
 
   #view-links .topo-toolbar {
+    position: static;
+    top: auto;
+    left: auto;
+    right: auto;
+    width: 100%;
+    max-width: none;
+    border: none;
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: var(--bg-subtle);
+    box-shadow: none;
     flex-wrap: nowrap;
     gap: 8px;
-    padding: 5px 9px;
-    max-width: calc(100% - 16px);
+    padding: 6px 10px;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+  }
+
+  #view-links .topo-svg {
+    height: 310px;
+    min-height: 280px;
+    flex: 0 0 auto;
+  }
+
+  #view-links .topo-zoom-ctrls {
+    position: static;
+    right: auto;
+    bottom: auto;
+    width: 100%;
+    justify-content: center;
+    border: none;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: var(--panel);
+    box-shadow: none;
   }
 
   #view-links .topo-toolbar::-webkit-scrollbar {
@@ -11340,6 +11400,32 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   border-color: var(--st-ok);
   background: var(--st-ok-soft);
   color: var(--st-ok);
+}
+
+/* Calm brand-blue server version drift banner */
+.alert-bar.is-info {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.alert-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.alert-bar-btn.is-muted {
+  border-color: transparent;
+  opacity: 0.78;
+}
+
+.alert-bar-btn.is-muted:hover {
+  opacity: 1;
+  background: var(--brand-ring);
 }
 
 /* Zero-inline-style Pull-to-Refresh state classes */
