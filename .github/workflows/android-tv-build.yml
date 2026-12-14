@@ -80,6 +80,7 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEYSTORE_PASS || 'android' }}
           ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEY_ALIAS || 'homelabtvtest' }}
           ANDROID_KEY_PASS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEY_PASS || 'android' }}
+          ANDROID_DEFAULT_SERVER_URL: ${{ secrets.ANDROID_DEFAULT_SERVER_URL || '' }}
         run: |
           VARIANT="${{ github.event.inputs.build_variant || 'release' }}"
           if [ "$VARIANT" = "debug" ]; then

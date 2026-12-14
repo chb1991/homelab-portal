@@ -10,8 +10,10 @@ android {
         applicationId "com.chb1991.homelabportal.tv"
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2
+        versionName "0.1.1"
+        def defaultServerUrl = (System.getenv("ANDROID_DEFAULT_SERVER_URL") ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField "String", "DEFAULT_SERVER_URL", "\"${defaultServerUrl}\""
     }
 
     signingConfigs {
