@@ -6,6 +6,9 @@
   - **统一双主题 6px 纤细滚动条**：移除原仅作用于 `[data-theme="dark"]` 的 `::-webkit-scrollbar { width: 6px; height: 6px; }` 差异规则，统一应用于浅色与深色双主题（浅色半透明中性滑块、深色冷灰滑块，并补齐 Firefox `scrollbar-width: thin`），彻底消除 Windows 浏览器切换深浅色时因原生 15px 滚动条与 6px 滚动条互换导致的 9px 整页水平位移（424–479 个元素跳动 → **0 个**）。
   - **消除暗色缩略图尺寸与内边距覆盖**：移除 `[data-theme="dark"]` 下桌面表格、移动列表、设备详情抽屉与全局搜索框产品实物图的 `padding` / `width` / `height` 差异覆写，暗色仅叠加柔光背板与投影，实现浅色与深色切换零像素尺寸变化。
   - **单帧原子主题切换**：新增纯 CSS `.theme-switching` 瞬时停用过渡类（严守零内联样式 CSP），在 `applyThemeMode()` 实际翻转深浅主题时于同一渲染帧完成全部颜色更新，消除不同组件边框/背景异步滞后感。
+- **恢复远程 / Tailscale 访问与面板展开时的代理出口显示**（`html/app.js`）：
+  - 修复 `isRemoteLowPowerMode()` 为真时（如通过 Tailscale 访问 PC 端或手机端下滑查看 Internet 面板），虽然左侧 Internet 面板可见并正常加载服务器出口，但 `fetchProxyEgress()` 被 `!lowPower` 拦截导致 `#ipEgressProxyGroup` 永久隐藏的问题；现于面板可见时执行一次初始检测/展示缓存（仍严格保持远端零后台定时轮询，不干扰 Tailscale 120 秒空闲回收）。
+  - 同步补齐手机下滑进入 Internet 面板、PC 展开折叠侧栏及点击顶栏 Internet 刷新按钮时的代理出口加载，并避免服务端模式首请求异常或未配置代理地址时静默消失。
 
 ## v2.33.0 (2026-12-14)
 

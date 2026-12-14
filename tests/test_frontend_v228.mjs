@@ -2058,6 +2058,9 @@ await test("v2.33.1: Unified Light/Dark scrollbar width, zero dark thumbnail siz
   assert.ok(darkTblImg && !/\b(width|height)\s*:/.test(darkTblImg[0]), "Dark desktop table thumb img must keep identical Light dimensions");
   const darkMobImg = CSS.match(/\[data-theme="dark"\]\s*\.mob-dev-row\s*\.dev-thumb\.is-product-photo\s*img\s*\{[^}]*\}/);
   assert.ok(darkMobImg && !/\b(width|height)\s*:/.test(darkMobImg[0]), "Dark mobile list thumb img must keep identical Light dimensions");
+  // Proxy egress must still initialize once when Internet sidebar is visible in remote/Tailscale low-power mode
+  assert.ok(APP_JS.includes("if (!isRemoteLowPowerMode() || isInternetVisible())"), "refreshStatus must load proxy egress when Internet panel is visible even in remote mode");
+  assert.ok(APP_JS.includes("if (!lowPower || isInternetVisible())"), "boot must load proxy egress when Internet panel is visible even in remote mode");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
