@@ -66,9 +66,6 @@
       <button class="icon-btn" id="globalRefreshBtn" title="重新检测（R）" aria-label="重新检测">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
-      <button class="icon-btn inet-mobile-trigger" id="inetToggleBtn" title="互联网状态" aria-label="互联网状态">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-      </button>
       <button class="icon-btn" id="quickThemeBtn" title="切换浅色 / 深色主题" aria-label="切换主题">
         <svg id="quickThemeIcon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
@@ -1048,9 +1045,6 @@
       </section>
     </main>
 
-    <!-- Mobile-only Internet Sheet Backdrop -->
-    <div class="inet-backdrop" id="inetBackdrop"></div>
-
     <!-- Right Device Detail Drawer (368px Desktop / Bottom Sheet Mobile) -->
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
     <aside class="detail-drawer" id="detailDrawer" aria-label="设备详情抽屉" aria-hidden="true">
@@ -1300,72 +1294,6 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="presenceCancelBtn">取消</button>
         <button type="button" class="btn btn-primary" id="presenceSaveBtn">保存终端</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Add / Edit Software Service Modal (Reuses Parent Device's services[] Array) -->
-  <div class="modal-mask" id="serviceModal" role="dialog" aria-modal="true" aria-labelledby="serviceModalTitle">
-    <div class="modal-box">
-      <h3 id="serviceModalTitle">添加软件服务</h3>
-      <p class="setting-desc mb-10">服务入口与所属硬件设备的多服务配置实时共享，远程访问时自动随设备智能地址切换。</p>
-      <div class="field">
-        <label for="svcInDevice">所属设备</label>
-        <select id="svcInDevice" class="u-select"></select>
-      </div>
-      <div class="field-grid">
-        <div class="field">
-          <label for="svcInName">服务名称</label>
-          <input type="text" id="svcInName" placeholder="例如：Synology Photos / PassWall" maxlength="48" />
-        </div>
-        <div class="field">
-          <label for="svcInCategory">分类</label>
-          <select id="svcInCategory" class="u-select">
-            <option value="storage">存储与媒体</option>
-            <option value="network">网络与代理</option>
-            <option value="infra">基础服务</option>
-            <option value="tools">快捷工具</option>
-            <option value="general">通用应用</option>
-          </select>
-        </div>
-      </div>
-      <div class="field">
-        <label for="svcInUrl">访问地址（http:// 或 https://）</label>
-        <input type="url" id="svcInUrl" placeholder="http://192.168.x.x:5000" maxlength="512" />
-      </div>
-      <div class="field-grid">
-        <div class="field">
-          <label for="svcInIcon">应用图标</label>
-          <select id="svcInIcon" class="u-select">
-            <option value="app">通用应用</option>
-            <option value="photos">相册 / Photos</option>
-            <option value="video">影视 / 媒体</option>
-            <option value="drive">网盘 / Drive</option>
-            <option value="files">文件管理</option>
-            <option value="docker">容器 / Docker</option>
-            <option value="proxy">代理 / 路由</option>
-            <option value="shield">安全 / 面板</option>
-            <option value="dns">DNS / 网络</option>
-            <option value="printer">打印 / CUPS</option>
-            <option value="nas">NAS 系统</option>
-            <option value="terminal">终端 / 工具</option>
-            <option value="globe">Web 服务</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="svcInOrder">排序权重（越小越靠前）</label>
-          <input type="number" id="svcInOrder" min="0" max="9999" placeholder="0" />
-        </div>
-      </div>
-      <div class="svc-modal-checks">
-        <label class="check-row"><input type="checkbox" id="svcInPinned" /><span>置顶到「常用服务」</span></label>
-        <label class="check-row"><input type="checkbox" id="svcInDefault" /><span>设为所属设备卡片默认打开</span></label>
-        <label class="check-row"><input type="checkbox" id="svcInHidden" /><span>在服务中心隐藏</span></label>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-danger mr-auto" id="deleteServiceBtn" hidden>删除</button>
-        <button type="button" class="btn btn-secondary" id="cancelServiceBtn">取消</button>
-        <button type="button" class="btn btn-primary" id="saveServiceBtn">保存服务</button>
       </div>
     </div>
   </div>

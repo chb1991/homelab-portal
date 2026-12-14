@@ -441,6 +441,28 @@ if command -v ss >/dev/null 2>&1; then
   fi
 fi
 
+# 磁盘空间预检（同时检查安装目录挂载点与 /tmp，避免升级中途磁盘写满损坏数据）
+MIN_DISK_MB="${MIN_DISK_MB:-80}"
+check_disk_space_mb() {
+  local target="$1"
+  local label="$2"
+  local probe_dir="$target"
+  while [ ! -d "$probe_dir" ] && [ "$probe_dir" != "/" ] && [ -n "$probe_dir" ]; do
+    probe_dir="$(dirname "$probe_dir")"
+  done
+  [ -d "$probe_dir" ] || probe_dir="/"
+  if command -v df >/dev/null 2>&1; then
+    local avail_mb=""
+    avail_mb="$(df -Pm "$probe_dir" 2>/dev/null | awk 'NR==2 {print $4}' | tr -dc '0-9')"
+    if [ -n "$avail_mb" ] && [ "$avail_mb" -lt "$MIN_DISK_MB" ]; then
+      write_outcome "not_switched" "${label} 可用磁盘空间不足（需要至少 ${MIN_DISK_MB}MB，当前 ${avail_mb}MB），已安全中止升级"
+      err "${label} (${probe_dir}) 可用磁盘空间不足：仅剩 ${avail_mb}MB（至少需要 ${MIN_DISK_MB}MB），已中止操作"
+    fi
+  fi
+}
+check_disk_space_mb "$INSTALL_DIR" "安装目录"
+check_disk_space_mb "/tmp" "临时目录"
+
 # 2. 下载到独立临时目录并校验完整性
 STAGING_DIR="$(mktemp -d /tmp/homelab-portal-stage.XXXXXX)"
 ROLLBACK_META="$(mktemp -d /tmp/homelab-portal-rb.XXXXXX)"
@@ -1049,6 +1071,10 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=${INSTALL_DIR}/data
+MemoryAccounting=true
+MemoryHigh=128M
+MemoryMax=256M
+TasksMax=128
 
 [Install]
 WantedBy=multi-user.target

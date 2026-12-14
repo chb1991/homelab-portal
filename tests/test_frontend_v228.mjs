@@ -1518,9 +1518,7 @@ await test("v2.31.0: 3-tab Precision IA (Home/Links/Settings), legacy route mapp
     extractFn(APP_JS, "getDeviceUrlMap"),
     extractFn(APP_JS, "resolveDeviceTarget"),
     extractFn(APP_JS, "resolveServiceLaunchUrl"),
-    extractFn(APP_JS, "inferServiceCategory"),
-    extractFn(APP_JS, "collectAllServices"),
-    "({ resolveServiceLaunchUrl, inferServiceCategory, collectAllServices, setDevices: (d) => { devices = d; } })"
+    "({ resolveServiceLaunchUrl })"
   ].join("\n");
   const svcCtx = vm.runInNewContext(svcCode, { URL, String, Boolean, Array, Number, Object, parseInt });
 
@@ -1530,8 +1528,6 @@ await test("v2.31.0: 3-tab Precision IA (Home/Links/Settings), legacy route mapp
     urls: { lan: "http://192.168.2.99:5000", tailscale: "http://100.113.130.26:5000" },
     services: []
   };
-  svcCtx.setDevices([nasDev]);
-  assert.equal(svcCtx.collectAllServices().length, 0, "Must NEVER fabricate fake services when none are configured");
   const photosRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "Photos", url: "http://192.168.2.99:5001/photos" });
   assert.equal(photosRes.url, "http://100.113.130.26:5001/photos", "Same-host service must rewrite origin to Tailscale host");
   const extRes = svcCtx.resolveServiceLaunchUrl(nasDev, { name: "3x-ui", url: "https://panel.example.com:2053/xui" });
@@ -1963,6 +1959,20 @@ await test("v2.33.0 Stage 3 (B03-B06, B08-B10, C01): Safe-area cascade, tablet 3
   assert.ok(APP_JS.includes('dnspod: "腾讯 DNS"'), "BRAND_KEY_TO_MAP maps dnspod (C01)");
   const tsSrc = extractFn(APP_JS, "renderInternetTailscale");
   assert.ok(!tsSrc.includes("UPnP ${sym(nc.upnp)} · PMP ${sym(nc.pmp)} · PCP ${sym(nc.pcp)}"), "Compact Tailscale port-mapping label replaces clipping string (C01)");
+});
+
+/* ==================== 29. v2.33.0 Stage 4: Dead-Code & Legacy Asset Governance (B01) ==================== */
+await test("v2.33.0 Stage 4 (B01): Unreachable Services Hub, dead mobile card & unused assets removed cleanly while preserving device multi-services", () => {
+  assert.ok(!fs.existsSync(path.join(REPO, "assets")), "Unused 725KB legacy assets/ directory removed (B01)");
+  assert.ok(!HTML.includes('id="serviceModal"'), "Unreachable #serviceModal removed (B01)");
+  assert.ok(!HTML.includes('id="inetToggleBtn"') && !HTML.includes('id="inetBackdrop"'), "Dead mobile sheet controls removed (B01)");
+  assert.ok(!APP_JS.includes("function renderServicesView(") && !APP_JS.includes("function openServiceModal("), "Unreachable Services Hub JS removed (B01)");
+  assert.ok(!APP_JS.includes("function detectCurrentNetworkContext(") && !APP_JS.includes("function renderMobileInetSummary("), "Dead network context helpers removed (B01)");
+  assert.ok(!CSS.includes(".svc-app-grid") && !CSS.includes(".mob-inet-card"), "Dead Services Hub & .mob-inet-card CSS removed (B01)");
+  // Device multi-service editor & card chips MUST remain intact!
+  assert.ok(HTML.includes('id="svcEditorList"') && APP_JS.includes("function buildSvcEditRow("), "Device multi-service editor preserved (B01)");
+  assert.ok(CSS.includes(".u-card .svc-chips"), "Device card mobile svc-chips rule preserved (B01)");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "CSS braces balanced after cleanup");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
