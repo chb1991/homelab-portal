@@ -664,6 +664,29 @@ def make_handler(app: PortalApp):
                 self.send_json(404, {"ok": False, "error": "not_found"})
                 return
 
+            if path == "/tv":
+                qs_raw = f"?{parsed.query}" if parsed.query else ""
+                self.send_response(302)
+                self.send_header("Location", f"/tv/{qs_raw}")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self._apply_connection_headers(302)
+                self.end_headers()
+                return
+
+            if path in ("/", "/index.html"):
+                qs = parse_qs(parsed.query)
+                if (qs.get("mode", [""])[0] or "").strip().lower() == "tv":
+                    view = (qs.get("view", [""])[0] or "").strip().lower()
+                    loc = f"/tv/?view={view}" if view in ("console", "dashboard", "links", "settings") else "/tv/"
+                    self.send_response(302)
+                    self.send_header("Location", loc)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self._apply_connection_headers(302)
+                    self.end_headers()
+                    return
+
             self._serve_static(head_only=False)
 
         def do_POST(self):

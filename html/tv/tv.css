@@ -1,0 +1,1388 @@
+/* ==========================================================================
+   Homelab Portal TV — Android 6.0 (API 23 / Chromium 44+) Safe Stylesheet
+   - ZERO CSS Custom Properties var(--*)
+   - ZERO CSS Grid, ZERO flexbox gap:, ZERO clamp()/min()/max(), ZERO :has(), ZERO @container
+   - Uses -webkit-flex / flex + explicit margin gutters + static Precision Dark Slate palette
+   - Responsive across 960x540, 1280x720, and 1920x1080 TV CSS viewports
+   ========================================================================== */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0B0F17;
+  color: #EDF2F8;
+  font-family: -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Droid Sans Fallback", Roboto, sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  outline: none;
+}
+
+button::-moz-focus-inner {
+  border: 0;
+}
+
+.tv-hidden {
+  display: none !important;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #28364C;
+  border-radius: 4px;
+}
+
+/* Overscan safe margins */
+body.overscan-std .tv-app {
+  padding: 24px 34px 20px 34px;
+}
+
+body.overscan-tight .tv-app {
+  padding: 12px 18px 12px 18px;
+}
+
+body.overscan-wide .tv-app {
+  padding: 40px 54px 36px 54px;
+}
+
+/* Subtle optional burn-in pixel shift (2px cycle every 5 min when enabled) */
+body.burnin-shift-1 .tv-app {
+  -webkit-transform: translate(2px, 0);
+  transform: translate(2px, 0);
+}
+body.burnin-shift-2 .tv-app {
+  -webkit-transform: translate(2px, 2px);
+  transform: translate(2px, 2px);
+}
+body.burnin-shift-3 .tv-app {
+  -webkit-transform: translate(0, 2px);
+  transform: translate(0, 2px);
+}
+
+/* Low-motion mode for older Android 6.0 TVs */
+body.tv-low-motion *,
+body.tv-low-motion *::before,
+body.tv-low-motion *::after {
+  -webkit-transition: none !important;
+  transition: none !important;
+  -webkit-transform: none !important;
+  transform: none !important;
+}
+
+.tv-app {
+  width: 100%;
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+
+/* ==================== Top Header Bar ==================== */
+.tv-topbar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  height: 62px;
+  margin-bottom: 16px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+.tv-brand {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-logo-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background-color: #0A84FF;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  margin-right: 12px;
+}
+
+.tv-brand-texts {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-right: 16px;
+}
+
+.tv-brand-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: #F4F7FB;
+  letter-spacing: -0.01em;
+}
+
+.tv-badge-tv {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: #1A2942;
+  border: 1px solid #2E4B78;
+  color: #63AEFF;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.tv-global-pill {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background-color: #141C29;
+  border: 1px solid #263245;
+  font-size: 16px;
+  font-weight: 600;
+  color: #D7E1EE;
+}
+
+.tv-site-bar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-site-pill {
+  padding: 8px 18px;
+  margin: 0 5px;
+  border-radius: 10px;
+  background-color: #141C29;
+  border: 2px solid #243043;
+  color: #9FB0C7;
+  font-size: 18px;
+  font-weight: 600;
+  -webkit-transition: border-color 140ms ease, background-color 140ms ease, -webkit-transform 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.tv-site-pill.tv-active {
+  background-color: #162844;
+  border-color: #3B93FF;
+  color: #FFFFFF;
+}
+
+.tv-clock-box {
+  text-align: right;
+  min-width: 140px;
+}
+
+.tv-clock-time {
+  font-size: 30px;
+  font-weight: 700;
+  color: #F4F7FB;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-clock-date {
+  font-size: 14px;
+  color: #8EA1B9;
+  margin-top: 2px;
+}
+
+/* Status Dots */
+.tv-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: middle;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+.tv-dot-ok { background-color: #2BD49B; }
+.tv-dot-warn { background-color: #F0B44C; }
+.tv-dot-err { background-color: #F25C69; }
+.tv-dot-ts { background-color: #4295FF; }
+.tv-dot-unk { background-color: #7D8EA3; }
+
+/* Banner */
+.tv-banner {
+  background-color: #342612;
+  border: 1px solid #8A611C;
+  color: #F7D488;
+  border-radius: 10px;
+  padding: 10px 18px;
+  margin-bottom: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+/* ==================== Main Area & Views ==================== */
+.tv-main {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.tv-view {
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-view.tv-view-active {
+  display: block;
+}
+
+/* Shared Panel */
+.tv-panel {
+  background-color: #131A26;
+  border: 1px solid #232F42;
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+
+.tv-panel-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.tv-panel-title-wrap {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-panel-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #E8EFF8;
+  letter-spacing: 0.02em;
+}
+
+.tv-panel-meta {
+  font-size: 15px;
+  color: #8DA0B8;
+  font-weight: 500;
+}
+
+.tv-sub-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #B4C3D6;
+}
+
+.tv-mb-8 {
+  margin-bottom: 8px;
+}
+
+.tv-divider {
+  height: 1px;
+  background-color: #222E40;
+  margin: 14px 0;
+}
+
+.tv-subtle-note {
+  font-size: 14px;
+  color: #7E91A8;
+  margin-top: 6px;
+}
+
+.tv-mono-val {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: #D7E3F1;
+}
+
+/* ==================== High-Contrast TV Remote Focus Ring ==================== */
+.tv-focusable {
+  -webkit-transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, -webkit-transform 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.tv-focusable.tv-focused,
+.tv-focusable:focus {
+  border-color: #4DA3FF !important;
+  box-shadow: 0 0 0 3px rgba(77, 163, 255, 0.42), 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  -webkit-transform: scale(1.03);
+  transform: scale(1.03);
+  z-index: 4;
+}
+
+/* ==================== MODE A: Console Layout ==================== */
+.tv-console-row {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-inet-col {
+  width: 27%;
+  min-width: 280px;
+  max-width: 440px;
+  height: 100%;
+  padding-right: 20px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+.tv-inet-card {
+  height: 100%;
+  overflow-y: auto;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+
+.tv-inet-sites {
+  display: -webkit-flex;
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.tv-inet-site-btn {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  padding: 7px 10px;
+  margin-right: 8px;
+  border-radius: 9px;
+  background-color: #192232;
+  border: 2px solid #263449;
+  color: #9EB0C6;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tv-inet-site-btn:last-child {
+  margin-right: 0;
+}
+
+.tv-inet-site-btn.tv-active {
+  background-color: #182C4A;
+  border-color: #3B93FF;
+  color: #FFFFFF;
+}
+
+.tv-isp-row {
+  margin-bottom: 12px;
+}
+
+.tv-isp-name {
+  font-size: 22px;
+  font-weight: 700;
+  color: #F4F7FB;
+}
+
+.tv-isp-plan {
+  font-size: 15px;
+  color: #8CA0B8;
+  margin-top: 2px;
+}
+
+.tv-rate-pair {
+  display: -webkit-flex;
+  display: flex;
+  margin-bottom: 10px;
+}
+
+.tv-rate-box {
+  -webkit-flex: 1 1 50%;
+  flex: 1 1 50%;
+  padding-right: 8px;
+}
+
+.tv-rate-label {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.tv-rate-num {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-rate-unit {
+  font-size: 16px;
+  font-weight: 600;
+  margin-left: 3px;
+  opacity: 0.85;
+}
+
+.tv-c-down { color: #22D3EE; }
+.tv-c-up { color: #A78BFA; }
+.tv-c-ok { color: #2BD49B; }
+.tv-c-warn { color: #F0B44C; }
+.tv-c-err { color: #F25C69; }
+.tv-c-muted { color: #8DA0B8; }
+
+.tv-spark-box {
+  width: 100%;
+  height: 76px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+  background-color: #0E141E;
+  border: 1px solid #1E293B;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.tv-spark-box svg,
+.tv-dash-chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 48-slot 5-tier Internet Health Bar */
+.tv-health-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.tv-health-bar {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  height: 22px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+  -webkit-align-items: stretch;
+  align-items: stretch;
+}
+
+.tv-health-bar-lg {
+  height: 30px;
+}
+
+.tv-hslot {
+  -webkit-flex: 1 1 0;
+  flex: 1 1 0;
+  margin-right: 2px;
+  border-radius: 2px;
+  background-color: #243043;
+}
+
+.tv-hslot:last-child {
+  margin-right: 0;
+}
+
+.tv-hslot.ok { background-color: #26C28E; }
+.tv-hslot.minor { background-color: #6FD8A3; }
+.tv-hslot.degraded { background-color: #E8AF48; }
+.tv-hslot.down { background-color: #EB5763; }
+.tv-hslot.nodata { background-color: #243043; }
+
+/* Network Quality Chips */
+.tv-targets-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+
+.tv-target-chip {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 7px 11px;
+  margin: 0 8px 8px 0;
+  border-radius: 9px;
+  background-color: #1A2333;
+  border: 1px solid #28364C;
+}
+
+.tv-target-ico {
+  width: 18px;
+  height: 18px;
+  margin-right: 7px;
+  display: block;
+}
+
+.tv-target-name {
+  font-size: 14px;
+  color: #B4C3D6;
+  margin-right: 7px;
+}
+
+.tv-target-ms {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Right Device Grid */
+.tv-dev-col {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tv-dev-header {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: baseline;
+  align-items: baseline;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+.tv-section-heading {
+  font-size: 24px;
+  font-weight: 700;
+  color: #F4F7FB;
+}
+
+.tv-dev-summary {
+  font-size: 16px;
+  color: #8EA1B9;
+}
+
+.tv-dev-grid {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px;
+  margin: -6px;
+  font-size: 0;
+}
+
+.tv-dev-card {
+  display: inline-block;
+  vertical-align: top;
+  width: 31.6%;
+  margin: 0 2.5% 18px 0;
+  background-color: #151D2B;
+  border: 2px solid #253247;
+  border-radius: 18px;
+  padding: 18px 20px 16px 20px;
+  text-align: left;
+  position: relative;
+  font-size: 18px;
+}
+
+.tv-dev-card.tv-col-last {
+  margin-right: 0;
+}
+
+.tv-dev-card-top {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.tv-status-pill {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #1B2638;
+  font-size: 14px;
+  font-weight: 600;
+  color: #C7D4E5;
+}
+
+.tv-status-pill.is-ok {
+  background-color: #112C28;
+  color: #4AE2AF;
+}
+
+.tv-status-pill.is-err {
+  background-color: #321820;
+  color: #FF7B87;
+}
+
+.tv-status-pill.is-warn {
+  background-color: #332714;
+  color: #F6C56B;
+}
+
+.tv-status-pill.is-unk {
+  background-color: #1E2736;
+  color: #9BAEC5;
+}
+
+.tv-dev-site-tag {
+  font-size: 14px;
+  color: #8498B2;
+  font-weight: 600;
+}
+
+.tv-dev-photo-box {
+  height: 92px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  margin-bottom: 12px;
+  background: -webkit-radial-gradient(center, ellipse cover, rgba(160, 176, 200, 0.14) 0%, rgba(100, 116, 139, 0.04) 55%, rgba(0, 0, 0, 0) 80%);
+  background: radial-gradient(ellipse at center, rgba(160, 176, 200, 0.14) 0%, rgba(100, 116, 139, 0.04) 55%, rgba(0, 0, 0, 0) 80%);
+}
+
+.tv-dev-photo {
+  max-width: 112px;
+  max-height: 84px;
+  width: auto;
+  height: auto;
+  display: block;
+}
+
+.tv-dev-name {
+  font-size: 22px;
+  font-weight: 700;
+  color: #F4F7FB;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.tv-dev-meta {
+  font-size: 15px;
+  color: #8EA1B9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 10px;
+}
+
+.tv-dev-foot {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  border-top: 1px solid #212D40;
+  padding-top: 10px;
+}
+
+.tv-dev-ip {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 15px;
+  color: #A7B8CE;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 76%;
+}
+
+.tv-dev-lat {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 14px;
+  color: #7990AC;
+}
+
+/* ==================== MODE B: Network Monitor Dashboard ==================== */
+.tv-dash-row {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  height: 52%;
+  padding-bottom: 16px;
+}
+
+.tv-dash-row-bottom {
+  height: 48%;
+  padding-bottom: 0;
+}
+
+.tv-dash-card {
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tv-dash-wide {
+  width: 63%;
+  margin-right: 18px;
+}
+
+.tv-dash-side {
+  width: 37%;
+}
+
+.tv-dash-half {
+  width: 49.2%;
+}
+
+.tv-dash-half:first-child {
+  margin-right: 1.6%;
+}
+
+.tv-dash-rates {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.tv-dash-rate-item {
+  width: 30%;
+  padding-right: 12px;
+}
+
+.tv-dash-rate-big {
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-dash-rate-meta {
+  width: 40%;
+  border-left: 1px solid #233043;
+  padding-left: 16px;
+}
+
+.tv-kv-mini {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  font-size: 15px;
+  margin-bottom: 5px;
+}
+
+.tv-kv-mini:last-child {
+  margin-bottom: 0;
+}
+
+.tv-kv-k {
+  color: #889CB5;
+}
+
+.tv-kv-v {
+  color: #E3ECF7;
+  font-weight: 600;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+.tv-dash-chart {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  min-height: 80px;
+  background-color: #0E141E;
+  border: 1px solid #1E293B;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.tv-dash-sites {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+
+.tv-dash-site-box {
+  width: 48%;
+  margin-right: 4%;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #192232;
+  border: 1px solid #263449;
+}
+
+.tv-dash-site-box:nth-child(2n) {
+  margin-right: 0;
+}
+
+.tv-dash-site-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: #F0F5FB;
+}
+
+.tv-dash-site-sub {
+  font-size: 14px;
+  color: #8EA1B9;
+  margin-top: 3px;
+}
+
+.tv-legend-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 14px;
+  color: #93A6BE;
+}
+
+.tv-legend-item {
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-right: 14px;
+}
+
+.tv-legend-meta {
+  margin-left: auto;
+  color: #7E92AA;
+}
+
+.tv-sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+}
+
+.tv-sw-ok { background-color: #26C28E; }
+.tv-sw-minor { background-color: #6FD8A3; }
+.tv-sw-degraded { background-color: #E8AF48; }
+.tv-sw-down { background-color: #EB5763; }
+.tv-sw-nodata { background-color: #243043; }
+
+.tv-dash-dev-pills {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+
+.tv-dash-pill {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 7px 12px;
+  margin: 0 10px 10px 0;
+  border-radius: 10px;
+  background-color: #192232;
+  border: 1px solid #263449;
+  font-size: 16px;
+  color: #E4EDF7;
+}
+
+.tv-abnormal-box {
+  font-size: 16px;
+  color: #B6C5D8;
+  overflow-y: auto;
+}
+
+.tv-abnormal-item {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background-color: #2B171E;
+  border: 1px solid #592632;
+  color: #FFB2B9;
+}
+
+.tv-all-ok-msg {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: #112A24;
+  border: 1px solid #1E5447;
+  color: #63E6BA;
+  font-weight: 600;
+}
+
+/* ==================== MODE C: Links & Diagnostics ==================== */
+.tv-links-row {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-links-left {
+  width: 40%;
+  height: 100%;
+  margin-right: 18px;
+  overflow-y: auto;
+}
+
+.tv-links-right {
+  width: 60%;
+  height: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+
+.tv-kv-list {
+  width: 100%;
+}
+
+.tv-kv-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #1E2A3B;
+  font-size: 16px;
+}
+
+.tv-kv-row:last-child {
+  border-bottom: none;
+}
+
+.tv-probe-list {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.tv-probe-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 11px 14px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background-color: #192232;
+  border: 1px solid #253348;
+  font-size: 16px;
+}
+
+.tv-probe-name {
+  font-weight: 700;
+  color: #EFF4FA;
+  width: 34%;
+}
+
+.tv-probe-site {
+  color: #8CA0B8;
+  width: 14%;
+}
+
+.tv-probe-state {
+  width: 28%;
+  font-weight: 600;
+}
+
+.tv-probe-ms {
+  width: 24%;
+  text-align: right;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  color: #B2C3D8;
+}
+
+.tv-events-list {
+  font-size: 15px;
+}
+
+.tv-event-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid #1E2A3B;
+}
+
+/* ==================== MODE D: Settings & WebView Diagnostics ==================== */
+.tv-settings-row {
+  display: -webkit-flex;
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.tv-settings-col {
+  width: 49.2%;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.tv-settings-col:first-child {
+  margin-right: 1.6%;
+}
+
+.tv-set-row {
+  width: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background-color: #182130;
+  border: 2px solid #253348;
+  text-align: left;
+}
+
+.tv-set-left {
+  display: block;
+  padding-right: 12px;
+}
+
+.tv-set-name {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  color: #F0F5FB;
+}
+
+.tv-set-desc {
+  display: block;
+  font-size: 14px;
+  color: #889CB5;
+  margin-top: 2px;
+}
+
+.tv-set-val {
+  padding: 5px 12px;
+  border-radius: 8px;
+  background-color: #1E2E46;
+  color: #74B9FF;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tv-native-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+
+.tv-native-actions .tv-btn {
+  margin: 0 10px 10px 0;
+}
+
+.tv-key-guide {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: wrap;
+  flex-wrap: wrap;
+}
+
+.tv-key-chip {
+  padding: 6px 12px;
+  margin: 0 8px 8px 0;
+  border-radius: 8px;
+  background-color: #192232;
+  border: 1px solid #263449;
+  font-size: 14px;
+  color: #A7B9CE;
+}
+
+/* Buttons */
+.tv-btn {
+  padding: 9px 18px;
+  border-radius: 10px;
+  background-color: #1C2739;
+  border: 2px solid #2E3F59;
+  color: #E8EFF8;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tv-btn-primary {
+  background-color: #0A84FF;
+  border-color: #369BFF;
+  color: #FFFFFF;
+}
+
+/* ==================== Bottom Navigation Dock ==================== */
+.tv-bottom-nav {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  height: 58px;
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #1E293B;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+
+.tv-nav-group {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-nav-right {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-sync-meta {
+  font-size: 15px;
+  color: #7E92AA;
+  margin-right: 14px;
+}
+
+.tv-nav-btn {
+  padding: 9px 22px;
+  margin-right: 12px;
+  border-radius: 11px;
+  background-color: #141C29;
+  border: 2px solid #243043;
+  color: #9FB0C7;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.tv-nav-btn.tv-nav-active {
+  background-color: #172B47;
+  border-color: #3B93FF;
+  color: #FFFFFF;
+}
+
+.tv-nav-action {
+  margin-right: 0;
+}
+
+/* ==================== Device Action Modal ==================== */
+.tv-modal-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-color: rgba(6, 9, 15, 0.82);
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  z-index: 90;
+}
+
+.tv-modal-box {
+  width: 680px;
+  max-width: 88%;
+  background-color: #141C2A;
+  border: 2px solid #2E405B;
+  border-radius: 20px;
+  padding: 26px 28px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+.tv-modal-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.tv-modal-thumb-wrap {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  background-color: #1C2638;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  margin-right: 16px;
+}
+
+.tv-modal-thumb {
+  max-width: 58px;
+  max-height: 58px;
+}
+
+.tv-modal-titles {
+  -webkit-flex: 1 1 auto;
+  flex: 1 1 auto;
+}
+
+.tv-modal-title {
+  font-size: 26px;
+  font-weight: 700;
+  color: #F4F7FB;
+}
+
+.tv-modal-sub {
+  font-size: 16px;
+  color: #8EA1B9;
+  margin-top: 3px;
+}
+
+.tv-modal-status {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.tv-modal-kv {
+  margin-bottom: 22px;
+}
+
+.tv-modal-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-justify-content: flex-end;
+  justify-content: flex-end;
+}
+
+.tv-modal-actions .tv-btn {
+  margin-left: 12px;
+  padding: 11px 24px;
+  font-size: 18px;
+}
+
+/* Toast */
+.tv-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  padding: 12px 24px;
+  border-radius: 12px;
+  background-color: #1B273A;
+  border: 1px solid #3B547A;
+  color: #F4F7FB;
+  font-size: 18px;
+  font-weight: 600;
+  z-index: 120;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+
+/* ==================== 720p / 960px Compact Android TV CSS Viewport ==================== */
+/* Android 6.0 4K TVs with density=2.0 often report 960x540 or 1280x720 CSS px */
+@media (max-width: 1400px) {
+  body { font-size: 15px; }
+  body.overscan-std .tv-app { padding: 16px 22px 14px 22px; }
+  .tv-topbar { height: 50px; margin-bottom: 12px; }
+  .tv-logo-box { width: 36px; height: 36px; border-radius: 9px; margin-right: 10px; }
+  .tv-brand-title { font-size: 20px; }
+  .tv-global-pill { font-size: 14px; padding: 5px 11px; }
+  .tv-site-pill { font-size: 15px; padding: 6px 14px; }
+  .tv-clock-time { font-size: 24px; }
+  .tv-clock-date { font-size: 12px; }
+  .tv-inet-col { width: 28%; min-width: 240px; padding-right: 14px; }
+  .tv-panel { padding: 14px 15px; border-radius: 14px; }
+  .tv-panel-title { font-size: 15px; }
+  .tv-isp-name { font-size: 18px; }
+  .tv-rate-num { font-size: 25px; }
+  .tv-spark-box { height: 58px; }
+  .tv-health-bar { height: 18px; }
+  .tv-section-heading { font-size: 20px; }
+  .tv-dev-card { padding: 14px 15px 12px 15px; border-radius: 14px; margin-bottom: 14px; }
+  .tv-dev-photo-box { height: 68px; margin-bottom: 8px; }
+  .tv-dev-photo { max-width: 86px; max-height: 62px; }
+  .tv-dev-name { font-size: 18px; }
+  .tv-dev-meta, .tv-dev-ip { font-size: 13px; }
+  .tv-dash-rate-big { font-size: 34px; }
+  .tv-bottom-nav { height: 48px; margin-top: 12px; padding-top: 8px; }
+  .tv-nav-btn { font-size: 15px; padding: 7px 16px; }
+  .tv-set-name { font-size: 15px; }
+  .tv-set-desc { font-size: 12px; }
+  .tv-set-val { font-size: 14px; }
+}
+
+@media (max-width: 1020px) {
+  body.overscan-std .tv-app { padding: 12px 16px 10px 16px; }
+  .tv-inet-col { width: 30%; min-width: 210px; padding-right: 12px; }
+  .tv-dev-card { width: 48.2%; margin: 0 3.6% 12px 0; }
+  .tv-dev-card.tv-col-last { margin-right: 3.6%; }
+  .tv-dev-card.tv-col2-last { margin-right: 0; }
+  .tv-rate-num { font-size: 21px; }
+  .tv-dash-rate-big { font-size: 28px; }
+}
