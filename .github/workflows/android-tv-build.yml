@@ -118,11 +118,13 @@ jobs:
           echo "Using build-tools: $BUILD_TOOLS_DIR"
 
           echo "=== Verify minSdkVersion ==="
-          BADGING="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$OUT_APK")"
-          SUMMARY_LINES="$(grep -E "package:|sdkVersion:|targetSdkVersion:|application-label:" <<< "$BADGING" || true)"
-          echo "$SUMMARY_LINES"
-          if ! grep -q "sdkVersion:'23'" <<< "$BADGING"; then
-            echo "::error::APK minSdkVersion is not 23! Badging: $SUMMARY_LINES"
+          BADGING="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$OUT_APK" 2>&1 || true)"
+          echo "$BADGING"
+          SUMMARY_FLAT="$(grep -E "package:|sdkVersion:|minSdk|targetSdk|application-label:" <<< "$BADGING" | tr '\n' ' | ' || true)"
+          XML_SDK="$("$BUILD_TOOLS_DIR/aapt2" dump xmltree "$OUT_APK" --file AndroidManifest.xml | grep -E "uses-sdk|minSdkVersion|targetSdkVersion" | tr '\n' ' | ' || true)"
+          echo "XML_SDK: $XML_SDK"
+          if ! (grep -Eq "sdkVersion:[[:space:]]*'23'" <<< "$BADGING" || grep -Eq "minSdkVersion.*=.*(23|0x17)" <<< "$XML_SDK"); then
+            echo "::error::APK minSdkVersion check failed! Badging=[$SUMMARY_FLAT] XmlSdk=[$XML_SDK]"
             exit 1
           fi
 
