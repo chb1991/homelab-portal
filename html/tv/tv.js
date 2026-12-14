@@ -604,31 +604,24 @@
     }
 
     var maxV = 0.5;
-    var times = [];
     var i;
     for (i = 0; i < list.length; i++) {
       var dVal = Number(list[i].downMbps || 0);
       var uVal = Number(list[i].upMbps || 0);
       if (dVal > maxV) maxV = dVal;
       if (uVal > maxV) maxV = uVal;
-      var tMs = list[i].ts ? Date.parse(list[i].ts) : NaN;
-      times.push(isNaN(tMs) ? i * 5000 : tMs);
     }
-    var minT = times[0];
-    var maxT = times[times.length - 1];
-    var spanT = maxT > minT ? (maxT - minT) : (list.length - 1);
 
     function makePath(field) {
       var dStr = "";
       var segStart = true;
+      var denom = list.length > 1 ? (list.length - 1) : 1;
       for (var k = 0; k < list.length; k++) {
-        if (k > 0 && (times[k] - times[k - 1]) > 65000) {
-          segStart = true;
-        }
-        var ratioX = spanT > 0 ? ((times[k] - minT) / spanT) : (k / (list.length - 1));
+        var raw = list[k][field];
+        if (typeof raw !== "number" || isNaN(raw)) continue;
+        var ratioX = k / denom;
         var x = padX + ratioX * (vw - padX * 2);
-        var v = Number(list[k][field] || 0);
-        if (v < 0) v = 0;
+        var v = raw < 0 ? 0 : raw;
         var y = (vh - padY) - (v / maxV) * (vh - padY * 2);
         dStr += (segStart ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1) + " ";
         segStart = false;
