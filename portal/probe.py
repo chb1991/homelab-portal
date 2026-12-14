@@ -624,10 +624,16 @@ class ProbeEngine:
                     self._history.clear()
             return {}, probed_iso
 
-        # Collect unique URLs across devices (primary + alternate URLs)
+        def _dev_monitor_mode(dev):
+            m = str((dev or {}).get("monitorMode") or (dev or {}).get("monitor_mode") or "always").strip().lower()
+            return m if m in ("always", "on_demand", "shortcut_only") else "always"
+
+        # Collect unique URLs across monitored devices (skip shortcut_only devices completely)
         unique_urls = set()
         active_history_keys = set()
         for dev in devices:
+            if _dev_monitor_mode(dev) == "shortcut_only":
+                continue
             unique_urls.add(dev["url"])
             active_history_keys.add((dev["id"], dev["url"]))
             for k in ALLOWED_URL_KEYS:
@@ -637,22 +643,23 @@ class ProbeEngine:
                     active_history_keys.add((dev["id"], u))
 
         url_results = {}
-        workers = min(max_workers, len(unique_urls))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            fut_map = {
-                pool.submit(probe_single_target, u, allow_nets, timeout_sec, verify_tls): u
-                for u in unique_urls
-            }
-            for fut in concurrent.futures.as_completed(fut_map):
-                u = fut_map[fut]
-                try:
-                    url_results[u] = fut.result()
-                except Exception:
-                    url_results[u] = {
-                        "healthy": False, "tcpOk": False, "httpOk": False,
-                        "serviceState": "unreachable", "tcpMs": None, "httpMs": None,
-                        "httpStatus": None, "error": "probe_exception", "resolvedIp": "",
-                    }
+        if unique_urls:
+            workers = min(max_workers, len(unique_urls))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                fut_map = {
+                    pool.submit(probe_single_target, u, allow_nets, timeout_sec, verify_tls): u
+                    for u in unique_urls
+                }
+                for fut in concurrent.futures.as_completed(fut_map):
+                    u = fut_map[fut]
+                    try:
+                        url_results[u] = fut.result()
+                    except Exception:
+                        url_results[u] = {
+                            "healthy": False, "tcpOk": False, "httpOk": False,
+                            "serviceState": "unreachable", "tcpMs": None, "httpMs": None,
+                            "httpStatus": None, "error": "probe_exception", "resolvedIp": "",
+                        }
 
         final = {}
         pending_notifies = []
@@ -672,6 +679,26 @@ class ProbeEngine:
 
             for dev in devices:
                 did = dev["id"]
+                mon_mode = _dev_monitor_mode(dev)
+                if mon_mode == "shortcut_only":
+                    final[did] = {
+                        "state": "shortcut_only",
+                        "serviceState": "shortcut_only",
+                        "monitorMode": "shortcut_only",
+                        "healthy": None,
+                        "tcpOk": False,
+                        "httpOk": False,
+                        "tcpMs": None,
+                        "httpMs": None,
+                        "httpStatus": None,
+                        "error": "",
+                        "consecutiveFailures": 0,
+                        "lastOnlineAt": "",
+                        "probedAt": probed_iso,
+                        "urlProbes": {},
+                    }
+                    continue
+
                 primary_url = dev["url"]
                 res = url_results.get(primary_url, {})
                 hkey = (did, primary_url)
@@ -682,7 +709,7 @@ class ProbeEngine:
                     hist["fails"] = 0
                     hist["lastOnlineAt"] = probed_iso
                     state = "reachable"
-                    if prev_state == "service_unreachable":
+                    if prev_state == "service_unreachable" and mon_mode == "always":
                         self._record_event(dev["name"], "recovered", probed_iso)
                         if self._notifier:
                             pending_notifies.append(("recovered", dev["name"], dev.get("site", ""), "服务已恢复正常", did))
@@ -692,7 +719,7 @@ class ProbeEngine:
                     hist["fails"] += 1
                     if hist["fails"] >= fail_threshold:
                         state = "service_unreachable"
-                        if hist["lastState"] in ("reachable", "checking_retry"):
+                        if hist["lastState"] in ("reachable", "checking_retry") and mon_mode == "always":
                             self._record_event(dev["name"], "unreachable", probed_iso)
                             if self._notifier:
                                 pending_notifies.append(("offline", dev["name"], dev.get("site", ""), res.get("error") or "连续探测失败", did))
@@ -721,6 +748,7 @@ class ProbeEngine:
                 final[did] = {
                     "state": state,
                     "serviceState": res.get("serviceState", "unreachable"),
+                    "monitorMode": mon_mode,
                     "healthy": bool(res.get("healthy")),
                     "tcpOk": bool(res.get("tcpOk")),
                     "httpOk": bool(res.get("httpOk")),
@@ -734,13 +762,14 @@ class ProbeEngine:
                     "urlProbes": url_probes,
                 }
 
-            tcp_vals = [v["tcpMs"] for v in final.values() if isinstance(v.get("tcpMs"), (int, float))]
-            http_vals = [v["httpMs"] for v in final.values() if isinstance(v.get("httpMs"), (int, float))]
-            healthy_cnt = sum(1 for v in final.values() if v.get("healthy"))
+            monitored_vals = [v for v in final.values() if v.get("monitorMode") != "shortcut_only"]
+            tcp_vals = [v["tcpMs"] for v in monitored_vals if isinstance(v.get("tcpMs"), (int, float))]
+            http_vals = [v["httpMs"] for v in monitored_vals if isinstance(v.get("httpMs"), (int, float))]
+            healthy_cnt = sum(1 for v in monitored_vals if v.get("healthy"))
             self._trend.append({
                 "ts": probed_iso,
                 "healthy": healthy_cnt,
-                "total": len(final),
+                "total": len(monitored_vals),
                 "avgTcpMs": round(sum(tcp_vals) / len(tcp_vals), 1) if tcp_vals else None,
                 "avgHttpMs": round(sum(http_vals) / len(http_vals), 1) if http_vals else None,
             })

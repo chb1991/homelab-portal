@@ -648,7 +648,8 @@ await test("v2.29.9: Online Terminals icon inference, in-place patching, PC 3-6 
 /* ==================== 8. P0-01: 3-Way Device Edit Baseline & Field-Level Conflict Detection ==================== */
 await test("P0-01: mergeDeviceEdit preserves remote non-overlapping fields, detects same-field conflict & remote delete", () => {
   const src = [
-    "const DEVICE_FIELD_LABELS = { name:'名称', url:'主地址', tailscale:'TS', magicdns:'DNS', custom:'自定义', fallback:'备用', preferredUrl:'策略', desc:'描述', site:'站点', icon:'图标', image:'图片', ssh:'SSH', note:'备注', pinned:'置顶', services:'服务' };",
+    "const DEVICE_FIELD_LABELS = { name:'名称', url:'主地址', tailscale:'TS', magicdns:'DNS', custom:'自定义', fallback:'备用', preferredUrl:'策略', monitorMode:'监控策略', desc:'描述', site:'站点', icon:'图标', image:'图片', ssh:'SSH', note:'备注', pinned:'置顶', services:'服务' };",
+    extractFn(APP_JS, "getDeviceMonitorMode"),
     extractFn(APP_JS, "normDeviceForDiff"),
     extractFn(APP_JS, "mergeDeviceEdit"),
     "({ mergeDeviceEdit })"
@@ -1973,6 +1974,78 @@ await test("v2.33.0 Stage 4 (B01): Unreachable Services Hub, dead mobile card & 
   assert.ok(HTML.includes('id="svcEditorList"') && APP_JS.includes("function buildSvcEditRow("), "Device multi-service editor preserved (B01)");
   assert.ok(CSS.includes(".u-card .svc-chips"), "Device card mobile svc-chips rule preserved (B01)");
   assert.equal(CSS.split("{").length, CSS.split("}").length, "CSS braces balanced after cleanup");
+});
+
+/* ==================== 30. v2.33.0 Stage 5: Lightweight Device Monitor Mode (C04) ==================== */
+await test("v2.33.0 Stage 5 (C04): always / on_demand / shortcut_only monitorMode status, health denominator & 3-way merge", () => {
+  assert.ok(HTML.includes('id="inMonitorMode"') && HTML.includes('value="on_demand"') && HTML.includes('value="shortcut_only"'), "Device modal exposes monitorMode selector (C04)");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+
+  const vmCode = [
+    "const navigator = { onLine: true };",
+    "let isStale = false;",
+    "let statusPayload = { probes: {} };",
+    extractFn(APP_JS, "getDeviceMonitorMode"),
+    extractFn(APP_JS, "isDeviceAbnormal"),
+    extractFn(APP_JS, "getHealthSummaryCounts"),
+    extractFn(APP_JS, "getServiceStatus"),
+    "({ getDeviceMonitorMode, isDeviceAbnormal, getHealthSummaryCounts, getServiceStatus, setProbes: (p) => { statusPayload = { probes: p }; } })"
+  ].join("\n");
+  const ctx = vm.runInNewContext(vmCode, { String, Boolean, Object });
+
+  const devs = [
+    { id: "d1", name: "NAS" }, // legacy device without monitorMode -> defaults to "always"
+    { id: "d2", name: "Printer", monitorMode: "on_demand" },
+    { id: "d3", name: "TestBox", monitorMode: "shortcut_only" },
+    { id: "d4", name: "Router", monitorMode: "always" }
+  ];
+  ctx.setProbes({
+    d1: { healthy: true, serviceState: "http_ok" },
+    d2: { healthy: false, state: "service_unreachable", serviceState: "timeout" },
+    d3: { healthy: null, state: "shortcut_only", serviceState: "shortcut_only" },
+    d4: { healthy: true, serviceState: "http_ok" }
+  });
+
+  // Legacy device defaults to always
+  assert.equal(ctx.getDeviceMonitorMode(devs[0]), "always");
+  // on_demand offline -> neutral unk "按需离线", NOT red abnormal!
+  const stPrn = ctx.getServiceStatus(devs[1]);
+  assert.equal(stPrn.tone, "unk");
+  assert.equal(stPrn.label, "按需离线");
+  assert.equal(ctx.isDeviceAbnormal(devs[1], { d2: { healthy: false } }), false);
+  // shortcut_only -> neutral unk "快捷访问", NOT abnormal!
+  const stShort = ctx.getServiceStatus(devs[2]);
+  assert.equal(stShort.tone, "unk");
+  assert.equal(stShort.label, "快捷访问");
+  // Health summary: 2/2 always healthy, 0 abnormal, 2 standby/shortcut -> 100% healthy!
+  const hc = ctx.getHealthSummaryCounts(devs, {
+    d1: { healthy: true },
+    d2: { healthy: false },
+    d3: { healthy: null },
+    d4: { healthy: true }
+  });
+  assert.equal(hc.healthyCount, 2);
+  assert.equal(hc.abnormalCount, 0);
+  assert.equal(hc.standbyCount, 2);
+  assert.equal(hc.healthDenom, 2);
+
+  // When on_demand device powers ON, it shows green正常 and counts in healthy (3/3)!
+  ctx.setProbes({
+    d1: { healthy: true, serviceState: "http_ok" },
+    d2: { healthy: true, serviceState: "http_ok" },
+    d3: { healthy: null, state: "shortcut_only", serviceState: "shortcut_only" },
+    d4: { healthy: true, serviceState: "http_ok" }
+  });
+  assert.equal(ctx.getServiceStatus(devs[1]).tone, "ok");
+  const hcOn = ctx.getHealthSummaryCounts(devs, {
+    d1: { healthy: true },
+    d2: { healthy: true },
+    d3: { healthy: null },
+    d4: { healthy: true }
+  });
+  assert.equal(hcOn.healthyCount, 3);
+  assert.equal(hcOn.healthDenom, 3);
+  assert.equal(hcOn.standbyCount, 1);
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

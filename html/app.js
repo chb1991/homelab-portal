@@ -1827,18 +1827,68 @@
     }
   }
 
+  const MONITOR_MODE_LABELS = {
+    always: "常驻在线",
+    on_demand: "按需在线（离线不告警）",
+    shortcut_only: "仅快捷访问"
+  };
+
+  function getDeviceMonitorMode(dev) {
+    const m = String((dev && (dev.monitorMode || dev.monitor_mode)) || "always").trim().toLowerCase();
+    return (m === "on_demand" || m === "shortcut_only") ? m : "always";
+  }
+
+  function isDeviceAbnormal(dev, probesMap) {
+    if (getDeviceMonitorMode(dev) !== "always") return false;
+    const p = probesMap && probesMap[dev.id];
+    return Boolean(p && !p.healthy);
+  }
+
+  function getHealthSummaryCounts(devs, probesMap) {
+    let healthyCount = 0;
+    let abnormalCount = 0;
+    let standbyCount = 0;
+    let healthDenom = 0;
+    for (const d of devs) {
+      const mode = getDeviceMonitorMode(d);
+      const p = probesMap && probesMap[d.id];
+      if (mode === "shortcut_only") {
+        standbyCount += 1;
+        continue;
+      }
+      if (p && p.healthy) {
+        healthyCount += 1;
+        healthDenom += 1;
+      } else if (mode === "on_demand") {
+        standbyCount += 1;
+      } else {
+        healthDenom += 1;
+        if (p && !p.healthy) abnormalCount += 1;
+      }
+    }
+    return { healthyCount, abnormalCount, standbyCount, healthDenom };
+  }
+
   function getServiceStatus(dev) {
+    const mode = getDeviceMonitorMode(dev);
+    if (mode === "shortcut_only") {
+      return { tone: "unk", label: "快捷访问" };
+    }
     if (!navigator.onLine || isStale) {
       return { tone: "unk", label: !navigator.onLine ? "离线缓存" : "状态过期" };
     }
     if (!statusPayload) return { tone: "unk", label: "检测中" };
     const p = (statusPayload.probes || {})[dev.id];
     if (!p) return { tone: "unk", label: "未探测" };
+    if (p.serviceState === "shortcut_only") return { tone: "unk", label: "快捷访问" };
     if (p.serviceState === "policy_blocked") return { tone: "err", label: "策略禁止" };
-    if (p.state === "checking_retry") return { tone: "relay", label: "重试检测" };
     if (p.healthy) {
       return { tone: "ok", label: p.serviceState === "auth_required" ? "正常·需认证" : "正常" };
     }
+    if (mode === "on_demand") {
+      return { tone: "unk", label: p.state === "checking_retry" ? "检测中" : "按需离线" };
+    }
+    if (p.state === "checking_retry") return { tone: "relay", label: "重试检测" };
     if (p.serviceState === "tls_error") return { tone: "err", label: "TLS 异常" };
     if (p.serviceState === "http_error") return { tone: "err", label: `HTTP ${p.httpStatus || "异常"}` };
     if (p.serviceState === "tcp_only") return { tone: "err", label: "仅 TCP 通" };
@@ -2766,10 +2816,12 @@
     dot.className = `dot dot-${tone}`;
     txt.textContent = locLabel;
 
-    const okCount = isStale ? 0 : healthy;
-    const errCount = isStale ? 0 : devices.filter((d) => getServiceStatus(d).tone === "err").length;
+    const hc = getHealthSummaryCounts(devices, probes);
+    const okCount = isStale ? 0 : hc.healthyCount;
+    const errCount = isStale ? 0 : hc.abnormalCount;
+    const denom = hc.healthDenom || devices.length;
     if (mobSum) {
-      mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${devices.length} 可达 · ${lastProbedClock}`;
+      mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${denom} 可达 · ${lastProbedClock}`;
     }
 
     // Update lightweight mobile Devices home status strip (#devBriefBar)
@@ -2786,8 +2838,8 @@
         briefCnt.textContent = "状态已过期";
         briefCnt.classList.add("tone-txt-muted");
       } else if (devices.length) {
-        briefCnt.textContent = `${okCount}/${devices.length} 在线`;
-        briefCnt.classList.add(errCount > 0 ? "tone-txt-err" : (okCount === devices.length ? "tone-txt-ok" : "tone-txt-muted"));
+        briefCnt.textContent = `${okCount}/${denom} 在线`;
+        briefCnt.classList.add(errCount > 0 ? "tone-txt-err" : (denom > 0 && okCount === denom ? "tone-txt-ok" : "tone-txt-muted"));
       } else {
         briefCnt.textContent = "暂无设备";
       }
@@ -4271,8 +4323,10 @@
     singleProbeBtn.title = "仅由本机浏览器检测当前这 1 台设备可达性";
     singleProbeBtn.addEventListener("click", () => probeSingleDeviceFromClient(dev));
     cliReachWrap.appendChild(singleProbeBtn);
+    const monMode = getDeviceMonitorMode(dev);
     kv1.append(
       makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
+      makeKvRow("监控策略", MONITOR_MODE_LABELS[monMode] || "常驻在线"),
       makeKvRow("当前选定入口", `${URL_KEY_LABELS[launch.key] || (launch.key === "service" ? "默认服务" : "主地址")}（${launch.reason}）`),
       makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
       makeKvRow("当前客户端可达", cliReachWrap),
@@ -4505,12 +4559,13 @@
       }
       const probes = (statusPayload && statusPayload.probes) || {};
       const sites = [...new Set(devices.map((d) => d.site))];
-      const healthyCount = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+      const hc = getHealthSummaryCounts(devices, probes);
+      const denom = hc.healthDenom || devices.length;
       animateCountValue(document.getElementById("kpiSites"), sites.length, { duration: 420 });
       animateCountValue(document.getElementById("kpiTotal"), devices.length, { duration: 460 });
-      animateCountValue(document.getElementById("kpiHealthy"), healthyCount, {
+      animateCountValue(document.getElementById("kpiHealthy"), hc.healthyCount, {
         duration: 500,
-        format: (v) => `${v} / ${devices.length}`
+        format: (v) => `${v} / ${denom}`
       });
       setTimeout(() => hostEl.classList.add("played"), 620);
       return;
@@ -4524,8 +4579,8 @@
         return;
       }
       const probes = (statusPayload && statusPayload.probes) || {};
-      const healthyCount = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
-      const pct = Math.round((healthyCount / devices.length) * 100);
+      const hc = getHealthSummaryCounts(devices, probes);
+      const pct = hc.healthDenom ? Math.round((hc.healthyCount / hc.healthDenom) * 100) : 100;
       svgEl.classList.remove("donut-halo-enter");
       void svgEl.offsetWidth;
       svgEl.classList.add("donut-halo-enter");
@@ -4590,8 +4645,12 @@
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
-    const healthy = isStale ? [] : devices.filter((d) => probes[d.id] && probes[d.id].healthy);
-    const abnormal = isStale ? [] : devices.filter((d) => probes[d.id] && !probes[d.id].healthy);
+    const hc = isStale
+      ? { healthyCount: 0, abnormalCount: 0, standbyCount: 0, healthDenom: devices.length }
+      : getHealthSummaryCounts(devices, probes);
+    const healthy = isStale ? [] : devices.filter((d) => getDeviceMonitorMode(d) !== "shortcut_only" && probes[d.id] && probes[d.id].healthy);
+    const abnormal = isStale ? [] : devices.filter((d) => isDeviceAbnormal(d, probes));
+    const healthDenom = hc.healthDenom;
 
     document.getElementById("kpiSites").textContent = String(sites.length);
     document.getElementById("kpiLocalSite").textContent = `Portal 位于：${ts.localSite || "未配置"}`;
@@ -4610,10 +4669,12 @@
       kpiUnEl.classList.remove("kpi-sub-err");
       kpiUnEl.textContent = `服务端未连接（缓存于 ${lastProbedClock}）`;
     } else {
-      kpiH.textContent = `${healthy.length} / ${devices.length}`;
-      kpiH.classList.toggle("kpi-ok", healthy.length === devices.length && devices.length > 0);
+      kpiH.textContent = `${healthy.length} / ${healthDenom || devices.length}`;
+      kpiH.classList.toggle("kpi-ok", healthDenom > 0 && healthy.length === healthDenom);
       kpiUnEl.classList.toggle("kpi-sub-err", abnormal.length > 0);
-      kpiUnEl.textContent = abnormal.length > 0 ? `${abnormal.length} 台异常` : "无异常";
+      kpiUnEl.textContent = abnormal.length > 0
+        ? `${abnormal.length} 台异常`
+        : (hc.standbyCount > 0 ? `无异常 · ${hc.standbyCount} 待机` : "无异常");
     }
     const kpiTsEl = document.getElementById("kpiTs");
     kpiTsEl.textContent = "";
@@ -4675,7 +4736,8 @@
 
     // 1. Service Health Donut SVG (in-place update when already mounted — zero destroy/recreate flicker)
     const donutHost = document.getElementById("ovDonutHost");
-    const pct = (!isStale && devices.length) ? Math.round((healthy.length / devices.length) * 100) : 0;
+    const donutDenom = healthDenom || devices.length;
+    const pct = (!isStale && healthDenom) ? Math.round((healthy.length / healthDenom) * 100) : (!isStale && devices.length && !abnormal.length ? 100 : 0);
     const fillDonutLegend = (legEl) => {
       legEl.textContent = "";
       const mkStat = (lbl, val, tone) => {
@@ -4697,28 +4759,28 @@
           mkStat("过期", String(devices.length), "unk")
         );
       } else {
-        const unkCnt = Math.max(0, devices.length - healthy.length - abnormal.length);
+        const neutralCnt = Math.max(0, devices.length - healthy.length - abnormal.length);
         legEl.append(
           mkStat("正常", String(healthy.length), "ok"),
           mkStat("异常", String(abnormal.length), abnormal.length ? "err" : "unk"),
-          mkStat("未探测", String(unkCnt), "unk")
+          mkStat(hc.standbyCount > 0 ? "待机/免检" : "未探测", String(neutralCnt), "unk")
         );
       }
     };
     const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
     if (existingSvg) {
-      updateDonutArcs(existingSvg, healthy.length, abnormal.length, devices.length, isStale);
+      updateDonutArcs(existingSvg, healthy.length, abnormal.length, donutDenom, isStale);
       const pNum = existingSvg.querySelector("text[data-role='pct-num']");
       const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
       if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = isStale ? "--" : String(pct);
-      if (pSub) pSub.textContent = isStale ? "已过期" : `${healthy.length} / ${devices.length}`;
+      if (pSub) pSub.textContent = isStale ? "已过期" : `${healthy.length} / ${donutDenom}`;
       const leg = donutHost.querySelector(".donut-legend");
       if (leg) fillDonutLegend(leg);
     } else {
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, devices.length, window.innerWidth < 960 ? 92 : 116, true, isStale ? 0 : abnormal.length);
+      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, donutDenom, window.innerWidth < 960 ? 92 : 116, true, isStale ? 0 : abnormal.length);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
@@ -5591,7 +5653,9 @@
     box.textContent = "";
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
-    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+    const hc = getHealthSummaryCounts(devices, probes);
+    const healthy = hc.healthyCount;
+    const denom = hc.healthDenom || devices.length;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
 
     const steps = [
@@ -5610,8 +5674,8 @@
       {
         title: "3. 服务端 TCP / HTTP 探测",
         running: isChecking,
-        tone: !statusPayload ? "unk" : (healthy === devices.length ? "ok" : (healthy > 0 ? "relay" : "err")),
-        detail: !statusPayload ? "等待中" : `${healthy}/${devices.length} 台正常`
+        tone: !statusPayload ? "unk" : (hc.abnormalCount === 0 && healthy >= denom ? "ok" : (healthy > 0 ? "relay" : "err")),
+        detail: !statusPayload ? "等待中" : `${healthy}/${denom} 台常驻正常${hc.standbyCount > 0 ? `（${hc.standbyCount} 台按需/免检）` : ""}`
       },
       {
         title: "4. 浏览器客户端可达性",
@@ -5677,7 +5741,9 @@
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
-    const srvOk = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+    const hc = getHealthSummaryCounts(devices, probes);
+    const srvOk = hc.healthyCount;
+    const srvDenom = hc.healthDenom || devices.length;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
     const total = devices.length;
 
@@ -5687,7 +5753,7 @@
       sumStrip.textContent = "";
       const metrics = document.createElement("div");
       metrics.className = "diag-sum-metrics";
-      metrics.textContent = `服务端可达 ${srvOk}/${total} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
+      metrics.textContent = `服务端可达 ${srvOk}/${srvDenom}${hc.standbyCount ? ` (待机 ${hc.standbyCount})` : ""} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
       let vTone = "unk";
       let vText = "等待检测";
       if (isChecking || clientProbesRunning) {
@@ -5695,11 +5761,12 @@
         vText = "检测进行中";
       } else if (total > 0) {
         const hasCliAny = Object.keys(clientProbes).length > 0;
-        if (srvOk === total && !hasCliAny) { vTone = "ok"; vText = "服务端全部正常（客户端按需检测）"; }
-        else if (srvOk === total && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
-        else if (srvOk === total && cliOk < total) { vTone = "relay"; vText = `检测完成 · 客户端部分确认 (${cliOk}/${total})`; }
-        else if (srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${total - srvOk} 台)`; }
-        else { vTone = "err"; vText = "服务端全部不可达"; }
+        if (hc.abnormalCount === 0 && srvOk === srvDenom && !hasCliAny) { vTone = "ok"; vText = "服务端全部正常（客户端按需检测）"; }
+        else if (hc.abnormalCount === 0 && srvOk === srvDenom && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
+        else if (hc.abnormalCount === 0 && srvOk === srvDenom && cliOk < total) { vTone = "relay"; vText = `检测完成 · 客户端部分确认 (${cliOk}/${total})`; }
+        else if (hc.abnormalCount > 0 && srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${hc.abnormalCount} 台)`; }
+        else if (hc.abnormalCount > 0) { vTone = "err"; vText = "服务端全部不可达"; }
+        else { vTone = "ok"; vText = "全部按需/快捷设备就绪"; }
       }
       sumStrip.append(metrics, makeStatusInline(vTone, vText));
     }
@@ -5745,7 +5812,7 @@
     } else {
       for (const d of devices) {
         const p = probes[d.id] || {};
-        if (probes[d.id] && !p.healthy) {
+        if (isDeviceAbnormal(d, probes)) {
           issues.push({
             nodeId: `dev_${d.id}`,
             title: d.name,
@@ -6622,6 +6689,7 @@
     custom: "自定义地址",
     fallback: "备用地址",
     preferredUrl: "优先地址策略",
+    monitorMode: "监控策略",
     desc: "描述",
     site: "所属站点",
     icon: "图标类型",
@@ -6654,6 +6722,7 @@
       custom: u.custom || "",
       fallback: u.fallback || "",
       preferredUrl: dev.preferredUrl || "auto",
+      monitorMode: getDeviceMonitorMode(dev),
       desc: dev.desc || "",
       site: dev.site || "默认",
       icon: dev.icon || "app",
@@ -6681,7 +6750,7 @@
     const merged = JSON.parse(JSON.stringify(currentDev));
     merged.urls = { ...(currentDev.urls || {}), lan: currentDev.url };
 
-    const scalarKeys = ["name", "url", "preferredUrl", "desc", "site", "icon", "image", "ssh", "note", "pinned"];
+    const scalarKeys = ["name", "url", "preferredUrl", "monitorMode", "desc", "site", "icon", "image", "ssh", "note", "pinned"];
     for (const k of scalarKeys) {
       const localChanged = d[k] !== o[k];
       const remoteChanged = c[k] !== o[k];
@@ -6736,6 +6805,8 @@
     document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
     document.getElementById("inSite").value = dev ? dev.site : (currentSite !== "all" ? currentSite : "");
     document.getElementById("inIcon").value = dev ? (dev.icon || "app") : defaultIcon;
+    const monSel = document.getElementById("inMonitorMode");
+    if (monSel) monSel.value = dev ? getDeviceMonitorMode(dev) : "always";
     document.getElementById("inPreferredUrl").value = dev ? (dev.preferredUrl || "auto") : "auto";
     document.getElementById("inUrlTs").value = dev && dev.urls ? (dev.urls.tailscale || "") : "";
     document.getElementById("inUrlDns").value = dev && dev.urls ? (dev.urls.magicdns || "") : "";
@@ -6856,6 +6927,7 @@
       url,
       urls: { lan: url, ...optUrls },
       preferredUrl: document.getElementById("inPreferredUrl").value,
+      monitorMode: (document.getElementById("inMonitorMode") && document.getElementById("inMonitorMode").value) || "always",
       desc: document.getElementById("inDesc").value.trim() || url.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
       site: document.getElementById("inSite").value.trim() || "默认",
       icon: document.getElementById("inIcon").value,

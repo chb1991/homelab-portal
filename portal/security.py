@@ -704,6 +704,12 @@ def sanitize_device(raw, index=0):
     if preferred_url not in ("auto",) + ALLOWED_URL_KEYS:
         preferred_url = "auto"
 
+    monitor_mode = sanitize_text(
+        raw.get("monitorMode") or raw.get("monitor_mode") or "always", 24
+    ).lower()
+    if monitor_mode not in ("always", "on_demand", "shortcut_only"):
+        monitor_mode = "always"
+
     raw_urls = raw.get("urls") if isinstance(raw.get("urls"), dict) else {}
     urls = {}
     for key in ALLOWED_URL_KEYS:
@@ -774,6 +780,7 @@ def sanitize_device(raw, index=0):
         "preferredUrl": preferred_url,
         "preferred_url": preferred_url,
         "access_mode": preferred_url if preferred_url in ("auto", "lan", "tailscale") else "auto",
+        "monitorMode": monitor_mode,
         "ssh": ssh,
         "site": site,
         "icon": icon,

@@ -1157,6 +1157,14 @@
         </select>
       </div>
       <div class="field">
+        <label for="inMonitorMode">监控与告警策略</label>
+        <select id="inMonitorMode">
+          <option value="always">常驻在线（默认，离线异常告警）</option>
+          <option value="on_demand">按需在线（正常探测，离线不报红警）</option>
+          <option value="shortcut_only">仅快捷访问（跳过周期探测）</option>
+        </select>
+      </div>
+      <div class="field">
         <label>自定义设备图片（可选，自动压缩为透明/轻量缩略图）</label>
         <div class="avatar-upload-row">
           <div class="avatar-preview" id="inImagePreview">默认</div>
