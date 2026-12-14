@@ -1,6 +1,7 @@
 # Homelab Portal · 私有 HTTPS 接入部署指南（不暴露公网端口）
 
 > 适用环境：飞牛 OECT（Debian 12 ARM64，非 root systemd 运行 Homelab Portal 于 `127.0.0.1:5005` / `0.0.0.0:5005`）  
+> **重要说明**：Homelab Portal 默认将**局域网 HTTP（`:5005`）作为一等运行模式**，日常设备快捷访问与主屏幕启动完全不需要 HTTPS。仅当您希望在 iOS Safari 主屏幕模式下启用完整 Service Worker 离线壳缓存时，再按本指南按需配置私有 HTTPS。  
 > 候选私有域名示例：`https://home.aihibo.com`（请先在 Cloudflare 确认您拥有该域名控制权；本指南中所有域名与内网 IP 均为可替换示例，Portal 源码内**不做任何硬编码**）  
 > 核心原则：**零公网端口开放 · 不依赖公网 IPv4 · 家庭局域网直连不绕行海外 · 保留 HTTP `:5005` 备用入口 · 不修改既有 Tailscale/Loon/PassWall/AirPrint 架构 · 不改变 Portal Python 标准库零依赖原则。**
 
@@ -46,13 +47,16 @@
 
 ## 三、分步骤 SSH 部署命令（在 OECT 执行）
 
-### 步骤 1：先备份当前 Homelab Portal 配置
+### 步骤 1：先备份当前 Homelab Portal 配置并检查 443 端口占用
 ```bash
-sudo cp -a /var/lib/homelab-portal/config.json /var/lib/homelab-portal/config.json.bak.$(date +%Y%m%d%H%M)
-sudo cp -a /var/lib/homelab-portal/devices.json /var/lib/homelab-portal/devices.json.bak.$(date +%Y%m%d%H%M)
+sudo cp -a /opt/homelab-portal/data/config.json /opt/homelab-portal/data/config.json.bak.$(date +%Y%m%d%H%M)
+sudo cp -a /opt/homelab-portal/data/devices.json /opt/homelab-portal/data/devices.json.bak.$(date +%Y%m%d%H%M)
+sudo ss -tlnp | grep ':443 ' || echo "443 端口空闲"
 ```
 
-### 步骤 2：安装轻量 `nginx`（仅约 8–12 MB 内存）与 `curl`/`socat`
+> **飞牛 fnOS 特别警告**：飞牛系统自带定制版 `trim_nginx.service` 默认占用 `80`/`443` 端口（用于系统管理与 FN Connect）。若上方命令显示 `trim_nginx` 正在监听 `:443`，**切勿直接安装 Debian `nginx` 抢占 443 端口**，也不要直接修改 `/usr/trim/nginx/conf/nginx.conf`。请先在飞牛官方「系统设置 → 端口设置」释放 80/443，或改用非冲突端口（如 `8443`）作为独立反代入口。
+
+### 步骤 2：安装轻量 `nginx`（仅当 443 端口空闲时）与 `curl`/`socat`
 ```bash
 sudo apt-get update
 sudo apt-get install -y nginx curl socat
@@ -98,7 +102,8 @@ server {
     ssl_prefer_server_ciphers off;
 
     # 与 Portal 保持一致的安全响应头（不降低 CSP，由 Portal 后端下发严格 CSP）
-    add_header Strict-Transport-Security "max-age=15552000" always;
+    # 初次部署建议暂不开启长期 HSTS；确认全部设备 HTTPS 访问稳定后再按需取消下方注释：
+    # add_header Strict-Transport-Security "max-age=15552000" always;
 
     # 防止客户端伪造代理头：仅透传 Nginx 直接观察到的真实对端 IP ($remote_addr)
     location / {
@@ -125,7 +130,7 @@ sudo systemctl reload nginx
 > **安全要点**：上文刻意使用 `proxy_set_header X-Forwarded-For $remote_addr;` 而非 `$proxy_add_x_forwarded_for`，彻底阻断外部客户端自带伪造 `X-Forwarded-For` 的可能！
 
 ### 步骤 5：配置 Homelab Portal 的可信代理边界（至关重要）
-编辑 `/var/lib/homelab-portal/config.json`，在 `security` 段落中**显式仅信任本机回环反代**并将私有域名加入 `allowed_hosts`（同时保留 `:5005` 备用入口）：
+编辑 `/opt/homelab-portal/data/config.json`，在 `security` 段落中**显式仅信任本机回环反代**并将私有域名加入 `allowed_hosts`（同时保留 `:5005` 备用入口）：
 ```json
 "security": {
   "trusted_proxies": ["127.0.0.1", "::1"],
@@ -140,7 +145,7 @@ sudo systemctl reload nginx
 
 修改后使用校验命令确认 JSON 合法再重启 Portal：
 ```bash
-python3 -m json.tool /var/lib/homelab-portal/config.json >/dev/null && sudo systemctl restart homelab-portal.service
+python3 -m json.tool /opt/homelab-portal/data/config.json >/dev/null && sudo systemctl restart homelab-portal.service
 sudo systemctl status homelab-portal.service --no-pager -n 10
 ```
 

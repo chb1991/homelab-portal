@@ -26,6 +26,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 
+from . import __version__
 from .security import (
     is_ip_allowed_for_policy,
     is_valid_hostname,
@@ -144,7 +145,7 @@ def _probe_internet_target(target, timeout=2.2):
                 url,
                 policy="public",
                 method="HEAD",
-                headers={"User-Agent": "HomelabPortal/2.29.0"},
+                headers={"User-Agent": f"HomelabPortal/{__version__}"},
                 timeout=timeout,
                 max_bytes=256,
                 allow_redirects=True,
@@ -932,7 +933,7 @@ class InternetMonitor:
                             policy="private",
                             allow_nets=allow_nets,
                             method="GET",
-                            headers={"User-Agent": "HomelabPortal/2.29.0"},
+                            headers={"User-Agent": f"HomelabPortal/{__version__}"},
                             auth_header=auth_hdr,
                             timeout=3.0,
                             max_bytes=65536,
@@ -1176,7 +1177,7 @@ class InternetMonitor:
                         conn = http.client.HTTPConnection(host, port, timeout=15.0)
                         conn.sock = raw_sock
                         raw_sock = None
-                    conn.request("GET", path, headers={"Host": parsed.netloc, "User-Agent": "HomelabPortal/2.29.0", "Connection": "close"})
+                    conn.request("GET", path, headers={"Host": parsed.netloc, "User-Agent": f"HomelabPortal/{__version__}", "Connection": "close"})
                     resp = conn.getresponse()
                     if resp.status in (301, 302, 303, 307, 308):
                         loc = resp.getheader("Location") or ""

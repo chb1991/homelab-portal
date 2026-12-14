@@ -477,6 +477,7 @@ FILES=(
   "html/devices/synology-ds220-plus.webp"
   "html/devices/brother-dcp-1519.webp"
   "html/brands/alidns.svg"
+  "html/brands/dnspod.svg"
   "html/brands/google.svg"
   "html/brands/china-mobile.svg"
   "html/brands/china-unicom.svg"

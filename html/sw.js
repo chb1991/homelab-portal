@@ -26,6 +26,7 @@ const OPTIONAL_IMAGES = [
   "/devices/synology-ds220-plus.webp",
   "/devices/brother-dcp-1519.webp",
   "/brands/alidns.svg",
+  "/brands/dnspod.svg",
   "/brands/google.svg",
   "/brands/china-mobile.svg",
   "/brands/china-unicom.svg",

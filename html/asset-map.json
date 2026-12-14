@@ -9,6 +9,7 @@
   },
   "brands": {
     "阿里 DNS": "brands/alidns.svg",
+    "腾讯 DNS": "brands/dnspod.svg",
     "Google": "brands/google.svg",
     "中国移动": "brands/china-mobile.svg",
     "中国联通": "brands/china-unicom.svg",

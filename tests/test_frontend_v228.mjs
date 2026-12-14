@@ -1924,5 +1924,46 @@ await test("v2.33.0 Stage 2 (A07-A10, B02): Zero offscreen mobile polling, in-pl
   assert.ok(CSS.includes(".home-sum-isp") && CSS.includes("max-width: calc(100% - 22px)"), "320px ultra-narrow hardening present (A10)");
 });
 
+/* ==================== 28. v2.33.0 Stage 3: Cross-Screen Responsive, Touch Targets, Speedtest & Brand Assets (B03-B06, B08-B10, C01) ==================== */
+await test("v2.33.0 Stage 3 (B03-B06, B08-B10, C01): Safe-area cascade, tablet 3-col, 36px touch target, Speedtest honesty, iosStatusBarMeta & dnspod.svg", () => {
+  // B03: Safe-area cascade preserves 4px right padding on mobile & 2px on <=359px
+  assert.ok(CSS.includes("padding-right: max(4px, env(safe-area-inset-right));"), "Mobile safe-area right padding fixed (B03)");
+  assert.ok(CSS.includes("padding-right: max(2px, env(safe-area-inset-right));"), "Ultra-narrow <=359px safe-area right padding fixed (B03)");
+
+  // B04: Tablet 640-959px breakpoints + PC md 4-col threshold + no duplicate IP in table when address column visible
+  assert.ok(CSS.includes("@media (min-width: 640px) and (max-width: 959px)"), "Tablet responsive breakpoint present (B04)");
+  assert.ok(CSS.includes("@container (min-width: 960px)"), "PC md card grid steps cleanly to 4 cols at >=960px container (B04)");
+  assert.ok(APP_JS.includes("if (!visibleCols.address)"), "Desktop table hides duplicate sub-IP when address column visible (B04)");
+
+  // B05: Mobile presence buttons >=36px physical box + 3-col mobile Network Quality grid
+  assert.ok(CSS.includes(".presence-ico-btn {\n    width: 36px;\n    height: 36px;\n  }"), "Mobile presence buttons expanded to 36x36px physical box (B05)");
+  assert.ok(CSS.includes("grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 6px 8px;"), "Mobile Network Quality targets use 3-column grid (B05)");
+
+  // B06: Redundant ovRefreshBtn removed, obsolete motion copy cleaned, mobile settings single button right-aligned
+  assert.ok(!HTML.includes('id="ovRefreshBtn"'), "Redundant overview refresh button removed (B06)");
+  assert.ok(!APP_JS.includes("动态网络拓扑"), "Obsolete dynamic topology copy removed from motionLevelDesc (B06)");
+  assert.ok(CSS.includes(".ios-set-group > .ios-set-row > .btn"), "Mobile settings single-button rows right-aligned (B06)");
+
+  // B08: Speedtest omits always-empty upload row and labels single-stream download source
+  const spSrc = extractFn(APP_JS, "renderInternetSpeedtest");
+  assert.ok(spSrc.includes("if (r.upMbps != null)") && spSrc.includes("测试源"), "Speedtest hides null upload row and labels single-stream source (B08)");
+
+  // B09: applyThemeMode syncs #iosStatusBarMeta
+  const themeSrc = extractFn(APP_JS, "applyThemeMode");
+  assert.ok(themeSrc.includes("iosStatusBarMeta"), "applyThemeMode syncs #iosStatusBarMeta (B09)");
+
+  // B10: No hardcoded "2.2.0" fallback in diagnostics report
+  assert.ok(!APP_JS.includes('publicConfig ? publicConfig.version : "2.2.0"'), "Diagnostics report uses CLIENT_APP_VERSION fallback (B10)");
+
+  // C01: Local dnspod.svg registered in asset-map.json, sw.js & BRAND_KEY_TO_MAP + compact port mapping
+  assert.ok(fs.existsSync(path.join(REPO, "html", "brands", "dnspod.svg")), "Local brands/dnspod.svg exists (C01)");
+  const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html", "asset-map.json"), "utf8"));
+  assert.equal(assetMap.brands["腾讯 DNS"], "brands/dnspod.svg", "asset-map registers dnspod.svg (C01)");
+  assert.ok(SW_JS.includes('"/brands/dnspod.svg"'), "sw.js registers dnspod.svg in OPTIONAL_IMAGES (C01)");
+  assert.ok(APP_JS.includes('dnspod: "腾讯 DNS"'), "BRAND_KEY_TO_MAP maps dnspod (C01)");
+  const tsSrc = extractFn(APP_JS, "renderInternetTailscale");
+  assert.ok(!tsSrc.includes("UPnP ${sym(nc.upnp)} · PMP ${sym(nc.pmp)} · PCP ${sym(nc.pcp)}"), "Compact Tailscale port-mapping label replaces clipping string (C01)");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

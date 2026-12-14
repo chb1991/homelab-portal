@@ -25,6 +25,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+from . import __version__
 from .security import ALLOWED_URL_KEYS, is_allowed_probe_ip, parse_networks
 
 
@@ -67,7 +68,7 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
             path,
             headers={
                 "Host": parsed.netloc,
-                "User-Agent": "HomelabPortal/2.29.0",
+                "User-Agent": f"HomelabPortal/{__version__}",
                 "Accept": "*/*",
                 "Connection": "close",
             },

@@ -14,6 +14,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from . import __version__
 from .security import is_valid_http_url, safe_http_request
 
 MAX_NOTIFY_QUEUE = 64
@@ -166,7 +167,7 @@ class Notifier:
                         method="POST",
                         headers={
                             "Content-Type": "application/json; charset=utf-8",
-                            "User-Agent": "HomelabPortal/2.28",
+                            "User-Agent": f"HomelabPortal/{__version__}",
                         },
                         body=payload,
                         timeout=5.0,
@@ -203,7 +204,7 @@ class Notifier:
                         method="POST",
                         headers={
                             "Content-Type": "application/json; charset=utf-8",
-                            "User-Agent": "HomelabPortal/2.28",
+                            "User-Agent": f"HomelabPortal/{__version__}",
                         },
                         body=payload,
                         timeout=5.0,

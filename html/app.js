@@ -402,7 +402,7 @@
     off: "关闭：即时显示真实状态，不播放任何过渡与循环动效",
     light: "轻量：仅保留点击、菜单、抽屉与导航反馈（低功耗）",
     standard: "标准：增加图表过渡、速率平滑与状态色变化（移动端默认）",
-    enhanced: "增强：增加动态网络拓扑、流量曲线滚动与完整布局过渡（桌面默认）"
+    enhanced: "增强：增加流光微交互、流量曲线平滑过渡与完整布局动画（桌面默认）"
   };
 
   const mediaReduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -783,7 +783,8 @@
     if (!sidebar || !deskSlot || !mobSlot) return;
     const isDesktop = window.innerWidth >= 960;
     const targetHost = isDesktop ? deskSlot : mobSlot;
-    if (sidebar.parentElement !== targetHost) {
+    const moved = sidebar.parentElement !== targetHost;
+    if (moved) {
       targetHost.appendChild(sidebar);
     }
     if (!isDesktop && inetMobileOpen) {
@@ -792,6 +793,9 @@
       sidebar.classList.remove("open");
       const bd = document.getElementById("inetBackdrop");
       if (bd) bd.classList.remove("open");
+    }
+    if (moved && internetPayload) {
+      requestAnimationFrame(() => renderInternetTrafficOnly());
     }
   }
 
@@ -1030,6 +1034,7 @@
 
   const BRAND_KEY_TO_MAP = {
     alidns: "阿里 DNS",
+    dnspod: "腾讯 DNS",
     google: "Google",
     cloudflare: "Cloudflare",
     microsoft: "Microsoft",
@@ -1563,6 +1568,7 @@
     document.documentElement.setAttribute("data-theme", resolved);
     const metaLight = document.getElementById("themeColorMeta");
     const metaDark = document.getElementById("themeColorDarkMeta");
+    const iosBar = document.getElementById("iosStatusBarMeta");
     if (mode === "auto") {
       if (metaLight) metaLight.setAttribute("content", "#FFFFFF");
       if (metaDark) metaDark.setAttribute("content", "#10141B");
@@ -1570,6 +1576,9 @@
       const hex = resolved === "dark" ? "#10141B" : "#FFFFFF";
       if (metaLight) metaLight.setAttribute("content", hex);
       if (metaDark) metaDark.setAttribute("content", hex);
+    }
+    if (iosBar) {
+      iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
     }
     document.querySelectorAll("#themeSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.themeVal === mode);
@@ -3329,18 +3338,20 @@
         recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
       });
       nameWrap.appendChild(link);
-      const subIpBtn = document.createElement("button");
-      subIpBtn.type = "button";
-      subIpBtn.className = "dev-sub-ip mono";
-      subIpBtn.title = `点击复制 ${launch.url}`;
-      subIpBtn.textContent = displayAddr;
-      subIpBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const cur = getDeviceById(dev.id) || dev;
-        const curL = resolveLaunchUrl(cur);
-        flashCopyBtn(subIpBtn, curL.url, curL.displayHost);
-      });
-      nameWrap.appendChild(subIpBtn);
+      if (!visibleCols.address) {
+        const subIpBtn = document.createElement("button");
+        subIpBtn.type = "button";
+        subIpBtn.className = "dev-sub-ip mono";
+        subIpBtn.title = `点击复制 ${launch.url}`;
+        subIpBtn.textContent = displayAddr;
+        subIpBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cur = getDeviceById(dev.id) || dev;
+          const curL = resolveLaunchUrl(cur);
+          flashCopyBtn(subIpBtn, curL.url, curL.displayHost);
+        });
+        nameWrap.appendChild(subIpBtn);
+      }
       cell.append(thumb, nameWrap);
       tdName.appendChild(cell);
       tr.appendChild(tdName);
@@ -5942,7 +5953,7 @@
     const probes = (statusPayload && statusPayload.probes) || {};
     const lines = [
       `=== Homelab Portal 诊断报告 (${new Date().toLocaleString()}) ===`,
-      `版本: ${publicConfig ? publicConfig.version : "2.2.0"}`,
+      `版本: ${publicConfig && publicConfig.version ? publicConfig.version : CLIENT_APP_VERSION}`,
       `客户端 IP: ${ts.clientIp || "未知"} | 识别位置: ${ts.location || "unknown"} | Portal 站点: ${ts.localSite || "-"}`,
       `Tailscale: ${ts.available ? (ts.backendState || "Running") : "未接入"}`,
       `--- 设备探测 ---`
@@ -7612,10 +7623,13 @@
       }
     });
     document.getElementById("globalRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
-    document.getElementById("ovRefreshBtn").addEventListener("click", () => {
-      refreshStatus(true, true);
-      if (isInternetVisible()) fetchInternetSnapshot(true, false);
-    });
+    const ovRefBtn = document.getElementById("ovRefreshBtn");
+    if (ovRefBtn) {
+      ovRefBtn.addEventListener("click", () => {
+        refreshStatus(true, true);
+        if (isInternetVisible()) fetchInternetSnapshot(true, false);
+      });
+    }
     document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
     document.getElementById("diagRefreshBtn").addEventListener("click", () => {
       diagFullRequested = true;
@@ -10073,11 +10087,20 @@
       const r = sp.lastResult;
       const d = new Date(r.at);
       const tStr = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      let srcHost = "Cloudflare";
+      const spUrl = r.url || (publicConfig && publicConfig.internetMonitor && publicConfig.internetMonitor.speedtestUrl) || "";
+      if (spUrl) {
+        try { srcHost = new URL(spUrl).hostname || srcHost; } catch {}
+      }
+      const mbTxt = r.bytes ? `${Math.max(1, Math.round(r.bytes / 1000000))}MB` : "10MB";
       const kv = document.createElement("div");
       kv.className = "kv-table";
+      kv.append(makeKvRow("下载", `${r.downMbps} Mbps`));
+      if (r.upMbps != null) {
+        kv.append(makeKvRow("上传", `${r.upMbps} Mbps`));
+      }
       kv.append(
-        makeKvRow("下载", `${r.downMbps} Mbps`),
-        makeKvRow("上传", r.upMbps != null ? `${r.upMbps} Mbps` : "—"),
+        makeKvRow("测试源", `单流 · ${srcHost} (${mbTxt})`),
         makeKvRow("最近", tStr)
       );
       if (sp.error) {
@@ -10085,7 +10108,7 @@
       }
       spRes.appendChild(kv);
     } else {
-      spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速";
+      spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速（节点单流下载）";
     }
   }
 
@@ -10120,17 +10143,27 @@
     let pmVal;
     if (!nc.available) {
       pmVal = "待检测";
-    } else if (nc.upnp === true && nc.pmp === true && nc.pcp === true) {
-      const okMark = document.createElement("span");
-      okMark.className = "inet-check-ok";
-      okMark.title = "UPnP / NAT-PMP / PCP 全部支持";
-      okMark.textContent = "✓ UPnP/PMP/PCP";
-      pmVal = okMark;
-    } else if (nc.upnp === false && nc.pmp === false && nc.pcp === false) {
-      pmVal = "不支持";
     } else {
-      const sym = (v) => (v === true ? "✓" : (v === false ? "✕" : "?"));
-      pmVal = `UPnP ${sym(nc.upnp)} · PMP ${sym(nc.pmp)} · PCP ${sym(nc.pcp)}`;
+      const supported = [];
+      if (nc.upnp === true) supported.push("UPnP");
+      if (nc.pmp === true) supported.push("PMP");
+      if (nc.pcp === true) supported.push("PCP");
+      const sym = (v) => (v === true ? "支持" : (v === false ? "不支持" : "未知"));
+      const fullTip = `UPnP: ${sym(nc.upnp)} · NAT-PMP: ${sym(nc.pmp)} · PCP: ${sym(nc.pcp)}`;
+      if (supported.length) {
+        const okMark = document.createElement("span");
+        okMark.className = "inet-check-ok";
+        okMark.title = fullTip;
+        okMark.textContent = `✓ ${supported.join(" · ")}`;
+        pmVal = okMark;
+      } else if (nc.upnp === false || nc.pmp === false || nc.pcp === false) {
+        const noMark = document.createElement("span");
+        noMark.title = fullTip;
+        noMark.textContent = "不支持";
+        pmVal = noMark;
+      } else {
+        pmVal = "待检测";
+      }
     }
 
     tsKv.append(
