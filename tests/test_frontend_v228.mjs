@@ -59,7 +59,7 @@ async function test(name, fn) {
 }
 
 /* ==================== 1. Service Worker Real Runtime Simulation (B06 / B07) ==================== */
-function loadServiceWorkerEnv(fetchImpl) {
+function loadServiceWorkerEnv(fetchImpl, opts = {}) {
   const listeners = new Map();
   const store = new Map(); // cacheName -> Map(key -> Response)
 
@@ -78,11 +78,18 @@ function loadServiceWorkerEnv(fetchImpl) {
         const key = typeof req === "string" ? req : new URL(req.url).pathname + new URL(req.url).search;
         map.set(key, res && typeof res.clone === "function" ? res.clone() : res);
       },
-      async match(req, opts = {}) {
+      async keys() {
+        return [...map.keys()].map((k) => new Request(`http://192.168.10.10:5005${k}`));
+      },
+      async delete(req) {
+        const key = typeof req === "string" ? req : new URL(req.url).pathname + new URL(req.url).search;
+        return map.delete(key);
+      },
+      async match(req, matchOpts = {}) {
         const key = typeof req === "string" ? req : new URL(req.url).pathname + new URL(req.url).search;
         const wrap = (v) => (v && typeof v.clone === "function" ? v.clone() : v);
         if (map.has(key)) return wrap(map.get(key));
-        if (opts.ignoreSearch) {
+        if (matchOpts.ignoreSearch) {
           const clean = key.split("?")[0];
           for (const [k, v] of map.entries()) {
             if (k.split("?")[0] === clean) return wrap(v);
@@ -104,6 +111,7 @@ function loadServiceWorkerEnv(fetchImpl) {
   let skipped = false;
   const selfObj = {
     location: new URL("http://192.168.10.10:5005/sw.js"),
+    registration: opts.hasActiveWorker ? { active: { state: "activated" } } : {},
     addEventListener(type, fn) { listeners.set(type, fn); },
     skipWaiting() { skipped = true; return Promise.resolve(); },
     clients: { claim() { claimed = true; return Promise.resolve(); } }
@@ -136,8 +144,16 @@ function loadServiceWorkerEnv(fetchImpl) {
     listeners.get("activate")({ waitUntil: (p) => waits.push(p) });
     await Promise.all(waits);
   }
-  async function fireFetch(urlStr, opts = {}) {
-    const req = new Request(urlStr, opts);
+  async function fireMessage(data) {
+    const waits = [];
+    let reply = null;
+    const port = { postMessage(msg) { reply = msg; } };
+    listeners.get("message")({ data, ports: [port], waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+    return reply;
+  }
+  async function fireFetch(urlStr, fetchOpts = {}) {
+    const req = new Request(urlStr, fetchOpts);
     let respPromise = null;
     const waits = [];
     let handled = false;
@@ -152,7 +168,7 @@ function loadServiceWorkerEnv(fetchImpl) {
     return { handled: true, response };
   }
 
-  return { store, caches, fireInstall, fireActivate, fireFetch, getState: () => ({ claimed, skipped }) };
+  return { store, caches, fireInstall, fireActivate, fireMessage, fireFetch, getState: () => ({ claimed, skipped }) };
 }
 
 await test("B06/B07: SW install tolerates missing optional image, cleans old caches, never masks 401, falls back on 503", async () => {
@@ -1719,6 +1735,99 @@ await test("v2.31.0: Precision UI tokens (Light & Deep-Slate Dark), static topol
   assert.ok(HTML.includes('class="dev-brief-bar home-net-summary"') && HTML.includes('id="homeSumDown"') && HTML.includes('id="homeSumUp"') && HTML.includes('id="homeSumLatency"'),
     "Home top compact network summary elements present");
   assert.ok(APP_JS.includes("节点 · ${ifMatch}"), "Home summary honestly labels node interface traffic");
+});
+
+/* ==================== 25. v2.32.0 Enhanced PWA SW Lifecycle, Cache-First & UI Contracts ==================== */
+await test("v2.32.0: SW Cache-First pinned bundles, waiting upgrade + SKIP_WAITING, GET_SW_INFO, PURGE_OLD_CACHES preserving media & hung HTML abort", async () => {
+  let netHits = 0;
+  let mode = "install";
+  const mkBasic = (body, init) => {
+    const r = new Response(body, init);
+    Object.defineProperty(r, "type", { value: "basic" });
+    return r;
+  };
+  const env = loadServiceWorkerEnv(async (req) => {
+    netHits++;
+    const u = typeof req === "string" ? new URL(req, "http://192.168.10.10:5005") : new URL(req.url);
+    if (mode === "install") {
+      if (u.pathname === "/" || u.pathname === "/index.html") {
+        return mkBasic(`<link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}">`, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }
+        });
+      }
+      return mkBasic(`bundle-${u.pathname}`, {
+        status: 200,
+        headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION }
+      });
+    }
+    if (mode === "hung-html") {
+      return {
+        status: 200,
+        statusText: "OK",
+        type: "basic",
+        headers: new Headers({ "Content-Type": "text/html; charset=utf-8", "X-Portal-Version": CURRENT_VERSION }),
+        arrayBuffer: () => new Promise(() => {})
+      };
+    }
+    return mkBasic("live", { status: 200, headers: { "Content-Type": contentTypeFor(u.pathname), "X-Portal-Version": CURRENT_VERSION } });
+  }, { hasActiveWorker: true });
+
+  // Upgrade with existing active SW MUST stay waiting until SKIP_WAITING message
+  await env.fireInstall();
+  assert.equal(env.getState().skipped, false, "Upgrade install must NOT auto-skipWaiting when active SW exists");
+
+  const skipReply = await env.fireMessage({ type: "SKIP_WAITING" });
+  assert.equal(skipReply.ok, true);
+  assert.equal(env.getState().skipped, true, "SKIP_WAITING message must trigger skipWaiting()");
+
+  // Seed stale cache, inspect via GET_SW_INFO, purge ONLY stale shell caches (preserving active shell AND persistent media bucket!)
+  const stale = await env.caches.open("homelab-portal-v2.31.0");
+  await stale.put("/app.js?v=2.31.0", new Response("old"));
+  const infoBefore = await env.fireMessage({ type: "GET_SW_INFO" });
+  assert.equal(infoBefore.ok, true);
+  assert.equal(infoBefore.cacheVersion, `homelab-portal-v${CURRENT_VERSION}`);
+  assert.equal(infoBefore.mediaCacheVersion, "homelab-portal-media-v1");
+  assert.equal(infoBefore.staleCacheCount, 1);
+  assert.ok(infoBefore.shellEntries >= 6);
+
+  const purgeReply = await env.fireMessage({ type: "PURGE_OLD_CACHES" });
+  assert.equal(purgeReply.ok, true);
+  assert.equal(purgeReply.removed, 1);
+  assert.equal(env.store.has("homelab-portal-v2.31.0"), false, "Stale cache removed");
+  assert.equal(env.store.has(`homelab-portal-v${CURRENT_VERSION}`), true, "Active version cache preserved");
+  assert.equal(env.store.has("homelab-portal-media-v1"), true, "Persistent media bucket preserved");
+
+  // Version-pinned app.js?v=CURRENT_VERSION must serve Cache-First with ZERO network requests
+  mode = "live";
+  const hitsBefore = netHits;
+  const jsHit = await env.fireFetch(`http://192.168.10.10:5005/app.js?v=${CURRENT_VERSION}`);
+  assert.equal(jsHit.handled, true);
+  assert.equal(jsHit.response.status, 200);
+  assert.equal(await jsHit.response.text(), "bundle-/app.js");
+  assert.equal(netHits, hitsBefore, "Pinned app.js?v=CURRENT_VERSION must hit Cache-First with 0 network calls");
+
+  // Hung HTML navigation must abort within NAV_TIMEOUT_MS (~2200ms) and return intact cached shell
+  mode = "hung-html";
+  const t0 = Date.now();
+  const htmlFb = await env.fireFetch("http://192.168.10.10:5005/");
+  assert.ok(Date.now() - t0 < 3500, "Hung HTML must fall back cleanly near 2200ms");
+  assert.equal(htmlFb.response.status, 200);
+  assert.ok((await htmlFb.response.text()).includes(`app.js?v=${CURRENT_VERSION}`));
+
+  // POST mutations must strictly bypass SW
+  const postRes = await env.fireFetch("http://192.168.10.10:5005/api/devices", { method: "POST" });
+  assert.equal(postRes.handled, false);
+
+  // HTML, CSS, and app.js contracts for Enhanced PWA
+  assert.ok(HTML.includes('id="pwaDiagGrid"'), "Settings PWA diagnostics grid present");
+  assert.ok(HTML.includes('id="pwaClearOldCacheBtn"'), "Safe clear old cache button present");
+  assert.ok(HTML.includes('id="themeColorDarkMeta"'), "Dark media theme-color meta present");
+  assert.ok(HTML.includes('sizes="180x180"'), "iOS 180x180 apple-touch-icon present");
+  assert.ok(CSS.includes("safe-area-inset-left") && CSS.includes("safe-area-inset-right"), "Landscape safe areas present");
+  assert.ok(!APP_JS.includes("ind.style.height"), "PTR must use zero inline styles");
+  assert.ok(APP_JS.includes('getElementById("detailDrawer")'), "Detail drawer swipe-to-close uses real #detailDrawer ID");
+  assert.ok(APP_JS.includes("isUserEditingOrBusy") && APP_JS.includes("canTriggerSwReload"), "SW reload guard present");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

@@ -108,6 +108,10 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
+  const CLIENT_APP_VERSION = "2.32.0";
+  const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
+  const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
+  const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 
   const DEFAULT_HOME_MODULES = [
     { id: "pinned", label: "常用设备", visible: true },
@@ -349,7 +353,27 @@
   let conflictServerLatest = null;
   let imageUploadSeq = 0;
   let imageUploading = false;
-  let swStatusInfo = { secureContext: Boolean(window.isSecureContext), supported: "serviceWorker" in navigator, registered: false, controlled: false, error: "" };
+  let swStatusInfo = {
+    secureContext: Boolean(window.isSecureContext),
+    supported: "serviceWorker" in navigator,
+    registered: false,
+    controlled: false,
+    updateReady: false,
+    waitingVersion: "",
+    cacheVersion: "",
+    cacheEntries: null,
+    imageEntries: null,
+    staleCacheCount: 0,
+    manifestOk: null,
+    lastCheckedAt: 0,
+    error: ""
+  };
+  let swRegistration = null;
+  let swControllerReloadArmed = false;
+  let lastSwUpdateCheckAt = 0;
+  let lastSuccessSyncAt = 0;
+  let oectReachable = null;
+  let offlineRecoveredTimer = null;
 
   // Topology zoom & pan state
   let topoScale = 1;
@@ -1494,8 +1518,16 @@
     localStorage.setItem(THEME_KEY, mode);
     const resolved = mode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : mode;
     document.documentElement.setAttribute("data-theme", resolved);
-    const meta = document.getElementById("themeColorMeta");
-    if (meta) meta.setAttribute("content", resolved === "dark" ? "#15171A" : "#FFFFFF");
+    const metaLight = document.getElementById("themeColorMeta");
+    const metaDark = document.getElementById("themeColorDarkMeta");
+    if (mode === "auto") {
+      if (metaLight) metaLight.setAttribute("content", "#FFFFFF");
+      if (metaDark) metaDark.setAttribute("content", "#10141B");
+    } else {
+      const hex = resolved === "dark" ? "#10141B" : "#FFFFFF";
+      if (metaLight) metaLight.setAttribute("content", hex);
+      if (metaDark) metaDark.setAttribute("content", hex);
+    }
     document.querySelectorAll("#themeSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.themeVal === mode);
     });
@@ -2354,14 +2386,51 @@
   }
 
   /* ==================== Status Polling ==================== */
-  function setOfflineBanner(visible, text = "", showRetry = false) {
+  function setOfflineBanner(visible, text = "", showRetry = false, tone = "warn") {
     const bar = document.getElementById("offlineBanner");
     const txt = document.getElementById("offlineBannerText");
     const btn = document.getElementById("offlineRetryBtn");
     if (!bar) return;
+    clearTimeout(offlineRecoveredTimer);
+    offlineRecoveredTimer = null;
+    bar.classList.toggle("is-ok", tone === "ok");
     if (text && txt) txt.textContent = text;
     if (btn) btn.hidden = !showRetry;
     bar.hidden = !visible;
+  }
+
+  function flashRecoveredBanner(text = "已恢复连接，数据已同步。") {
+    setOfflineBanner(true, text, false, "ok");
+    offlineRecoveredTimer = setTimeout(() => {
+      offlineRecoveredTimer = null;
+      const bar = document.getElementById("offlineBanner");
+      if (bar && bar.classList.contains("is-ok")) {
+        bar.hidden = true;
+        bar.classList.remove("is-ok");
+      }
+    }, 2600);
+  }
+
+  async function probeServerHealth(timeoutMs = 3500) {
+    try {
+      const { res, data } = await fetchJsonWithTimeout("/api/health", { cache: "no-store" }, timeoutMs, "health");
+      const ok = Boolean(res && res.ok && data && data.ok);
+      oectReachable = ok;
+      return { ok, status: res ? res.status : 0, version: (data && data.version) || "" };
+    } catch {
+      oectReachable = false;
+      return { ok: false, status: 0, version: "" };
+    }
+  }
+
+  function persistLastSyncMeta(probedClockStr) {
+    lastSuccessSyncAt = Date.now();
+    try {
+      localStorage.setItem(LAST_SYNC_META_KEY, JSON.stringify({
+        syncedAt: lastSuccessSyncAt,
+        probedClock: probedClockStr || lastProbedClock || "--:--"
+      }));
+    } catch {}
   }
 
   function getConfiguredPollMs() {
@@ -2373,7 +2442,8 @@
   async function refreshStatus(force = false, manual = false) {
     if (!navigator.onLine) {
       isStale = true;
-      setOfflineBanner(true, "当前设备处于离线状态，已展示缓存数据，实时状态已暂停。", false);
+      oectReachable = false;
+      setOfflineBanner(true, `暂时无法连接服务器 · 显示上次同步数据（${lastProbedClock}）`, false, "warn");
       refreshActiveViews();
       return;
     }
@@ -2406,6 +2476,7 @@
       const prevEntryType = statusPayload && statusPayload.entry ? statusPayload.entry.accessType : "";
       statusPayload = payload;
       isStale = false;
+      oectReachable = true;
       if (payload.presence) {
         presencePayload = payload.presence;
         scheduleViewRefresh({ presence: true });
@@ -2418,6 +2489,7 @@
       lastProbedClock = payload.probedAt
         ? `${String(probedDate.getHours()).padStart(2, "0")}:${String(probedDate.getMinutes()).padStart(2, "0")}`
         : (payload.probeRefreshing ? "探测中" : "--:--");
+      persistLastSyncMeta(lastProbedClock);
 
       if (payload.config) {
         publicConfig = payload.config;
@@ -2425,16 +2497,18 @@
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
         document.getElementById("tokenRow").hidden = !publicConfig.authRequired;
-        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || "2.31.0"} · Python stdlib`;
+        document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || CLIENT_APP_VERSION} · Python stdlib`;
         renderTopbarVersionBtn(false);
         if (publicConfig.readOnly) {
           document.getElementById("topAddBtn").hidden = true;
           document.getElementById("sortModeBtn").hidden = true;
         }
         if (publicConfig.configCorrupted) {
-          setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false);
+          setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false, "warn");
         } else if (publicConfig.storageReadOnly) {
-          setOfflineBanner(true, "警告：设备存储处于只读恢复模式（已从历史备份加载设备），暂不允许保存修改。", false);
+          setOfflineBanner(true, "警告：设备存储处于只读恢复模式（已从历史备份加载设备），暂不允许保存修改。", false, "warn");
+        } else if (wasStale) {
+          flashRecoveredBanner("已恢复连接，状态已同步。");
         } else {
           setOfflineBanner(false);
         }
@@ -2459,6 +2533,8 @@
           proxyEgressPayload = { ok: true, enabled: false };
           renderProxyEgress();
         }
+      } else if (wasStale) {
+        flashRecoveredBanner("已恢复连接，状态已同步。");
       } else {
         setOfflineBanner(false);
       }
@@ -2515,10 +2591,13 @@
       if (err && err.name === "AbortError" && document.hidden) return;
       if (mySeq !== checkSeq) return;
       isStale = true;
+      oectReachable = false;
+      const syncHint = lastProbedClock && lastProbedClock !== "--:--" ? `（显示上次同步数据 ${lastProbedClock}）` : "（显示缓存数据）";
       setOfflineBanner(
         true,
-        navigator.onLine ? "暂时无法连接到 Portal 服务端，已展示缓存数据，将自动重连。" : `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`,
-        navigator.onLine
+        navigator.onLine ? `暂时无法连接服务器 · 正在自动重连${syncHint}` : `暂时无法连接服务器${syncHint}`,
+        navigator.onLine,
+        "warn"
       );
       clearTimeout(reconnectTimer);
       if (navigator.onLine && !document.hidden) {
@@ -2532,7 +2611,8 @@
         }, delayMs);
       }
       scheduleViewRefresh({ summary: true, devices: true, services: true, presence: true, overview: true, internet: true });
-      if (manual) showToast("无法连接到服务端");
+      if (activeTab === "settings") renderPwaStatus();
+      if (manual) showToast("暂时无法连接到服务端");
     } finally {
       if (mySeq === checkSeq) {
         isChecking = false;
@@ -5636,31 +5716,218 @@
     copyText(lines.join("\n")).then((ok) => showToast(ok ? "诊断报告已复制" : "复制失败，请手动复制"));
   }
 
-  /* ==================== Settings View ==================== */
+  /* ==================== Settings View & PWA Diagnostics ==================== */
+  function isStandalonePwaMode() {
+    return Boolean(
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+      || window.navigator.standalone === true
+    );
+  }
+
+  function formatLocalClockTime(tsMs) {
+    if (!tsMs || !Number.isFinite(tsMs)) return "尚未同步";
+    const d = new Date(tsMs);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function getPwaDiagnosticItems() {
+    const proto = window.location.protocol === "https:" ? "HTTPS" : "HTTP";
+    const standalone = isStandalonePwaMode();
+    const serverVer = (publicConfig && publicConfig.version) ? `v${publicConfig.version}` : "未获取";
+    const verLabel = publicConfig && publicConfig.version && publicConfig.version !== CLIENT_APP_VERSION
+      ? `前端 v${CLIENT_APP_VERSION} / 服务端 ${serverVer}`
+      : `v${CLIENT_APP_VERSION}`;
+    const cacheAvail = !swStatusInfo.secureContext
+      ? { val: "受 HTTP 上下文限制", tone: "warn" }
+      : (typeof caches === "undefined"
+        ? { val: "浏览器不支持", tone: "warn" }
+        : (swStatusInfo.cacheEntries !== null
+          ? { val: `可用（${swStatusInfo.cacheEntries} 项）`, tone: "ok" }
+          : { val: "检测中", tone: "muted" }));
+    const manifestItem = swStatusInfo.manifestOk === true
+      ? { val: "已加载（有效）", tone: "ok" }
+      : (swStatusInfo.manifestOk === false ? { val: "加载异常", tone: "err" } : { val: "检测中", tone: "muted" });
+    const oectItem = oectReachable === true
+      ? { val: "在线（/api/health 正常）", tone: "ok" }
+      : (oectReachable === false ? { val: "暂不可达", tone: "err" } : { val: "检测中", tone: "muted" });
+    const updatePending = swStatusInfo.updateReady
+      ? { val: "有新版本就绪（点击更新）", tone: "warn" }
+      : ((updateInfo && updateInfo.hasUpdate && updateInfo.latestVersion)
+        ? { val: `发现服务端新版本 v${updateInfo.latestVersion}`, tone: "warn" }
+        : { val: "已是最新", tone: "ok" });
+
+    return [
+      { k: "访问协议", v: proto, tone: proto === "HTTPS" ? "ok" : "warn" },
+      { k: "运行模式", v: standalone ? "独立 Web App" : "浏览器网页", tone: standalone ? "ok" : "muted" },
+      { k: "安全上下文", v: swStatusInfo.secureContext ? "安全上下文" : "非安全上下文（HTTP 受限）", tone: swStatusInfo.secureContext ? "ok" : "warn" },
+      { k: "Manifest 状态", v: manifestItem.val, tone: manifestItem.tone },
+      { k: "Service Worker 支持", v: swStatusInfo.supported ? "支持" : "不支持", tone: swStatusInfo.supported ? "ok" : "err" },
+      { k: "Service Worker 注册", v: swStatusInfo.error ? `失败（${swStatusInfo.error}）` : (swStatusInfo.registered ? "已注册" : (swStatusInfo.secureContext ? "未注册" : "HTTP 不可用")), tone: swStatusInfo.registered ? "ok" : (swStatusInfo.error ? "err" : "warn") },
+      { k: "Service Worker 控制", v: swStatusInfo.controlled ? "已接管当前页面" : "未接管", tone: swStatusInfo.controlled ? "ok" : "muted" },
+      { k: "当前缓存版本", v: swStatusInfo.cacheVersion || (swStatusInfo.secureContext ? "未建立" : "不可用"), tone: swStatusInfo.cacheVersion ? "ok" : "muted" },
+      { k: "前端 / 服务端版本", v: verLabel, tone: (publicConfig && publicConfig.version && publicConfig.version !== CLIENT_APP_VERSION) ? "warn" : "ok" },
+      { k: "本地静态缓存", v: cacheAvail.val, tone: cacheAvail.tone },
+      { k: "最后成功同步", v: lastSuccessSyncAt ? formatLocalClockTime(lastSuccessSyncAt) : (lastProbedClock !== "--:--" ? `缓存 ${lastProbedClock}` : "尚未同步"), tone: lastSuccessSyncAt ? "ok" : "muted" },
+      { k: "OECT 实际连通", v: oectItem.val, tone: oectItem.tone },
+      { k: "待更新版本", v: updatePending.val, tone: updatePending.tone }
+    ];
+  }
+
   function renderPwaStatus() {
     const el = document.getElementById("pwaStatusDesc");
-    if (!el) return;
-    const isStandalone = window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
-    if (!swStatusInfo.supported) {
-      el.textContent = "当前浏览器不支持 Service Worker，将以普通网页模式运行。";
+    if (el) {
+      const isStandalone = isStandalonePwaMode();
+      if (!swStatusInfo.supported) {
+        el.textContent = "当前浏览器不支持 Service Worker，将以普通网页模式运行。";
+      } else if (!swStatusInfo.secureContext) {
+        el.textContent = `当前为 HTTP 非安全上下文（${window.location.origin}），浏览器会禁用 Service Worker 与离线壳缓存；可继续使用网页版与桌面快捷入口，启用私有 HTTPS 后将自动解锁完整离线秒开能力。`;
+      } else if (swStatusInfo.error) {
+        el.textContent = `Service Worker 注册失败（${swStatusInfo.error}），当前以在线模式运行。`;
+      } else if (swStatusInfo.registered) {
+        const ctxTxt = window.location.protocol === "https:" ? "HTTPS 安全上下文" : "本地安全上下文";
+        const modeTxt = isStandalone ? "独立 PWA 窗口" : "标准网页模式";
+        const ctrlTxt = swStatusInfo.controlled ? "已接管离线缓存" : "已注册（刷新后生效）";
+        const waitTxt = swStatusInfo.updateReady ? " · 检测到新版本已就绪" : "";
+        el.textContent = `${ctxTxt} · ${modeTxt} · Service Worker ${ctrlTxt}${waitTxt}。`;
+      } else {
+        el.textContent = "正在检测 Service Worker 与离线缓存状态...";
+      }
+    }
+    const grid = document.getElementById("pwaDiagGrid");
+    if (!grid) return;
+    grid.textContent = "";
+    for (const item of getPwaDiagnosticItems()) {
+      const cell = document.createElement("div");
+      cell.className = "pwa-diag-item";
+      const kEl = document.createElement("span");
+      kEl.className = "pwa-diag-k";
+      kEl.textContent = item.k;
+      const vEl = document.createElement("span");
+      vEl.className = `pwa-diag-v mono is-${item.tone}`;
+      vEl.textContent = item.v;
+      cell.appendChild(kEl);
+      cell.appendChild(vEl);
+      grid.appendChild(cell);
+    }
+  }
+
+  async function refreshPwaDiagnostics(probeHealth = true) {
+    swStatusInfo.secureContext = Boolean(window.isSecureContext);
+    swStatusInfo.supported = "serviceWorker" in navigator;
+    swStatusInfo.controlled = Boolean(swStatusInfo.supported && navigator.serviceWorker.controller);
+    if (swRegistration) {
+      swStatusInfo.registered = true;
+      swStatusInfo.updateReady = Boolean(swRegistration.waiting);
+    }
+    // 1. Check manifest loadability
+    try {
+      const link = document.querySelector('link[rel="manifest"]');
+      const href = link ? link.getAttribute("href") : "manifest.json";
+      const res = await fetch(href || "manifest.json", { cache: "no-cache" });
+      if (res.ok) {
+        const mj = await res.json();
+        swStatusInfo.manifestOk = Boolean(mj && mj.name && mj.start_url && Array.isArray(mj.icons) && mj.icons.length);
+      } else {
+        swStatusInfo.manifestOk = false;
+      }
+    } catch {
+      swStatusInfo.manifestOk = false;
+    }
+    // 2. Inspect Service Worker & Cache Storage (never touches localStorage!)
+    if (swStatusInfo.secureContext && typeof caches !== "undefined") {
+      let gotFromSw = false;
+      if (swStatusInfo.supported && navigator.serviceWorker.controller) {
+        const info = await sendSwMessage(navigator.serviceWorker.controller, { type: "GET_SW_INFO" }, 1800);
+        if (info && info.ok) {
+          swStatusInfo.cacheVersion = info.cacheVersion || "";
+          swStatusInfo.cacheEntries = typeof info.cacheEntries === "number" ? info.cacheEntries : 0;
+          swStatusInfo.imageEntries = typeof info.imageEntries === "number" ? info.imageEntries : 0;
+          swStatusInfo.staleCacheCount = typeof info.staleCacheCount === "number" ? info.staleCacheCount : 0;
+          gotFromSw = true;
+        }
+      }
+      if (!gotFromSw) {
+        try {
+          const keys = (await caches.keys()).filter((k) => k.startsWith("homelab-portal-"));
+          const expected = `homelab-portal-v${CLIENT_APP_VERSION}`;
+          const mediaKey = "homelab-portal-media-v1";
+          const activeKey = keys.includes(expected) ? expected : (keys.find((k) => k !== mediaKey) || "");
+          swStatusInfo.cacheVersion = activeKey;
+          swStatusInfo.staleCacheCount = keys.filter((k) => k !== expected && k !== mediaKey).length;
+          let count = 0;
+          if (activeKey) {
+            const c = await caches.open(activeKey);
+            count += (await c.keys()).length;
+          }
+          if (keys.includes(mediaKey)) {
+            const mc = await caches.open(mediaKey);
+            const mCount = (await mc.keys()).length;
+            swStatusInfo.imageEntries = mCount;
+            count += mCount;
+          }
+          swStatusInfo.cacheEntries = count;
+        } catch {
+          swStatusInfo.cacheEntries = null;
+        }
+      }
+    }
+    // 3. Optional real OECT /api/health probe
+    if (probeHealth) {
+      await probeServerHealth(3500);
+    }
+    swStatusInfo.lastCheckedAt = Date.now();
+    renderPwaStatus();
+  }
+
+  async function clearOldPwaCaches() {
+    if (!window.isSecureContext || typeof caches === "undefined") {
+      showToast("当前为 HTTP 非安全上下文，无浏览器静态资源缓存可清理");
       return;
     }
-    if (!swStatusInfo.secureContext) {
-      el.textContent = `当前为 HTTP 非安全上下文（${window.location.origin}），浏览器会禁用 Service Worker 与完整离线 PWA 缓存；可继续正常使用网页版与“添加到主屏幕”快捷入口，如需完整 PWA 能力建议通过 Tailscale Serve 启用 HTTPS。`;
-      return;
+    let removed = 0;
+    let handledBySw = false;
+    try {
+      if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+        const res = await sendSwMessage(navigator.serviceWorker.controller, { type: "PURGE_OLD_CACHES" }, 1200);
+        if (res && res.ok) {
+          removed = Number(res.removed || 0);
+          handledBySw = true;
+        }
+      }
+      if (!handledBySw) {
+        const expected = `homelab-portal-v${CLIENT_APP_VERSION}`;
+        const mediaKey = "homelab-portal-media-v1";
+        const keys = await caches.keys();
+        const stale = keys.filter((k) => k.startsWith("homelab-portal-") && k !== expected && k !== mediaKey);
+        await Promise.all(stale.map((k) => caches.delete(k)));
+        removed = stale.length;
+      }
+      await refreshPwaDiagnostics(false);
+      showToast(
+        removed > 0
+          ? `已清理 ${removed} 个旧版静态资源缓存（设备、图片与偏好配置未受影响）`
+          : "当前无旧版静态资源缓存需要清理"
+      );
+    } catch {
+      showToast("清理旧版静态缓存失败，请稍后重试");
     }
-    if (swStatusInfo.error) {
-      el.textContent = `Service Worker 注册失败（${swStatusInfo.error}），当前以在线模式运行。`;
-      return;
-    }
-    if (swStatusInfo.registered) {
-      const ctxTxt = window.location.protocol === "https:" ? "HTTPS 安全上下文" : "本地安全上下文";
-      const modeTxt = isStandalone ? "独立 PWA 窗口" : "标准网页模式";
-      const ctrlTxt = swStatusInfo.controlled ? "已接管离线缓存" : "已注册（刷新后生效）";
-      el.textContent = `${ctxTxt} · ${modeTxt} · Service Worker ${ctrlTxt}。`;
-      return;
-    }
-    el.textContent = "正在检测 Service Worker 与离线缓存状态...";
+  }
+
+  function buildPwaDiagReport() {
+    const lines = [
+      `=== Homelab Portal PWA 诊断报告 ===`,
+      `生成时间: ${new Date().toISOString()}`,
+      `访问地址: ${window.location.origin}${window.location.pathname}`,
+      `视口尺寸: ${window.innerWidth}x${window.innerHeight} (DPR ${window.devicePixelRatio || 1})`,
+      `网络在线标识: ${navigator.onLine ? "online" : "offline"}`,
+      ...getPwaDiagnosticItems().map((it) => `${it.k}: ${it.v}`),
+      `本地设备缓存数: ${devices.length} 台 | 待同步草稿: ${hasUnsyncedDraft ? "有" : "无"}`,
+      `User-Agent: ${navigator.userAgent}`
+    ];
+    return lines.join("\n");
   }
 
   function handleConfigSaveConflict(res, data, reloadCb = null) {
@@ -5744,6 +6011,7 @@
       refPolicyEl.textContent = `${getRefreshPolicySummary()} · 非活动页面与后台自动暂停专属图表刷新`;
     }
     renderPwaStatus();
+    refreshPwaDiagnostics(true);
     loadBackupsList();
   }
 
@@ -7267,63 +7535,87 @@
     const mobSheetCancel = document.getElementById("mobSheetCancelBtn");
     if (mobSheetCancel) mobSheetCancel.addEventListener("click", closeMobSheet);
 
-    // PWA / Safari-safe Pull-to-Refresh
+    // PWA / Safari-safe Pull-to-Refresh (zero inline style mutations; respects horizontal swipe & nested scroll)
     (function initPullToRefresh() {
       const ind = document.getElementById("ptrIndicator");
       const txt = document.getElementById("ptrText");
       if (!ind || !txt) return;
-      const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+      const isStandalone = isStandalonePwaMode();
+      let startX = 0;
       let startY = 0;
       let pulling = false;
-      let dist = 0;
+      let ready = false;
       let busy = false;
-      const canPull = () => {
+      const NESTED_SCROLL_SEL = ".table-scroll, .drawer-body, .modal-box, .inet-body, .presence-editor-list, .topo-stage, .topo-toolbar, .topo-canvas, input, textarea, select";
+      const canPull = (target) => {
         if (window.innerWidth >= 960 || busy) return false;
         if ((window.scrollY || 0) > 2) return false;
         if (document.body.classList.contains("drawer-lock")) return false;
         if (document.querySelector(".modal-mask.open, .cmd-mask.open, .ios-sheet.open, .detail-drawer.open")) return false;
+        if (target && target.closest) {
+          const nested = target.closest(NESTED_SCROLL_SEL);
+          if (nested && (nested.scrollTop > 2 || nested.matches(".topo-stage, .topo-toolbar, .topo-canvas, input, textarea, select"))) return false;
+        }
         return isStandalone;
       };
+      const resetPullClasses = () => {
+        ind.classList.remove("pulling", "ready");
+      };
       document.addEventListener("touchstart", (e) => {
-        if (!canPull() || e.touches.length !== 1) return;
-        startY = e.touches[0].clientY;
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        // Respect iOS left-edge swipe-back gesture
+        if (t.clientX < 24) return;
+        if (!canPull(e.target)) return;
+        startX = t.clientX;
+        startY = t.clientY;
         pulling = true;
-        dist = 0;
+        ready = false;
       }, { passive: true });
       document.addEventListener("touchmove", (e) => {
         if (!pulling || !e.touches.length) return;
-        if ((window.scrollY || 0) > 2) { pulling = false; return; }
-        const dy = e.touches[0].clientY - startY;
-        if (dy <= 14) { dist = 0; return; }
-        dist = Math.min(84, (dy - 14) * 0.55);
+        if ((window.scrollY || 0) > 2) { pulling = false; ready = false; resetPullClasses(); return; }
+        const t = e.touches[0];
+        const dx = Math.abs(t.clientX - startX);
+        const dy = t.clientY - startY;
+        // Abort if horizontal gesture dominates
+        if (dx > 16 && dx > dy) {
+          pulling = false;
+          ready = false;
+          resetPullClasses();
+          return;
+        }
+        if (dy <= 16) {
+          ready = false;
+          resetPullClasses();
+          return;
+        }
+        const dist = Math.min(84, (dy - 16) * 0.55);
+        ready = dist >= 46;
         ind.classList.add("pulling");
-        ind.style.height = `${Math.round(dist)}px`;
-        txt.textContent = dist >= 52 ? "松开立即刷新" : "下拉刷新状态";
+        ind.classList.toggle("ready", ready);
+        txt.textContent = ready ? "松开立即刷新" : "下拉刷新状态";
       }, { passive: true });
       const finishPull = () => {
         if (!pulling) return;
         pulling = false;
-        if (dist >= 52 && !busy) {
+        if (ready && !busy) {
           busy = true;
-          ind.classList.remove("pulling");
+          resetPullClasses();
           ind.classList.add("refreshing");
-          ind.style.height = "38px";
           txt.textContent = "正在刷新网络状态...";
-          Promise.allSettled([
-            refreshStatus(true, true),
-            fetchInternetSnapshot(true, false)
-          ]).finally(() => {
+          const jobs = [refreshStatus(true, true)];
+          if (isInternetVisible()) jobs.push(fetchInternetSnapshot(true, false));
+          Promise.allSettled(jobs).finally(() => {
             setTimeout(() => {
               ind.classList.remove("refreshing");
-              ind.style.height = "0px";
               busy = false;
             }, 350);
           });
         } else {
-          ind.classList.remove("pulling");
-          ind.style.height = "0px";
+          resetPullClasses();
         }
-        dist = 0;
+        ready = false;
       };
       document.addEventListener("touchend", finishPull, { passive: true });
       document.addEventListener("touchcancel", finishPull, { passive: true });
@@ -7904,6 +8196,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.32.0", "Enhanced PWA 专项能力完整移植至 Precision UI 架构：完善 Web App Manifest（独立 `id`、分离 `any`/`maskable` 图标、深浅双色 `theme-color` 与深蓝板岩暗色冷启防闪白）；Service Worker 融合持久媒体桶（升级零重下设备图）与版本锁定 JS/CSS Cache-First 秒开、2.2s HTML 快速离线回退、受控 `waiting` 更新态（`SKIP_WAITING` / 编辑态防打断门禁 / 15s 重载防循环熔断）及 `GET_SW_INFO` / `PURGE_OLD_CACHES` 协议；修复可信本机反代下私有 HTTPS 域名局域网入口分类误判并附独立 HTTPS 部署文档；强化 `/api/health` 连通检测与恢复横幅、iPhone 横屏左右安全区、零内联样式防误触下拉刷新，以及 iOS 分组设置中的 13 项实测 PWA 状态诊断与安全清旧缓存工具。"],
         ["v2.31.0", "Homelab Precision UI 全平台高级视觉设计升级：确立统一「首页 · 链路 · 设置」三入口架构；重构统一设计 Token 体系（浅色 `#F2F4F7 / #FFFFFF / #087DF0` 与线性深蓝灰暗色 `#10141B / #1A202A / #4295FF`）、4px 间距与 500–650 字重层级；首页顶部融合站点/运营商/节点速率/响应延迟与极细 Sparkline 摘要，下方 Bento Grid 融合网络概览并引入 `IntersectionObserver` 视口驱动降耗调度；链路页采用点阵工程控制台与清晰静态连线（取消持续流光）；设置页重构为 iOS 原生分组列表；全站取消持续闪烁/呼吸动画并补齐兄弟打印机光学比例补偿。"],
         ["v2.30.8", "手机端顶部全局快捷工具栏升级：右侧统一为「刷新 · 升级 · 搜索 · 更多」4 个 20px 无边框快捷图标（44×44px 触控区，320px–430px 零溢出）；全局刷新按当前页智能分派（不触发测速、不整页重载、不覆盖未保存设置）；全局升级按钮同步默认/发现新版本蓝点/检查中/升级中状态并保留原有授权确认，移除更多菜单重复项。"],
         ["v2.30.7", "修复 Internet Health 长期显示橙色「异常」（约 50%）的后端误判缺陷：非关键目标（`critical: false`）与客户端浏览器直测的 Google 目标不再拉低服务端国内宽带健康度，升级重启后自动清理旧版误判残留槽位（不伪造绿色历史，真实断网与正常记录完整保留），新采样即刻恢复真实绿条。"],
@@ -7959,7 +8252,42 @@
     }
 
     document.getElementById("updateBadgeBtn").addEventListener("click", () => openUpdateModal());
-    document.getElementById("checkUpdateBtn").addEventListener("click", () => checkForUpdates(true, false));
+    const legacyCheckBtn = document.getElementById("checkUpdateBtn");
+    if (legacyCheckBtn) legacyCheckBtn.addEventListener("click", () => checkForUpdates(true, false));
+    const pwaCheckBtn = document.getElementById("pwaCheckUpdateBtn");
+    if (pwaCheckBtn) {
+      pwaCheckBtn.addEventListener("click", async () => {
+        showToast("正在检查应用与版本更新...");
+        await checkSwUpdateThrottled(true);
+        await checkForUpdates(true, false);
+        await refreshPwaDiagnostics(true);
+        if (swStatusInfo.updateReady) promptWaitingSwUpdate();
+      });
+    }
+    const pwaReloadBtn = document.getElementById("pwaReloadAssetsBtn");
+    if (pwaReloadBtn) {
+      pwaReloadBtn.addEventListener("click", () => {
+        if (isUserEditingOrBusy()) {
+          showToast("当前有未保存编辑或同步任务，请稍后再重载资源");
+          return;
+        }
+        if (swRegistration && swRegistration.waiting) {
+          applyWaitingSwUpdate();
+          return;
+        }
+        window.location.reload();
+      });
+    }
+    const pwaClearBtn = document.getElementById("pwaClearOldCacheBtn");
+    if (pwaClearBtn) {
+      pwaClearBtn.addEventListener("click", () => clearOldPwaCaches());
+    }
+    const pwaCopyBtn = document.getElementById("pwaCopyDiagBtn");
+    if (pwaCopyBtn) {
+      pwaCopyBtn.addEventListener("click", () => {
+        copyText(buildPwaDiagReport()).then((ok) => showToast(ok ? "PWA 诊断报告已复制" : "复制失败，请手动复制"));
+      });
+    }
     const aboutUpdateBtn = document.getElementById("aboutCheckUpdateBtn");
     if (aboutUpdateBtn) aboutUpdateBtn.addEventListener("click", () => checkForUpdates(true, false));
     document.getElementById("updateCloseBtn").addEventListener("click", () => document.getElementById("updateModal").classList.remove("open"));
@@ -8126,6 +8454,10 @@
     if (hasLocalDraft() && !draftBlockedError && navigator.onLine) {
       retryExistingDraft();
     }
+    checkSwUpdateThrottled(false);
+    if (activeTab === "settings") {
+      refreshPwaDiagnostics(true);
+    }
   }
 
   function bindLifecycleEvents() {
@@ -8207,10 +8539,19 @@
 
     const offlineRetryBtn = document.getElementById("offlineRetryBtn");
     if (offlineRetryBtn) {
-      offlineRetryBtn.addEventListener("click", () => {
+      offlineRetryBtn.addEventListener("click", async () => {
         clearTimeout(reconnectTimer); reconnectTimer = null;
         reconnectAttempts = 0;
-        loadDevicesFromServer().then(() => refreshStatus(true, true));
+        setOfflineBanner(true, "正在重连服务器...", false, "warn");
+        const health = await probeServerHealth(3500);
+        if (!health.ok) {
+          const syncHint = lastProbedClock && lastProbedClock !== "--:--" ? `（显示上次同步数据 ${lastProbedClock}）` : "";
+          setOfflineBanner(true, `暂时无法连接服务器${syncHint}`, true, "warn");
+          if (activeTab === "settings") renderPwaStatus();
+          return;
+        }
+        await loadDevicesFromServer();
+        await refreshStatus(true, true);
         if (isInternetVisible()) fetchInternetSnapshot(true, false);
       });
     }
@@ -8268,15 +8609,19 @@
 
     window.addEventListener("online", () => {
       reconnectAttempts = 0;
-      setOfflineBanner(false);
       clearTimeout(reconnectTimer); reconnectTimer = null;
+      if (isStale) {
+        setOfflineBanner(true, "网络已恢复，正在重连服务器...", false, "warn");
+      }
       scheduleForegroundResume(false, true);
     });
     window.addEventListener("offline", () => {
       isStale = true;
+      oectReachable = false;
       clearTimeout(reconnectTimer); reconnectTimer = null;
-      setOfflineBanner(true, `网络连接已断开，当前展示离线缓存（采集于 ${lastProbedClock}）。`, false);
+      setOfflineBanner(true, `暂时无法连接服务器 · 显示上次同步数据（${lastProbedClock}）`, false, "warn");
       refreshActiveViews();
+      if (activeTab === "settings") renderPwaStatus();
     });
     window.addEventListener("pagehide", () => {
       suspendBackgroundTasks();
@@ -11040,6 +11385,93 @@
     }, { maxBackoffMs: Math.max(60000, activePollMs * 2) });
   }
 
+  function isUserEditingOrBusy() {
+    if (hasUnsyncedDraft || saveQueueRunning || exclusiveWriteRunning || activeUpgradeTaskId) return true;
+    const openOverlay = document.querySelector("#deviceModal.open, #conflictModal.open, #updateModal.open, #presenceModal.open, #inetTargetsModal.open, #layoutModal.open, #detailDrawer.open");
+    if (openOverlay) return true;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.matches && activeEl.matches("input, textarea, select")) return true;
+    return false;
+  }
+
+  function canTriggerSwReload() {
+    const lastTs = Number(sessionStorage.getItem(SW_RELOAD_GUARD_KEY) || "0");
+    if (Number.isFinite(lastTs) && lastTs > 0 && (Date.now() - lastTs) < 15000) {
+      return false;
+    }
+    return true;
+  }
+
+  function sendSwMessage(worker, payload, timeoutMs = 2000) {
+    return new Promise((resolve) => {
+      if (!worker || typeof worker.postMessage !== "function" || typeof MessageChannel === "undefined") {
+        resolve(null);
+        return;
+      }
+      let settled = false;
+      const ch = new MessageChannel();
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, timeoutMs);
+      ch.port1.onmessage = (e) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(e ? e.data : null);
+        }
+      };
+      try {
+        worker.postMessage(payload, [ch.port2]);
+      } catch {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }
+    });
+  }
+
+  function applyWaitingSwUpdate() {
+    if (isUserEditingOrBusy()) {
+      showToast("请先完成当前编辑或待同步草稿后再应用更新");
+      return false;
+    }
+    if (!swRegistration || !swRegistration.waiting) {
+      showToast("当前已是最新应用资源");
+      return false;
+    }
+    swControllerReloadArmed = true;
+    sendSwMessage(swRegistration.waiting, { type: "SKIP_WAITING" }, 2500);
+    return true;
+  }
+
+  function promptWaitingSwUpdate() {
+    swStatusInfo.updateReady = true;
+    if (activeTab === "settings") renderPwaStatus();
+    if (isUserEditingOrBusy()) return;
+    showToast("新版本应用资源已就绪", "更新", () => applyWaitingSwUpdate());
+  }
+
+  async function checkSwUpdateThrottled(force = false) {
+    if (!swRegistration || document.hidden || !navigator.onLine) return false;
+    const now = Date.now();
+    if (!force && (now - lastSwUpdateCheckAt) < SW_UPDATE_CHECK_COOLDOWN_MS) return false;
+    lastSwUpdateCheckAt = now;
+    try {
+      await swRegistration.update();
+      if (swRegistration.waiting) {
+        swStatusInfo.updateReady = true;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function registerServiceWorker() {
     swStatusInfo.secureContext = Boolean(window.isSecureContext);
     swStatusInfo.supported = "serviceWorker" in navigator;
@@ -11049,12 +11481,35 @@
     }
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       swStatusInfo.controlled = Boolean(navigator.serviceWorker.controller);
+      swStatusInfo.updateReady = false;
       renderPwaStatus();
+      if (swControllerReloadArmed && !isUserEditingOrBusy() && canTriggerSwReload()) {
+        swControllerReloadArmed = false;
+        sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
+        window.location.reload();
+      } else {
+        swControllerReloadArmed = false;
+      }
     });
-    navigator.serviceWorker.register("/sw.js").then(() => {
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => {
+      swRegistration = reg;
+      lastSwUpdateCheckAt = Date.now();
       swStatusInfo.registered = true;
       swStatusInfo.controlled = Boolean(navigator.serviceWorker.controller);
+      swStatusInfo.updateReady = Boolean(reg.waiting);
       swStatusInfo.error = "";
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        promptWaitingSwUpdate();
+      }
+      reg.addEventListener("updatefound", () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed" && navigator.serviceWorker.controller) {
+            promptWaitingSwUpdate();
+          }
+        });
+      });
       renderPwaStatus();
     }).catch((err) => {
       swStatusInfo.registered = false;
@@ -11062,6 +11517,15 @@
       renderPwaStatus();
     });
   }
+
+  // Hydrate non-sensitive last-sync clock for honest offline boot labeling (never fakes live status)
+  try {
+    const syncMeta = JSON.parse(localStorage.getItem(LAST_SYNC_META_KEY) || "null");
+    if (syncMeta && typeof syncMeta === "object") {
+      if (typeof syncMeta.syncedAt === "number" && syncMeta.syncedAt > 0) lastSuccessSyncAt = syncMeta.syncedAt;
+      if (typeof syncMeta.probedClock === "string" && syncMeta.probedClock) lastProbedClock = syncMeta.probedClock;
+    }
+  } catch {}
 
   // Boot: Hydrate unsynced local draft FIRST, else confirmed cache (0ms wait — never block device access)
   const bootDraft = loadLocalDraft();

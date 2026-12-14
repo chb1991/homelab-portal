@@ -245,6 +245,15 @@ def classify_portal_entry(host_header, client_ip):
         if norm_h and is_private_or_tailscale_ip(norm_h) and not is_tailscale_ip(norm_h):
             host_is_lan = True
 
+    client_is_lan = False
+    norm_c = normalize_ip(client_ip)
+    if norm_c and is_private_or_tailscale_ip(norm_c) and not is_tailscale_ip(norm_c):
+        try:
+            if not ipaddress.ip_address(norm_c).is_loopback:
+                client_is_lan = True
+        except ValueError:
+            pass
+
     if host_is_ts or client_is_ts:
         return {
             "accessType": "remote",
@@ -253,7 +262,7 @@ def classify_portal_entry(host_header, client_ip):
             "hostIsTailscale": host_is_ts,
             "clientIsTailscale": client_is_ts,
         }
-    if host_is_lan:
+    if host_is_lan or client_is_lan:
         return {
             "accessType": "local",
             "transport": "lan",

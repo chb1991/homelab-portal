@@ -16,7 +16,7 @@
 ### 方式 1：原生 systemd 安装（推荐，非 root 运行、零 Docker 依赖、~15MB 内存）
 > 正式版本默认强制校验 `SHA256SUMS` 清单，推荐先核对发布页 `SHA256SUMS` 摘要后再提权执行：
 ```bash
-VER="v2.31.0"
+VER="v2.32.0"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
@@ -25,7 +25,7 @@ sudo bash /tmp/homelab-install.sh --version="${VER}" --manifest=/tmp/homelab-SHA
 
 ### 方式 2：Docker Compose 安装（非 root + `cap_drop: ALL`）
 ```bash
-VER="v2.31.0"
+VER="v2.32.0"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -

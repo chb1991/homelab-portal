@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.32.0 (2026-12-14)
+
+- **Enhanced PWA 专项增强完整移植至 Homelab Precision UI 架构**（`html/manifest.json`、`html/sw.js`、`html/index.html`、`html/app.css`、`html/app.js`、`portal/security.py`、`docs/`）：
+  - **Web App Manifest 与暗色冷启防闪白**：补齐显式 `"id": "./"`（平滑兼容现有主屏幕图标）、分离 `any` 与 `maskable` 图标、补齐 `180×180` Apple Touch Icon 与 Precision UI 双色 `<meta name="theme-color">`（`#FFFFFF` / `#10141B`），并增加暗色冷启首帧防白屏样式。
+  - **Service Worker 融合持久媒体缓存与受控无感更新**：保留 `homelab-portal-media-v1` 持久媒体桶（升级零重下未变更设备图，上限 64 条）与 3 路有界并发；新增版本锁定 `/app.css?v=2.32.0` 与 `/app.js?v=2.32.0` **Cache-First** 秒开、HTML 2.2s 快速离线回退、`waiting` 等待态受控激活（含 `SKIP_WAITING` / `GET_SW_INFO` / `PURGE_OLD_CACHES` 通信协议、编辑态防打断门禁与 15s 重载防循环熔断）。
+  - **私有 HTTPS 反向代理入口分类与部署文档**：修复 `portal/security.py` `classify_portal_entry()` 在私有 HTTPS 域名经可信本机反代接入局域网客户端时误判为 `unknown` 的问题（拒绝伪造回环 IP）；配套移植 [私有 HTTPS 部署指南](docs/HTTPS-DEPLOYMENT-GUIDE.md) 与 [PWA 审计架构文档](docs/PWA-AUDIT-AND-ARCH.md)。
+  - **离线恢复体验、横屏安全区与 iOS 设置页 PWA 诊断**：强化 `/api/health` 实测连通、区分断网/重连/恢复绿条提示与非敏感同步时钟；补齐 iPhone 横屏左右安全区与零内联样式防误触下拉刷新（避让左边缘返回与拓扑/嵌套滚动区）；iOS 分组设置页「PWA 与应用」新增 13 项实测诊断网格与 4 项安全操作（清理旧版静态缓存仅清理过期壳桶，保留设备、图片与偏好配置）。
+
 ## v2.31.0 (2026-12-14)
 
 - **Homelab Precision UI 全平台高级视觉设计升级**（`html/index.html`、`html/app.css`、`html/app.js`）：

@@ -1,4 +1,4 @@
-const APP_VERSION = "2.31.0";
+const APP_VERSION = "2.32.0";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -54,7 +54,7 @@ const ALLOWED_PATHS = new Set([
 ]);
 
 const IMAGE_RE = /\.(png|jpg|jpeg|webp|svg|ico)$/i;
-const NAV_TIMEOUT_MS = 4500;
+const NAV_TIMEOUT_MS = 2200;
 const INSTALL_CORE_TIMEOUT_MS = 8000;
 const OPT_IMG_TIMEOUT_MS = 2500;
 const OPT_IMG_TOTAL_BUDGET_MS = 6000;
@@ -175,6 +175,37 @@ async function pruneMediaCache(cache) {
   } catch {}
 }
 
+async function collectSwInfo() {
+  const keys = await caches.keys();
+  const ownKeys = keys.filter((k) => k.startsWith(CACHE_PREFIX));
+  let shellEntries = 0;
+  let imageEntries = 0;
+  try {
+    const shellCache = await caches.open(CACHE_VERSION);
+    if (shellCache && typeof shellCache.keys === "function") {
+      shellEntries = (await shellCache.keys()).length;
+    }
+  } catch {}
+  try {
+    const mediaCache = await caches.open(MEDIA_CACHE_VERSION);
+    if (mediaCache && typeof mediaCache.keys === "function") {
+      imageEntries = (await mediaCache.keys()).length;
+    }
+  } catch {}
+  return {
+    ok: true,
+    version: APP_VERSION,
+    cacheVersion: CACHE_VERSION,
+    mediaCacheVersion: MEDIA_CACHE_VERSION,
+    cacheNames: ownKeys,
+    staleCacheCount: ownKeys.filter((k) => k !== CACHE_VERSION && k !== MEDIA_CACHE_VERSION).length,
+    shellEntries,
+    imageEntries,
+    cacheEntries: shellEntries + imageEntries,
+    maxImageEntries: MAX_MEDIA_CACHE_ENTRIES
+  };
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
@@ -214,7 +245,14 @@ self.addEventListener("install", (event) => {
     await raceWithTimeout(imgTasks, OPT_IMG_TOTAL_BUDGET_MS + 300, null).catch(() => {});
     await pruneMediaCache(mediaCache);
 
-    await self.skipWaiting();
+    // 3. Controlled update lifecycle:
+    //    - Fresh install (no active SW): activate immediately so offline shell is ready on first session.
+    //    - Upgrade (existing active SW controlling tabs): wait cleanly until client sends SKIP_WAITING
+    //      so open tabs never experience mid-session asset tearing or unexpected reload while editing.
+    const hasActiveWorker = Boolean(self.registration && self.registration.active);
+    if (!hasActiveWorker) {
+      await self.skipWaiting();
+    }
   })());
 });
 
@@ -228,6 +266,33 @@ self.addEventListener("activate", (event) => {
     );
     await self.clients.claim();
   })());
+});
+
+self.addEventListener("message", (event) => {
+  const data = event && event.data ? event.data : {};
+  const port = event && event.ports && event.ports[0] ? event.ports[0] : null;
+  if (data.type === "SKIP_WAITING") {
+    event.waitUntil((async () => {
+      await self.skipWaiting();
+      if (port) port.postMessage({ ok: true, version: APP_VERSION });
+    })());
+    return;
+  }
+  if (data.type === "GET_SW_INFO") {
+    event.waitUntil((async () => {
+      const info = await collectSwInfo();
+      if (port) port.postMessage(info);
+    })());
+    return;
+  }
+  if (data.type === "PURGE_OLD_CACHES") {
+    event.waitUntil((async () => {
+      const keys = await caches.keys();
+      const stale = keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_VERSION && k !== MEDIA_CACHE_VERSION);
+      await Promise.all(stale.map((k) => caches.delete(k)));
+      if (port) port.postMessage({ ok: true, removed: stale.length, cacheVersion: CACHE_VERSION });
+    })());
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -259,15 +324,40 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Core HTML/JS/CSS/JSON: network-first with full-body timeout + strict version-header verification
+  const isHtml = url.pathname === "/" || url.pathname === "/index.html";
+  const isVersionedCode = url.pathname === "/app.js" || url.pathname === "/app.css";
+  const vParam = url.searchParams.get("v");
+  const exactKey = isVersionedCode
+    ? `${url.pathname}?v=${vParam || APP_VERSION}`
+    : url.pathname;
+
+  // 2. Version-pinned core code bundles (/app.css?v=APP_VERSION & /app.js?v=APP_VERSION):
+  //    Immutable once verified during atomic install -> serve Cache-First (<5ms warm start, zero re-download).
+  if (isVersionedCode && vParam === APP_VERSION) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_VERSION);
+      const cached = await cache.match(exactKey);
+      if (cached) return cached;
+      try {
+        const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, NAV_TIMEOUT_MS);
+        if (fetched && fetched.status === 200 && fetched.rawType === "basic") {
+          if (responseMatchesCoreVersion(fetched.headers, url.pathname, fetched.bodyBuf)) {
+            event.waitUntil(safeCachePut(cache, exactKey, fetched.response.clone()));
+          }
+          return fetched.response;
+        }
+        return (fetched && fetched.response) || new Response("Offline", { status: 503, statusText: "Offline" });
+      } catch {
+        return new Response("Offline", { status: 503, statusText: "Offline" });
+      }
+    })());
+    return;
+  }
+
+  // 3. Core HTML/JSON (/, /index.html, /manifest.json, /asset-map.json) and unversioned/other-version bundles:
+  //    Fast Network-First (2.2s deadline) with strict version-header verification + 4xx passthrough + instant shell fallback.
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    const isHtml = url.pathname === "/" || url.pathname === "/index.html";
-    const isVersionedCode = url.pathname === "/app.js" || url.pathname === "/app.css";
-    const vParam = url.searchParams.get("v");
-    const exactKey = isVersionedCode
-      ? `${url.pathname}?v=${vParam || APP_VERSION}`
-      : url.pathname;
 
     const matchOwnCache = async () => {
       if (isHtml) {

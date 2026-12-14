@@ -11318,3 +11318,137 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   background: #4295FF;
   border-color: #4295FF;
 }
+
+/* ==========================================================================
+   Enhanced PWA (v2.32.0): Cold Dark Anti-Flash, Landscape Safe Areas,
+   Zero-Inline-Style Pull-to-Refresh, Recovery Banner & Settings Diagnostics
+   ========================================================================== */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    background-color: #10141B;
+    color: #E7ECF4;
+    color-scheme: dark;
+  }
+}
+
+/* Brief green connected recovery banner */
+.alert-bar.is-ok {
+  border-color: var(--st-ok);
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+
+/* Zero-inline-style Pull-to-Refresh state classes */
+@media (max-width: 959px) {
+  .ptr-indicator.pulling {
+    height: 32px;
+    opacity: 1;
+  }
+  .ptr-indicator.ready {
+    height: 42px;
+    opacity: 1;
+    color: var(--brand);
+  }
+  .ptr-indicator.refreshing {
+    height: 38px;
+    opacity: 1;
+  }
+}
+
+/* Landscape iPhone Dynamic Island / Notch Safe Areas (never duplicates vertical insets) */
+@supports (padding: max(0px)) {
+  .topbar {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  .mobile-tabbar {
+    padding-left: max(6px, env(safe-area-inset-left));
+    padding-right: max(6px, env(safe-area-inset-right));
+  }
+  @media (max-width: 959px) {
+    .topbar {
+      padding-left: max(var(--mobile-page-padding, 12px), env(safe-area-inset-left));
+      padding-right: max(var(--mobile-page-padding, 12px), env(safe-area-inset-right));
+    }
+    .main-content {
+      padding-left: max(var(--mobile-page-padding, 12px), env(safe-area-inset-left));
+      padding-right: max(var(--mobile-page-padding, 12px), env(safe-area-inset-right));
+    }
+  }
+}
+
+/* Settings PWA Diagnostics Grid (Homelab Precision UI iOS Grouped Language) */
+.pwa-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  width: 100%;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-card-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+[data-theme="dark"] .pwa-diag-grid {
+  background: rgba(16, 20, 27, 0.55);
+  border-color: var(--border);
+}
+
+.pwa-diag-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pwa-diag-item:last-child {
+  border-bottom: 0;
+}
+
+.pwa-diag-k {
+  font-size: 12px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pwa-diag-v {
+  font-size: 12px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pwa-diag-v.is-ok { color: var(--st-ok); }
+.pwa-diag-v.is-warn { color: var(--st-relay); }
+.pwa-diag-v.is-err { color: var(--st-err); }
+.pwa-diag-v.is-muted { color: var(--text-secondary); }
+
+.pwa-diag-actions {
+  margin-top: 2px;
+  width: 100%;
+}
+
+.pwa-diag-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  width: 100%;
+}
+
+@media (max-width: 639px) {
+  .pwa-diag-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 8px 10px;
+  }
+}
