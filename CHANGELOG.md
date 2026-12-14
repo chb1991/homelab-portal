@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.33.0 (2026-12-14)
+
+- **第一阶段 · 数据准确性与可信度专项修复（A01–A06）**（`portal/internet.py`、`scripts/remote-agent.py`、`html/app.js`、`html/index.html`、`html/app.css`）：
+  - **多站点 Internet 数据严格隔离与防竞态（A01）**：统一 `resolveSelectedInternetSite()`、引入 `inetSiteSwitchSeq` 切换序列号与 `cancelRateAnim()` 取消旧站点 rAF 动画，修复切换至远端站点后实时流量、24h Internet Health 及首页摘要仍显示本地 OECT 数据的串台问题；远端 Agent 不可用或数据过期时明确展示状态，绝不借用本地数据填充。
+  - **链路页事件记录与中文状态全覆盖（A02/A03）**：修复 `renderDiagnostics()` 事件记录读取 `ev.device` / `ev.time` 字段错位导致的空白设备名与时间；补全 `formatServiceStateZh()` 对 `tcp_only` / `http_error` / `shortcut_only` / `unknown` 的中文映射并替换概览异常面板残留原始英文状态码。
+  - **网卡速率采样防畸变（A04）**：后端与 `remote-agent.py` 统一基于单调时钟处理首次冷启、超过 60 秒空闲间隔、计数器回绕/重启及网卡切换（清空旧序列），返回 `calibrating` 校准态；修复前端 `animateRateValue()` 将 `null` 强转为 `0 Kbps` 的缺陷，同时为远端 Agent 补齐 24 点紧凑流量序列。
+  - **真实时间比例 X 轴与断点断线（A05）**：响应趋势图（`>10m` 断线）、实时流量图与首页迷你 Sparkline（`>65s` 断线）均改为按真实时间戳线性映射 X 轴，避免断采后绘制虚假斜线。
+  - **Internet Health 5 态比例分桶（A06）**：30 分钟桶由“一票否决”升级为 5 态比例语义（正常 / 轻微波动 / 网络降级 / 严重异常 / 未采样），后端输出 `okSamples` / `degradedSamples` / `downSamples` / `maxConsecDown`，前端补齐 5 色图例与采样明细提示。
+- **第二阶段 · 移动端低功耗、零重建渲染与局域网 HTTP 一等体验（A07–A10、B02）**（`html/app.js`、`html/index.html`、`html/app.css`）：
+  - **首屏低功耗与本地站点门控（A07）**：将移动端 `inetViewObs` 收紧为 `rootMargin: "0px", threshold: 0.05`，消除首页顶部静止时误触发 `/api/internet/traffic` 后台轮询；查看远端站点时同步跳过无意义的本地 5s 流量轮询。
+  - **设备列表原地遥测补丁（B02）**：将高频波动的延迟与探测状态移出 `renderDevices()` 结构签名，卡片、表格与手机列表均通过 `patchDeviceDynamicTelemetry()` 原地更新状态点、文案与延迟，实现 30 秒状态刷新 **0 次设备 DOM 重建**。
+  - **局域网 HTTP 一等设置体验与非侵入式版本更新提示（A08）**：HTTP 环境下以平和无告警方式呈现局域网标准运行状态，隐藏无效的 Cache Storage 清理按钮，打开设置不再自动连发 `/manifest.json` 与 `/api/health`；新增 `#versionDriftBanner` 服务端版本变化提示条（支持「稍后」会话静默与编辑态保护，绝不自动刷新循环）。
+  - **iOS Safari HTTP 剪贴板加固与手机链路页重排（A09/A10）**：加固 `fallbackCopy()` 的 `Range` / `setSelectionRange` 选区、16px 防缩放及滚动焦点恢复；手机端将拓扑图例与缩放栏移出 SVG 覆盖层实现零遮挡，存在异常时自动将「异常与原因分析」提升至拓扑上方，并加固 320px 超窄屏卡片与摘要防截断。
+- **第三阶段 · 跨屏响应式、触控热区、Speedtest 诚实化与品牌资源（B03–B06、B08–B10、C01）**（`html/app.css`、`html/app.js`、`html/index.html`、`html/brands/dnspod.svg`、`html/asset-map.json`、`html/sw.js`、`portal/*.py`、`docs/HTTPS-DEPLOYMENT-GUIDE.md`）：
+  - 修复 `.topbar` 安全区级联覆盖（B03）；补齐 640–959px 平板 3 列设备 / 5–6 列终端断点，拉大 PC 中/大图标视觉梯度，并在表格视图显示独立地址列时隐藏名称下重复 IP 以消除 1440px 横向滚动条（B04）。
+  - 扩大手机在线终端工具栏按钮至 `36×36px`（有效热区 `44×44px`），移动端网络质量采用紧凑 3 列网格，视口迁移后自动同步流量图宽（B05）；移除首页概览重复刷新按钮、清理过时动效文案并右对齐手机单按钮设置行（B06）。
+  - Speedtest 隐藏恒为空的上传占位并明示「单流下载来源与体积」（B08）；同步更新 `#iosStatusBarMeta`（B09）；统一 6 处后端动态 `HomelabPortal/{__version__}` User-Agent 与前端版本号回退，修正 HTTPS 文档 `/opt/homelab-portal/data` 路径与飞牛 `trim_nginx` 443 端口警告（B10）；新增本地矢量 `brands/dnspod.svg` 并精简 Tailscale 端口映射展示（C01）。
+- **第四阶段 · 冗余代码与资产治理及运维稳健性（B01、B07）**（`html/app.js`、`html/app.css`、`html/index.html`、`install.sh`、`assets/`）：
+  - 精准移除不可达的旧版独立服务中心代码与 DOM、旧 `.mob-inet-card` 残留以及 6 个未引用旧资产文件（`assets/`，共减重 `725.1 KB`，`app.js` / `app.css` / `index.html` 合计精简约 1,500+ 行），完整保留设备多服务编辑能力。
+  - `install.sh` 新增升级前双挂载点（`INSTALL_DIR` 与 `/tmp`）`df -Pm >= 80MB` 磁盘空间预检；为 `homelab-portal.service` 补充 ARM64 友好的 `MemoryAccounting=true` / `MemoryHigh=128M` / `MemoryMax=256M` / `TasksMax=128` 限额（严格不启用 `NoNewPrivileges=yes`，保障 `sudo` 一键自升级可用）。
+- **第五阶段 · 轻量设备监控策略（C04）**（`portal/security.py`、`portal/probe.py`、`html/index.html`、`html/app.js`）：
+  - 为每台设备新增可选 `monitorMode`（`always` 常驻在线 / `on_demand` 按需在线不报红警 / `shortcut_only` 仅快捷访问跳过周期探测），100% 向后兼容旧版 `devices.json`（省略自动视为 `always`），并在健康度分母、异常统计、通知抑制与三路编辑冲突合并中保持全链路一致。
+
 ## v2.32.0 (2026-12-14)
 
 - **Enhanced PWA 专项增强完整移植至 Homelab Precision UI 架构**（`html/manifest.json`、`html/sw.js`、`html/index.html`、`html/app.css`、`html/app.js`、`portal/security.py`、`docs/`）：
