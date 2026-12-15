@@ -107,7 +107,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.36.1";
+  const CLIENT_APP_VERSION = "2.36.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -635,7 +635,163 @@
 
   function closeContextMenu() {
     const m = document.getElementById("devContextMenu");
-    if (m) m.hidden = true;
+    if (m) {
+      m.hidden = true;
+      delete m.dataset.pluginAnchor;
+    }
+  }
+
+  function makePluginIconSvg(size = 11) {
+    return makeSvg(
+      `<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><path d="M17.25 13.5v7.5M13.5 17.25h7.5"/>`,
+      size
+    );
+  }
+
+  function launchDevicePlugin(devId, svc, fallbackDev) {
+    const cur = getDeviceById(devId) || fallbackDev;
+    const res = resolveServiceLaunchUrl(cur, svc);
+    if (!isSafeHttpUrl(res.url)) return;
+    recordVisit(`${cur ? cur.name : ""} · ${svc.name}`, res.url);
+    window.open(res.url, "_blank", "noopener,noreferrer");
+  }
+
+  function openPluginPicker(devRef, anchorEl) {
+    const dev = getDeviceById(devRef.id) || devRef;
+    const plugins = getDevicePlugins(dev);
+    const readOnly = Boolean(publicConfig && publicConfig.readOnly);
+    if (!plugins.length) {
+      openDeviceDrawer(dev);
+      return;
+    }
+
+    if (window.innerWidth < 960) {
+      const items = plugins.map((s) => {
+        const sRes = resolveServiceLaunchUrl(dev, s);
+        return {
+          label: s.name,
+          meta: `${sRes.shortTarget} ↗`,
+          accent: true,
+          action: () => launchDevicePlugin(dev.id, s, dev)
+        };
+      });
+      items.push({ sep: true });
+      const adminL = resolveDeviceAdminUrl(dev);
+      items.push({
+        label: "打开设备后台",
+        meta: `${adminL.displayHost} ↗`,
+        action: () => {
+          const cur = getDeviceById(dev.id) || dev;
+          const curL = resolveDeviceAdminUrl(cur);
+          if (!isSafeHttpUrl(curL.url)) return;
+          recordVisit(cur.name, curL.url);
+          window.open(curL.url, "_blank", "noopener,noreferrer");
+        }
+      });
+      if (!readOnly) {
+        items.push({
+          label: "管理 / 添加插件后台",
+          action: () => openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true })
+        });
+      }
+      openMobSheet(`${dev.name} · 插件后台`, `${dev.site} · 共 ${plugins.length} 个插件`, items);
+      return;
+    }
+
+    const menu = document.getElementById("devContextMenu");
+    if (!menu) return;
+    const anchorKey = `plugin:${dev.id}`;
+    if (!menu.hidden && menu.dataset.pluginAnchor === anchorKey) {
+      closeContextMenu();
+      return;
+    }
+    menu.textContent = "";
+    menu.dataset.pluginAnchor = anchorKey;
+
+    const head = document.createElement("div");
+    head.className = "ctx-head";
+    head.textContent = `${dev.name} · 插件后台`;
+    menu.appendChild(head);
+
+    for (const s of plugins) {
+      const sRes = resolveServiceLaunchUrl(dev, s);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ctx-plugin-item";
+      btn.title = sRes.url;
+      const left = document.createElement("span");
+      left.className = "ctx-plugin-left";
+      left.appendChild(makePluginIconSvg(12));
+      const nm = document.createElement("span");
+      nm.className = "ctx-plugin-name";
+      nm.textContent = s.name;
+      left.appendChild(nm);
+      const meta = document.createElement("span");
+      meta.className = "ctx-plugin-meta mono";
+      meta.textContent = `${sRes.shortTarget} ↗`;
+      btn.append(left, meta);
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closeContextMenu();
+        launchDevicePlugin(dev.id, s, dev);
+      });
+      menu.appendChild(btn);
+    }
+
+    if (!readOnly) {
+      const sep = document.createElement("div");
+      sep.className = "ctx-sep";
+      menu.appendChild(sep);
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.textContent = "+ 添加 / 管理插件后台";
+      addBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closeContextMenu();
+        openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: true });
+      });
+      menu.appendChild(addBtn);
+    }
+
+    menu.hidden = false;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mw = menu.offsetWidth || 220;
+    const mh = menu.offsetHeight || 160;
+    const rect = anchorEl ? anchorEl.getBoundingClientRect() : { left: vw / 2 - mw / 2, bottom: vh / 2, top: vh / 2 };
+    const leftPos = Math.max(10, Math.min(rect.left, vw - mw - 10));
+    const topPos = (rect.bottom + mh + 10 <= vh)
+      ? (rect.bottom + 6)
+      : Math.max(10, rect.top - mh - 6);
+    menu.style.left = `${leftPos}px`;
+    menu.style.top = `${topPos}px`;
+  }
+
+  function buildPluginChipBtn(dev, svc, opts = null) {
+    const sResolved = resolveServiceLaunchUrl(dev, svc);
+    const chip = document.createElement("button");
+    chip.type = "button";
+    const extraCls = (opts && opts.className) ? ` ${opts.className}` : "";
+    chip.className = `svc-chip plugin-chip${extraCls}`;
+    chip.title = `插件后台 · ${svc.name}（${sResolved.url}）`;
+    chip.setAttribute("aria-label", `打开 ${dev.name} 插件后台 ${svc.name}`);
+    const ico = makePluginIconSvg((opts && opts.iconSize) || 10.5);
+    ico.classList.add("plugin-chip-ico");
+    const txt = document.createElement("span");
+    txt.className = "plugin-chip-name";
+    txt.textContent = svc.name;
+    chip.append(ico, txt);
+    if (!opts || opts.showArrow !== false) {
+      const arr = makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 9.5);
+      arr.classList.add("plugin-chip-arrow");
+      chip.appendChild(arr);
+    }
+    chip.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      launchDevicePlugin(dev.id, svc, dev);
+    });
+    return chip;
   }
 
   function getDeviceById(id) {
@@ -648,8 +804,11 @@
     const dev = getDeviceById(devRef.id) || devRef;
     const menu = document.getElementById("devContextMenu");
     if (!menu) return;
-    const launch = resolveLaunchUrl(dev);
+    delete menu.dataset.pluginAnchor;
+    const launch = resolveDeviceAdminUrl(dev);
     const displayHost = launch.displayHost;
+    const plugins = getDevicePlugins(dev);
+    const readOnly = Boolean(publicConfig && publicConfig.readOnly);
     menu.textContent = "";
 
     const addItem = (label, onClick) => {
@@ -668,16 +827,30 @@
       menu.appendChild(d);
     };
 
-    addItem("↗ 打开管理后台", () => {
+    addItem("↗ 打开设备后台", () => {
       const cur = getDeviceById(dev.id) || dev;
-      const curL = resolveLaunchUrl(cur);
+      const curL = resolveDeviceAdminUrl(cur);
       if (!isSafeHttpUrl(curL.url)) return;
-      recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+      recordVisit(cur.name, curL.url);
       window.open(curL.url, "_blank", "noopener,noreferrer");
     });
-    addItem("ⓘ 查看设备详情", () => openDeviceDrawer(getDeviceById(dev.id) || dev));
+    if (plugins.length > 0) {
+      addSep();
+      const head = document.createElement("div");
+      head.className = "ctx-head";
+      head.textContent = "插件后台";
+      menu.appendChild(head);
+      for (const s of plugins.slice(0, 5)) {
+        const sRes = resolveServiceLaunchUrl(dev, s);
+        addItem(`⊞ ${s.name} (${sRes.shortTarget})`, () => launchDevicePlugin(dev.id, s, dev));
+      }
+      if (plugins.length > 5) {
+        addItem(`查看更多插件 (+${plugins.length - 5})`, () => openDeviceDrawer(getDeviceById(dev.id) || dev));
+      }
+    }
     addSep();
-    addItem(`⎘ 复制管理地址 (${displayHost})`, () => {
+    addItem("ⓘ 查看设备详情", () => openDeviceDrawer(getDeviceById(dev.id) || dev));
+    addItem(`⎘ 复制设备地址 (${displayHost})`, () => {
       copyText(launch.url).then((ok) => showToast(ok ? `已复制 ${launch.url}` : "复制失败，请长按手动复制"));
     });
     if (dev.ssh) {
@@ -694,13 +867,16 @@
       enqueueSave();
       showToast(cur.pinned ? `已置顶 ${cur.name}` : `已取消置顶 ${cur.name}`);
     });
-    addItem("✎ 编辑设备配置", () => openDeviceModal(getDeviceById(dev.id) || dev));
+    if (!readOnly) {
+      addItem("+ 管理插件后台", () => openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: plugins.length === 0 }));
+      addItem("✎ 编辑设备配置", () => openDeviceModal(getDeviceById(dev.id) || dev));
+    }
 
     menu.hidden = false;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const mw = menu.offsetWidth || 184;
-    const mh = menu.offsetHeight || 210;
+    const mw = menu.offsetWidth || 196;
+    const mh = menu.offsetHeight || 240;
     menu.style.left = `${Math.min(e.clientX, vw - mw - 10)}px`;
     menu.style.top = `${Math.min(e.clientY, vh - mh - 10)}px`;
   }
@@ -817,7 +993,7 @@
    * Used by desktop table, cards, mobile list, pinned, drawer, long-press sheet,
    * context menu, command palette, copy-URL actions, and client reachability probes.
    */
-  function resolveDeviceTarget(dev) {
+  function resolveDeviceTarget(dev, opts = null) {
     const urls = getDeviceUrlMap(dev);
     const lanUrl = urls.lan || "#";
     const devPref = (dev && dev.preferredUrl && dev.preferredUrl !== "auto")
@@ -868,11 +1044,13 @@
     }
 
     // Integrate default service consistently without overriding non-LAN remote/fallback origin
+    // (Skipped when preferHostAdmin is set so hardware card always launches the device admin backend)
     let finalUrl = chosen.url;
     let finalKey = chosen.key;
     let serviceName = "";
     let finalReason = chosen.reason;
-    const svcs = (dev && Array.isArray(dev.services)) ? dev.services : [];
+    const preferHostAdmin = Boolean(opts && opts.preferHostAdmin);
+    const svcs = (!preferHostAdmin && dev && Array.isArray(dev.services)) ? dev.services : [];
     const defSvc = svcs.find((s) => s && s.isDefault && isSafeHttpUrl(s.url));
     if (defSvc) {
       serviceName = defSvc.name || "";
@@ -930,16 +1108,79 @@
   }
 
   /**
-   * Smart URL resolution for any software service attached to a device:
+   * Always resolves the physical device's own management backend (设备后台),
+   * strictly separated from attached plugin backends (插件后台).
+   */
+  function resolveDeviceAdminUrl(dev) {
+    return resolveDeviceTarget(dev, { preferHostAdmin: true });
+  }
+
+  function getDevicePlugins(dev) {
+    if (!dev || !Array.isArray(dev.services)) return [];
+    return dev.services.filter((s) => s && s.name && !s.hidden && isSafeHttpUrl(s.url));
+  }
+
+  /**
+   * Expand shorthand plugin URL inputs against the host device's primary URL:
+   * - "http(s)://..." -> unchanged
+   * - ":5140" or ":5140/status" -> same scheme & host as device, replaced port & path
+   * - "/cgi-bin/luci/..." -> resolved relative to device origin
+   */
+  function normalizePluginUrlInput(rawInput, hostUrl) {
+    const s = String(rawInput || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    if (!isSafeHttpUrl(hostUrl)) return s;
+    try {
+      const base = new URL(hostUrl);
+      if (s.startsWith(":")) {
+        const m = /^:(\d{1,5})([/?#].*)?$/.exec(s);
+        if (!m) return s;
+        const portNum = parseInt(m[1], 10);
+        if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) return s;
+        const rebuilt = new URL(base.origin);
+        rebuilt.port = String(portNum);
+        const rest = m[2] || "";
+        if (rest) {
+          return new URL(rest, rebuilt.origin).toString();
+        }
+        return rebuilt.origin;
+      }
+      if (s.startsWith("/")) {
+        return new URL(s, base.origin).toString();
+      }
+    } catch {}
+    return s;
+  }
+
+  function extractPluginShortTarget(resolvedUrl, hostUrl) {
+    const fallback = stripHttpScheme(resolvedUrl) || "—";
+    if (!resolvedUrl || !hostUrl) return fallback;
+    try {
+      const uSvc = new URL(resolvedUrl);
+      const uHost = new URL(hostUrl);
+      if (uSvc.hostname === uHost.hostname) {
+        const portPart = uSvc.port ? `:${uSvc.port}` : "";
+        const pathPart = (uSvc.pathname && uSvc.pathname !== "/") ? uSvc.pathname : "";
+        const queryPart = uSvc.search || "";
+        const combined = `${portPart}${pathPart}${queryPart}`;
+        if (combined) return combined;
+      }
+    } catch {}
+    return fallback;
+  }
+
+  /**
+   * Smart URL resolution for any plugin/software backend attached to a device:
    * Rewrites LAN host to active remote/Tailscale/MagicDNS/custom/fallback host
-   * when service shares parent LAN hostname, preserving port & path.
+   * when plugin shares parent LAN hostname, preserving port & path.
    */
   function resolveServiceLaunchUrl(dev, svc) {
     const rawUrl = svc && isSafeHttpUrl(svc.url) ? svc.url : "";
-    if (!rawUrl) return { url: "#", displayHost: "—", key: "service" };
-    if (!dev) return { url: rawUrl, displayHost: stripHttpScheme(rawUrl), key: "service" };
+    if (!rawUrl) return { url: "#", displayHost: "—", shortTarget: "—", key: "service" };
+    if (!dev) return { url: rawUrl, displayHost: stripHttpScheme(rawUrl), shortTarget: stripHttpScheme(rawUrl), key: "service" };
     const urls = getDeviceUrlMap(dev);
-    const devTarget = resolveDeviceTarget(dev);
+    const devTarget = resolveDeviceTarget(dev, { preferHostAdmin: true });
     if (devTarget && devTarget.key && devTarget.key !== "lan" && devTarget.key !== "service" && urls.lan && devTarget.url && devTarget.url !== "#") {
       try {
         const uLan = new URL(urls.lan);
@@ -950,11 +1191,25 @@
           rewritten.hostname = uRes.hostname;
           if (!uSvc.port && uRes.port && uSvc.protocol === uRes.protocol) rewritten.port = uRes.port;
           const out = rewritten.toString();
-          return { url: out, displayHost: stripHttpScheme(out), key: devTarget.key };
+          return {
+            url: out,
+            displayHost: stripHttpScheme(out),
+            shortTarget: typeof extractPluginShortTarget === "function"
+              ? extractPluginShortTarget(out, devTarget.url)
+              : stripHttpScheme(out),
+            key: devTarget.key
+          };
         }
       } catch {}
     }
-    return { url: rawUrl, displayHost: stripHttpScheme(rawUrl), key: "service" };
+    return {
+      url: rawUrl,
+      displayHost: stripHttpScheme(rawUrl),
+      shortTarget: typeof extractPluginShortTarget === "function"
+        ? extractPluginShortTarget(rawUrl, (devTarget && devTarget.url !== "#") ? devTarget.url : urls.lan)
+        : stripHttpScheme(rawUrl),
+      key: "service"
+    };
   }
 
   /* ==================== Canonical Local Asset Map (asset-map.json) ==================== */
@@ -3073,7 +3328,8 @@
         (d.note || "").toLowerCase().includes(q) ||
         d.url.toLowerCase().includes(q) ||
         d.site.toLowerCase().includes(q) ||
-        (ICON_LABELS[d.icon] || "").toLowerCase().includes(q)
+        (ICON_LABELS[d.icon] || "").toLowerCase().includes(q) ||
+        getDevicePlugins(d).some((s) => `${s.name} ${s.url}`.toLowerCase().includes(q))
       );
     });
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
@@ -3114,12 +3370,12 @@
       selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
       list.map((d) => {
-        const launch = resolveLaunchUrl(d);
+        const launch = resolveDeviceAdminUrl(d);
         return [
           d.id, d.name, d.desc || "", d.note || "", d.icon || "", d.image || "", d.assetKey || "",
           d.pinned ? 1 : 0, d.preferredUrl || "auto", d.monitorMode || "always",
-          launch.url, launch.key, launch.autoFallback ? 1 : 0, launch.serviceName || "",
-          (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.isDefault ? 1 : 0}`)
+          launch.url, launch.key, launch.autoFallback ? 1 : 0,
+          (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
         ];
       })
     ]);
@@ -3335,11 +3591,12 @@
       if (dev.id === selectedDeviceId) tr.classList.add("selected");
       tr.draggable = sortMode;
 
-      const launch = resolveLaunchUrl(dev);
+      const launch = resolveDeviceAdminUrl(dev);
       const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc) ? launch.displayHost : dev.desc;
       const svc = getServiceStatus(dev);
       const srvLink = getServerLinkStatus(dev);
       const cliReach = getClientReachStatus(dev);
+      const plugins = getDevicePlugins(dev);
 
       // Col 0: Thumb + Name (avoid duplicate status dot when service column is shown)
       const tdName = document.createElement("td");
@@ -3359,28 +3616,54 @@
       link.href = launch.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
+      link.title = `设备后台 · ${launch.url}`;
       link.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
       link.addEventListener("click", (e) => {
         e.stopPropagation();
         const cur = getDeviceById(dev.id) || dev;
-        const curL = resolveLaunchUrl(cur);
+        const curL = resolveDeviceAdminUrl(cur);
         link.href = curL.url;
-        recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+        recordVisit(cur.name, curL.url);
       });
       nameWrap.appendChild(link);
       if (!visibleCols.address) {
         const subIpBtn = document.createElement("button");
         subIpBtn.type = "button";
         subIpBtn.className = "dev-sub-ip mono";
-        subIpBtn.title = `点击复制 ${launch.url}`;
+        subIpBtn.title = `点击复制设备后台地址 ${launch.url}`;
         subIpBtn.textContent = displayAddr;
         subIpBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           const cur = getDeviceById(dev.id) || dev;
-          const curL = resolveLaunchUrl(cur);
+          const curL = resolveDeviceAdminUrl(cur);
           flashCopyBtn(subIpBtn, curL.url, curL.displayHost);
         });
         nameWrap.appendChild(subIpBtn);
+      }
+      if (plugins.length > 0) {
+        const pRow = document.createElement("div");
+        pRow.className = "table-plugin-chips";
+        const pLbl = document.createElement("span");
+        pLbl.className = "svc-chips-lbl";
+        pLbl.textContent = "插件";
+        pRow.appendChild(pLbl);
+        for (const ps of plugins.slice(0, 3)) {
+          pRow.appendChild(buildPluginChipBtn(dev, ps, { className: "plugin-chip-xs", iconSize: 9.5 }));
+        }
+        if (plugins.length > 3) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "svc-chip plugin-chip plugin-chip-xs plugin-chip-more";
+          moreBtn.textContent = `+${plugins.length - 3}`;
+          moreBtn.title = `查看全部 ${plugins.length} 个插件后台`;
+          moreBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openPluginPicker(dev, moreBtn);
+          });
+          pRow.appendChild(moreBtn);
+        }
+        nameWrap.appendChild(pRow);
       }
       cell.append(thumb, nameWrap);
       tdName.appendChild(cell);
@@ -3402,12 +3685,12 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "addr-btn";
-        btn.title = `点击复制 ${launch.url}`;
+        btn.title = `点击复制设备后台地址 ${launch.url}`;
         btn.textContent = displayAddr;
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           const cur = getDeviceById(dev.id) || dev;
-          const curL = resolveLaunchUrl(cur);
+          const curL = resolveDeviceAdminUrl(cur);
           flashCopyBtn(btn, curL.url, curL.displayHost);
         });
         td.appendChild(btn);
@@ -3459,19 +3742,19 @@
         openA.href = launch.url;
         openA.target = "_blank";
         openA.rel = "noopener noreferrer";
-        openA.title = "打开管理后台";
+        openA.title = "打开设备后台";
         openA.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 15));
         openA.addEventListener("click", (e) => {
           e.stopPropagation();
           const cur = getDeviceById(dev.id) || dev;
-          const curL = resolveLaunchUrl(cur);
+          const curL = resolveDeviceAdminUrl(cur);
           openA.href = curL.url;
-          recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+          recordVisit(cur.name, curL.url);
         });
 
         const infoBtn = document.createElement("button");
         infoBtn.className = "icon-btn";
-        infoBtn.title = "设备详情与操作";
+        infoBtn.title = "设备详情、插件后台与操作";
         infoBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 16));
         infoBtn.addEventListener("click", (e) => { e.stopPropagation(); openDeviceDrawer(getDeviceById(dev.id) || dev); });
         acts.append(openA, infoBtn);
@@ -3480,13 +3763,13 @@
       tdAct.appendChild(acts);
       tr.appendChild(tdAct);
 
-      // Whole row click opens default management backend directly (dynamic lookup, zero wait!)
+      // Whole row click opens hardware device admin backend directly (dynamic lookup, zero wait!)
       tr.addEventListener("click", () => {
         if (sortMode) return;
         const cur = getDeviceById(dev.id) || dev;
-        const curL = resolveLaunchUrl(cur);
+        const curL = resolveDeviceAdminUrl(cur);
         if (!isSafeHttpUrl(curL.url)) return;
-        recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+        recordVisit(cur.name, curL.url);
         window.open(curL.url, "_blank", "noopener,noreferrer");
       });
       tr.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
@@ -3588,25 +3871,25 @@
 
   function openMobileDeviceSheet(devRef) {
     const dev = getDeviceById(devRef.id) || devRef;
-    const launch = resolveLaunchUrl(dev);
+    const launch = resolveDeviceAdminUrl(dev);
     const displayAddr = launch.displayHost;
     const readOnly = Boolean(publicConfig && publicConfig.readOnly);
-    const services = Array.isArray(dev.services) ? dev.services.filter((s) => s && isSafeHttpUrl(s.url)) : [];
+    const plugins = getDevicePlugins(dev);
     const items = [
       {
-        label: "进入管理后台",
-        meta: "↗",
+        label: "打开设备后台",
+        meta: `${displayAddr} ↗`,
         accent: true,
         action: () => {
           const cur = getDeviceById(dev.id) || dev;
-          const curL = resolveLaunchUrl(cur);
+          const curL = resolveDeviceAdminUrl(cur);
           if (!isSafeHttpUrl(curL.url)) return;
-          recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+          recordVisit(cur.name, curL.url);
           window.open(curL.url, "_blank", "noopener,noreferrer");
         }
       },
       {
-        label: "复制管理地址",
+        label: "复制设备地址",
         meta: displayAddr,
         action: () => copyText(launch.url).then((ok) => showToast(ok ? `已复制 ${launch.url}` : "复制失败，请长按手动复制"))
       },
@@ -3623,17 +3906,14 @@
         }
       }
     ];
-    if (services.length) {
+    if (plugins.length) {
       items.push({ sep: true });
-      for (const s of services.slice(0, 4)) {
+      for (const s of plugins.slice(0, 5)) {
+        const sRes = resolveServiceLaunchUrl(dev, s);
         items.push({
-          label: `服务 · ${s.name}`,
-          meta: "打开 ↗",
-          action: () => {
-            if (!isSafeHttpUrl(s.url)) return;
-            recordVisit(`${dev.name} · ${s.name}`, s.url);
-            window.open(s.url, "_blank", "noopener,noreferrer");
-          }
+          label: `插件 · ${s.name}`,
+          meta: `${sRes.shortTarget} ↗`,
+          action: () => launchDevicePlugin(dev.id, s, dev)
         });
       }
     }
@@ -3649,6 +3929,10 @@
       action: () => openDeviceDrawer(getDeviceById(dev.id) || dev)
     });
     if (!readOnly) {
+      items.push({
+        label: plugins.length ? "管理插件后台" : "添加插件后台",
+        action: () => openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: plugins.length === 0 })
+      });
       items.push({
         label: "编辑设备",
         action: () => openDeviceModal(getDeviceById(dev.id) || dev)
@@ -3758,15 +4042,16 @@
     const box = document.createElement("div");
     box.className = "mob-dev-list";
     for (const dev of list) {
-      const launch = resolveLaunchUrl(dev);
+      const launch = resolveDeviceAdminUrl(dev);
       const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc)
         ? launch.displayHost
         : dev.desc;
       const svc = getServiceStatus(dev);
       const cli = getClientReachStatus(dev);
+      const plugins = getDevicePlugins(dev);
 
       const row = document.createElement("div");
-      row.className = "mob-dev-row";
+      row.className = "mob-dev-row" + (plugins.length ? " has-plugins" : "");
       row.dataset.devId = dev.id;
       row.setAttribute("role", "button");
       row.setAttribute("tabindex", "0");
@@ -3781,6 +4066,28 @@
       meta.className = "mob-dev-ip mono";
       meta.textContent = currentSite === "all" ? `${dev.site} · ${displayAddr}` : displayAddr;
       main.append(name, meta);
+
+      if (plugins.length > 0) {
+        const pWrap = document.createElement("div");
+        pWrap.className = "mob-list-plugins";
+        for (const ps of plugins.slice(0, 2)) {
+          pWrap.appendChild(buildPluginChipBtn(dev, ps, { className: "plugin-chip-mob", iconSize: 10, showArrow: false }));
+        }
+        if (plugins.length > 2) {
+          const moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "svc-chip plugin-chip plugin-chip-mob plugin-chip-more";
+          moreBtn.textContent = `+${plugins.length - 2}`;
+          moreBtn.setAttribute("aria-label", `查看全部 ${plugins.length} 个插件后台`);
+          moreBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openPluginPicker(dev, moreBtn);
+          });
+          pWrap.appendChild(moreBtn);
+        }
+        main.appendChild(pWrap);
+      }
 
       const right = document.createElement("div");
       right.className = "mob-dev-right";
@@ -3843,9 +4150,9 @@
       row.addEventListener("click", () => {
         if (sortMode || Date.now() < suppressNextClickUntil) return;
         const cur = getDeviceById(dev.id) || dev;
-        const curL = resolveLaunchUrl(cur);
+        const curL = resolveDeviceAdminUrl(cur);
         if (!isSafeHttpUrl(curL.url)) return;
-        recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+        recordVisit(cur.name, curL.url);
         window.open(curL.url, "_blank", "noopener,noreferrer");
       });
       row.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
@@ -3855,16 +4162,16 @@
   }
 
   function buildLaunchCard(dev) {
-    const launch = resolveLaunchUrl(dev);
+    const launch = resolveDeviceAdminUrl(dev);
     const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc)
       ? launch.displayHost
       : dev.desc;
     const svc = getServiceStatus(dev);
-    const services = Array.isArray(dev.services) ? dev.services.filter((s) => s && isSafeHttpUrl(s.url)) : [];
+    const plugins = getDevicePlugins(dev);
 
-    // Card body itself is a direct 1-click launch anchor!
+    // Card body itself is a direct 1-click launch anchor to the hardware device backend (设备后台)!
     const card = document.createElement("a");
-    card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "");
+    card.className = "u-card" + (dev.id === selectedDeviceId ? " selected" : "") + (plugins.length ? " has-plugins" : "");
     card.dataset.devId = dev.id;
     card.href = launch.url;
     card.target = "_blank";
@@ -3873,10 +4180,10 @@
     card.addEventListener("click", (e) => {
       if (sortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
       const cur = getDeviceById(dev.id) || dev;
-      const curL = resolveLaunchUrl(cur);
+      const curL = resolveDeviceAdminUrl(cur);
       if (!isSafeHttpUrl(curL.url)) { e.preventDefault(); return; }
       card.href = curL.url;
-      recordVisit(curL.serviceName ? `${cur.name} · ${curL.serviceName}` : cur.name, curL.url);
+      recordVisit(cur.name, curL.url);
     });
     card.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
     bindLongPress(card, () => openMobileDeviceSheet(dev));
@@ -3899,8 +4206,8 @@
       const moreBtn = document.createElement("button");
       moreBtn.type = "button";
       moreBtn.className = "icon-btn";
-      moreBtn.title = "详情、多服务与配置";
-      moreBtn.setAttribute("aria-label", `${dev.name} 详情与操作`);
+      moreBtn.title = "设备详情、插件后台与配置";
+      moreBtn.setAttribute("aria-label", `${dev.name} 详情与插件配置`);
       moreBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 16));
       moreBtn.addEventListener("click", (e) => {
         e.preventDefault();
@@ -3928,11 +4235,11 @@
     } else {
       title.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
     }
-    title.title = dev.name;
+    title.title = `${dev.name}（点击打开设备后台）`;
 
     const meta = document.createElement("div");
     meta.className = "u-card-meta";
-    meta.textContent = `${dev.site} · ${launch.serviceName || ICON_LABELS[dev.icon] || "设备"}`;
+    meta.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
     meta.title = meta.textContent;
 
     const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
@@ -3952,37 +4259,70 @@
 
     card.append(head, title, meta, status);
 
-    if (services.length > 0) {
+    if (plugins.length > 0) {
       const chips = document.createElement("div");
       chips.className = "svc-chips";
-      for (const s of services.slice(0, 3)) {
-        const sResolved = resolveServiceLaunchUrl(dev, s);
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "svc-chip";
-        chip.textContent = s.name;
-        chip.title = sResolved.url;
-        chip.addEventListener("click", (e) => {
+      chips.setAttribute("aria-label", `${dev.name} 插件后台入口`);
+
+      // Full mode (lg & md cards on PC + Mobile): crisp labeled plugin pills + quick picker overflow
+      const fullWrap = document.createElement("div");
+      fullWrap.className = "svc-chips-full";
+      const lbl = document.createElement("span");
+      lbl.className = "svc-chips-lbl";
+      lbl.textContent = "插件";
+      fullWrap.appendChild(lbl);
+      const directMax = plugins.length <= 2 ? plugins.length : 2;
+      for (let pi = 0; pi < directMax; pi++) {
+        const extraCls = (plugins.length > 2 && pi === 1) ? "plugin-chip-desk-only" : "";
+        fullWrap.appendChild(buildPluginChipBtn(dev, plugins[pi], extraCls ? { className: extraCls } : null));
+      }
+      if (plugins.length > directMax) {
+        const makeMoreBtn = (count, extraCls) => {
+          const moreChip = document.createElement("button");
+          moreChip.type = "button";
+          moreChip.className = `svc-chip plugin-chip plugin-chip-more ${extraCls}`;
+          moreChip.textContent = `+${count}`;
+          moreChip.title = `查看全部 ${plugins.length} 个插件后台`;
+          moreChip.setAttribute("aria-label", `展开 ${dev.name} 的全部 ${plugins.length} 个插件后台`);
+          moreChip.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openPluginPicker(dev, moreChip);
+          });
+          return moreChip;
+        };
+        fullWrap.appendChild(makeMoreBtn(plugins.length - directMax, "plugin-chip-more-desk"));
+        fullWrap.appendChild(makeMoreBtn(plugins.length - 1, "plugin-chip-more-mob"));
+      }
+
+      // Compact mode (sm cards: PC 6-col & Mobile 3-col): single-line direct launch or picker pill
+      const compactWrap = document.createElement("div");
+      compactWrap.className = "svc-chips-compact";
+      if (plugins.length === 1) {
+        compactWrap.appendChild(buildPluginChipBtn(dev, plugins[0], { className: "plugin-chip-sm", iconSize: 9.5, showArrow: false }));
+      } else {
+        const pickBtn = document.createElement("button");
+        pickBtn.type = "button";
+        pickBtn.className = "svc-chip plugin-chip plugin-chip-sm plugin-chip-picker";
+        pickBtn.title = `选择 ${dev.name} 的 ${plugins.length} 个插件后台`;
+        pickBtn.setAttribute("aria-label", `选择 ${dev.name} 的 ${plugins.length} 个插件后台`);
+        const pIco = makePluginIconSvg(9.5);
+        pIco.classList.add("plugin-chip-ico");
+        const pTxt = document.createElement("span");
+        pTxt.className = "plugin-chip-name";
+        pTxt.textContent = `插件 (${plugins.length})`;
+        const chev = makeSvg(`<polyline points="6 9 12 15 18 9"/>`, 9);
+        chev.classList.add("plugin-chip-chev");
+        pickBtn.append(pIco, pTxt, chev);
+        pickBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
-          const curUrl = resolveServiceLaunchUrl(getDeviceById(dev.id) || dev, s).url;
-          recordVisit(`${dev.name} · ${s.name}`, curUrl);
-          window.open(curUrl, "_blank", "noopener,noreferrer");
+          openPluginPicker(dev, pickBtn);
         });
-        chips.appendChild(chip);
+        compactWrap.appendChild(pickBtn);
       }
-      if (services.length > 3) {
-        const moreChip = document.createElement("button");
-        moreChip.type = "button";
-        moreChip.className = "svc-chip";
-        moreChip.textContent = `+${services.length - 3}`;
-        moreChip.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openDeviceDrawer(dev);
-        });
-        chips.appendChild(moreChip);
-      }
+
+      chips.append(fullWrap, compactWrap);
       card.appendChild(chips);
     }
 
@@ -3991,7 +4331,7 @@
     const addrBtn = document.createElement("button");
     addrBtn.type = "button";
     addrBtn.className = "addr-btn u-card-addr-btn";
-    addrBtn.title = `点击复制 ${launch.url}`;
+    addrBtn.title = `点击复制设备后台地址 ${launch.url}`;
     const compactAddr = extractCompactIpOrHost(displayAddr);
     if (compactAddr && compactAddr !== displayAddr) {
       const fullSp = document.createElement("span");
@@ -4008,11 +4348,12 @@
       e.preventDefault();
       e.stopPropagation();
       const cur = getDeviceById(dev.id) || dev;
-      const curL = resolveLaunchUrl(cur);
+      const curL = resolveDeviceAdminUrl(cur);
       flashCopyBtn(addrBtn, curL.url, curL.displayHost);
     });
     const arrow = document.createElement("span");
     arrow.className = "launch-arrow";
+    arrow.title = "打开设备后台";
     arrow.setAttribute("aria-hidden", "true");
     arrow.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 14));
     foot.append(addrBtn, arrow);
@@ -4049,8 +4390,11 @@
     const pinSig = JSON.stringify([
       revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref,
       pinned.map((d) => {
-        const l = resolveLaunchUrl(d);
-        return [d.id, d.name, d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url, l.serviceName || ""];
+        const l = resolveDeviceAdminUrl(d);
+        return [
+          d.id, d.name, d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url,
+          (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
+        ];
       })
     ]);
     if (pinSig === lastPinnedRenderSig && host.childElementCount > 0) {
@@ -4244,7 +4588,7 @@
   /* ==================== Right Device Detail Drawer ==================== */
   function openDeviceDrawer(dev, animateOpen = true) {
     selectedDeviceId = dev.id;
-    const launch = resolveLaunchUrl(dev);
+    const launch = resolveDeviceAdminUrl(dev);
     const p = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
     const svc = getServiceStatus(dev);
     const srvLink = getServerLinkStatus(dev);
@@ -4272,7 +4616,8 @@
     openLink.href = launch.url;
     openLink.target = "_blank";
     openLink.rel = "noopener noreferrer";
-    openLink.textContent = "打开管理后台";
+    openLink.textContent = "打开设备后台";
+    openLink.addEventListener("click", () => recordVisit(dev.name, launch.url));
     hInfo.append(hName, hSub, openLink);
     hero.appendChild(hInfo);
     body.appendChild(hero);
@@ -4298,7 +4643,7 @@
     kv1.append(
       makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
       makeKvRow("监控策略", MONITOR_MODE_LABELS[monMode] || "常驻在线"),
-      makeKvRow("当前选定入口", `${URL_KEY_LABELS[launch.key] || (launch.key === "service" ? "默认服务" : "主地址")}（${launch.reason}）`),
+      makeKvRow("设备后台入口", `${URL_KEY_LABELS[launch.key] || "主地址"}（${launch.reason}）`),
       makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
       makeKvRow("当前客户端可达", cliReachWrap),
       makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
@@ -4308,32 +4653,71 @@
     sec1.append(t1, kv1);
     body.appendChild(sec1);
 
-    // Multi-Service Entrypoints section (if configured)
-    const services = Array.isArray(dev.services) ? dev.services.filter((s) => s && isSafeHttpUrl(s.url)) : [];
-    if (services.length > 0) {
+    // Plugin Backends section (distinct from hardware device admin backend)
+    const plugins = getDevicePlugins(dev);
+    if (plugins.length > 0 || !readOnly) {
       const secSvc = document.createElement("div");
       secSvc.className = "drawer-section";
+      const svcHead = document.createElement("div");
+      svcHead.className = "drawer-sec-head";
       const tSvc = document.createElement("div");
-      tSvc.className = "drawer-sec-title"; tSvc.textContent = "快捷服务入口";
-      secSvc.appendChild(tSvc);
-      for (const s of services) {
-        const sResolved = resolveServiceLaunchUrl(dev, s);
-        const row = document.createElement("div");
-        row.className = "backup-row";
-        const left = document.createElement("div");
-        left.className = "u-min-w-0";
-        const lbl = document.createElement("div");
-        lbl.className = "drawer-row-lbl";
-        lbl.textContent = s.isDefault ? `${s.name}（默认）` : s.name;
-        const uTxt = document.createElement("div");
-        uTxt.className = "setting-desc mono drawer-row-url";
-        uTxt.textContent = sResolved.url;
-        left.append(lbl, uTxt);
-        const goA = document.createElement("a");
-        goA.className = "btn btn-primary"; goA.href = sResolved.url; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "打开";
-        goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, sResolved.url));
-        row.append(left, goA);
-        secSvc.appendChild(row);
+      tSvc.className = "drawer-sec-title";
+      tSvc.textContent = plugins.length ? `插件后台 (${plugins.length})` : "插件后台";
+      svcHead.appendChild(tSvc);
+      if (!readOnly) {
+        const addPluginBtn = document.createElement("button");
+        addPluginBtn.type = "button";
+        addPluginBtn.className = "btn btn-ghost btn-xs";
+        addPluginBtn.textContent = "+ 添加插件";
+        addPluginBtn.addEventListener("click", () => {
+          closeDrawer();
+          openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: true });
+        });
+        svcHead.appendChild(addPluginBtn);
+      }
+      secSvc.appendChild(svcHead);
+
+      if (plugins.length > 0) {
+        for (const s of plugins) {
+          const sResolved = resolveServiceLaunchUrl(dev, s);
+          const row = document.createElement("div");
+          row.className = "backup-row";
+          const left = document.createElement("div");
+          left.className = "u-min-w-0";
+          const lbl = document.createElement("div");
+          lbl.className = "drawer-row-lbl drawer-plugin-lbl";
+          lbl.appendChild(makePluginIconSvg(12));
+          const lblTxt = document.createElement("span");
+          lblTxt.textContent = s.name;
+          lbl.appendChild(lblTxt);
+          const uTxt = document.createElement("div");
+          uTxt.className = "setting-desc mono drawer-row-url";
+          uTxt.textContent = sResolved.url;
+          left.append(lbl, uTxt);
+
+          const actWrap = document.createElement("div");
+          actWrap.className = "drawer-row-acts";
+          const cpBtn = document.createElement("button");
+          cpBtn.type = "button";
+          cpBtn.className = "btn btn-ghost";
+          cpBtn.textContent = "复制";
+          cpBtn.addEventListener("click", () => copyText(sResolved.url).then((ok) => showToast(ok ? `已复制 ${sResolved.url}` : "复制失败")));
+          const goA = document.createElement("a");
+          goA.className = "btn btn-primary";
+          goA.href = sResolved.url;
+          goA.target = "_blank";
+          goA.rel = "noopener noreferrer";
+          goA.textContent = "打开";
+          goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, sResolved.url));
+          actWrap.append(cpBtn, goA);
+          row.append(left, actWrap);
+          secSvc.appendChild(row);
+        }
+      } else {
+        const hint = document.createElement("div");
+        hint.className = "setting-desc drawer-plugin-empty";
+        hint.textContent = "暂无插件后台（如 rtp2httpd、OpenClash、Docker 等），点击右上角即可挂载到此设备卡片内。";
+        secSvc.appendChild(hint);
       }
       body.appendChild(secSvc);
     }
@@ -4342,7 +4726,7 @@
     const sec2 = document.createElement("div");
     sec2.className = "drawer-section";
     const t2 = document.createElement("div");
-    t2.className = "drawer-sec-title"; t2.textContent = "可用访问地址与 SSH";
+    t2.className = "drawer-sec-title"; t2.textContent = "设备后台地址与 SSH";
     const urls = dev.urls || { lan: dev.url };
     for (const k of ["lan", "tailscale", "magicdns", "custom", "fallback"]) {
       const u = urls[k];
@@ -6653,7 +7037,7 @@
     ssh: "SSH 命令",
     note: "备注",
     pinned: "置顶状态",
-    services: "服务入口列表"
+    services: "插件后台列表"
   };
 
   function normDeviceForDiff(dev) {
@@ -6746,7 +7130,7 @@
     return { status: "merged", conflicts: [], merged };
   }
 
-  function openDeviceModal(dev) {
+  function openDeviceModal(dev, opts = null) {
     imageUploadSeq += 1;
     imageUploading = false;
     const saveBtn = document.getElementById("saveDeviceBtn");
@@ -6755,7 +7139,11 @@
     editingOriginDevice = dev ? JSON.parse(JSON.stringify(dev)) : null;
     editingBaseRevision = revision;
     editingConflictConfirmed = false;
-    document.getElementById("deviceModalTitle").textContent = dev ? "编辑设备" : "添加设备";
+    const wantExpandPlugins = Boolean(opts && opts.expandPlugins);
+    const wantEmptyPluginRow = Boolean(opts && opts.addEmptyRow);
+    document.getElementById("deviceModalTitle").textContent = dev
+      ? (wantExpandPlugins ? `管理插件后台 · ${dev.name}` : "编辑设备")
+      : "添加设备";
     document.getElementById("inName").value = dev ? dev.name : "";
     document.getElementById("inUrl").value = dev ? dev.url : "";
     document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
@@ -6772,9 +7160,23 @@
     document.getElementById("inNote").value = dev ? (dev.note || "") : "";
     document.getElementById("inPinned").checked = Boolean(dev && dev.pinned);
     setImagePreview(dev ? (dev.image || "") : "");
-    renderSvcEditor(dev && Array.isArray(dev.services) ? dev.services : []);
+    const existingServices = dev && Array.isArray(dev.services) ? dev.services : [];
+    renderSvcEditor(existingServices);
+    const svcBox = document.getElementById("svcExtraBox");
+    if (svcBox) svcBox.open = wantExpandPlugins || existingServices.length > 0;
+    let addedRow = null;
+    if (wantEmptyPluginRow) {
+      addedRow = buildSvcEditRow({});
+      document.getElementById("svcEditorList").appendChild(addedRow);
+    }
     document.getElementById("deviceModal").classList.add("open");
-    setTimeout(() => document.getElementById("inName").focus(), 40);
+    setTimeout(() => {
+      if (addedRow) {
+        const nameIn = addedRow.querySelector(".svc-name");
+        if (nameIn) { nameIn.focus(); nameIn.scrollIntoView({ block: "nearest" }); return; }
+      }
+      document.getElementById("inName").focus();
+    }, 40);
   }
 
   function renderSvcEditor(services) {
@@ -6795,24 +7197,23 @@
     const grid = document.createElement("div");
     grid.className = "field-grid";
     const f1 = document.createElement("div"); f1.className = "field field-mb-6";
-    const i1 = document.createElement("input"); i1.type = "text"; i1.className = "svc-name"; i1.placeholder = "服务名（如 Photos）"; i1.value = svc.name || "";
+    const i1 = document.createElement("input"); i1.type = "text"; i1.className = "svc-name"; i1.placeholder = "插件名称（如 rtp2httpd）"; i1.maxLength = 48; i1.value = svc.name || "";
     i1.addEventListener("input", () => row.classList.remove("is-invalid"));
     f1.appendChild(i1);
     const f2 = document.createElement("div"); f2.className = "field field-mb-6";
-    const i2 = document.createElement("input"); i2.type = "url"; i2.className = "svc-url"; i2.placeholder = "http://..."; i2.value = svc.url || "";
+    const i2 = document.createElement("input"); i2.type = "text"; i2.className = "svc-url"; i2.placeholder = "完整地址或 :端口 / /路径"; i2.maxLength = 512; i2.value = svc.url || "";
     i2.addEventListener("input", () => row.classList.remove("is-invalid"));
     f2.appendChild(i2);
     grid.append(f1, f2);
 
     const foot = document.createElement("div");
-    foot.className = "edit-row-foot";
-    const lbl = document.createElement("label"); lbl.className = "check-row";
-    const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "svc-def"; cb.checked = Boolean(svc.isDefault);
-    const sp = document.createElement("span"); sp.className = "setting-desc"; sp.textContent = "设为点击卡片默认打开";
-    lbl.append(cb, sp);
+    foot.className = "edit-row-foot svc-edit-foot";
+    const hint = document.createElement("span");
+    hint.className = "setting-desc svc-row-hint";
+    hint.textContent = "独立插件入口 · 不覆盖设备后台";
     const rm = document.createElement("button"); rm.type = "button"; rm.className = "btn btn-ghost btn-compact-26"; rm.textContent = "移除";
     rm.addEventListener("click", () => row.remove());
-    foot.append(lbl, rm);
+    foot.append(hint, rm);
     row.append(grid, foot);
     return row;
   }
@@ -6822,7 +7223,7 @@
     const name = document.getElementById("inName").value.trim();
     const url = document.getElementById("inUrl").value.trim();
     if (!name) { showToast("请输入设备名称"); return; }
-    if (!isSafeHttpUrl(url)) { showToast("主地址必须是合法的 http:// 或 https:// 地址"); return; }
+    if (!isSafeHttpUrl(url)) { showToast("设备主后台地址必须是合法的 http:// 或 https:// 地址"); return; }
 
     const optUrls = {
       tailscale: document.getElementById("inUrlTs").value.trim(),
@@ -6835,7 +7236,6 @@
     }
 
     const services = [];
-    let seenDef = false;
     const svcRows = [...document.querySelectorAll("#svcEditorList .svc-edit-row")];
     for (let idx = 0; idx < svcRows.length; idx++) {
       const r = svcRows[idx];
@@ -6843,28 +7243,27 @@
       const nameIn = r.querySelector(".svc-name");
       const urlIn = r.querySelector(".svc-url");
       const sn = nameIn.value.trim();
-      const su = urlIn.value.trim();
-      if (!sn && !su) continue;
+      const rawSu = urlIn.value.trim();
+      if (!sn && !rawSu) continue;
       if (!sn) {
         r.classList.add("is-invalid");
         nameIn.focus();
-        showToast(`第 ${idx + 1} 条服务缺少服务名称`);
+        showToast(`第 ${idx + 1} 条插件缺少名称`);
         return;
       }
+      const su = normalizePluginUrlInput(rawSu, url);
       if (!isSafeHttpUrl(su)) {
         r.classList.add("is-invalid");
         urlIn.focus();
-        showToast(`服务「${sn}」的地址必须是合法的 http:// 或 https://`);
+        showToast(`插件「${sn}」的地址必须是合法的 http(s):// 或 :端口 / /路径`);
         return;
       }
-      const isDef = r.querySelector(".svc-def").checked && !seenDef;
-      if (isDef) seenDef = true;
       const svcEntry = {
         id: r.dataset.svcId || `svc_${idx + 1}`,
         name: sn,
         url: su,
         icon: r.dataset.svcIcon || "app",
-        isDefault: isDef
+        isDefault: false
       };
       if (r.dataset.svcCategory) svcEntry.category = r.dataset.svcCategory;
       if (r.dataset.svcPinned === "1") svcEntry.pinned = true;
@@ -7180,14 +7579,13 @@
         lbl.className = "cmd-group-label"; lbl.textContent = q ? `匹配设备 (${devMatches.length})` : "所有设备";
         cmdResults.appendChild(lbl);
         for (const d of devMatches) {
-          const launch = resolveLaunchUrl(d);
-          cmdItemsCache.push({ type: "device", title: d.name, sub: `${d.site} · ${d.desc || launch.displayHost}`, url: launch.url, dev: d });
-          if (q && Array.isArray(d.services)) {
-            for (const s of d.services) {
-              if (!isSafeHttpUrl(s.url)) continue;
-              if (`${s.name} ${s.url}`.toLowerCase().includes(ql)) {
+          const launch = resolveDeviceAdminUrl(d);
+          cmdItemsCache.push({ type: "device", title: d.name, sub: `设备后台 · ${d.site} · ${d.desc || launch.displayHost}`, url: launch.url, dev: d });
+          if (q) {
+            for (const s of getDevicePlugins(d)) {
+              if (`${s.name} ${s.url} ${d.name}`.toLowerCase().includes(ql)) {
                 const sResolved = resolveServiceLaunchUrl(d, s);
-                cmdItemsCache.push({ type: "service", title: `${d.name} · ${s.name}`, sub: sResolved.displayHost, url: sResolved.url, dev: d });
+                cmdItemsCache.push({ type: "service", title: `${s.name}（${d.name}）`, sub: `插件后台 · ${sResolved.displayHost}`, url: sResolved.url, dev: d });
               }
             }
           }
@@ -7961,6 +8359,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.36.2", "清晰拆分「设备后台」与「插件后台」（如路由器上的 rtp2httpd、OpenClash、NAS 容器应用等）：点击设备卡片本体/列表行始终直达硬件设备后台，不再被旧默认服务覆盖；已挂载的插件以精致胶囊独立展示在宿主卡片内（PC 大/中/小图标 6 列、手机大/中/小图标 3 列、PC 列表与手机列表全场景均可见），多插件支持一键弹出快速选择器（PC 浮层 / 手机 iOS 底部 ActionSheet），远程访问自动跟随宿主设备切换 Tailscale/自定义域名；编辑设备与详情抽屉新增「插件后台」专区，支持完整 URL 或快捷输入 :端口 / /路径 自动补全。零额外轮询功耗、零影响 TV 端 6 设备监控大屏。"],
         ["v2.36.1", "Homelab Portal TV 3.0 · 零动画性能优化、双主题与数据过期根因修复：彻底修复因后端 10s SWR 缓存标志（probeStale:true）与 30s TV 轮询碰撞导致的六台设备常驻黄色「数据过期」误报，改为基于服务端 respondedAt-probedAt 的抗时钟偏移真实探测时效判定（3 分钟阈值）并区分真实探测时间与客户端同步时间；彻底移除实时速率与 SVG 折线图的全部过渡/重排开销（静态固定数值/单位节点原位 textContent 更新、缓存图表尺寸消除 10s 同步回流、零 CSS transition/animation/rAF）；前端建立 5 分钟真实时间戳滑动窗口与保峰值降采样（真实断档自动断开不补零）；顶栏右侧新增轻量化「刷新」与「深色/浅色」双主题即时切换按钮（零动画、零滤镜反色、零重绘图片、简化双按钮遥控器焦点）；恢复读取真实宽带套餐字段（inet.plan）；采用多步渐进 2× 下采样重建 TV 轻量化设备图消除暗色边缘锯齿与色块。免重装 APK，零影响手机/PC 与后端架构。"],
         ["v2.36.0", "Homelab Portal TV 3.0 · Obsidian Dashboard 单页面家庭网络监控中心重构：主动做功能减法，将原有四页面切换、底部导航栏、设备详情弹窗、设备后台跳转与卡片焦点交互彻底移除，融合为唯一纯展示型大屏监控中心（顶部全局状态与时钟 + 左侧 34% 五层统一网络监控与可复用 SVG 趋势图 + 右侧 66% 六设备纯展示矩阵 + 底部动态多站点与 Tailscale 摘要）；继承 v2.35.1 实机验证的 Chromium 56 定高兼容布局，彻底重构 html/tv 精简 70%+ 代码量与 60%+ DOM 节点；新增构建期紧致裁边且保留真实比例的 TV 专属轻量化设备图片（html/tv/devices/*.webp，解码 RGBA 内存降低 88.8%，零影响手机/PC 原图）；统一低频轮询（实时流量 10s / 设备与链路 30s / 网络健康 60s / 时钟每分钟，切后台全停）；保留 v0.1.2 APK 原生菜单与确认键按需弹窗设置/诊断入口（关闭即销毁 DOM），免重装 APK，零影响手机端与 PC 端。"],
         ["v2.35.1", "Homelab TV 2.0 · Legacy WebView (Chromium 56 / Android 6.0.1) 实机布局崩溃紧急修复：根除 Blink 56 下 flex-grow 非定高父容器导致嵌套 flex:N 1 0 子容器坍塌为 0px 的兼容性故障（导致小米电视 4 960×540 设备首页仅剩顶部边框、网络大屏全空白、链路页仅剩顶条）；全面改用定高绝对边界框（fixed/absolute top/bottom/left/right）+ inline-block 3×2 设备矩阵 + 显式像素图片边界 + table-cell 站点拓扑，确保全四页在旧版 WebView 稳定呈现且设置页独立可滚动访问全部选项；新增设置页按需「实机布局诊断」与有限 window.onerror 捕获、单次防空白运行时守护与兼容回退、SVG 图表零尺寸防护、旧版 Chromium ≤60 默认启用低动效省资源策略，并将布局命名修正为真实动态视口「紧凑 · 960×540」。免重装 APK，零影响手机与 PC 端。"],
@@ -8013,7 +8412,10 @@
     });
 
     document.getElementById("addSvcRowBtn").addEventListener("click", () => {
-      document.getElementById("svcEditorList").appendChild(buildSvcEditRow({}));
+      const row = buildSvcEditRow({});
+      document.getElementById("svcEditorList").appendChild(row);
+      const nameIn = row.querySelector(".svc-name");
+      if (nameIn) nameIn.focus();
     });
 
     for (const id of ["deviceModal", "conflictModal", "confirmModal", "changelogModal", "updateModal", "layoutModal"]) {
@@ -8273,7 +8675,7 @@
         else openCmdPalette();
         return;
       }
-      if (e.target.matches("input, textarea, select")) return;
+      if (e.target && typeof e.target.matches === "function" && e.target.matches("input, textarea, select")) return;
       if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
       else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
       else if (e.key === "1") switchTab("devices");

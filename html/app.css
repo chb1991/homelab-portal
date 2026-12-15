@@ -9879,10 +9879,10 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   margin: 10px 0 8px;
 }
 
-/* Hide inline service chips on compact mobile cards (viewable in Detail Drawer) */
+/* Mobile card inline plugin chips: base & responsive overrides live in v2.36.2 block below */
 @media (max-width: 959px) {
   .u-card .svc-chips {
-    display: none;
+    display: flex;
   }
 }
 
@@ -10896,4 +10896,342 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     gap: 2px;
     padding: 8px 10px;
   }
+}
+
+/* ==========================================================================
+   v2.36.2 Hardware Admin vs Plugin Backends Split (Card / Table / List / Picker)
+   ========================================================================== */
+.u-card.has-plugins .u-card-meta {
+  margin-bottom: 6px;
+}
+
+.u-card .svc-chips {
+  grid-area: chips;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 8px;
+}
+
+.svc-chips-full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.svc-chips-compact {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.svc-chips-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.svc-chip.plugin-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 8px;
+  max-width: 144px;
+  min-width: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(8, 125, 240, 0.18);
+  background: rgba(8, 125, 240, 0.06);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+[data-theme="dark"] .svc-chip.plugin-chip {
+  border-color: rgba(66, 149, 255, 0.25);
+  background: rgba(66, 149, 255, 0.11);
+  color: var(--text);
+}
+
+.svc-chip.plugin-chip:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.svc-chip.plugin-chip:active {
+  transform: scale(0.97);
+}
+
+.svc-chip.plugin-chip:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.plugin-chip-ico {
+  flex-shrink: 0;
+  color: var(--brand);
+  opacity: 0.85;
+}
+
+.plugin-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-chip-arrow,
+.plugin-chip-chev {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.72;
+  transition: transform 140ms var(--ease), color 140ms var(--ease), opacity 140ms var(--ease);
+}
+
+.svc-chip.plugin-chip:hover .plugin-chip-arrow {
+  color: var(--brand);
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+
+.svc-chip.plugin-chip:hover .plugin-chip-chev {
+  color: var(--brand);
+  opacity: 1;
+}
+
+.svc-chip.plugin-chip-more {
+  padding: 0 7px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.svc-chip.plugin-chip-more-mob {
+  display: none;
+}
+
+/* Desktop medium card: balanced single-row pill budget */
+@media (min-width: 960px) {
+  body[data-card-size="md"] .u-card .svc-chips {
+    margin: 0 0 6px;
+  }
+
+  body[data-card-size="md"] .u-card .plugin-chip {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
+    max-width: 114px;
+  }
+
+  body[data-card-size="sm"] .u-card .svc-chips {
+    margin: 2px 0 4px;
+  }
+}
+
+/* Small Icon mode (PC 6-col & Mobile 3-col): swap to zero-wrap compact single pill */
+body[data-card-size="sm"] .u-card .svc-chips-full {
+  display: none;
+}
+
+body[data-card-size="sm"] .u-card .svc-chips-compact {
+  display: flex;
+}
+
+body[data-card-size="sm"] .u-card .plugin-chip-sm {
+  height: 20px;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  gap: 3.5px;
+}
+
+@media (max-width: 959px) {
+  .u-card .svc-chips {
+    margin: 1px 0 5px;
+  }
+
+  .u-card .svc-chips-lbl,
+  .u-card .svc-chip.plugin-chip-desk-only,
+  .u-card .svc-chip.plugin-chip-more-desk {
+    display: none;
+  }
+
+  .u-card .svc-chip.plugin-chip-more-mob {
+    display: inline-flex;
+  }
+
+  .u-card .svc-chips-full {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .u-card .svc-chip.plugin-chip {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
+    max-width: 140px;
+  }
+
+  .u-card .plugin-chip-arrow {
+    display: none;
+  }
+
+  body[data-card-size="sm"] .u-card .svc-chips {
+    margin: 3px 0 1px;
+  }
+
+  body[data-card-size="sm"] .u-card .plugin-chip-sm {
+    height: 19px;
+    padding: 0 5px;
+    font-size: 10px;
+    border-radius: 5px;
+    gap: 3px;
+  }
+}
+
+/* Desktop Table & Mobile List inline plugin shortcuts */
+.table-plugin-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.svc-chip.plugin-chip-xs {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  max-width: 132px;
+  border-radius: 6px;
+}
+
+.mob-list-plugins {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.svc-chip.plugin-chip-mob {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  max-width: 136px;
+  border-radius: 999px;
+}
+
+/* Desktop Context Menu / Plugin Quick-Picker enhancements */
+.ctx-menu .ctx-head {
+  padding: 4px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 248px;
+}
+
+.ctx-menu .ctx-plugin-item {
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 216px;
+}
+
+.ctx-plugin-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ctx-plugin-left svg {
+  flex-shrink: 0;
+  color: var(--brand);
+}
+
+.ctx-plugin-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+
+.ctx-plugin-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ctx-menu .ctx-plugin-item:hover .ctx-plugin-meta {
+  color: var(--brand);
+}
+
+/* Detail Drawer Plugin Section & Modal Editor polish */
+.drawer-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.drawer-sec-head .drawer-sec-title {
+  margin-bottom: 0;
+}
+
+.drawer-plugin-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawer-plugin-lbl svg {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.drawer-plugin-empty {
+  padding: 8px 10px;
+  border-radius: var(--r-btn);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  line-height: 1.5;
+}
+
+.svc-editor-hint {
+  margin: 4px 0 8px;
+  line-height: 1.5;
+}
+
+.svc-edit-foot {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.svc-row-hint {
+  font-size: 11px;
+  color: var(--text-muted);
 }

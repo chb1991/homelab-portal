@@ -2214,5 +2214,75 @@ await test("v2.33.4: Mobile Dock touch-action: manipulation, iOS touchend double
   assert.ok(CSS.includes("repeat(8, minmax(0, 1fr))") && CSS.includes("repeat(10, minmax(0, 1fr))"), "PC wide-screen online terminals scale cleanly up to 8-12 columns");
 });
 
+/* ==================== 35. v2.36.2: Hardware Admin vs Plugin Backends Split ==================== */
+await test("v2.36.2: Device admin backend strictly separated from plugin backends with shorthand URL expansion & Tailscale rewrite", () => {
+  const code = [
+    'const URL_KEY_LABELS = { lan: "局域网", tailscale: "Tailscale", magicdns: "MagicDNS", custom: "自定义域名", fallback: "备用地址" };',
+    'let addrPref = "auto";',
+    "let networkGen = 1;",
+    "let clientAutoFallback = {};",
+    'let entryMode = { accessType: "local", transport: "lan" };',
+    "function detectPortalEntry() { return entryMode; }",
+    extractFn(APP_JS, "isSafeHttpUrl"),
+    extractFn(APP_JS, "stripHttpScheme"),
+    extractFn(APP_JS, "getDeviceUrlMap"),
+    extractFn(APP_JS, "resolveDeviceTarget"),
+    extractFn(APP_JS, "resolveLaunchUrl"),
+    extractFn(APP_JS, "resolveDeviceAdminUrl"),
+    extractFn(APP_JS, "getDevicePlugins"),
+    extractFn(APP_JS, "normalizePluginUrlInput"),
+    extractFn(APP_JS, "extractPluginShortTarget"),
+    extractFn(APP_JS, "resolveServiceLaunchUrl"),
+    "({ resolveDeviceAdminUrl, resolveLaunchUrl, getDevicePlugins, normalizePluginUrlInput, extractPluginShortTarget, resolveServiceLaunchUrl, setCtx: (m) => { entryMode = m; } })"
+  ].join("\n");
+  const ctx = vm.runInNewContext(code, { URL, Set, String, Array, Boolean, Number, parseInt });
+
+  // 1. Shorthand plugin URL normalization against host device URL
+  assert.equal(ctx.normalizePluginUrlInput(":5140", "http://192.168.10.1"), "http://192.168.10.1:5140");
+  assert.equal(ctx.normalizePluginUrlInput(":5140/status", "http://192.168.10.1"), "http://192.168.10.1:5140/status");
+  assert.equal(ctx.normalizePluginUrlInput("/cgi-bin/luci/admin/services/rtp2httpd", "http://192.168.10.1"), "http://192.168.10.1/cgi-bin/luci/admin/services/rtp2httpd");
+  assert.equal(ctx.normalizePluginUrlInput("https://custom.local:8443/app", "http://192.168.10.1"), "https://custom.local:8443/app");
+  assert.equal(ctx.normalizePluginUrlInput(":99999", "http://192.168.10.1"), ":99999");
+  assert.equal(ctx.normalizePluginUrlInput("javascript:alert(1)", "http://192.168.10.1"), "javascript:alert(1)");
+
+  // 2. Short target extraction for clean picker labels
+  assert.equal(ctx.extractPluginShortTarget("http://192.168.10.1:5140", "http://192.168.10.1"), ":5140");
+  assert.equal(ctx.extractPluginShortTarget("http://192.168.10.1:5140/status", "http://192.168.10.1"), ":5140/status");
+  assert.equal(ctx.extractPluginShortTarget("http://192.168.10.9:8080", "http://192.168.10.1"), "192.168.10.9:8080");
+
+  // 3. Hardware device admin URL is NEVER hijacked by a legacy isDefault:true plugin
+  const router = {
+    id: "jdc",
+    name: "Router",
+    url: "http://192.168.10.1",
+    urls: { lan: "http://192.168.10.1", tailscale: "http://100.64.10.1" },
+    services: [
+      { id: "p1", name: "rtp2httpd", url: "http://192.168.10.1:5140", isDefault: true },
+      { id: "p2", name: "OpenClash", url: "http://192.168.10.1:9090/ui", isDefault: false },
+      { id: "p3", name: "Hidden", url: "http://192.168.10.1:9999", hidden: true }
+    ]
+  };
+  const adminLocal = ctx.resolveDeviceAdminUrl(router);
+  assert.equal(adminLocal.url, "http://192.168.10.1");
+  assert.equal(ctx.getDevicePlugins(router).length, 2);
+
+  // 4. Remote Tailscale access rewrites plugin origin cleanly even when another service had isDefault:true
+  ctx.setCtx({ accessType: "remote", transport: "tailscale" });
+  const adminRemote = ctx.resolveDeviceAdminUrl(router);
+  assert.equal(adminRemote.url, "http://100.64.10.1");
+  const plugRemote = ctx.resolveServiceLaunchUrl(router, router.services[0]);
+  assert.equal(plugRemote.url, "http://100.64.10.1:5140/");
+  assert.equal(plugRemote.shortTarget, ":5140");
+  const plug2Remote = ctx.resolveServiceLaunchUrl(router, router.services[1]);
+  assert.equal(plug2Remote.url, "http://100.64.10.1:9090/ui");
+  assert.equal(plug2Remote.shortTarget, ":9090/ui");
+
+  // 5. Strict CSP & Mobile card visibility
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+  assert.ok(HTML.includes('id="svcExtraBox"'), "Plugin editor box id present");
+  assert.ok(CSS.includes(".svc-chips-full") && CSS.includes(".svc-chips-compact"), "Responsive full + compact card plugin containers present");
+  assert.ok(!/\.u-card\s+\.svc-chips\s*\{\s*display:\s*none;/.test(CSS), "Mobile card plugin chips must not be hidden with display:none");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
