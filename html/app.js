@@ -107,7 +107,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.36.0";
+  const CLIENT_APP_VERSION = "2.36.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -7961,6 +7961,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.36.1", "Homelab Portal TV 3.0 · 零动画性能优化、双主题与数据过期根因修复：彻底修复因后端 10s SWR 缓存标志（probeStale:true）与 30s TV 轮询碰撞导致的六台设备常驻黄色「数据过期」误报，改为基于服务端 respondedAt-probedAt 的抗时钟偏移真实探测时效判定（3 分钟阈值）并区分真实探测时间与客户端同步时间；彻底移除实时速率与 SVG 折线图的全部过渡/重排开销（静态固定数值/单位节点原位 textContent 更新、缓存图表尺寸消除 10s 同步回流、零 CSS transition/animation/rAF）；前端建立 5 分钟真实时间戳滑动窗口与保峰值降采样（真实断档自动断开不补零）；顶栏右侧新增轻量化「刷新」与「深色/浅色」双主题即时切换按钮（零动画、零滤镜反色、零重绘图片、简化双按钮遥控器焦点）；恢复读取真实宽带套餐字段（inet.plan）；采用多步渐进 2× 下采样重建 TV 轻量化设备图消除暗色边缘锯齿与色块。免重装 APK，零影响手机/PC 与后端架构。"],
         ["v2.36.0", "Homelab Portal TV 3.0 · Obsidian Dashboard 单页面家庭网络监控中心重构：主动做功能减法，将原有四页面切换、底部导航栏、设备详情弹窗、设备后台跳转与卡片焦点交互彻底移除，融合为唯一纯展示型大屏监控中心（顶部全局状态与时钟 + 左侧 34% 五层统一网络监控与可复用 SVG 趋势图 + 右侧 66% 六设备纯展示矩阵 + 底部动态多站点与 Tailscale 摘要）；继承 v2.35.1 实机验证的 Chromium 56 定高兼容布局，彻底重构 html/tv 精简 70%+ 代码量与 60%+ DOM 节点；新增构建期紧致裁边且保留真实比例的 TV 专属轻量化设备图片（html/tv/devices/*.webp，解码 RGBA 内存降低 88.8%，零影响手机/PC 原图）；统一低频轮询（实时流量 10s / 设备与链路 30s / 网络健康 60s / 时钟每分钟，切后台全停）；保留 v0.1.2 APK 原生菜单与确认键按需弹窗设置/诊断入口（关闭即销毁 DOM），免重装 APK，零影响手机端与 PC 端。"],
         ["v2.35.1", "Homelab TV 2.0 · Legacy WebView (Chromium 56 / Android 6.0.1) 实机布局崩溃紧急修复：根除 Blink 56 下 flex-grow 非定高父容器导致嵌套 flex:N 1 0 子容器坍塌为 0px 的兼容性故障（导致小米电视 4 960×540 设备首页仅剩顶部边框、网络大屏全空白、链路页仅剩顶条）；全面改用定高绝对边界框（fixed/absolute top/bottom/left/right）+ inline-block 3×2 设备矩阵 + 显式像素图片边界 + table-cell 站点拓扑，确保全四页在旧版 WebView 稳定呈现且设置页独立可滚动访问全部选项；新增设置页按需「实机布局诊断」与有限 window.onerror 捕获、单次防空白运行时守护与兼容回退、SVG 图表零尺寸防护、旧版 Chromium ≤60 默认启用低动效省资源策略，并将布局命名修正为真实动态视口「紧凑 · 960×540」。免重装 APK，零影响手机与 PC 端。"],
         ["v2.35.0", "Homelab TV 2.0 · Obsidian 大屏视觉与交互专项重构（保持 100% 纯 ES5 + Chromium 56 兼容、严格 CSP、免重装 APK、零影响手机与 PC 端）：重构基于宽高与 DPR 的四级 TV 视口引擎（960×540 / 1280×720 / 1920×1080 / 3840×2160），首页 3×2 六台设备零滚屏零裁切完整呈现，超过 6 台支持遥控器跨页分页且少于 6 台不拉伸；修复设备站点筛选缺失远端站点（动态合并配置与设备站点，Internet 采集仍严格按真实配置隔离）；设备卡片采用低饱和石墨黑与光学实物比例，精简冗余 IP/分隔线/径向渐变，焦点改为无缩放单层高对比描边并与选中态解耦；升级网络监控大屏、真实 Tailscale 站点互联拓扑（修正 ts_derp_relay/ts_peer_relay/link_idle 映射）、轻量底部图标导航、分组设置与交互式电视屏幕安全区校准；修复低动效模式误清防烧屏偏移，并为 5 秒实时流量拆分零 DOM 重建快路径。"],

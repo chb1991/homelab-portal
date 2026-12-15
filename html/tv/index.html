@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#0A0E13">
+  <meta name="theme-color" content="#0B1016">
   <link rel="icon" href="../icon-192.png">
   <title>Homelab Portal · Obsidian Dashboard</title>
-  <link rel="stylesheet" href="tv.css?v=2.36.0">
+  <link rel="stylesheet" href="tv.css?v=2.36.1">
 </head>
-<body class="tv-vp-compact overscan-std">
+<body class="tv-theme-dark tv-vp-compact overscan-std">
   <div class="tv-app" id="tvApp">
-    <!-- 1. Top Global Status Bar -->
+    <!-- 1. Top Global Status Bar + Lightweight Refresh & Theme Controls -->
     <header class="tv-topbar" id="tvTopbar">
       <div class="tv-brand">
         <span class="tv-logo-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
             <polyline points="2 12 12 17 22 12"></polyline>
             <polyline points="2 17 12 22 22 17"></polyline>
@@ -27,9 +27,38 @@
           <span class="tv-global-text" id="tvGlobalStatusText">连接中...</span>
         </span>
       </div>
-      <div class="tv-clock-box" id="tvClockBox">
-        <span class="tv-clock-time" id="tvClockTime">--:--</span>
-        <span class="tv-clock-date" id="tvClockDate"></span>
+      <div class="tv-top-right">
+        <div class="tv-top-actions" id="tvTopActions">
+          <button type="button" class="tv-top-btn" id="tvTopRefreshBtn" data-top-act="refresh" aria-label="刷新数据">
+            <svg class="tv-top-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span class="tv-top-btn-txt" id="tvTopRefreshTxt">刷新</span>
+          </button>
+          <button type="button" class="tv-top-btn" id="tvTopThemeBtn" data-top-act="theme" aria-label="切换浅色或深色主题">
+            <svg class="tv-top-ico" id="tvThemeIcoSun" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <line x1="12" y1="2" x2="12" y2="5"></line>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+              <line x1="4.93" y1="4.93" x2="7.05" y2="7.05"></line>
+              <line x1="16.95" y1="16.95" x2="19.07" y2="19.07"></line>
+              <line x1="2" y1="12" x2="5" y2="12"></line>
+              <line x1="19" y1="12" x2="22" y2="12"></line>
+              <line x1="4.93" y1="19.07" x2="7.05" y2="16.95"></line>
+              <line x1="16.95" y1="7.05" x2="19.07" y2="4.93"></line>
+            </svg>
+            <svg class="tv-top-ico tv-hidden" id="tvThemeIcoMoon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <span class="tv-top-btn-txt" id="tvTopThemeTxt">浅色</span>
+          </button>
+        </div>
+        <span class="tv-top-sep"></span>
+        <div class="tv-clock-box" id="tvClockBox">
+          <span class="tv-clock-time" id="tvClockTime">--:--</span>
+          <span class="tv-clock-date" id="tvClockDate"></span>
+        </div>
       </div>
     </header>
 
@@ -56,19 +85,19 @@
             <span class="tv-isp-meta" id="tvIspMeta">等待网络数据</span>
           </div>
 
-          <!-- Layer 2: Live Download & Upload Rates -->
+          <!-- Layer 2: Static In-Place Live Download & Upload Rates (Zero DOM Rebuild, Zero Animation) -->
           <div class="tv-rate-pair">
             <div class="tv-rate-box">
               <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-rx"></span>实时下载</div>
-              <div class="tv-rate-num tv-c-down" id="tvDownRate">—</div>
+              <div class="tv-rate-num tv-c-down" id="tvDownRate"><span class="tv-rate-val" id="tvDownVal">—</span><span class="tv-rate-unit" id="tvDownUnit"></span></div>
             </div>
             <div class="tv-rate-box tv-rate-box-last">
               <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-tx"></span>实时上传</div>
-              <div class="tv-rate-num tv-c-up" id="tvUpRate">—</div>
+              <div class="tv-rate-num tv-c-up" id="tvUpRate"><span class="tv-rate-val" id="tvUpVal">—</span><span class="tv-rate-unit" id="tvUpUnit"></span></div>
             </div>
           </div>
 
-          <!-- Layer 3: Live SVG Dual-Line Traffic Trend -->
+          <!-- Layer 3: Static Reusable SVG Dual-Line Traffic Trend (5-Min Rolling Window) -->
           <div class="tv-chart-box" id="tvTrafficChart"></div>
           <div class="tv-chart-foot">
             <span class="tv-chart-src" id="tvTrafficSrc">正在采集节点流量...</span>
@@ -109,7 +138,7 @@
         <span class="tv-foot-item"><span class="tv-dot tv-dot-unk"></span><span>等待站点与链路状态...</span></span>
       </div>
       <div class="tv-footer-right">
-        <span class="tv-sync-meta" id="tvSyncMeta">--:-- 同步</span>
+        <span class="tv-sync-meta" id="tvSyncMeta">--:-- 探测</span>
       </div>
     </footer>
   </div>
@@ -122,6 +151,6 @@
     <span class="tv-toast" id="tvToast"></span>
   </div>
 
-  <script src="tv.js?v=2.36.0"></script>
+  <script src="tv.js?v=2.36.1"></script>
 </body>
 </html>
