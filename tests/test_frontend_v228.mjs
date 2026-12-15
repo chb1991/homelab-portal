@@ -2317,5 +2317,64 @@ await test("v2.37.0: 4-tab IA (devices/nav/links/settings), monogram/URL helpers
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("#bookmarks"))), { tab: "nav", subtab: null, focus: "" });
 });
 
+/* ==================== 37. v2.37.1: Navigation Launchpad Polish (Container Grid, 4 Independent Modes, Safe URL Redaction & Custom Icons) ==================== */
+await test("v2.37.1: safe URL privacy redaction, group color inference, 4 independent view modes & container queries", () => {
+  // 1. HTML controls & strict CSP
+  for (const id of [
+    "navViewSeg", "navMobSearchBtn", "navMobLayoutBtn", "navSearchClearBtn",
+    "navSortCancelBtn", "navSortBanner", "navMenuExpandAllBtn",
+    "bmUploadIconBtn", "bmClearIconBtn", "bmImageFile"
+  ]) {
+    assert.ok(HTML.includes(`id="${id}"`), `Missing v2.37.1 Navigation control #${id}`);
+  }
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+
+  // 2. Container-query grid & 4 display modes independent from device cardSizeMode
+  assert.ok(CSS.includes("container-name: navhost"), "Nav host uses CSS Container Queries for sidebar-aware column adaptation");
+  assert.ok(CSS.includes('@container navhost (min-width: 820px)'), "4-column desktop container threshold solves 3+1 orphan row");
+  for (const mode of ["lg", "sm"]) {
+    assert.ok(CSS.includes(`#view-nav[data-nav-mode="${mode}"]`), `Missing mode styles for data-nav-mode=${mode}`);
+  }
+  assert.ok(CSS.includes(".nav-list-table") && CSS.includes(".nav-list-row"), "Missing list view styles");
+  assert.ok(APP_JS.includes('const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1"'), "Nav view mode stored independently from device layout");
+  assert.ok(APP_JS.includes('const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1"'), "Collapsed nav groups persisted independently");
+
+  // 3. Pure helper verification: safe URL redaction (no query/token/hash leak) & category color defaults
+  const code = [
+    'const BM_IMAGE_DATA_URI_RE = /^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$/;',
+    extractFn(APP_JS, "isValidBookmarkImage"),
+    extractFn(APP_JS, "formatSafeBookmarkUrlDisplay"),
+    extractFn(APP_JS, "inferBookmarkGroupColor"),
+    "({ isValidBookmarkImage, formatSafeBookmarkUrlDisplay, inferBookmarkGroupColor })"
+  ].join("\n");
+  const ctx = vm.runInNewContext(code, { URL, String, Boolean });
+
+  assert.equal(
+    ctx.formatSafeBookmarkUrlDisplay("https://sub.example.com:8443/sub?token=super_secret&key=123#frag"),
+    "sub.example.com:8443",
+    "Query tokens, paths & fragments must be redacted while preserving non-default port"
+  );
+  assert.equal(
+    ctx.formatSafeBookmarkUrlDisplay("https://user:pass@panel.example.com:443/admin/login?auth=xyz"),
+    "panel.example.com",
+    "Default port 443 and userinfo must be stripped cleanly"
+  );
+  assert.equal(
+    ctx.formatSafeBookmarkUrlDisplay("http://192.168.31.188:5005/api?k=1"),
+    "192.168.31.188:5005",
+    "LAN IP + port preserved without query string"
+  );
+  assert.equal(ctx.inferBookmarkGroupColor("自建服务"), "blue");
+  assert.equal(ctx.inferBookmarkGroupColor("网络代理"), "indigo");
+  assert.equal(ctx.inferBookmarkGroupColor("常用工具"), "teal");
+  assert.equal(ctx.inferBookmarkGroupColor("影音娱乐"), "violet");
+  assert.equal(ctx.inferBookmarkGroupColor("技术文档"), "amber");
+  assert.equal(ctx.inferBookmarkGroupColor("其他未分类"), "slate");
+
+  assert.equal(ctx.isValidBookmarkImage("data:image/png;base64,iVBORw0KGgo="), true);
+  assert.equal(ctx.isValidBookmarkImage("data:image/svg+xml;base64,PHN2Zz4="), false);
+  assert.equal(ctx.isValidBookmarkImage("https://example.com/a.png"), false);
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

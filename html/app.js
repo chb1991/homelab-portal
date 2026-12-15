@@ -107,9 +107,17 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
+  const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
+  const NAV_VIEW_MODE_LABELS = {
+    lg: "大图标 · 应用启动台",
+    md: "中图标 · 日常主力",
+    sm: "小图标 · 高密度",
+    list: "列表 · 管理查找"
+  };
+  const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.0";
+  const CLIENT_APP_VERSION = "2.37.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -359,9 +367,27 @@
   let navActiveGroup = "all";
   let navSearchQuery = "";
   let navSortMode = false;
+  let navSortSnapshot = null;
+  let navDragId = null;
+  let navViewMode = (() => {
+    const saved = localStorage.getItem(NAV_VIEW_MODE_KEY);
+    return ["lg", "md", "sm", "list"].includes(saved) ? saved : "md";
+  })();
+  let navCollapsedGroups = (() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(NAV_COLLAPSED_GROUPS_KEY) || "[]");
+      return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string" && x) : []);
+    } catch {
+      return new Set();
+    }
+  })();
   let editingBmId = null;
   let bmModalIcon = "auto";
   let bmModalColor = "blue";
+  let bmModalImage = "";
+  let bmModalColorTouched = false;
+  let bmImageUploading = false;
+  let lastNavRenderSig = "";
   let navSaveQueueRunning = false;
   let navSavePendingToast = "";
   let navNeedsResave = false;
@@ -7685,7 +7711,7 @@
         appendGroup(q ? `个人导航 (${bmMatches.length})` : "个人导航", shownBms.map((b) => ({
           type: "bookmark",
           title: b.name,
-          sub: `${b.group || "导航"} · ${b.desc || stripHttpScheme(b.url)}`,
+          sub: `${b.group || "导航"} · ${b.desc || formatSafeBookmarkUrlDisplay(b.url)}`,
           url: b.url,
           dev: null,
           bm: b
@@ -8448,6 +8474,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.1", "Navigation Launchpad 专项优化：重构导航页为基于 CSS Container Queries 的容器自适应多列网格（彻底消除 1280px–1440px 展开侧栏时的 3+1 孤立卡片，并在侧栏收起与 2K/4K 宽屏平滑扩展至 5–6 列）；新增独立持久化的 4 种导航视图模式（大图标启动台 / 中图标主力 / 小图标高密度 / 列表管理，与设备页布局解耦）；全链条脱敏导航地址展示（卡片、列表、提示、首页置顶与 ⌘K 仅展示安全域名与非默认端口，不泄露 token/key 参数，跳转与复制完整保留原链接）；新增安全本地自定义图标上传（客户端 Canvas 压缩 WebP/PNG ≤48KB + 后端严格格式校验，暗色卡片自适应防融底）与分组默认配色推导；优化分组折叠记忆、无 0 噪音分类标签、轻量化空状态、独立右侧置顶按钮、桌面拖拽/移动按键双模排序（含取消与完成一次性保存）以及「移动分类 / 更换图标」快捷菜单。"],
         ["v2.37.0", "升级为个人私有导航入口（四段式导航：首页 · 导航 · 链路 · 设置）：新增独立「导航」页面与首页「常用导航」置顶快捷栏，集中管理 3x-ui、订阅转换、VPS 面板等自建服务及精选高频网站；后端独立持久化 bookmarks.json（乐观锁 + 原子写入 + 10 份滚动备份，手机与电脑多端实时同步，零后台轮询探测功耗、零影响 TV 大屏）；统一采用 Apple / Linear 风格本地矢量分类图标与彩色首字母徽标（零第三方外链图标请求、严守 CSP）；支持自定义分组管理、按键排序、JSON 备份导出导入及 ⌘K 全局联合搜索设备、插件与导航网址。"],
         ["v2.36.2", "清晰拆分「设备后台」与「插件后台」（如路由器上的 rtp2httpd、OpenClash、NAS 容器应用等）：点击设备卡片本体/列表行始终直达硬件设备后台，不再被旧默认服务覆盖；已挂载的插件以精致胶囊独立展示在宿主卡片内（PC 大/中/小图标 6 列、手机大/中/小图标 3 列、PC 列表与手机列表全场景均可见），多插件支持一键弹出快速选择器（PC 浮层 / 手机 iOS 底部 ActionSheet），远程访问自动跟随宿主设备切换 Tailscale/自定义域名；编辑设备与详情抽屉新增「插件后台」专区，支持完整 URL 或快捷输入 :端口 / /路径 自动补全。零额外轮询功耗、零影响 TV 端 6 设备监控大屏。"],
         ["v2.36.1", "Homelab Portal TV 3.0 · 零动画性能优化、双主题与数据过期根因修复：彻底修复因后端 10s SWR 缓存标志（probeStale:true）与 30s TV 轮询碰撞导致的六台设备常驻黄色「数据过期」误报，改为基于服务端 respondedAt-probedAt 的抗时钟偏移真实探测时效判定（3 分钟阈值）并区分真实探测时间与客户端同步时间；彻底移除实时速率与 SVG 折线图的全部过渡/重排开销（静态固定数值/单位节点原位 textContent 更新、缓存图表尺寸消除 10s 同步回流、零 CSS transition/animation/rAF）；前端建立 5 分钟真实时间戳滑动窗口与保峰值降采样（真实断档自动断开不补零）；顶栏右侧新增轻量化「刷新」与「深色/浅色」双主题即时切换按钮（零动画、零滤镜反色、零重绘图片、简化双按钮遥控器焦点）；恢复读取真实宽带套餐字段（inet.plan）；采用多步渐进 2× 下采样重建 TV 轻量化设备图消除暗色边缘锯齿与色块。免重装 APK，零影响手机/PC 与后端架构。"],
@@ -12457,7 +12484,7 @@
     });
   }
 
-  /* ==================== Personal Navigation Hub (Self-Hosted & Curated Bookmarks, Zero External Icons) ==================== */
+  /* ==================== Personal Navigation Launchpad (Self-Hosted & Curated Bookmarks, Zero External Icons) ==================== */
   const BM_ICONS = [
     { key: "auto", label: "首字母", svg: "" },
     { key: "panel", label: "控制面板", svg: `<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="20" x2="9" y2="10"/>` },
@@ -12474,6 +12501,7 @@
     { key: "drive", label: "网盘", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>` },
     { key: "terminal", label: "终端", svg: `<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>` },
     { key: "download", label: "下载", svg: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>` },
+    { key: "bell", label: "监控", svg: `<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>` },
     { key: "star", label: "收藏", svg: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>` }
   ];
   const BM_ICON_MAP = new Map(BM_ICONS.map((x) => [x.key, x]));
@@ -12487,6 +12515,37 @@
     { key: "violet", label: "紫罗兰" },
     { key: "slate", label: "石板灰" }
   ];
+  const BM_IMAGE_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$/;
+
+  function isValidBookmarkImage(val) {
+    return typeof val === "string" && BM_IMAGE_DATA_URI_RE.test(val);
+  }
+
+  function formatSafeBookmarkUrlDisplay(rawUrl) {
+    const raw = String(rawUrl || "").trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(raw);
+      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
+    } catch {
+      return raw
+        .replace(/^https?:\/\//i, "")
+        .replace(/^[^/@]+@/, "")
+        .split(/[/?#]/)[0];
+    }
+  }
+
+  function inferBookmarkGroupColor(groupName) {
+    const g = String(groupName || "").trim().toLowerCase();
+    if (!g) return "slate";
+    if (/代理|网络|订阅|节点|proxy|vpn/.test(g)) return "indigo";
+    if (/自建|面板|服务|nas|vps|服务器|home/.test(g)) return "blue";
+    if (/工具|实用|效率|tool/.test(g)) return "teal";
+    if (/影音|娱乐|音乐|影视|媒体|media|video/.test(g)) return "violet";
+    if (/文档|技术|开发|代码|学习|doc|dev/.test(g)) return "amber";
+    if (/安全|监控|告警|shield|guard/.test(g)) return "emerald";
+    return "slate";
+  }
 
   function getBookmarkMonogram(name, url) {
     const raw = String(name || "").trim();
@@ -12527,22 +12586,72 @@
   }
 
   function buildBookmarkBadge(bm, sizeCls = "") {
-    const color = BM_COLORS.some((c) => c.key === bm.color) ? bm.color : "blue";
-    const iconKey = (bm.icon && BM_ICON_MAP.has(bm.icon)) ? bm.icon : "auto";
     const badge = document.createElement("div");
-    badge.className = `nav-badge bm-c-${color}${sizeCls ? ` ${sizeCls}` : ""}`;
     badge.setAttribute("aria-hidden", "true");
+    if (bm && isValidBookmarkImage(bm.image)) {
+      badge.className = `nav-badge has-custom-img${sizeCls ? ` ${sizeCls}` : ""}`;
+      const img = document.createElement("img");
+      img.className = "nav-badge-img";
+      img.src = bm.image;
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      badge.appendChild(img);
+      return badge;
+    }
+    const color = BM_COLORS.some((c) => c.key === (bm && bm.color))
+      ? bm.color
+      : inferBookmarkGroupColor(bm && bm.group);
+    const iconKey = (bm && bm.icon && BM_ICON_MAP.has(bm.icon)) ? bm.icon : "auto";
+    badge.className = `nav-badge bm-c-${color}${sizeCls ? ` ${sizeCls}` : ""}`;
     const iconMeta = BM_ICON_MAP.get(iconKey);
     if (iconMeta && iconMeta.svg) {
-      const sz = sizeCls === "nav-badge-xs" ? 13 : (sizeCls === "nav-badge-sm" ? 14 : 17);
+      const sz = sizeCls === "nav-badge-lg" ? 20
+        : (sizeCls === "nav-badge-xs" ? 13 : (sizeCls === "nav-badge-sm" ? 14 : 17));
       badge.appendChild(makeSvg(iconMeta.svg, sz));
     } else {
       const mono = document.createElement("span");
       mono.className = "nav-badge-mono";
-      mono.textContent = getBookmarkMonogram(bm.name, bm.url);
+      mono.textContent = getBookmarkMonogram(bm && bm.name, bm && bm.url);
       badge.appendChild(mono);
     }
     return badge;
+  }
+
+  function persistNavCollapsedGroups() {
+    try {
+      localStorage.setItem(NAV_COLLAPSED_GROUPS_KEY, JSON.stringify([...navCollapsedGroups]));
+    } catch {}
+  }
+
+  function applyNavViewMode(mode, shouldRender = true) {
+    navViewMode = ["lg", "md", "sm", "list"].includes(mode) ? mode : "md";
+    localStorage.setItem(NAV_VIEW_MODE_KEY, navViewMode);
+    const pane = document.getElementById("view-nav");
+    if (pane) pane.dataset.navMode = navViewMode;
+    document.querySelectorAll("#navViewSeg .nav-seg-btn").forEach((btn) => {
+      const active = btn.dataset.navMode === navViewMode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+    });
+    const mobBtn = document.getElementById("navMobLayoutBtn");
+    if (mobBtn) mobBtn.title = `当前布局：${NAV_VIEW_MODE_LABELS[navViewMode] || "中图标"}`;
+    if (shouldRender && activeTab === "nav") renderNavView(true);
+  }
+
+  function openNavMobileLayoutSheet() {
+    const modes = [
+      { key: "lg", label: "大图标 · 应用启动台", desc: "3 列精致应用图标" },
+      { key: "md", label: "中图标 · 日常主力", desc: "2 列横向图标与备注" },
+      { key: "sm", label: "小图标 · 高密度", desc: "3 列紧凑纯图标与名称" },
+      { key: "list", label: "列表 · 管理查找", desc: "单列清晰域名与快捷操作" }
+    ];
+    openMobSheet("导航显示布局", "仅影响导航页面，与设备页布局独立", modes.map((m) => ({
+      label: m.label,
+      meta: navViewMode === m.key ? "✓" : m.desc,
+      accent: navViewMode === m.key,
+      action: () => applyNavViewMode(m.key, true)
+    })));
   }
 
   function hydrateBookmarksFromCache() {
@@ -12669,10 +12778,73 @@
     return out.length ? out : [...DEFAULT_BM_GROUPS];
   }
 
+  function openBookmarkMoveGroupPicker(bmRef, anchorOrEvent) {
+    const bm = bookmarks.find((x) => x.id === bmRef.id) || bmRef;
+    const groups = getOrderedBookmarkGroups();
+    if (!groups.length) return;
+    const moveTo = (targetGroup) => {
+      if (!targetGroup || bm.group === targetGroup) return;
+      bm.group = targetGroup;
+      renderHomePinnedNav();
+      renderNavView(true);
+      saveBookmarksToServer(`已将「${bm.name}」移至「${targetGroup}」`);
+    };
+
+    if (window.innerWidth < 960) {
+      openMobSheet("移动到分类", bm.name, groups.map((g) => ({
+        label: g,
+        meta: bm.group === g ? "✓ 当前" : "",
+        accent: bm.group === g,
+        action: () => moveTo(g)
+      })));
+      return;
+    }
+
+    const menu = document.getElementById("devContextMenu");
+    if (!menu) return;
+    menu.textContent = "";
+    menu.dataset.pluginAnchor = `bm-move:${bm.id}`;
+
+    const head = document.createElement("div");
+    head.className = "ctx-head";
+    head.textContent = `移动到分类 · ${bm.name}`;
+    menu.appendChild(head);
+
+    for (const g of groups) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = bm.group === g ? `✓ ${g}` : `  ${g}`;
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closeContextMenu();
+        moveTo(g);
+      });
+      menu.appendChild(b);
+    }
+
+    menu.hidden = false;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const mw = menu.offsetWidth || 190;
+    const mh = menu.offsetHeight || 180;
+    let x = vw / 2 - mw / 2;
+    let y = vh / 2 - mh / 2;
+    if (anchorOrEvent && typeof anchorOrEvent.clientX === "number") {
+      x = Math.min(anchorOrEvent.clientX, vw - mw - 10);
+      y = Math.min(anchorOrEvent.clientY, vh - mh - 10);
+    } else if (anchorOrEvent && typeof anchorOrEvent.getBoundingClientRect === "function") {
+      const r = anchorOrEvent.getBoundingClientRect();
+      x = Math.max(10, Math.min(r.right - mw, vw - mw - 10));
+      y = (r.bottom + mh + 10 <= vh) ? (r.bottom + 6) : Math.max(10, r.top - mh - 6);
+    }
+    menu.style.left = `${Math.max(10, x)}px`;
+    menu.style.top = `${Math.max(10, y)}px`;
+  }
+
   function openBookmarkActionMenu(bmRef, anchorOrEvent) {
     const bm = bookmarks.find((x) => x.id === bmRef.id) || bmRef;
     const readOnly = Boolean(bookmarksReadOnly || (publicConfig && publicConfig.readOnly));
-    const displayHost = stripHttpScheme(bm.url);
+    const displayHost = formatSafeBookmarkUrlDisplay(bm.url);
 
     if (window.innerWidth < 960) {
       const items = [
@@ -12689,7 +12861,7 @@
         {
           label: "复制链接",
           meta: displayHost,
-          action: () => copyText(bm.url).then((ok) => showToast(ok ? `已复制 ${bm.url}` : "复制失败"))
+          action: () => copyText(bm.url).then((ok) => showToast(ok ? `已复制「${bm.name}」链接` : "复制失败"))
         }
       ];
       if (!readOnly) {
@@ -12699,9 +12871,19 @@
         });
         items.push({ sep: true });
         items.push({
+          label: "移动分类",
+          meta: `${bm.group || "默认"} ›`,
+          action: () => openBookmarkMoveGroupPicker(bm, anchorOrEvent)
+        });
+        items.push({
+          label: "更换图标",
+          action: () => openBookmarkModal(bm, { focusIcon: true })
+        });
+        items.push({
           label: "编辑网址",
           action: () => openBookmarkModal(bm)
         });
+        items.push({ sep: true });
         items.push({
           label: "删除网址",
           danger: true,
@@ -12745,10 +12927,12 @@
       recordVisit(bm.name, bm.url);
       window.open(bm.url, "_blank", "noopener,noreferrer");
     });
-    addBtn("⎘ 复制网址", () => copyText(bm.url).then((ok) => showToast(ok ? `已复制 ${bm.url}` : "复制失败")));
+    addBtn("⎘ 复制网址", () => copyText(bm.url).then((ok) => showToast(ok ? `已复制「${bm.name}」链接` : "复制失败")));
     if (!readOnly) {
       addSep();
       addBtn(bm.pinned ? "☆ 取消首页置顶" : "★ 置顶到首页导航", () => toggleBookmarkPin(bm.id));
+      addBtn("⇄ 移动分类 ›", () => openBookmarkMoveGroupPicker(bm, anchorOrEvent));
+      addBtn("◈ 更换图标", () => openBookmarkModal(bm, { focusIcon: true }));
       addBtn("✎ 编辑网址", () => openBookmarkModal(bm));
       addSep();
       addBtn("✕ 删除网址", () => confirmDeleteBookmark(bm));
@@ -12758,7 +12942,7 @@
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const mw = menu.offsetWidth || 190;
-    const mh = menu.offsetHeight || 200;
+    const mh = menu.offsetHeight || 240;
     let x = vw / 2 - mw / 2;
     let y = vh / 2 - mh / 2;
     if (anchorOrEvent && typeof anchorOrEvent.clientX === "number") {
@@ -12778,7 +12962,7 @@
     if (!bm) return;
     bm.pinned = !bm.pinned;
     renderHomePinnedNav();
-    if (activeTab === "nav") renderNavView();
+    if (activeTab === "nav") renderNavView(true);
     saveBookmarksToServer(bm.pinned ? `已将「${bm.name}」置顶到首页` : `已取消「${bm.name}」首页置顶`);
   }
 
@@ -12789,20 +12973,73 @@
     const [moved] = bookmarks.splice(idx, 1);
     bookmarks.splice(next, 0, moved);
     renderHomePinnedNav();
-    renderNavView();
-    saveBookmarksToServer("");
+    renderNavView(true);
+    if (!navSortMode) saveBookmarksToServer("");
+  }
+
+  function reorderBookmarkById(fromId, toId) {
+    if (!fromId || !toId || fromId === toId) return;
+    const fromIdx = bookmarks.findIndex((x) => x.id === fromId);
+    const toIdx = bookmarks.findIndex((x) => x.id === toId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+    const [moved] = bookmarks.splice(fromIdx, 1);
+    bookmarks.splice(toIdx, 0, moved);
+    renderHomePinnedNav();
+    renderNavView(true);
+  }
+
+  function enterNavSortMode() {
+    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
+      showToast("只读模式禁止调整排序");
+      return;
+    }
+    if (navSortMode) return;
+    navSortSnapshot = bookmarks.map((b) => ({ ...b }));
+    navSortMode = true;
+    renderNavView(true);
+    showToast("排序模式已开启，完成后点击「完成」保存");
+  }
+
+  function cancelNavSort() {
+    if (!navSortMode) return;
+    if (Array.isArray(navSortSnapshot)) {
+      bookmarks = navSortSnapshot.map((b) => ({ ...b }));
+    }
+    navSortSnapshot = null;
+    navDragId = null;
+    navSortMode = false;
+    renderHomePinnedNav();
+    renderNavView(true);
+    showToast("已取消排序更改");
+  }
+
+  function finishNavSort() {
+    if (!navSortMode) return;
+    const prevOrder = Array.isArray(navSortSnapshot) ? navSortSnapshot.map((b) => b.id).join(",") : "";
+    const nextOrder = bookmarks.map((b) => b.id).join(",");
+    navSortSnapshot = null;
+    navDragId = null;
+    navSortMode = false;
+    renderHomePinnedNav();
+    renderNavView(true);
+    if (prevOrder !== nextOrder) {
+      saveBookmarksToServer("网址排序已保存");
+    } else {
+      showToast("已退出排序模式");
+    }
   }
 
   function confirmDeleteBookmark(bm) {
+    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
     openConfirmModal(
       "删除导航网址",
-      `确定删除「${bm.name}」（${stripHttpScheme(bm.url)}）吗？删除后将自动同步到各端。`,
+      `确定删除「${bm.name}」（${safeHost}）吗？删除后将自动同步到各端。`,
       "删除",
       true,
       () => {
         bookmarks = bookmarks.filter((x) => x.id !== bm.id);
         renderHomePinnedNav();
-        renderNavView();
+        renderNavView(true);
         saveBookmarksToServer(`已删除「${bm.name}」`);
       }
     );
@@ -12822,12 +13059,13 @@
     if (cnt) cnt.textContent = String(pinned.length);
     host.textContent = "";
     for (const bm of pinned) {
+      const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
       const a = document.createElement("a");
       a.className = "nav-pin-tile";
       a.href = bm.url;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.title = `${bm.name}（${bm.url}）`;
+      a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
       a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
       const txt = document.createElement("div");
       txt.className = "nav-pin-txt";
@@ -12836,7 +13074,7 @@
       nm.textContent = bm.name;
       const sub = document.createElement("div");
       sub.className = "nav-pin-sub";
-      sub.textContent = bm.desc || bm.group || stripHttpScheme(bm.url);
+      sub.textContent = bm.desc || safeHost;
       txt.append(nm, sub);
       const arr = makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 12);
       arr.classList.add("nav-pin-arrow");
@@ -12855,54 +13093,86 @@
     }
   }
 
-  function buildNavCard(bm) {
-    const a = document.createElement("a");
-    a.className = "nav-card" + (navSortMode ? " is-sorting" : "");
-    a.dataset.bmId = bm.id;
-    a.href = bm.url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.title = `${bm.name} — ${bm.url}`;
-    a.appendChild(buildBookmarkBadge(bm));
-
-    const body = document.createElement("div");
-    body.className = "nav-card-body";
-    const titleRow = document.createElement("div");
-    titleRow.className = "nav-card-title-row";
-    const nm = document.createElement("span");
-    nm.className = "nav-card-title";
-    nm.textContent = bm.name;
-    titleRow.appendChild(nm);
-    if (bm.pinned) {
-      const pinDot = document.createElement("span");
-      pinDot.className = "nav-pin-star";
-      pinDot.title = "已置顶到首页";
-      pinDot.textContent = "★";
-      titleRow.appendChild(pinDot);
+  function makePinStarSvg(pinned) {
+    const svg = makeSvg(
+      `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>`,
+      13
+    );
+    if (pinned) {
+      const poly = svg.querySelector("polygon");
+      if (poly) poly.setAttribute("fill", "currentColor");
     }
-    const sub = document.createElement("div");
-    sub.className = "nav-card-sub" + (bm.desc ? "" : " mono");
-    sub.textContent = bm.desc || stripHttpScheme(bm.url);
-    body.append(titleRow, sub);
-    a.appendChild(body);
+    return svg;
+  }
 
+  function bindNavItemDragEvents(el, bm) {
+    if (!navSortMode) return;
+    el.draggable = true;
+    el.addEventListener("dragstart", (e) => {
+      navDragId = bm.id;
+      el.classList.add("is-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", bm.id); } catch {}
+      }
+    });
+    el.addEventListener("dragover", (e) => {
+      if (!navDragId || navDragId === bm.id) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      el.classList.add("drag-over");
+    });
+    el.addEventListener("dragleave", () => {
+      el.classList.remove("drag-over");
+    });
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drag-over");
+      const fromId = navDragId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
+      if (fromId && fromId !== bm.id) reorderBookmarkById(fromId, bm.id);
+    });
+    el.addEventListener("dragend", () => {
+      navDragId = null;
+      el.classList.remove("is-dragging");
+      document.querySelectorAll("#navHost .drag-over").forEach((n) => n.classList.remove("drag-over"));
+    });
+  }
+
+  function buildNavActionControls(bm, readOnly, isList = false) {
     const acts = document.createElement("div");
     acts.className = "nav-card-acts";
     if (navSortMode) {
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
-      prevBtn.className = "icon-btn";
-      prevBtn.textContent = "←";
+      prevBtn.className = "icon-btn nav-sort-step";
+      prevBtn.textContent = isList ? "↑" : "←";
       prevBtn.title = "前移";
+      prevBtn.setAttribute("aria-label", `前移 ${bm.name}`);
       prevBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveBookmark(bm.id, -1); });
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
-      nextBtn.className = "icon-btn";
-      nextBtn.textContent = "→";
+      nextBtn.className = "icon-btn nav-sort-step";
+      nextBtn.textContent = isList ? "↓" : "→";
       nextBtn.title = "后移";
+      nextBtn.setAttribute("aria-label", `后移 ${bm.name}`);
       nextBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveBookmark(bm.id, 1); });
       acts.append(prevBtn, nextBtn);
     } else {
+      if (!readOnly) {
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.className = "icon-btn nav-pin-btn" + (bm.pinned ? " is-pinned" : "");
+        pinBtn.title = bm.pinned ? "取消首页置顶" : "置顶到首页导航";
+        pinBtn.setAttribute("aria-label", bm.pinned ? `取消 ${bm.name} 首页置顶` : `置顶 ${bm.name} 到首页`);
+        pinBtn.setAttribute("aria-pressed", bm.pinned ? "true" : "false");
+        pinBtn.appendChild(makePinStarSvg(Boolean(bm.pinned)));
+        pinBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleBookmarkPin(bm.id);
+        });
+        acts.appendChild(pinBtn);
+      }
       const moreBtn = document.createElement("button");
       moreBtn.type = "button";
       moreBtn.className = "icon-btn nav-card-more";
@@ -12916,7 +13186,35 @@
       });
       acts.appendChild(moreBtn);
     }
-    a.appendChild(acts);
+    return acts;
+  }
+
+  function buildNavCard(bm, readOnly) {
+    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
+    const badgeSize = navViewMode === "lg" ? "nav-badge-lg" : (navViewMode === "sm" ? "nav-badge-sm" : "");
+    const a = document.createElement("a");
+    a.className = "nav-card"
+      + (navSortMode ? " is-sorting" : "")
+      + (bm.pinned ? " is-pinned-item" : "");
+    a.dataset.bmId = bm.id;
+    a.href = bm.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
+    a.appendChild(buildBookmarkBadge(bm, badgeSize));
+
+    const body = document.createElement("div");
+    body.className = "nav-card-body";
+    const nm = document.createElement("div");
+    nm.className = "nav-card-title";
+    nm.textContent = bm.name;
+    const sub = document.createElement("div");
+    sub.className = "nav-card-sub" + (bm.desc ? "" : " mono");
+    sub.textContent = bm.desc || safeHost;
+    body.append(nm, sub);
+    a.appendChild(body);
+
+    a.appendChild(buildNavActionControls(bm, readOnly, false));
 
     a.addEventListener("click", (e) => {
       if (navSortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
@@ -12928,10 +13226,80 @@
       openBookmarkActionMenu(bm, e);
     });
     bindLongPress(a, () => openBookmarkActionMenu(bm, a));
+    bindNavItemDragEvents(a, bm);
     return a;
   }
 
-  function renderNavView() {
+  function buildNavListRow(bm, readOnly, showGroupTag) {
+    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
+    const a = document.createElement("a");
+    a.className = "nav-list-row"
+      + (navSortMode ? " is-sorting" : "")
+      + (bm.pinned ? " is-pinned-item" : "");
+    a.dataset.bmId = bm.id;
+    a.href = bm.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
+
+    a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
+
+    const main = document.createElement("div");
+    main.className = "nav-list-main";
+    const nm = document.createElement("span");
+    nm.className = "nav-list-name";
+    nm.textContent = bm.name;
+    main.appendChild(nm);
+    if (bm.desc) {
+      const desc = document.createElement("span");
+      desc.className = "nav-list-desc";
+      desc.textContent = bm.desc;
+      main.appendChild(desc);
+    }
+    a.appendChild(main);
+
+    if (showGroupTag && bm.group) {
+      const grp = document.createElement("span");
+      grp.className = "nav-list-group";
+      grp.textContent = bm.group;
+      a.appendChild(grp);
+    }
+
+    const hostEl = document.createElement("span");
+    hostEl.className = "nav-list-host mono";
+    hostEl.textContent = safeHost;
+    a.appendChild(hostEl);
+
+    a.appendChild(buildNavActionControls(bm, readOnly, true));
+
+    a.addEventListener("click", (e) => {
+      if (navSortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
+      recordVisit(bm.name, bm.url);
+    });
+    a.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openBookmarkActionMenu(bm, e);
+    });
+    bindLongPress(a, () => openBookmarkActionMenu(bm, a));
+    bindNavItemDragEvents(a, bm);
+    return a;
+  }
+
+  function renderNavItemsContainer(list, readOnly, showGroupTagInList) {
+    if (navViewMode === "list") {
+      const wrap = document.createElement("div");
+      wrap.className = "nav-list-table";
+      for (const bm of list) wrap.appendChild(buildNavListRow(bm, readOnly, showGroupTagInList));
+      return wrap;
+    }
+    const grid = document.createElement("div");
+    grid.className = "nav-grid";
+    for (const bm of list) grid.appendChild(buildNavCard(bm, readOnly));
+    return grid;
+  }
+
+  function renderNavView(force = false) {
     const cntEl = document.getElementById("navTotalCount");
     const tabsEl = document.getElementById("navGroupTabs");
     const host = document.getElementById("navHost");
@@ -12939,16 +13307,10 @@
 
     const validItems = bookmarks.filter((b) => b && isSafeHttpUrl(b.url));
     const groups = getOrderedBookmarkGroups();
-    if (cntEl) cntEl.textContent = `${validItems.length} 个网址`;
-
-    const sortBtn = document.getElementById("navSortBtn");
-    if (sortBtn) {
-      sortBtn.textContent = navSortMode ? "完成排序" : "排序";
-      sortBtn.classList.toggle("active", navSortMode);
-    }
     const readOnly = Boolean(bookmarksReadOnly || (publicConfig && publicConfig.readOnly));
-    const addBtn = document.getElementById("navAddBtn");
-    if (addBtn) addBtn.hidden = readOnly;
+
+    const pane = document.getElementById("view-nav");
+    if (pane && pane.dataset.navMode !== navViewMode) pane.dataset.navMode = navViewMode;
 
     // Validate active group still exists
     const pinnedCount = validItems.filter((b) => b.pinned).length;
@@ -12957,7 +13319,58 @@
     }
     if (navActiveGroup === "pinned" && pinnedCount === 0) navActiveGroup = "all";
 
-    // Render horizontal group filter pills
+    const q = navSearchQuery.trim().toLowerCase();
+    const sig = JSON.stringify([
+      navViewMode,
+      navActiveGroup,
+      q,
+      navSortMode,
+      readOnly,
+      [...navCollapsedGroups].sort(),
+      groups,
+      validItems.map((b) => [b.id, b.name, b.url, b.desc || "", b.group || "", b.icon || "", b.color || "", Boolean(b.pinned), b.image ? `${b.image.length}:${b.image.slice(-24)}` : ""])
+    ]);
+    if (!force && sig === lastNavRenderSig && host.childElementCount > 0) return;
+    lastNavRenderSig = sig;
+
+    if (cntEl) {
+      cntEl.textContent = "";
+      const num = document.createElement("span");
+      num.className = "nav-total-num";
+      num.textContent = String(validItems.length);
+      const unit = document.createElement("span");
+      unit.className = "nav-total-unit";
+      unit.textContent = " 个网址";
+      cntEl.append(num, unit);
+    }
+
+    const clearBtn = document.getElementById("navSearchClearBtn");
+    if (clearBtn) clearBtn.hidden = !navSearchQuery.length;
+
+    const sortBtn = document.getElementById("navSortBtn");
+    if (sortBtn) {
+      sortBtn.hidden = readOnly || validItems.length < 2;
+      sortBtn.textContent = navSortMode ? "完成" : "排序";
+      sortBtn.classList.toggle("active", navSortMode);
+    }
+    const sortCancelBtn = document.getElementById("navSortCancelBtn");
+    if (sortCancelBtn) sortCancelBtn.hidden = !navSortMode;
+    const sortBanner = document.getElementById("navSortBanner");
+    if (sortBanner) sortBanner.hidden = !navSortMode;
+
+    const addBtn = document.getElementById("navAddBtn");
+    if (addBtn) addBtn.hidden = readOnly;
+
+    const nonEmptyGroups = groups.filter((g) => validItems.some((b) => b.group === g));
+    const expandAllBtn = document.getElementById("navMenuExpandAllBtn");
+    if (expandAllBtn) {
+      const hasAnyCollapsed = nonEmptyGroups.some((g) => navCollapsedGroups.has(g));
+      expandAllBtn.hidden = nonEmptyGroups.length === 0;
+      expandAllBtn.textContent = hasAnyCollapsed ? "全部展开分组" : "全部折叠分组";
+      expandAllBtn.dataset.action = hasAnyCollapsed ? "expand" : "collapse";
+    }
+
+    // Render horizontal segmented group filter tabs (no zero-count noise)
     tabsEl.textContent = "";
     const addPill = (key, label, count) => {
       const b = document.createElement("button");
@@ -12965,10 +13378,18 @@
       b.className = "site-tab" + (navActiveGroup === key ? " active" : "");
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", navActiveGroup === key ? "true" : "false");
-      b.textContent = count !== null ? `${label} (${count})` : label;
+      const lbl = document.createElement("span");
+      lbl.textContent = label;
+      b.appendChild(lbl);
+      if (typeof count === "number" && count > 0) {
+        const c = document.createElement("span");
+        c.className = "nav-tab-cnt tabular";
+        c.textContent = String(count);
+        b.appendChild(c);
+      }
       b.addEventListener("click", () => {
         navActiveGroup = key;
-        renderNavView();
+        renderNavView(true);
       });
       tabsEl.appendChild(b);
     };
@@ -12980,7 +13401,6 @@
     }
 
     // Filter items
-    const q = navSearchQuery.trim().toLowerCase();
     const filtered = validItems.filter((b) => {
       if (navActiveGroup === "pinned" && !b.pinned) return false;
       if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && b.group !== navActiveGroup) return false;
@@ -12990,42 +13410,42 @@
 
     host.textContent = "";
 
-    // Empty state when user hasn't added any bookmarks yet
+    // Quiet, restrained empty state when user hasn't added any bookmarks yet
     if (validItems.length === 0) {
       const box = document.createElement("div");
-      box.className = "panel nav-empty-card";
-      const ico = document.createElement("div");
-      ico.className = "nav-badge bm-c-blue nav-empty-ico";
-      ico.appendChild(makeSvg(`<circle cx="12" cy="12" r="9.5"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`, 22));
-      const h3 = document.createElement("h3");
-      h3.textContent = "打造你的私有导航入口";
-      const p = document.createElement("p");
-      p.textContent = "将 3x-ui、订阅转换、VPS 面板等自建页面与常用高频网站集中收录在此，手机与电脑实时同步，常用项可置顶显示在首页。";
-      box.append(ico, h3, p);
+      box.className = "nav-empty-quiet";
+      const txt = document.createElement("div");
+      txt.className = "nav-empty-quiet-txt";
+      const title = document.createElement("div");
+      title.className = "nav-empty-quiet-title";
+      title.textContent = "暂无收藏网址";
+      const sub = document.createElement("div");
+      sub.className = "nav-empty-quiet-sub";
+      sub.textContent = "收录 3x-ui、订阅转换、自建面板或常用网站，手机与电脑同步直达。";
+      txt.append(title, sub);
+      box.appendChild(txt);
       if (!readOnly) {
-        const quickRow = document.createElement("div");
-        quickRow.className = "nav-empty-actions";
+        const acts = document.createElement("div");
+        acts.className = "nav-empty-quiet-acts";
         const primary = document.createElement("button");
         primary.type = "button";
         primary.className = "btn btn-primary";
-        primary.textContent = "+ 添加第一个网址";
+        primary.textContent = "+ 添加网址";
         primary.addEventListener("click", () => openBookmarkModal(null));
-        quickRow.appendChild(primary);
-
-        const templates = [
-          { label: "自建面板（如 3x-ui）", preset: { group: "自建服务", icon: "panel", color: "indigo", pinned: true } },
-          { label: "订阅转换", preset: { group: "自建服务", icon: "sub", color: "teal", pinned: true } },
-          { label: "常用网站", preset: { group: "常用工具", icon: "auto", color: "blue", pinned: false } }
+        acts.appendChild(primary);
+        const quickPresets = [
+          { label: "自建面板", preset: { group: "自建服务", icon: "panel", color: "blue", pinned: true } },
+          { label: "常用网站", preset: { group: "常用工具", icon: "auto", color: "teal", pinned: false } }
         ];
-        for (const tpl of templates) {
+        for (const tpl of quickPresets) {
           const tb = document.createElement("button");
           tb.type = "button";
           tb.className = "btn btn-secondary";
           tb.textContent = `+ ${tpl.label}`;
           tb.addEventListener("click", () => openBookmarkModal(null, tpl.preset));
-          quickRow.appendChild(tb);
+          acts.appendChild(tb);
         }
-        box.appendChild(quickRow);
+        box.appendChild(acts);
       }
       host.appendChild(box);
       return;
@@ -13033,43 +13453,81 @@
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
-      empty.className = "panel empty-box";
-      const h3 = document.createElement("h3");
-      h3.textContent = q ? "未找到匹配的导航网址" : "当前分组暂无网址";
-      const p = document.createElement("p");
-      p.textContent = q ? "试试更换搜索关键词或切换到「全部」。" : "点击下方按钮即可快速向此分组添加网址。";
-      empty.append(h3, p);
-      if (!readOnly && !q && navActiveGroup !== "all" && navActiveGroup !== "pinned") {
+      empty.className = "nav-empty-quiet";
+      const txt = document.createElement("div");
+      txt.className = "nav-empty-quiet-txt";
+      const title = document.createElement("div");
+      title.className = "nav-empty-quiet-title";
+      title.textContent = q ? "未找到匹配的网址" : `「${navActiveGroup}」暂无网址`;
+      const sub = document.createElement("div");
+      sub.className = "nav-empty-quiet-sub";
+      sub.textContent = q ? "请尝试更换关键词或清除筛选条件。" : "可点击右侧按钮向此分类添加网址。";
+      txt.append(title, sub);
+      empty.appendChild(txt);
+
+      const acts = document.createElement("div");
+      acts.className = "nav-empty-quiet-acts";
+      if (q) {
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "btn btn-secondary";
+        resetBtn.textContent = "清除筛选";
+        resetBtn.addEventListener("click", () => {
+          navSearchQuery = "";
+          const nIn = document.getElementById("navSearchInput");
+          if (nIn) nIn.value = "";
+          const mIn = document.getElementById("mobileSearchInput");
+          if (mIn && activeTab === "nav") mIn.value = "";
+          renderNavView(true);
+        });
+        acts.appendChild(resetBtn);
+      } else if (!readOnly && navActiveGroup !== "all" && navActiveGroup !== "pinned") {
         const addHere = document.createElement("button");
         addHere.type = "button";
-        addHere.className = "btn btn-primary mt-8";
+        addHere.className = "btn btn-primary";
         addHere.textContent = `+ 添加到「${navActiveGroup}」`;
         addHere.addEventListener("click", () => openBookmarkModal(null, { group: navActiveGroup }));
-        empty.appendChild(addHere);
+        acts.appendChild(addHere);
       }
+      if (acts.childElementCount > 0) empty.appendChild(acts);
       host.appendChild(empty);
       return;
     }
 
-    // Grouped layout on "全部" when no search query & not sorting across groups
+    // Grouped collapsible layout on "全部" when no search query & not sorting across groups
     if (navActiveGroup === "all" && !q && !navSortMode) {
       for (const g of groups) {
         const list = filtered.filter((b) => b.group === g);
         if (!list.length) continue;
+        const isCollapsed = navCollapsedGroups.has(g);
         const sec = document.createElement("section");
-        sec.className = "nav-group-sec";
+        sec.className = "nav-group-sec" + (isCollapsed ? " is-collapsed" : "");
+        sec.dataset.groupName = g;
+
         const hd = document.createElement("div");
         hd.className = "nav-group-head";
-        const left = document.createElement("div");
-        left.className = "nav-group-head-left";
+
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "nav-group-toggle";
+        toggle.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        const chev = makeSvg(`<polyline points="9 18 15 12 9 6"/>`, 13);
+        chev.classList.add("nav-group-chev");
         const title = document.createElement("span");
         title.className = "nav-group-title";
         title.textContent = g;
         const cnt = document.createElement("span");
         cnt.className = "nav-group-cnt tabular";
         cnt.textContent = String(list.length);
-        left.append(title, cnt);
-        hd.appendChild(left);
+        toggle.append(chev, title, cnt);
+        toggle.addEventListener("click", () => {
+          if (navCollapsedGroups.has(g)) navCollapsedGroups.delete(g);
+          else navCollapsedGroups.add(g);
+          persistNavCollapsedGroups();
+          renderNavView(true);
+        });
+        hd.appendChild(toggle);
+
         if (!readOnly) {
           const addG = document.createElement("button");
           addG.type = "button";
@@ -13079,17 +13537,15 @@
           addG.addEventListener("click", () => openBookmarkModal(null, { group: g }));
           hd.appendChild(addG);
         }
-        const grid = document.createElement("div");
-        grid.className = "nav-grid";
-        for (const bm of list) grid.appendChild(buildNavCard(bm));
-        sec.append(hd, grid);
+
+        sec.appendChild(hd);
+        if (!isCollapsed) {
+          sec.appendChild(renderNavItemsContainer(list, readOnly, false));
+        }
         host.appendChild(sec);
       }
     } else {
-      const grid = document.createElement("div");
-      grid.className = "nav-grid";
-      for (const bm of filtered) grid.appendChild(buildNavCard(bm));
-      host.appendChild(grid);
+      host.appendChild(renderNavItemsContainer(filtered, readOnly, true));
     }
   }
 
@@ -13097,30 +13553,41 @@
     const badgeHost = document.getElementById("bmPreviewBadge");
     const nameEl = document.getElementById("bmPreviewName");
     const subEl = document.getElementById("bmPreviewSub");
+    const clearBtn = document.getElementById("bmClearIconBtn");
+    if (clearBtn) clearBtn.hidden = !isValidBookmarkImage(bmModalImage);
     if (!badgeHost || !nameEl || !subEl) return;
     const nm = document.getElementById("bmInName").value.trim() || "示例网址";
     const url = normalizeBookmarkUrlInput(document.getElementById("bmInUrl").value.trim()) || "https://example.com";
     const grp = document.getElementById("bmInGroup").value.trim() || bookmarkGroups[0] || "自建服务";
     const desc = document.getElementById("bmInDesc").value.trim();
-    const freshBadge = buildBookmarkBadge({ name: nm, url, icon: bmModalIcon, color: bmModalColor });
+    const freshBadge = buildBookmarkBadge({
+      name: nm,
+      url,
+      group: grp,
+      icon: bmModalIcon,
+      color: bmModalColor,
+      image: bmModalImage
+    });
     freshBadge.id = "bmPreviewBadge";
     badgeHost.replaceWith(freshBadge);
     nameEl.textContent = nm;
-    subEl.textContent = desc ? `${grp} · ${desc}` : `${grp} · ${stripHttpScheme(url)}`;
+    subEl.textContent = desc ? `${grp} · ${desc}` : `${grp} · ${formatSafeBookmarkUrlDisplay(url)}`;
   }
 
   function renderBmIconAndColorPickers() {
     const iconGrid = document.getElementById("bmIconGrid");
     const colorRow = document.getElementById("bmColorRow");
+    const usingCustomImg = isValidBookmarkImage(bmModalImage);
     if (iconGrid) {
       iconGrid.textContent = "";
       for (const ic of BM_ICONS) {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "bm-icon-opt" + (bmModalIcon === ic.key ? " active" : "");
+        const isActive = !usingCustomImg && bmModalIcon === ic.key;
+        b.className = "bm-icon-opt" + (isActive ? " active" : "");
         b.title = ic.label;
         b.setAttribute("role", "radio");
-        b.setAttribute("aria-checked", bmModalIcon === ic.key ? "true" : "false");
+        b.setAttribute("aria-checked", isActive ? "true" : "false");
         if (ic.svg) {
           b.appendChild(makeSvg(ic.svg, 15));
         } else {
@@ -13135,6 +13602,7 @@
         b.appendChild(lbl);
         b.addEventListener("click", () => {
           bmModalIcon = ic.key;
+          bmModalImage = "";
           renderBmIconAndColorPickers();
           updateBmModalPreview();
         });
@@ -13153,6 +13621,7 @@
         b.setAttribute("aria-checked", bmModalColor === c.key ? "true" : "false");
         b.addEventListener("click", () => {
           bmModalColor = c.key;
+          bmModalColorTouched = true;
           renderBmIconAndColorPickers();
           updateBmModalPreview();
         });
@@ -13178,7 +13647,9 @@
     document.getElementById("bmInDesc").value = bm ? (bm.desc || "") : "";
     document.getElementById("bmInPinned").checked = bm ? Boolean(bm.pinned) : Boolean(preset && preset.pinned);
     bmModalIcon = bm ? (bm.icon || "auto") : ((preset && preset.icon) || "auto");
-    bmModalColor = bm ? (bm.color || "blue") : ((preset && preset.color) || "blue");
+    bmModalColor = bm ? (bm.color || inferBookmarkGroupColor(bm.group)) : ((preset && preset.color) || inferBookmarkGroupColor(defGroup));
+    bmModalImage = (bm && isValidBookmarkImage(bm.image)) ? bm.image : "";
+    bmModalColorTouched = Boolean(bm || (preset && preset.color));
 
     const dl = document.getElementById("bmGroupOptions");
     if (dl) {
@@ -13192,7 +13663,16 @@
     renderBmIconAndColorPickers();
     updateBmModalPreview();
     document.getElementById("bookmarkModal").classList.add("open");
-    setTimeout(() => document.getElementById("bmInName").focus(), 40);
+    setTimeout(() => {
+      if (preset && preset.focusIcon) {
+        const upBtn = document.getElementById("bmUploadIconBtn");
+        const grid = document.getElementById("bmIconGrid");
+        if (grid && typeof grid.scrollIntoView === "function") grid.scrollIntoView({ block: "center" });
+        if (upBtn) upBtn.focus();
+      } else {
+        document.getElementById("bmInName").focus();
+      }
+    }, 40);
   }
 
   function saveBookmarkFromModal() {
@@ -13221,15 +13701,23 @@
       desc: desc.slice(0, 100),
       group: group.slice(0, 32),
       icon: bmModalIcon || "auto",
-      color: bmModalColor || "blue",
+      color: bmModalColor || inferBookmarkGroupColor(group),
       pinned
     };
+    if (isValidBookmarkImage(bmModalImage)) {
+      entry.image = bmModalImage;
+    }
 
     let msg = "已添加到个人导航";
     if (editingBmId) {
       const idx = bookmarks.findIndex((x) => x.id === editingBmId);
-      if (idx >= 0) bookmarks[idx] = { ...bookmarks[idx], ...entry };
-      else bookmarks.push(entry);
+      if (idx >= 0) {
+        const merged = { ...bookmarks[idx], ...entry };
+        if (!entry.image) delete merged.image;
+        bookmarks[idx] = merged;
+      } else {
+        bookmarks.push(entry);
+      }
       msg = "导航网址已更新";
     } else {
       bookmarks.push(entry);
@@ -13237,7 +13725,7 @@
 
     document.getElementById("bookmarkModal").classList.remove("open");
     renderHomePinnedNav();
-    renderNavView();
+    renderNavView(true);
     saveBookmarksToServer(msg);
   }
 
@@ -13360,16 +13848,18 @@
           existingUrls.add(u);
           const grp = String(it.group || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0]).trim().slice(0, 32) || DEFAULT_BM_GROUPS[0];
           if (!bookmarkGroups.includes(grp) && bookmarkGroups.length < 24) bookmarkGroups.push(grp);
-          bookmarks.push({
+          const importedItem = {
             id: `bm_${Date.now().toString(36)}_${added}_${Math.random().toString(36).slice(2, 5)}`,
             name: nm,
             url: u,
             desc: String(it.desc || "").trim().slice(0, 100),
             group: grp,
             icon: BM_ICON_MAP.has(it.icon) ? it.icon : "auto",
-            color: BM_COLORS.some((c) => c.key === it.color) ? it.color : "blue",
+            color: BM_COLORS.some((c) => c.key === it.color) ? it.color : inferBookmarkGroupColor(grp),
             pinned: Boolean(it.pinned)
-          });
+          };
+          if (isValidBookmarkImage(it.image)) importedItem.image = it.image;
+          bookmarks.push(importedItem);
           added++;
         }
         if (added === 0) {
@@ -13377,7 +13867,7 @@
           return;
         }
         renderHomePinnedNav();
-        renderNavView();
+        renderNavView(true);
         saveBookmarksToServer(`已导入 ${added} 条新导航网址`);
       } catch {
         showToast("解析导航 JSON 失败");
@@ -13395,20 +13885,67 @@
     if (homeAll) homeAll.addEventListener("click", () => switchTab("nav"));
 
     const nSearch = document.getElementById("navSearchInput");
+    const nSearchClear = document.getElementById("navSearchClearBtn");
     if (nSearch) {
       nSearch.addEventListener("input", (e) => {
         navSearchQuery = e.target.value;
+        const mIn = document.getElementById("mobileSearchInput");
+        if (mIn && activeTab === "nav" && mIn.value !== navSearchQuery) mIn.value = navSearchQuery;
         renderNavView();
       });
     }
+    if (nSearchClear) {
+      nSearchClear.addEventListener("click", () => {
+        navSearchQuery = "";
+        if (nSearch) { nSearch.value = ""; nSearch.focus(); }
+        const mIn = document.getElementById("mobileSearchInput");
+        if (mIn && activeTab === "nav") mIn.value = "";
+        renderNavView(true);
+      });
+    }
 
+    const mobSearchBtn = document.getElementById("navMobSearchBtn");
+    if (mobSearchBtn) {
+      mobSearchBtn.addEventListener("click", () => {
+        const pane = document.getElementById("view-nav");
+        if (!pane) return;
+        const nextOpen = !pane.classList.contains("nav-mob-search-open");
+        pane.classList.toggle("nav-mob-search-open", nextOpen);
+        mobSearchBtn.classList.toggle("active", nextOpen);
+        mobSearchBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+        if (nextOpen) {
+          if (nSearch) setTimeout(() => nSearch.focus(), 30);
+        } else if (navSearchQuery) {
+          navSearchQuery = "";
+          if (nSearch) nSearch.value = "";
+          renderNavView(true);
+        }
+      });
+    }
+
+    // Independent Navigation Display Mode switcher (lg / md / sm / list)
+    document.querySelectorAll("#navViewSeg .nav-seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.navMode;
+        if (mode) applyNavViewMode(mode, true);
+      });
+    });
+    const mobLayoutBtn = document.getElementById("navMobLayoutBtn");
+    if (mobLayoutBtn) mobLayoutBtn.addEventListener("click", openNavMobileLayoutSheet);
+
+    // Sort Mode (Enter / Cancel / Done)
     const toggleNavSort = () => {
-      navSortMode = !navSortMode;
-      renderNavView();
-      showToast(navSortMode ? "点击卡片左右箭头调整顺序" : "已退出导航排序模式");
+      if (navSortMode) finishNavSort();
+      else enterNavSortMode();
     };
     const sortBtn = document.getElementById("navSortBtn");
     if (sortBtn) sortBtn.addEventListener("click", toggleNavSort);
+    const sortCancelBtn = document.getElementById("navSortCancelBtn");
+    if (sortCancelBtn) sortCancelBtn.addEventListener("click", cancelNavSort);
+    const sortBannerCancel = document.getElementById("navSortBannerCancelBtn");
+    if (sortBannerCancel) sortBannerCancel.addEventListener("click", cancelNavSort);
+    const sortBannerDone = document.getElementById("navSortBannerDoneBtn");
+    if (sortBannerDone) sortBannerDone.addEventListener("click", finishNavSort);
 
     const moreBtn = document.getElementById("navMoreBtn");
     const moreMenu = document.getElementById("navMoreMenu");
@@ -13431,6 +13968,21 @@
     if (mSort) mSort.addEventListener("click", () => { closeNavMoreMenu(); toggleNavSort(); });
     const mGroups = document.getElementById("navMenuGroupsBtn");
     if (mGroups) mGroups.addEventListener("click", () => { closeNavMoreMenu(); openNavGroupsModal(); });
+    const mExpandAll = document.getElementById("navMenuExpandAllBtn");
+    if (mExpandAll) {
+      mExpandAll.addEventListener("click", () => {
+        closeNavMoreMenu();
+        if (mExpandAll.dataset.action === "collapse") {
+          for (const g of getOrderedBookmarkGroups()) {
+            if (bookmarks.some((b) => b && b.group === g)) navCollapsedGroups.add(g);
+          }
+        } else {
+          navCollapsedGroups.clear();
+        }
+        persistNavCollapsedGroups();
+        renderNavView(true);
+      });
+    }
     const mExp = document.getElementById("navMenuExportBtn");
     if (mExp) mExp.addEventListener("click", () => { closeNavMoreMenu(); exportBookmarksJson(); });
     const mImp = document.getElementById("navMenuImportBtn");
@@ -13442,7 +13994,7 @@
       });
     }
 
-    // Bookmark Modal bindings
+    // Bookmark Modal bindings (including safe custom local icon upload)
     const bmModal = document.getElementById("bookmarkModal");
     if (bmModal) {
       bmModal.addEventListener("click", (e) => { if (e.target === bmModal) bmModal.classList.remove("open"); });
@@ -13451,9 +14003,70 @@
     if (bmCancel) bmCancel.addEventListener("click", () => document.getElementById("bookmarkModal").classList.remove("open"));
     const bmSave = document.getElementById("bmSaveBtn");
     if (bmSave) bmSave.addEventListener("click", saveBookmarkFromModal);
-    for (const id of ["bmInName", "bmInUrl", "bmInGroup", "bmInDesc"]) {
+    for (const id of ["bmInName", "bmInUrl", "bmInDesc"]) {
       const el = document.getElementById(id);
       if (el) el.addEventListener("input", updateBmModalPreview);
+    }
+    const bmGroupIn = document.getElementById("bmInGroup");
+    if (bmGroupIn) {
+      bmGroupIn.addEventListener("input", () => {
+        if (!editingBmId && !bmModalColorTouched) {
+          const inferred = inferBookmarkGroupColor(bmGroupIn.value);
+          if (inferred !== bmModalColor) {
+            bmModalColor = inferred;
+            renderBmIconAndColorPickers();
+          }
+        }
+        updateBmModalPreview();
+      });
+    }
+
+    const upIconBtn = document.getElementById("bmUploadIconBtn");
+    const clrIconBtn = document.getElementById("bmClearIconBtn");
+    const bmImgFile = document.getElementById("bmImageFile");
+    if (upIconBtn && bmImgFile) {
+      upIconBtn.addEventListener("click", () => {
+        if (bmImageUploading) return;
+        bmImgFile.value = "";
+        bmImgFile.click();
+      });
+      bmImgFile.addEventListener("change", async () => {
+        const f = bmImgFile.files && bmImgFile.files[0];
+        if (!f) return;
+        if (!/^image\/(?:png|jpeg|webp)$/i.test(f.type || "")) {
+          showToast("仅支持 PNG / JPG / WebP 格式图标");
+          return;
+        }
+        if (f.size > 2 * 1024 * 1024) {
+          showToast("图片体积超过 2MB，请选择较小的图标文件");
+          return;
+        }
+        bmImageUploading = true;
+        upIconBtn.disabled = true;
+        try {
+          const compressed = await compressImageFile(f);
+          if (!isValidBookmarkImage(compressed)) {
+            showToast("图标压缩后仍超出安全限制，请更换简洁图片");
+            return;
+          }
+          bmModalImage = compressed;
+          renderBmIconAndColorPickers();
+          updateBmModalPreview();
+          showToast("自定义图标已就绪，点击「保存网址」生效");
+        } catch {
+          showToast("图标解析失败，请更换图片重试");
+        } finally {
+          bmImageUploading = false;
+          upIconBtn.disabled = false;
+        }
+      });
+    }
+    if (clrIconBtn) {
+      clrIconBtn.addEventListener("click", () => {
+        bmModalImage = "";
+        renderBmIconAndColorPickers();
+        updateBmModalPreview();
+      });
     }
 
     // Group Manager Modal bindings
@@ -13513,6 +14126,7 @@
   applyMotionLevel(motionLevel, false);
   applyCardSizeMode(cardSizeMode);
   applyLayoutMode(layoutMode);
+  applyNavViewMode(navViewMode, false);
   applyHomeLayout();
   syncInternetHostForViewport();
   renderColumnPicker();

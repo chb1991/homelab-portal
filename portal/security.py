@@ -59,7 +59,7 @@ ALLOWED_COLORS = {
 ALLOWED_BM_ICONS = {
     "auto", "panel", "sub", "proxy", "cloud", "globe", "code",
     "video", "music", "book", "tool", "shield", "drive",
-    "terminal", "download", "mail", "star",
+    "terminal", "download", "mail", "bell", "star",
 }
 ALLOWED_BM_COLORS = {
     "blue", "indigo", "teal", "emerald", "amber", "rose", "violet", "slate",
@@ -974,7 +974,11 @@ def sanitize_bookmark(raw, index=0):
     else:
         order = max(0, min(9999, int(raw_order)))
 
-    return {
+    image = str(raw.get("image") or "").strip()
+    if image and not IMAGE_DATA_URI_RE.match(image):
+        image = ""
+
+    out = {
         "id": bm_id,
         "name": name,
         "url": url,
@@ -985,6 +989,9 @@ def sanitize_bookmark(raw, index=0):
         "pinned": pinned,
         "order": order,
     }
+    if image:
+        out["image"] = image
+    return out
 
 
 def validate_bookmarks_payload(raw_items, raw_groups=None):

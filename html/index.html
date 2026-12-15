@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.37.0" />
+  <link rel="stylesheet" href="app.css?v=2.37.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -557,40 +557,65 @@
         </section>
       </section>
 
-      <!-- ==================== TAB 2: NAV (PERSONAL NAVIGATION HUB: SELF-HOSTED & CURATED BOOKMARKS) ==================== -->
+      <!-- ==================== TAB 2: NAV (HOMELAB NAVIGATION LAUNCHPAD) ==================== -->
       <section class="view-pane" id="view-nav" aria-label="导航">
         <div class="view-head view-head-tight nav-view-head">
-          <div class="inline-flex-8">
+          <div class="nav-title-group">
             <h1 class="view-title">导航</h1>
             <span class="nav-total-pill tabular" id="navTotalCount">0</span>
           </div>
+          <div class="nav-inline-search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="navSearchInput" placeholder="筛选网址..." autocomplete="off" aria-label="筛选个人导航" />
+            <button type="button" class="nav-search-clear" id="navSearchClearBtn" title="清除筛选" aria-label="清除筛选" hidden>×</button>
+          </div>
           <div class="view-actions nav-head-actions">
-            <div class="nav-inline-search">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="search" id="navSearchInput" placeholder="筛选导航..." autocomplete="off" aria-label="筛选个人导航" />
+            <button type="button" class="btn btn-ghost nav-desk-btn" id="navSortCancelBtn" hidden>取消</button>
+            <button type="button" class="btn btn-secondary nav-desk-btn" id="navSortBtn" title="拖拽或按键调整网址顺序">排序</button>
+            <div class="seg-group nav-desk-btn nav-view-seg" id="navViewSeg" role="radiogroup" aria-label="导航显示模式">
+              <button type="button" class="nav-seg-btn" role="radio" data-nav-mode="lg" aria-checked="false" title="大图标 · 应用启动台">大</button>
+              <button type="button" class="nav-seg-btn active" role="radio" data-nav-mode="md" aria-checked="true" title="中图标 · 日常主力">中</button>
+              <button type="button" class="nav-seg-btn" role="radio" data-nav-mode="sm" aria-checked="false" title="小图标 · 高密度">小</button>
+              <button type="button" class="nav-seg-btn" role="radio" data-nav-mode="list" aria-checked="false" title="列表 · 管理与快速查找" aria-label="列表视图">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              </button>
             </div>
-            <button type="button" class="btn btn-secondary nav-desk-btn" id="navSortBtn" title="调整导航顺序">排序</button>
+            <button type="button" class="icon-btn bordered nav-mob-only-btn" id="navMobSearchBtn" title="筛选导航网址" aria-label="筛选导航网址" aria-expanded="false">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+            <button type="button" class="icon-btn bordered nav-mob-only-btn" id="navMobLayoutBtn" title="切换显示布局" aria-label="切换导航显示布局">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.4"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.4"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.4"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.4"/></svg>
+            </button>
             <div class="nav-more-wrap">
-              <button type="button" class="icon-btn bordered" id="navMoreBtn" title="分组与导入导出" aria-label="分组与导入导出" aria-haspopup="menu" aria-expanded="false">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
+              <button type="button" class="icon-btn bordered" id="navMoreBtn" title="分组与导入导出" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
               </button>
               <div class="nav-more-menu" id="navMoreMenu" role="menu" hidden>
                 <button type="button" class="nav-menu-item" id="navMenuSortBtn" role="menuitem">调整网址顺序</button>
                 <button type="button" class="nav-menu-item" id="navMenuGroupsBtn" role="menuitem">管理导航分组</button>
+                <button type="button" class="nav-menu-item" id="navMenuExpandAllBtn" role="menuitem">全部展开分组</button>
                 <button type="button" class="nav-menu-item" id="navMenuExportBtn" role="menuitem">导出导航备份 (JSON)</button>
                 <button type="button" class="nav-menu-item" id="navMenuImportBtn" role="menuitem">导入导航备份 (JSON)</button>
               </div>
             </div>
-            <button type="button" class="btn btn-primary" id="navAddBtn">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>添加网址</span>
+            <button type="button" class="btn btn-primary nav-add-btn" id="navAddBtn" aria-label="添加网址">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span class="nav-add-lbl">添加</span>
             </button>
             <input type="file" id="navImportFile" accept="application/json,.json" hidden />
           </div>
         </div>
 
+        <div class="nav-sort-banner" id="navSortBanner" hidden>
+          <span class="nav-sort-banner-txt">排序模式：桌面端可直接拖拽卡片，或使用左右按钮调整顺序</span>
+          <div class="nav-sort-banner-acts">
+            <button type="button" class="btn btn-ghost btn-xs" id="navSortBannerCancelBtn">取消</button>
+            <button type="button" class="btn btn-primary btn-xs" id="navSortBannerDoneBtn">完成</button>
+          </div>
+        </div>
+
         <div class="site-tabs nav-group-bar" id="navGroupTabs" role="tablist" aria-label="导航分组筛选"></div>
-        <div id="navHost"></div>
+        <div class="nav-host-wrap" id="navHost"></div>
       </section>
 
       <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
@@ -1390,7 +1415,14 @@
         </div>
       </div>
       <div class="field">
-        <label>图标风格（本地矢量 / 首字母）</label>
+        <div class="bm-icon-field-head">
+          <label>图标风格（自定义上传 / 本地矢量 / 首字母）</label>
+          <div class="bm-upload-acts">
+            <button type="button" class="btn btn-secondary btn-xs" id="bmUploadIconBtn">上传图标</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="bmClearIconBtn" hidden>清除图片</button>
+            <input type="file" id="bmImageFile" accept="image/png,image/jpeg,image/webp" hidden />
+          </div>
+        </div>
         <div class="bm-icon-grid" id="bmIconGrid" role="radiogroup" aria-label="选择图标"></div>
       </div>
       <div class="field">
@@ -1437,6 +1469,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.37.0" defer></script>
+  <script src="app.js?v=2.37.1" defer></script>
 </body>
 </html>
