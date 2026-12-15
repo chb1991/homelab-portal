@@ -1,9 +1,11 @@
 /* ==========================================================================
-   Homelab Portal TV — Pure ES5 Android 6.0 (API 23 / Chromium 44+) Runtime
-   - 100% ES5 syntax: var / function / XMLHttpRequest (ZERO let/const/=>/async/spread)
-   - Strict CSP: ZERO inline styles, ZERO eval, ZERO innerHTML with untrusted data
-   - Isolated TV preferences under homelab_tv_* localStorage keys
-   - Reuses existing Homelab Portal backend APIs without duplication
+   Homelab TV 2.0 · Obsidian — Pure ES5 Android 6.0 (Chromium 56) Runtime
+   - 100% ES5 syntax: var / function / XMLHttpRequest (ZERO let/const/=>/async/spread/fetch)
+   - Strict CSP: ZERO inline styles, ZERO eval, ZERO unsafe innerHTML
+   - Multi-viewport layout engine (960x540 / 1280x720 / 1920x1080 / 3840x2160)
+   - Exact 3x2 device matrix with TV pagination (>6 devices) & zero-rebuild patching
+   - Region-aware D-Pad focus navigation, screen calibration, & low-power polling
+   - Isolated TV preferences strictly under homelab_tv_* localStorage keys
    ========================================================================== */
 (function () {
   "use strict";
@@ -12,9 +14,14 @@
   var STORAGE_START_MODE = TV_PREFIX + "start_mode_v1";
   var STORAGE_OK_ACTION = TV_PREFIX + "ok_action_v1";
   var STORAGE_OVERSCAN = TV_PREFIX + "overscan_v1";
+  var STORAGE_DENSITY = TV_PREFIX + "density_v1";
   var STORAGE_LOW_MOTION = TV_PREFIX + "low_motion_v1";
   var STORAGE_BURNIN = TV_PREFIX + "burnin_v1";
   var STORAGE_MASK_IP = TV_PREFIX + "mask_ip_v1";
+
+  var PAGE_SIZE = 6;
+  var GRID_COLS = 3;
+  var GRID_ROWS = 2;
 
   var ICON_LABELS = {
     nas: "NAS 存储",
@@ -69,6 +76,7 @@
   var state = {
     tab: "console",
     siteFilter: "ALL",
+    devPage: 0,
     inetSelectedSite: "",
     inetSwitchSeq: 0,
     devices: [],
@@ -77,6 +85,7 @@
     assetMap: null,
     config: null,
     modalDevice: null,
+    calibOpen: false,
     prevFocusEl: null,
     focusedEl: null,
     userMovedFocus: false,
@@ -87,8 +96,18 @@
     statusFailStreak: 0,
     inetFailStreak: 0,
     lastSyncClock: "--:--",
+    lastClockKey: "",
     devRenderSig: "",
-    burnInStep: 0
+    sparkSigConsole: "",
+    sparkSigDash: "",
+    burnInStep: 0,
+    lastKeyAt: 0,
+    lastOkAt: 0,
+    viewportTier: "hd",
+    viewportLabel: "标准 720p",
+    viewportW: 1280,
+    viewportH: 720,
+    viewportDpr: 1
   };
 
   var timers = {
@@ -97,7 +116,8 @@
     internet: null,
     traffic: null,
     burnIn: null,
-    toast: null
+    toast: null,
+    resize: null
   };
 
   var activeXhr = {};
@@ -105,6 +125,7 @@
     startMode: "console",
     okAction: "modal",
     overscan: "std",
+    density: "auto",
     lowMotion: false,
     burnIn: false,
     maskIp: true
@@ -193,12 +214,6 @@
     return "";
   }
 
-  function parseHostLabel(urlStr) {
-    var s = String(urlStr || "").replace(/^\s+|\s+$/g, "");
-    var m = s.match(/^https?:\/\/([^\/?#]+)/i);
-    return m ? m[1] : s;
-  }
-
   function isSafeHttpUrl(urlStr) {
     return /^https?:\/\/[^\s]+$/i.test(String(urlStr || "").replace(/^\s+|\s+$/g, ""));
   }
@@ -224,8 +239,7 @@
     var n = Number(mbps);
     if (n < 0) n = 0;
     if (n < 1) {
-      var kbps = Math.round(n * 1000);
-      return { num: String(kbps), unit: "Kbps" };
+      return { num: String(Math.round(n * 1000)), unit: "Kbps" };
     }
     return { num: n >= 100 ? String(Math.round(n)) : n.toFixed(1), unit: "Mbps" };
   }
@@ -233,6 +247,9 @@
   function renderRateEl(el, mbps) {
     if (!el) return;
     var p = formatRateParts(mbps);
+    var key = p.num + "|" + p.unit;
+    if (el.getAttribute("data-rate-key") === key) return;
+    el.setAttribute("data-rate-key", key);
     clearEl(el);
     el.appendChild(document.createTextNode(p.num));
     if (p.unit) {
@@ -247,15 +264,32 @@
     return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
   }
 
+  function formatSeriesSpan(series) {
+    if (!series || series.length < 2) return "等待趋势数据";
+    var first = series[0];
+    var last = series[series.length - 1];
+    var t1 = first && first.ts ? new Date(first.ts).getTime() : NaN;
+    var t2 = last && last.ts ? new Date(last.ts).getTime() : NaN;
+    if (!isNaN(t1) && !isNaN(t2) && t2 > t1) {
+      var sec = Math.round((t2 - t1) / 1000);
+      if (sec < 90) return "近 " + sec + " 秒";
+      var min = Math.round(sec / 60);
+      if (min < 120) return "近 " + min + " 分钟";
+      return "近 " + (min / 60).toFixed(1) + " 小时";
+    }
+    return series.length + " 个采样点";
+  }
+
   function showToast(msg) {
+    var wrap = byId("tvToastWrap");
     var el = byId("tvToast");
-    if (!el) return;
+    if (!wrap || !el) return;
     el.textContent = String(msg || "");
-    removeClass(el, "tv-hidden");
+    removeClass(wrap, "tv-hidden");
     if (timers.toast) clearTimeout(timers.toast);
     timers.toast = setTimeout(function () {
-      addClass(el, "tv-hidden");
-    }, 2600);
+      addClass(wrap, "tv-hidden");
+    }, 2400);
   }
 
   function setBanner(show, text) {
@@ -270,7 +304,73 @@
     }
   }
 
-  /* ==================== XHR Network Layer (ES5, Abortable) ==================== */
+  function appendKv(parent, k, v) {
+    var row = mkEl("div", "tv-kv-row");
+    row.appendChild(mkEl("span", "tv-kv-k", k));
+    row.appendChild(mkEl("span", "tv-kv-v", v));
+    parent.appendChild(row);
+  }
+
+  /* ==================== Multi-Viewport Layout Engine (Width + Height + DPR) ==================== */
+  function computeViewportMetrics() {
+    var iw = window.innerWidth || 0;
+    var ih = window.innerHeight || 0;
+    var cw = (document.documentElement && document.documentElement.clientWidth) || iw;
+    var ch = (document.documentElement && document.documentElement.clientHeight) || ih;
+    var vw = (iw > 0 && cw > 0) ? Math.min(iw, cw) : (iw || cw || 1280);
+    var vh = (ih > 0 && ch > 0) ? Math.min(ih, ch) : (ih || ch || 720);
+    var dpr = window.devicePixelRatio || 1;
+
+    var tier = "hd";
+    var label = "标准 720p";
+    if (vw >= 2800 && vh >= 1500) {
+      tier = "4k";
+      label = "超清 4K";
+    } else if (vw >= 1680 && vh >= 920) {
+      tier = "fhd";
+      label = "高清 1080p";
+    } else if (vw < 1160 || vh < 640) {
+      tier = "compact";
+      label = "紧凑 960p";
+    }
+
+    var narrow = vw < 720;
+    var estInetInnerW = vw * 0.275 - 48;
+    var stackRates = estInetInnerW < 185;
+
+    return {
+      vw: vw,
+      vh: vh,
+      dpr: dpr,
+      tier: tier,
+      label: label,
+      narrow: narrow,
+      stackRates: stackRates
+    };
+  }
+
+  function applyViewportLayout() {
+    var m = computeViewportMetrics();
+    state.viewportW = m.vw;
+    state.viewportH = m.vh;
+    state.viewportDpr = m.dpr;
+    state.viewportTier = m.tier;
+    state.viewportLabel = m.label;
+
+    var b = document.body;
+    removeClass(b, "tv-vp-compact");
+    removeClass(b, "tv-vp-hd");
+    removeClass(b, "tv-vp-fhd");
+    removeClass(b, "tv-vp-4k");
+    addClass(b, "tv-vp-" + m.tier);
+    toggleClass(b, "tv-vp-narrow", m.narrow);
+    toggleClass(b, "tv-rates-stack", m.stackRates);
+
+    if (state.calibOpen) renderCalibrationMetrics();
+    if (state.tab === "settings") renderSettingsDiagnostics();
+  }
+
+  /* ==================== XHR Network Layer (Pure ES5, Abortable) ==================== */
   function abortChannel(ch) {
     if (ch && activeXhr[ch]) {
       try { activeXhr[ch].abort(); } catch (e) {}
@@ -337,9 +437,19 @@
     prefs.okAction = okAct === "direct" ? "direct" : "modal";
     var os = readStorage(STORAGE_OVERSCAN, "std");
     prefs.overscan = (os === "tight" || os === "wide") ? os : "std";
+    var dn = readStorage(STORAGE_DENSITY, "auto");
+    prefs.density = (dn === "std" || dn === "large") ? dn : "auto";
     prefs.lowMotion = readStorage(STORAGE_LOW_MOTION, "0") === "1";
     prefs.burnIn = readStorage(STORAGE_BURNIN, "0") === "1";
     prefs.maskIp = readStorage(STORAGE_MASK_IP, "1") !== "0";
+  }
+
+  function overscanLabel(v) {
+    return v === "tight" ? "紧凑" : (v === "wide" ? "宽松" : "标准");
+  }
+
+  function densityLabel(v) {
+    return v === "large" ? "大字" : (v === "std" ? "标准" : "自动");
   }
 
   function applyPrefsToBody() {
@@ -348,7 +458,14 @@
     removeClass(b, "overscan-tight");
     removeClass(b, "overscan-wide");
     addClass(b, "overscan-" + prefs.overscan);
+
+    removeClass(b, "tv-dens-auto");
+    removeClass(b, "tv-dens-std");
+    removeClass(b, "tv-dens-large");
+    addClass(b, "tv-dens-" + prefs.density);
+
     toggleClass(b, "tv-low-motion", prefs.lowMotion);
+
     if (!prefs.burnIn) {
       removeClass(b, "burnin-shift-1");
       removeClass(b, "burnin-shift-2");
@@ -368,21 +485,29 @@
       }, 300000);
     }
     renderPrefsValues();
+    if (state.calibOpen) renderCalibrationMetrics();
   }
 
   function renderPrefsValues() {
-    var smEl = byId("tvSetStartModeVal");
-    if (smEl) smEl.textContent = prefs.startMode === "dashboard" ? "网络监控大屏" : "设备控制台";
-    var okEl = byId("tvSetOkActionVal");
-    if (okEl) okEl.textContent = prefs.okAction === "direct" ? "直接进入后台" : "显示详情弹窗";
-    var osEl = byId("tvSetOverscanVal");
-    if (osEl) osEl.textContent = prefs.overscan === "tight" ? "紧凑" : (prefs.overscan === "wide" ? "加大" : "标准");
-    var lmEl = byId("tvSetLowMotionVal");
-    if (lmEl) lmEl.textContent = prefs.lowMotion ? "开启" : "关闭";
-    var biEl = byId("tvSetBurnInVal");
-    if (biEl) biEl.textContent = prefs.burnIn ? "开启" : "关闭";
-    var mkEl = byId("tvSetMaskIpVal");
-    if (mkEl) mkEl.textContent = prefs.maskIp ? "开启" : "关闭";
+    var el;
+    el = byId("tvSetOverscanVal");
+    if (el) el.textContent = overscanLabel(prefs.overscan);
+    el = byId("tvSetDensityVal");
+    if (el) el.textContent = densityLabel(prefs.density);
+    el = byId("tvSetLowMotionVal");
+    if (el) el.textContent = prefs.lowMotion ? "开启" : "关闭";
+    el = byId("tvSetBurnInVal");
+    if (el) el.textContent = prefs.burnIn ? "开启" : "关闭";
+    el = byId("tvSetStartModeVal");
+    if (el) el.textContent = prefs.startMode === "dashboard" ? "网络" : "设备";
+    el = byId("tvSetOkActionVal");
+    if (el) el.textContent = prefs.okAction === "direct" ? "直接跳转" : "详情弹窗";
+    el = byId("tvSetMaskIpVal");
+    if (el) el.textContent = prefs.maskIp ? "开启" : "关闭";
+    el = byId("tvCalibOverscanBtn");
+    if (el) el.textContent = "安全边距：" + overscanLabel(prefs.overscan);
+    el = byId("tvCalibDensityBtn");
+    if (el) el.textContent = "显示密度：" + densityLabel(prefs.density);
   }
 
   function getNativeHost() {
@@ -396,26 +521,35 @@
 
   function syncNativeHostUI() {
     var host = getNativeHost();
-    var box = byId("tvNativeBox");
-    if (!box) return;
+    var keepBtn = byId("tvNativeKeepOnBtn");
+    var srvBtn = byId("tvNativeServerBtn");
+    var relBtn = byId("tvNativeReloadBtn");
     if (!host) {
-      addClass(box, "tv-hidden");
+      addClass(keepBtn, "tv-hidden");
+      addClass(srvBtn, "tv-hidden");
+      addClass(relBtn, "tv-hidden");
       return;
     }
-    removeClass(box, "tv-hidden");
+    removeClass(keepBtn, "tv-hidden");
+    removeClass(srvBtn, "tv-hidden");
+    removeClass(relBtn, "tv-hidden");
     try {
       if (typeof host.getHostInfo === "function") {
         var raw = host.getHostInfo();
         if (raw) state.hostInfo = JSON.parse(raw);
       }
     } catch (e) {}
-    var keepBtn = byId("tvNativeKeepOnBtn");
-    if (keepBtn && state.hostInfo) {
-      keepBtn.textContent = "屏幕常亮：" + (state.hostInfo.keepScreenOn ? "开启" : "关闭");
+    var keepVal = byId("tvNativeKeepOnVal");
+    if (keepVal && state.hostInfo) {
+      keepVal.textContent = state.hostInfo.keepScreenOn ? "开启" : "关闭";
+    }
+    var addrDesc = byId("tvSetServerAddrDesc");
+    if (addrDesc && state.hostInfo && state.hostInfo.serverUrl) {
+      addrDesc.textContent = state.hostInfo.serverUrl;
     }
   }
 
-  /* ==================== Domain Logic (Mirrors Main Portal) ==================== */
+  /* ==================== Domain Logic (100% Authentic Backend Semantics) ==================== */
   function getDeviceMonitorMode(dev) {
     var m = String((dev && dev.monitorMode) || "always").toLowerCase();
     if (m === "on_demand" || m === "shortcut_only") return m;
@@ -427,37 +561,38 @@
     var probes = (state.status && state.status.probes) || {};
     var p = probes[dev.id] || {};
     if (mode === "shortcut_only") {
-      return { tone: "unk", pillCls: "is-unk", label: "快捷访问", abnormal: false, standby: true, healthy: false };
+      return { tone: "unk", cls: "is-unk", label: "快捷访问", abnormal: false, standby: true, healthy: false };
     }
     if (p.healthy) {
-      var okLbl = p.serviceState === "auth_required" ? "正常·需认证" : "在线";
-      return { tone: "ok", pillCls: "is-ok", label: okLbl, abnormal: false, standby: false, healthy: true };
+      var okLbl = p.serviceState === "auth_required" ? "正常 · 认证" : "在线";
+      return { tone: "ok", cls: "is-ok", label: okLbl, abnormal: false, standby: false, healthy: true };
     }
     if (p.state === "checking_retry") {
-      return { tone: "warn", pillCls: "is-warn", label: "重试中", abnormal: false, standby: false, healthy: false };
+      return { tone: "warn", cls: "is-warn", label: "重试中", abnormal: false, standby: false, healthy: false };
     }
     if (mode === "on_demand" && p.state && p.state !== "unknown") {
-      return { tone: "unk", pillCls: "is-unk", label: "按需离线", abnormal: false, standby: true, healthy: false };
+      return { tone: "unk", cls: "is-unk", label: "按需待机", abnormal: false, standby: true, healthy: false };
     }
     if (!state.status || !p.state || p.state === "unknown") {
-      return { tone: "unk", pillCls: "is-unk", label: "检测中", abnormal: false, standby: false, healthy: false };
+      return { tone: "unk", cls: "is-unk", label: "待检测", abnormal: false, standby: false, healthy: false };
     }
     if (p.serviceState === "tcp_only" || p.serviceState === "tcp_only_ok") {
-      return { tone: "err", pillCls: "is-err", label: "仅 TCP 通", abnormal: true, standby: false, healthy: false };
+      return { tone: "err", cls: "is-err", label: "仅端口通", abnormal: true, standby: false, healthy: false };
     }
     if (p.serviceState === "http_error" || p.serviceState === "tcp_ok_http_err") {
-      return { tone: "err", pillCls: "is-err", label: "HTTP 异常", abnormal: true, standby: false, healthy: false };
+      return { tone: "err", cls: "is-err", label: "HTTP 异常", abnormal: true, standby: false, healthy: false };
     }
-    return { tone: "err", pillCls: "is-err", label: "离线", abnormal: true, standby: false, healthy: false };
+    return { tone: "err", cls: "is-err", label: "离线", abnormal: true, standby: false, healthy: false };
   }
 
-  function getHealthCounts() {
+  function getHealthCounts(devList) {
+    var list = devList || state.devices;
     var healthy = 0;
     var abnormal = 0;
     var standby = 0;
     var denom = 0;
-    for (var i = 0; i < state.devices.length; i++) {
-      var st = getDeviceStatus(state.devices[i]);
+    for (var i = 0; i < list.length; i++) {
+      var st = getDeviceStatus(list[i]);
       if (st.standby) {
         standby += 1;
       } else {
@@ -467,7 +602,7 @@
       }
     }
     return {
-      total: state.devices.length,
+      total: list.length,
       healthy: healthy,
       abnormal: abnormal,
       standby: standby,
@@ -488,11 +623,18 @@
         }
       }
     }
-    if (dev.assetKey) {
-      return "../devices/" + dev.assetKey + ".webp";
-    }
+    if (dev.assetKey) return "../devices/" + dev.assetKey + ".webp";
     var ico = (dev && dev.icon) || "default";
     return FALLBACK_ICONS[ico] || FALLBACK_ICONS["default"];
+  }
+
+  function getPhotoScaleClass(src) {
+    var s = String(src || "").toLowerCase();
+    if (s.indexOf("/fallback/") >= 0) return "tv-photo-fallback";
+    if (s.indexOf("synology-ds220-plus") >= 0 || s.indexOf("brother-dcp-1519") >= 0) return "tv-photo-sm";
+    if (s.indexOf("fnos-oect") >= 0) return "tv-photo-xl";
+    if (s.indexOf("jdcloud-ax1800-pro") >= 0 || s.indexOf("zte-ax3000") >= 0) return "tv-photo-lg";
+    return "tv-photo-md";
   }
 
   function getDeviceFallbackSrc(dev) {
@@ -521,12 +663,37 @@
     return list;
   }
 
-  function getSitesList() {
+  /* Configured sites ONLY (used for authentic Internet collection; never fabricates remote agents) */
+  function getConfiguredSites() {
     var cfg = state.config || {};
     var sites = cfg.sites;
     if (sites && sites.length) return sites;
-    var localName = (state.status && state.status.tailscale && state.status.tailscale.localSite) || cfg.localSite || "本地站点";
-    return [{ id: "local", name: localName, cidrs: [], internet: {} }];
+    var localName = (state.status && state.status.tailscale && state.status.tailscale.localSite) || cfg.localSite || "";
+    if (localName) return [{ id: "local", name: localName, cidrs: [], internet: {} }];
+    return [];
+  }
+
+  /* Dynamic device filter sites: unions configured sites + real device.site values */
+  function getDeviceFilterSites() {
+    var out = [];
+    var seen = {};
+    var cfgSites = getConfiguredSites();
+    var i;
+    for (i = 0; i < cfgSites.length; i++) {
+      var cn = String((cfgSites[i] && cfgSites[i].name) || "").replace(/^\s+|\s+$/g, "");
+      if (cn && !seen[cn]) {
+        seen[cn] = true;
+        out.push(cn);
+      }
+    }
+    for (i = 0; i < state.devices.length; i++) {
+      var dn = String((state.devices[i] && state.devices[i].site) || "").replace(/^\s+|\s+$/g, "");
+      if (dn && !seen[dn]) {
+        seen[dn] = true;
+        out.push(dn);
+      }
+    }
+    return out;
   }
 
   function isLocalSiteObj(siteObj) {
@@ -538,7 +705,10 @@
   }
 
   function resolveInternetSite() {
-    var sites = getSitesList();
+    var sites = getConfiguredSites();
+    if (!sites.length) {
+      return { id: "local", name: "本地网络", cidrs: [], internet: {} };
+    }
     var i;
     if (state.inetSelectedSite) {
       for (i = 0; i < sites.length; i++) {
@@ -551,14 +721,44 @@
     return sites[0];
   }
 
-  /* ==================== Lightweight ES5 SVG Traffic Sparkline ==================== */
-  function buildTrafficSvg(hostEl, series, vh) {
+  function describeTailscaleState(sl) {
+    if (!sl) return { label: "未发现链路", wireCls: "", tone: "unk" };
+    if (sl.isLocal || sl.state === "lan") return { label: "本地局域网", wireCls: "is-direct", tone: "ok" };
+    if (sl.state === "ts_direct") return { label: "Tailscale 直连", wireCls: "is-direct", tone: "ok" };
+    if (sl.state === "ts_derp_relay") {
+      return { label: "DERP 中继" + (sl.relay ? " (" + sl.relay + ")" : ""), wireCls: "is-relay", tone: "warn" };
+    }
+    if (sl.state === "ts_peer_relay") return { label: "Peer 中继", wireCls: "is-relay", tone: "warn" };
+    if (sl.state === "link_idle") return { label: "在线 · 空闲待机", wireCls: "", tone: "ts" };
+    if (sl.state === "device_offline") return { label: "远端节点离线", wireCls: "is-err", tone: "err" };
+    return { label: "链路未知", wireCls: "", tone: "unk" };
+  }
+
+  /* ==================== Lightweight ES5 SVG Traffic Chart (Zero-Rebuild Signature) ==================== */
+  function seriesSignature(series, emptyLabel) {
+    if (!series || !series.length) return "empty:" + (emptyLabel || "");
+    var last = series[series.length - 1] || {};
+    var first = series[0] || {};
+    return series.length + "|" + (first.ts || "") + "|" + (last.ts || "") + "|" + last.downMbps + "|" + last.upMbps;
+  }
+
+  function buildTrafficSvg(hostEl, series, vh, sigKeyName, emptyLabel) {
     if (!hostEl) return;
+    var nextSig = seriesSignature(series, emptyLabel);
+    if (state[sigKeyName] === nextSig && hostEl.firstChild) return;
+    state[sigKeyName] = nextSig;
+
+    var list = series && series.length ? series : [];
+    if (list.length < 2) {
+      clearEl(hostEl);
+      hostEl.appendChild(mkEl("div", "tv-chart-empty", emptyLabel || "等待流量采样..."));
+      return;
+    }
+
     var ns = "http://www.w3.org/2000/svg";
-    var vw = 360;
+    var vw = 400;
     var padX = 6;
     var padY = 8;
-    var list = series && series.length ? series : [];
 
     var svg = hostEl.querySelector("svg[data-tv-traffic='1']");
     if (!svg) {
@@ -568,39 +768,39 @@
       svg.setAttribute("viewBox", "0 0 " + vw + " " + vh);
       svg.setAttribute("preserveAspectRatio", "none");
 
-      var gLine = document.createElementNS(ns, "line");
-      gLine.setAttribute("x1", String(padX));
-      gLine.setAttribute("y1", String(Math.round(vh * 0.5)));
-      gLine.setAttribute("x2", String(vw - padX));
-      gLine.setAttribute("y2", String(Math.round(vh * 0.5)));
-      gLine.setAttribute("stroke", "#1F2B3D");
-      gLine.setAttribute("stroke-width", "1");
-      gLine.setAttribute("stroke-dasharray", "3 3");
-      svg.appendChild(gLine);
+      var g1 = document.createElementNS(ns, "line");
+      g1.setAttribute("x1", String(padX));
+      g1.setAttribute("y1", String(Math.round(vh * 0.33)));
+      g1.setAttribute("x2", String(vw - padX));
+      g1.setAttribute("y2", String(Math.round(vh * 0.33)));
+      g1.setAttribute("stroke", "#1B2530");
+      g1.setAttribute("stroke-width", "1");
+      svg.appendChild(g1);
+
+      var g2 = document.createElementNS(ns, "line");
+      g2.setAttribute("x1", String(padX));
+      g2.setAttribute("y1", String(Math.round(vh * 0.67)));
+      g2.setAttribute("x2", String(vw - padX));
+      g2.setAttribute("y2", String(Math.round(vh * 0.67)));
+      g2.setAttribute("stroke", "#1B2530");
+      g2.setAttribute("stroke-width", "1");
+      svg.appendChild(g2);
 
       var upPath = document.createElementNS(ns, "path");
       upPath.setAttribute("data-role", "up");
       upPath.setAttribute("fill", "none");
       upPath.setAttribute("stroke", "#A78BFA");
-      upPath.setAttribute("stroke-width", "2");
+      upPath.setAttribute("stroke-width", "1.8");
       svg.appendChild(upPath);
 
       var dnPath = document.createElementNS(ns, "path");
       dnPath.setAttribute("data-role", "dn");
       dnPath.setAttribute("fill", "none");
-      dnPath.setAttribute("stroke", "#22D3EE");
-      dnPath.setAttribute("stroke-width", "2.4");
+      dnPath.setAttribute("stroke", "#38BDF8");
+      dnPath.setAttribute("stroke-width", "2.2");
       svg.appendChild(dnPath);
 
       hostEl.appendChild(svg);
-    }
-
-    var upEl = svg.querySelector("[data-role='up']");
-    var dnEl = svg.querySelector("[data-role='dn']");
-    if (list.length < 2) {
-      upEl.setAttribute("d", "");
-      dnEl.setAttribute("d", "");
-      return;
     }
 
     var maxV = 0.5;
@@ -629,11 +829,21 @@
       return dStr;
     }
 
-    upEl.setAttribute("d", makePath("upMbps"));
-    dnEl.setAttribute("d", makePath("downMbps"));
+    var upEl = svg.querySelector("[data-role='up']");
+    var dnEl = svg.querySelector("[data-role='dn']");
+    if (upEl) upEl.setAttribute("d", makePath("upMbps"));
+    if (dnEl) dnEl.setAttribute("d", makePath("downMbps"));
   }
 
-  /* ==================== 48-Slot Health Bar (Zero Rebuild) ==================== */
+  /* ==================== 48-Slot Health Bar (5-Tier + Sparse, Zero Rebuild) ==================== */
+  function classifyHealthSlot(b) {
+    if (!b || !b.status || b.status === "nodata") return "nodata";
+    if (b.status === "ok" && typeof b.samples === "number" && b.samples > 0 && b.samples < 6) {
+      return "sparse";
+    }
+    return b.status;
+  }
+
   function patchHealthBar(barEl, bins) {
     if (!barEl) return;
     if (barEl.children.length !== 48) {
@@ -643,8 +853,7 @@
       }
     }
     for (var j = 0; j < 48; j++) {
-      var b = bins && bins[j];
-      var st = (b && b.status) ? b.status : "nodata";
+      var st = classifyHealthSlot(bins && bins[j]);
       var cls = "tv-hslot " + st;
       if (barEl.children[j].className !== cls) {
         barEl.children[j].className = cls;
@@ -652,13 +861,16 @@
     }
   }
 
-  /* ==================== Render Functions ==================== */
+  /* ==================== Render: Topbar & Site Filter ==================== */
   function renderTopbar() {
-    var title = (state.config && state.config.title) || "Homelab Portal";
+    var rawTitle = (state.config && state.config.title) || "HOMELAB";
+    var cleanTitle = String(rawTitle).replace(/\s*portal\s*/i, "").replace(/^\s+|\s+$/g, "") || "HOMELAB";
     var titleEl = byId("tvBrandTitle");
-    if (titleEl) titleEl.textContent = title;
+    if (titleEl && titleEl.textContent !== cleanTitle.toUpperCase()) {
+      titleEl.textContent = cleanTitle.toUpperCase();
+    }
 
-    var hc = getHealthCounts();
+    var hc = getHealthCounts(state.devices);
     var dotEl = byId("tvGlobalDot");
     var txtEl = byId("tvGlobalStatusText");
     if (dotEl && txtEl) {
@@ -667,34 +879,50 @@
         txtEl.textContent = "连接中...";
       } else if (hc.abnormal > 0) {
         dotEl.className = "tv-dot tv-dot-err";
-        txtEl.textContent = hc.abnormal + " 台异常 · " + hc.healthy + "/" + hc.denom;
+        txtEl.textContent = hc.abnormal + " 台异常 · " + hc.healthy + "/" + hc.denom + " 在线";
       } else if (hc.denom > 0) {
         dotEl.className = "tv-dot tv-dot-ok";
-        txtEl.textContent = "网络正常 · " + hc.healthy + "/" + hc.denom + (hc.standby ? " (待机 " + hc.standby + ")" : "");
+        txtEl.textContent = "系统正常 · " + hc.healthy + "/" + hc.denom + " 在线" + (hc.standby ? " · " + hc.standby + " 按需" : "");
       } else {
         dotEl.className = "tv-dot tv-dot-ok";
-        txtEl.textContent = "就绪 · " + hc.total + " 台设备";
+        txtEl.textContent = "系统就绪 · " + hc.total + " 台设备";
       }
     }
 
-    // Site filter pills in topbar
+    renderSiteFilterBar();
+  }
+
+  function renderSiteFilterBar() {
     var bar = byId("tvSiteBar");
     if (!bar) return;
-    var sites = getSitesList();
+    var siteNames = getDeviceFilterSites();
+
+    // Ensure current filter still exists
+    if (state.siteFilter !== "ALL") {
+      var found = false;
+      for (var f = 0; f < siteNames.length; f++) {
+        if (siteNames[f] === state.siteFilter) { found = true; break; }
+      }
+      if (!found) {
+        state.siteFilter = "ALL";
+        state.devPage = 0;
+      }
+    }
+
     var sig = "ALL";
     var i;
-    for (i = 0; i < sites.length; i++) sig += "|" + sites[i].name;
+    for (i = 0; i < siteNames.length; i++) sig += "|" + siteNames[i];
     if (bar.getAttribute("data-sig") !== sig) {
       bar.setAttribute("data-sig", sig);
       clearEl(bar);
-      var allBtn = mkEl("button", "tv-site-pill tv-focusable", "全部");
+      var allBtn = mkEl("button", "tv-site-tab tv-focusable", "全部");
       allBtn.type = "button";
       allBtn.setAttribute("data-site-filter", "ALL");
       bar.appendChild(allBtn);
-      for (i = 0; i < sites.length; i++) {
-        var sBtn = mkEl("button", "tv-site-pill tv-focusable", sites[i].name);
+      for (i = 0; i < siteNames.length; i++) {
+        var sBtn = mkEl("button", "tv-site-tab tv-focusable", siteNames[i]);
         sBtn.type = "button";
-        sBtn.setAttribute("data-site-filter", sites[i].name);
+        sBtn.setAttribute("data-site-filter", siteNames[i]);
         bar.appendChild(sBtn);
       }
     }
@@ -704,40 +932,8 @@
     }
   }
 
-  function renderTargetsInto(container, targets, isLocal, remoteData) {
-    if (!container) return;
-    clearEl(container);
-    var hasRemote = Boolean(remoteData && (remoteData.ok || remoteData.stale));
-    var list = isLocal ? (targets || []) : (hasRemote ? (remoteData.targets || []) : []);
-    if (!isLocal && !hasRemote) {
-      container.appendChild(mkEl("div", "tv-subtle-note", "远端未配置采集节点"));
-      return;
-    }
-    if (!list.length) {
-      container.appendChild(mkEl("div", "tv-subtle-note", "正在探测..."));
-      return;
-    }
-    for (var i = 0; i < list.length; i++) {
-      var t = list[i];
-      var chip = mkEl("div", "tv-target-chip");
-      var logoSrc = BRAND_LOGOS[t.brand];
-      if (logoSrc) {
-        var img = document.createElement("img");
-        img.className = "tv-target-ico";
-        img.src = logoSrc;
-        img.alt = "";
-        chip.appendChild(img);
-      }
-      chip.appendChild(mkEl("span", "tv-target-name", t.name || t.host));
-      var msCls = t.ok ? "tv-target-ms tv-c-ok" : (t.critical === false ? "tv-target-ms tv-c-warn" : "tv-target-ms tv-c-err");
-      var msTxt = t.ok ? (String(t.ms) + "ms") : "超时";
-      chip.appendChild(mkEl("span", msCls, msTxt));
-      container.appendChild(chip);
-    }
-  }
-
-  function renderInternetConsoleAndDash() {
-    var sites = getSitesList();
+  /* ==================== Render: Internet Overview & Dashboard ==================== */
+  function resolveInternetViewModel() {
     var curSite = resolveInternetSite();
     state.inetSelectedSite = curSite.name;
     var isLocal = isLocalSiteObj(curSite);
@@ -745,47 +941,15 @@
     var inetCfg = (curSite && curSite.internet) || {};
     var rem = (!isLocal && inet && inet.remoteSites) ? inet.remoteSites[curSite.name] : null;
 
-    // Console site switcher (only if > 1 site)
-    var seg = byId("tvInetSiteSeg");
-    if (seg) {
-      if (sites.length > 1) {
-        removeClass(seg, "tv-hidden");
-        var sig = "";
-        var i;
-        for (i = 0; i < sites.length; i++) sig += "|" + sites[i].name;
-        if (seg.getAttribute("data-sig") !== sig) {
-          seg.setAttribute("data-sig", sig);
-          clearEl(seg);
-          for (i = 0; i < sites.length; i++) {
-            var sb = mkEl("button", "tv-inet-site-btn tv-focusable", sites[i].name);
-            sb.type = "button";
-            sb.setAttribute("data-inet-site", sites[i].name);
-            seg.appendChild(sb);
-          }
-        }
-        for (i = 0; i < seg.children.length; i++) {
-          toggleClass(seg.children[i], "tv-active", seg.children[i].getAttribute("data-inet-site") === curSite.name);
-        }
-      } else {
-        addClass(seg, "tv-hidden");
-      }
-    }
-
-    var siteLbl = byId("tvInetSiteName");
-    if (siteLbl) siteLbl.textContent = curSite.name;
-    var ispEl = byId("tvIspName");
-    if (ispEl) ispEl.textContent = inetCfg.isp || "家庭宽带";
-    var planEl = byId("tvIspPlan");
-    if (planEl) planEl.textContent = inetCfg.plan ? (curSite.name + " · " + inetCfg.plan) : curSite.name;
-
     var downMbps = null;
     var upMbps = null;
     var series = [];
-    var srcText = "正在采集节点速率...";
+    var srcText = "正在采集节点流量...";
+    var emptyChartMsg = "等待流量采样...";
     var dotCls = "tv-dot tv-dot-unk";
     var healthBins = null;
     var healthPctText = "暂无数据";
-    var healthMetaText = isLocal ? "等待 24h 健康采样..." : (curSite.name + " 未采集 24h 健康序列");
+    var healthMetaText = isLocal ? "等待 24h 网络采样" : (curSite.name + " 未部署远端采集节点");
 
     if (isLocal && inet) {
       var tr = inet.traffic || {};
@@ -794,156 +958,361 @@
         upMbps = tr.upMbps;
       }
       series = tr.series || [];
-      srcText = tr.calibrating ? "节点速率校准中..." : (tr.sourceLabel || "节点流量");
+      if (!tr.available) {
+        srcText = tr.sourceLabel || "节点流量不可用";
+        emptyChartMsg = "当前节点无网卡速率数据";
+      } else if (tr.calibrating) {
+        srcText = "节点流量校准中 (" + (tr.iface || "nic") + ")";
+        emptyChartMsg = "正在校准节点接口速率...";
+      } else {
+        srcText = tr.sourceLabel || ("节点流量 · " + (tr.iface || "nic"));
+      }
       dotCls = "tv-dot tv-dot-ok";
+
       var h = inet.health || {};
       healthBins = h.bins48 || null;
-      if (h.availabilityPct !== null && h.availabilityPct !== undefined) {
-        healthPctText = "采样期 " + h.availabilityPct + "%";
-        healthMetaText = "覆盖率 " + (h.coveragePct || 0) + "% · " + (h.sampleCount || 0) + " 次采样";
+      if (h.availabilityPct !== null && h.availabilityPct !== undefined && h.sampleCount > 0) {
+        healthPctText = "采样正常率 " + h.availabilityPct + "%";
+        var cov = h.coveragePct || 0;
+        healthMetaText = "24h 覆盖 " + cov + "% · " + h.sampleCount + " 次采样" + (cov < 20 ? "（采样期较短）" : "");
+      } else {
+        healthPctText = "未采样";
+        healthMetaText = "尚未积累有效采样桶";
       }
     } else if (!isLocal) {
-      if (rem && rem.ok && rem.traffic && rem.traffic.available) {
+      if (rem && (rem.ok || rem.stale) && rem.traffic && rem.traffic.available) {
         if (!rem.traffic.calibrating) {
           downMbps = rem.traffic.downMbps;
           upMbps = rem.traffic.upMbps;
         }
         series = rem.traffic.series || [];
-        srcText = "远端流量 · " + (rem.traffic.iface || "agent") + (rem.collectedAt ? " · " + formatClockHm(rem.collectedAt) : "");
-        dotCls = "tv-dot tv-dot-ok";
+        srcText = (rem.stale ? "远端数据已过期 · " : "远端节点流量 · ") + (rem.traffic.iface || "agent") + (rem.collectedAt ? " · " + formatClockHm(rem.collectedAt) : "");
+        dotCls = rem.stale ? "tv-dot tv-dot-warn" : "tv-dot tv-dot-ok";
       } else if (rem && rem.lastError) {
-        srcText = "远端采集异常：" + rem.lastError;
+        srcText = "远端节点采集失败：" + rem.lastError;
+        emptyChartMsg = "远端采集节点暂不可达";
         dotCls = "tv-dot tv-dot-err";
       } else {
-        srcText = "远端节点未配置采集";
+        srcText = "远端未部署采集节点";
+        emptyChartMsg = "远端站点未配置采集节点";
         dotCls = "tv-dot tv-dot-unk";
       }
-      if (rem && rem.health && rem.health.bins48) {
+      if (rem && rem.health && rem.health.bins48 && rem.health.sampleCount > 0) {
         healthBins = rem.health.bins48;
-        healthPctText = "采样期 " + rem.health.availabilityPct + "%";
-        healthMetaText = "远端 24h 覆盖 " + (rem.health.coveragePct || 0) + "%";
+        healthPctText = "采样正常率 " + rem.health.availabilityPct + "%";
+        healthMetaText = (rem.stale ? "数据过期 · " : "远端 24h ") + "覆盖 " + (rem.health.coveragePct || 0) + "%";
       }
     }
 
-    var dotEl = byId("tvInetDot");
-    if (dotEl) dotEl.className = dotCls;
-    renderRateEl(byId("tvDownVal"), downMbps);
-    renderRateEl(byId("tvUpVal"), upMbps);
-    var srcEl = byId("tvTrafficSrc");
-    if (srcEl) srcEl.textContent = srcText;
-    buildTrafficSvg(byId("tvConsoleSpark"), series, 72);
-    patchHealthBar(byId("tvConsoleHealthBar"), healthBins);
-    var hpEl = byId("tvHealthPct");
-    if (hpEl) hpEl.textContent = healthPctText;
-    var hmEl = byId("tvHealthMeta");
-    if (hmEl) hmEl.textContent = healthMetaText;
-    renderTargetsInto(byId("tvConsoleTargets"), inet && inet.targets, isLocal, rem);
+    return {
+      curSite: curSite,
+      isLocal: isLocal,
+      inet: inet,
+      inetCfg: inetCfg,
+      rem: rem,
+      downMbps: downMbps,
+      upMbps: upMbps,
+      series: series,
+      srcText: srcText,
+      emptyChartMsg: emptyChartMsg,
+      dotCls: dotCls,
+      healthBins: healthBins,
+      healthPctText: healthPctText,
+      healthMetaText: healthMetaText
+    };
+  }
 
-    // Dashboard view sync (only update DOM when Dashboard is active to save TV CPU!)
-    if (state.tab === "dashboard") {
-      var dDot = byId("tvDashInetDot");
-      if (dDot) dDot.className = dotCls;
-      var dIsp = byId("tvDashIspMeta");
-      if (dIsp) dIsp.textContent = (inetCfg.isp || "宽带") + (inetCfg.plan ? " · " + inetCfg.plan : "") + " · " + curSite.name;
-      renderRateEl(byId("tvDashDown"), downMbps);
-      renderRateEl(byId("tvDashUp"), upMbps);
-      var pubIp = isLocal ? (inet && inet.publicIpv4) : (rem && rem.publicIpv4);
-      var gwIp = inetCfg.gateway || (isLocal ? (inet && inet.gatewayDetected) : (rem && rem.gatewayDetected));
-      if (byId("tvDashPubIp")) byId("tvDashPubIp").textContent = pubIp ? maskIp(pubIp) : "未获取";
-      if (byId("tvDashGateway")) byId("tvDashGateway").textContent = gwIp ? maskIp(gwIp) : "未配置";
-      if (byId("tvDashTrafficSrc")) byId("tvDashTrafficSrc").textContent = srcText;
-      buildTrafficSvg(byId("tvDashTrafficSvg"), series, 132);
-      patchHealthBar(byId("tvDashHealthBar"), healthBins);
-      if (byId("tvDashHealthPct")) byId("tvDashHealthPct").textContent = healthPctText;
-      if (byId("tvDashHealthMeta")) byId("tvDashHealthMeta").textContent = healthMetaText;
-      renderTargetsInto(byId("tvDashTargets"), inet && inet.targets, isLocal, rem);
-      renderDashboardSitesAndDevices();
+  function renderSiteSegInto(segEl, sites, activeName) {
+    if (!segEl) return;
+    if (sites.length <= 1) {
+      addClass(segEl, "tv-hidden");
+      return;
+    }
+    removeClass(segEl, "tv-hidden");
+    var sig = "";
+    var i;
+    for (i = 0; i < sites.length; i++) sig += "|" + sites[i].name;
+    if (segEl.getAttribute("data-sig") !== sig) {
+      segEl.setAttribute("data-sig", sig);
+      clearEl(segEl);
+      for (i = 0; i < sites.length; i++) {
+        var sb = mkEl("button", "tv-seg-btn tv-focusable", sites[i].name);
+        sb.type = "button";
+        sb.setAttribute("data-inet-site", sites[i].name);
+        segEl.appendChild(sb);
+      }
+    }
+    for (i = 0; i < segEl.children.length; i++) {
+      toggleClass(segEl.children[i], "tv-active", segEl.children[i].getAttribute("data-inet-site") === activeName);
     }
   }
 
-  function renderDashboardSitesAndDevices() {
-    var sites = getSitesList();
-    var ts = (state.status && state.status.tailscale) || {};
-    var links = ts.siteLinks || {};
-    var sitesEl = byId("tvDashSitesList");
-    if (sitesEl) {
-      clearEl(sitesEl);
-      for (var i = 0; i < sites.length; i++) {
-        var s = sites[i];
-        var box = mkEl("div", "tv-dash-site-box");
-        var sl = links[s.name];
-        var linkTxt = isLocalSiteObj(s) ? "本地局域网" : (sl ? (sl.state === "ts_direct" ? "TS 直连" : (sl.state === "ts_relay" ? "TS 中继" : "离线")) : "未配置链路");
-        var tone = isLocalSiteObj(s) ? "tv-dot-ok" : (sl && sl.state === "ts_direct" ? "tv-dot-ts" : (sl && sl.state === "ts_relay" ? "tv-dot-warn" : "tv-dot-unk"));
-        var nm = mkEl("div", "tv-dash-site-name");
-        nm.appendChild(mkEl("span", "tv-dot " + tone));
-        nm.appendChild(document.createTextNode(s.name));
-        var icfg = s.internet || {};
-        var sub = mkEl("div", "tv-dash-site-sub", (icfg.isp || "站点") + (icfg.plan ? " " + icfg.plan : "") + " · " + linkTxt);
-        box.appendChild(nm);
-        box.appendChild(sub);
-        sitesEl.appendChild(box);
-      }
+  function renderConsoleQualitySummary(container, targets, isLocal, rem) {
+    if (!container) return;
+    var hasRemote = Boolean(rem && (rem.ok || rem.stale));
+    var list = isLocal ? (targets || []) : (hasRemote ? (rem.targets || []) : []);
+    var hintEl = byId("tvQualityNote");
+    if (hintEl) {
+      hintEl.textContent = isLocal ? "节点探测" : (hasRemote ? (rem.stale ? "远端过期" : "远端探测") : "未配置");
     }
 
-    var tsSt = byId("tvDashTsState");
-    if (tsSt) tsSt.textContent = ts.available ? (ts.backendState || "Running") : "未接入";
+    // Build compact signature to avoid recreating <img> nodes when unchanged
+    var sig = (isLocal ? "L:" : "R:") + (hasRemote ? "1:" : "0:");
+    var limit = list.length > 2 ? 2 : list.length;
+    var i;
+    for (i = 0; i < limit; i++) {
+      sig += (list[i].name || list[i].host) + "=" + list[i].ok + "/" + list[i].ms + ";";
+    }
+    if (container.getAttribute("data-qsig") === sig) return;
+    container.setAttribute("data-qsig", sig);
+
+    clearEl(container);
+    if (!isLocal && !hasRemote) {
+      container.appendChild(mkEl("div", "tv-empty-hint", "远端未部署采集节点"));
+      return;
+    }
+    if (!list.length) {
+      container.appendChild(mkEl("div", "tv-empty-hint", "等待探测结果..."));
+      return;
+    }
+    for (i = 0; i < limit; i++) {
+      var t = list[i];
+      var item = mkEl("div", "tv-q-item");
+      var left = mkEl("div", "tv-q-left");
+      var logoSrc = BRAND_LOGOS[t.brand];
+      if (logoSrc) {
+        var img = document.createElement("img");
+        img.className = "tv-q-ico";
+        img.src = logoSrc;
+        img.alt = "";
+        left.appendChild(img);
+      }
+      left.appendChild(mkEl("span", "tv-q-name", t.name || t.host));
+      item.appendChild(left);
+      var msCls = t.ok ? "tv-q-ms tv-c-ok" : (t.critical === false ? "tv-q-ms tv-c-warn" : "tv-q-ms tv-c-err");
+      item.appendChild(mkEl("span", msCls, t.ok ? (t.ms + "ms") : "超时"));
+      container.appendChild(item);
+    }
+  }
+
+  function renderDashTargets(container, targets, isLocal, rem) {
+    if (!container) return;
+    var hasRemote = Boolean(rem && (rem.ok || rem.stale));
+    var list = isLocal ? (targets || []) : (hasRemote ? (rem.targets || []) : []);
+    var sig = (isLocal ? "L:" : "R:") + (hasRemote ? "1:" : "0:");
+    var i;
+    for (i = 0; i < list.length; i++) {
+      sig += (list[i].name || list[i].host) + "=" + list[i].ok + "/" + list[i].ms + ";";
+    }
+    if (container.getAttribute("data-tsig") === sig) return;
+    container.setAttribute("data-tsig", sig);
+
+    clearEl(container);
+    if (!isLocal && !hasRemote) {
+      container.appendChild(mkEl("div", "tv-empty-hint", "远端未部署采集节点"));
+      return;
+    }
+    if (!list.length) {
+      container.appendChild(mkEl("div", "tv-empty-hint", "正在探测目标..."));
+      return;
+    }
+    for (i = 0; i < list.length; i++) {
+      var t = list[i];
+      var chip = mkEl("div", "tv-dt-item");
+      var logoSrc = BRAND_LOGOS[t.brand];
+      if (logoSrc) {
+        var img = document.createElement("img");
+        img.className = "tv-q-ico";
+        img.src = logoSrc;
+        img.alt = "";
+        chip.appendChild(img);
+      }
+      chip.appendChild(mkEl("span", "tv-q-name", t.name || t.host));
+      var msCls = t.ok ? "tv-q-ms tv-c-ok" : (t.critical === false ? "tv-q-ms tv-c-warn" : "tv-q-ms tv-c-err");
+      chip.appendChild(mkEl("span", msCls, t.ok ? (t.ms + "ms") : "超时"));
+      container.appendChild(chip);
+    }
+  }
+
+  /* Fast-path 5s traffic update: NEVER rebuilds targets, health bar, or sites! */
+  function renderTrafficLiveOnly() {
+    if (state.tab !== "console" && state.tab !== "dashboard") return;
+    var vm = resolveInternetViewModel();
+    var spanTxt = formatSeriesSpan(vm.series);
+    if (state.tab === "console") {
+      renderRateEl(byId("tvDownVal"), vm.downMbps);
+      renderRateEl(byId("tvUpVal"), vm.upMbps);
+      if (byId("tvTrafficSrc")) byId("tvTrafficSrc").textContent = vm.srcText;
+      if (byId("tvTrafficSpan")) byId("tvTrafficSpan").textContent = spanTxt;
+      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 80, "sparkSigConsole", vm.emptyChartMsg);
+    } else if (state.tab === "dashboard") {
+      renderRateEl(byId("tvDashDown"), vm.downMbps);
+      renderRateEl(byId("tvDashUp"), vm.upMbps);
+      if (byId("tvDashTrafficSrc")) byId("tvDashTrafficSrc").textContent = vm.srcText;
+      if (byId("tvDashChartRange")) byId("tvDashChartRange").textContent = spanTxt;
+      buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 140, "sparkSigDash", vm.emptyChartMsg);
+    }
+  }
+
+  function renderInternetPanels() {
+    if (state.tab !== "console" && state.tab !== "dashboard") return;
+    var sites = getConfiguredSites();
+    var vm = resolveInternetViewModel();
+    var spanTxt = formatSeriesSpan(vm.series);
+
+    if (state.tab === "console") {
+      renderSiteSegInto(byId("tvInetSiteSeg"), sites, vm.curSite.name);
+      if (byId("tvInetDot")) byId("tvInetDot").className = vm.dotCls;
+      if (byId("tvIspName")) byId("tvIspName").textContent = vm.inetCfg.isp || "家庭宽带";
+      if (byId("tvIspPlan")) byId("tvIspPlan").textContent = vm.inetCfg.plan ? (vm.curSite.name + " · " + vm.inetCfg.plan) : vm.curSite.name;
+      renderRateEl(byId("tvDownVal"), vm.downMbps);
+      renderRateEl(byId("tvUpVal"), vm.upMbps);
+      if (byId("tvTrafficSrc")) byId("tvTrafficSrc").textContent = vm.srcText;
+      if (byId("tvTrafficSpan")) byId("tvTrafficSpan").textContent = spanTxt;
+      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 80, "sparkSigConsole", vm.emptyChartMsg);
+      patchHealthBar(byId("tvConsoleHealthBar"), vm.healthBins);
+      if (byId("tvHealthPct")) byId("tvHealthPct").textContent = vm.healthPctText;
+      if (byId("tvHealthMeta")) byId("tvHealthMeta").textContent = vm.healthMetaText;
+      renderConsoleQualitySummary(byId("tvConsoleTargets"), vm.inet && vm.inet.targets, vm.isLocal, vm.rem);
+      return;
+    }
+
+    // VIEW 2: Dashboard
+    renderSiteSegInto(byId("tvDashSiteSeg"), sites, vm.curSite.name);
+    if (byId("tvDashInetDot")) byId("tvDashInetDot").className = vm.dotCls;
+    if (byId("tvDashIspMeta")) {
+      byId("tvDashIspMeta").textContent = (vm.inetCfg.isp || "家庭宽带") + (vm.inetCfg.plan ? " · " + vm.inetCfg.plan : "") + " · " + vm.curSite.name;
+    }
+    if (byId("tvDashSiteBadge")) byId("tvDashSiteBadge").textContent = vm.curSite.name;
+    renderRateEl(byId("tvDashDown"), vm.downMbps);
+    renderRateEl(byId("tvDashUp"), vm.upMbps);
+
+    var pubIp = vm.isLocal ? (vm.inet && vm.inet.publicIpv4) : (vm.rem && vm.rem.publicIpv4);
+    var gwIp = vm.inetCfg.gateway || (vm.isLocal ? (vm.inet && vm.inet.gatewayDetected) : (vm.rem && vm.rem.gatewayDetected));
+    if (byId("tvDashPubIp")) byId("tvDashPubIp").textContent = pubIp ? maskIp(pubIp) : "未获取";
+    if (byId("tvDashGateway")) byId("tvDashGateway").textContent = gwIp ? maskIp(gwIp) : "未配置";
+    if (byId("tvDashTrafficSrc")) byId("tvDashTrafficSrc").textContent = vm.srcText;
+    if (byId("tvDashChartRange")) byId("tvDashChartRange").textContent = spanTxt;
+    buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 140, "sparkSigDash", vm.emptyChartMsg);
+
+    patchHealthBar(byId("tvDashHealthBar"), vm.healthBins);
+    if (byId("tvDashHealthPct")) byId("tvDashHealthPct").textContent = vm.healthPctText;
+    if (byId("tvDashHealthMeta")) byId("tvDashHealthMeta").textContent = vm.healthMetaText;
+    if (byId("tvDashKpiHealth")) byId("tvDashKpiHealth").textContent = vm.healthPctText.replace("采样正常率 ", "");
+    renderDashTargets(byId("tvDashTargets"), vm.inet && vm.inet.targets, vm.isLocal, vm.rem);
+
+    renderDashboardSummary(vm);
+  }
+
+  function renderDashboardSummary(vm) {
+    var hc = getHealthCounts(state.devices);
+    if (byId("tvDashKpiDev")) {
+      byId("tvDashKpiDev").textContent = hc.denom > 0 ? (hc.healthy + "/" + hc.denom) : String(hc.total);
+    }
+    if (byId("tvDashDevRatio")) {
+      byId("tvDashDevRatio").textContent = hc.healthy + "/" + hc.denom + " 常驻在线" + (hc.standby ? " · " + hc.standby + " 按需" : "");
+    }
+
+    var ts = (state.status && state.status.tailscale) || {};
+    var links = ts.siteLinks || {};
     var tsKv = byId("tvDashTsKv");
     if (tsKv) {
       clearEl(tsKv);
       var nc = (state.internet && state.internet.netcheck) || {};
       var natTxt = nc.available ? (nc.mappingVariesByDestIP === false ? "锥形 NAT" : (nc.mappingVariesByDestIP === true ? "对称 NAT" : "未知")) : "待检测";
-      var pmList = [];
-      if (nc.upnp === true) pmList.push("UPnP");
-      if (nc.pmp === true) pmList.push("PMP");
-      if (nc.pcp === true) pmList.push("PCP");
+      var pm = [];
+      if (nc.upnp === true) pm.push("UPnP");
+      if (nc.pmp === true) pm.push("PMP");
+      if (nc.pcp === true) pm.push("PCP");
+      appendKv(tsKv, "Tailscale", ts.available ? (ts.backendState || "Running") : "未接入");
       appendKv(tsKv, "本地节点", ts.selfHost || ts.localSite || "--");
-      appendKv(tsKv, "NAT 类型", natTxt);
-      appendKv(tsKv, "端口映射", pmList.length ? ("支持 " + pmList.join(" · ")) : (nc.available ? "不支持" : "待检测"));
+      appendKv(tsKv, "NAT / 映射", natTxt + (pm.length ? (" · " + pm.join("/")) : ""));
     }
 
-    var hc = getHealthCounts();
-    if (byId("tvDashDevRatio")) {
-      byId("tvDashDevRatio").textContent = hc.healthy + "/" + hc.denom + " 在线" + (hc.standby ? " · " + hc.standby + " 待机" : "");
+    var sideAlert = byId("tvDashSideAlert");
+    if (sideAlert) {
+      if (hc.abnormal > 0) {
+        sideAlert.className = "tv-dash-alert-inline tv-c-err";
+        sideAlert.textContent = "提醒：当前有 " + hc.abnormal + " 台常驻设备状态异常";
+      } else if (!vm.isLocal && (!vm.rem || !vm.rem.ok)) {
+        sideAlert.className = "tv-dash-alert-inline tv-c-warn";
+        sideAlert.textContent = "提示：" + vm.curSite.name + " 暂无有效远端采集数据";
+      } else {
+        sideAlert.className = "tv-dash-alert-inline tv-c-ok";
+        sideAlert.textContent = "当前网络与核心节点运行平稳";
+      }
     }
 
+    // Sites strip
+    var sitesEl = byId("tvDashSitesList");
+    if (sitesEl) {
+      clearEl(sitesEl);
+      var siteNames = getDeviceFilterSites();
+      var cfgSites = getConfiguredSites();
+      for (var i = 0; i < siteNames.length; i++) {
+        var sName = siteNames[i];
+        var cfgObj = null;
+        for (var c = 0; c < cfgSites.length; c++) {
+          if (cfgSites[c].name === sName) { cfgObj = cfgSites[c]; break; }
+        }
+        var sl = links[sName];
+        var desc = describeTailscaleState(sl);
+        if (!sl && cfgObj && isLocalSiteObj(cfgObj)) {
+          desc = { label: "本地局域网", tone: "ok" };
+        }
+        var sDevs = [];
+        for (var k = 0; k < state.devices.length; k++) {
+          if (state.devices[k].site === sName) sDevs.push(state.devices[k]);
+        }
+        var shc = getHealthCounts(sDevs);
+        var card = mkEl("div", "tv-dash-site-card");
+        var nm = mkEl("div", "tv-dash-site-name");
+        nm.appendChild(mkEl("span", "tv-dot tv-dot-" + desc.tone));
+        nm.appendChild(document.createTextNode(sName));
+        var icfg = (cfgObj && cfgObj.internet) || {};
+        var subParts = [];
+        if (icfg.isp) subParts.push(icfg.isp + (icfg.plan ? " " + icfg.plan : ""));
+        subParts.push(desc.label);
+        if (sDevs.length) subParts.push(shc.healthy + "/" + shc.denom + " 在线");
+        card.appendChild(nm);
+        card.appendChild(mkEl("div", "tv-dash-site-sub", subParts.join(" · ")));
+        sitesEl.appendChild(card);
+      }
+    }
+
+    // Core devices summary & abnormal events
     var pillsEl = byId("tvDashDevPills");
     var abnEl = byId("tvDashAbnormalBox");
     if (pillsEl) clearEl(pillsEl);
     if (abnEl) clearEl(abnEl);
     var abnCount = 0;
+    var probes = (state.status && state.status.probes) || {};
 
     for (var j = 0; j < state.devices.length; j++) {
       var d = state.devices[j];
       var st = getDeviceStatus(d);
       if (pillsEl) {
-        var pill = mkEl("div", "tv-dash-pill");
-        pill.appendChild(mkEl("span", "tv-dot tv-dot-" + st.tone));
-        pill.appendChild(document.createTextNode(d.name));
-        pillsEl.appendChild(pill);
+        var chip = mkEl("div", "tv-dash-dev-chip");
+        chip.appendChild(mkEl("span", "tv-dot tv-dot-" + st.tone));
+        chip.appendChild(document.createTextNode(d.name));
+        pillsEl.appendChild(chip);
       }
       if (st.abnormal && abnEl) {
         abnCount += 1;
-        var probes = (state.status && state.status.probes) || {};
         var p = probes[d.id] || {};
-        var row = mkEl("div", "tv-abnormal-item");
-        row.appendChild(mkEl("span", "", d.name + " (" + (d.site || "--") + ")"));
+        var row = mkEl("div", "tv-abnormal-row");
+        row.appendChild(mkEl("span", "", d.name + (d.site ? " (" + d.site + ")" : "")));
         row.appendChild(mkEl("span", "", SERVICE_STATE_ZH[p.serviceState] || st.label));
         abnEl.appendChild(row);
       }
     }
 
     if (abnEl && abnCount === 0) {
-      abnEl.appendChild(mkEl("div", "tv-all-ok-msg", "所有常驻核心设备运行正常，无异常告警"));
+      abnEl.appendChild(mkEl("div", "tv-all-ok-msg", "所有常驻核心设备运行正常（按需设备离线不告警）"));
     }
   }
 
-  function appendKv(parent, k, v) {
-    var row = mkEl("div", "tv-kv-row");
-    row.appendChild(mkEl("span", "tv-kv-k", k));
-    row.appendChild(mkEl("span", "tv-kv-v", v));
-    parent.appendChild(row);
-  }
-
+  /* ==================== Render: 3x2 Paginated Home Device Matrix (Zero-Rebuild Patch) ==================== */
   function getFilteredDevices() {
     if (state.siteFilter === "ALL") return state.devices;
     var out = [];
@@ -953,104 +1322,150 @@
     return out;
   }
 
-  /* Zero-rebuild device card patching so D-Pad focus NEVER drops on refresh */
+  function getTotalPages(totalItems) {
+    return totalItems > PAGE_SIZE ? Math.ceil(totalItems / PAGE_SIZE) : 1;
+  }
+
   function renderDevicesGrid() {
     var grid = byId("tvDevicesGrid");
     if (!grid) return;
     var list = getFilteredDevices();
+    var totalPages = getTotalPages(list.length);
+    if (state.devPage >= totalPages) state.devPage = totalPages - 1;
+    if (state.devPage < 0) state.devPage = 0;
+
+    var startIdx = state.devPage * PAGE_SIZE;
+    var pageItems = list.slice(startIdx, startIdx + PAGE_SIZE);
 
     var heading = byId("tvDevHeading");
     if (heading) {
-      heading.textContent = state.siteFilter === "ALL" ? "家庭设备" : (state.siteFilter + " · 设备");
+      heading.textContent = "家庭设备";
     }
     var sumEl = byId("tvDevSummary");
     if (sumEl) {
-      var hc = getHealthCounts();
-      sumEl.textContent = "共 " + list.length + " 台 · " + hc.healthy + "/" + hc.denom + " 常驻在线" + (hc.standby ? " · " + hc.standby + " 按需/快捷" : "");
+      var hc = getHealthCounts(list);
+      sumEl.textContent = list.length + " 台 · " + hc.healthy + "/" + hc.denom + " 在线" + (hc.standby ? " · " + hc.standby + " 按需" : "");
     }
 
-    var sig = state.siteFilter + ":";
+    // Pagination bar
+    var pager = byId("tvDevPager");
+    var prevBtn = byId("tvPagePrevBtn");
+    var nextBtn = byId("tvPageNextBtn");
+    var pageInd = byId("tvPageInd");
+    if (pager) {
+      if (totalPages > 1) {
+        removeClass(pager, "tv-hidden");
+        if (pageInd) pageInd.textContent = (state.devPage + 1) + "/" + totalPages;
+        if (prevBtn) toggleClass(prevBtn, "tv-btn-disabled", state.devPage <= 0);
+        if (nextBtn) toggleClass(nextBtn, "tv-btn-disabled", state.devPage >= totalPages - 1);
+      } else {
+        addClass(pager, "tv-hidden");
+      }
+    }
+
+    var sig = state.siteFilter + "@p" + state.devPage + ":";
     var i;
-    for (i = 0; i < list.length; i++) {
-      sig += list[i].id + "|" + list[i].name + "|" + (list[i].site || "") + "|" + (list[i].assetKey || "") + "|" + (list[i].url || "") + ";";
+    for (i = 0; i < pageItems.length; i++) {
+      sig += pageItems[i].id + "|" + pageItems[i].name + "|" + (pageItems[i].site || "") + "|" + (pageItems[i].assetKey || "") + "|" + (pageItems[i].icon || "") + ";";
     }
 
     if (sig !== state.devRenderSig) {
       state.devRenderSig = sig;
       var focusedDevId = state.focusedEl ? state.focusedEl.getAttribute("data-dev-id") : null;
       clearEl(grid);
-      if (!list.length) {
-        grid.appendChild(mkEl("div", "tv-panel tv-subtle-note", "当前筛选条件下暂无设备"));
+
+      if (!pageItems.length) {
+        grid.appendChild(mkEl("div", "tv-dev-empty-state", "当前站点筛选下暂无设备"));
         return;
       }
-      for (i = 0; i < list.length; i++) {
-        var dev = list[i];
-        var extraCls = "tv-dev-card tv-focusable";
-        if ((i + 1) % 3 === 0) extraCls += " tv-col-last";
-        if ((i + 1) % 2 === 0) extraCls += " tv-col2-last";
-        var card = mkEl("button", extraCls);
-        card.type = "button";
-        card.setAttribute("data-dev-id", dev.id);
 
-        var top = mkEl("div", "tv-dev-card-top");
-        var pill = mkEl("span", "tv-status-pill is-unk");
-        pill.setAttribute("data-role", "pill");
-        var dot = mkEl("span", "tv-dot tv-dot-unk");
-        dot.setAttribute("data-role", "dot");
-        var stTxt = mkEl("span", "", "检测中");
-        stTxt.setAttribute("data-role", "st-txt");
-        pill.appendChild(dot);
-        pill.appendChild(stTxt);
-        top.appendChild(pill);
-        top.appendChild(mkEl("span", "tv-dev-site-tag", dev.site || ""));
-        card.appendChild(top);
+      for (var r = 0; r < GRID_ROWS; r++) {
+        var rowEl = mkEl("div", r === GRID_ROWS - 1 ? "tv-dev-row tv-dev-row-last" : "tv-dev-row");
+        for (var c = 0; c < GRID_COLS; c++) {
+          var idx = r * GRID_COLS + c;
+          var isColLast = (c === GRID_COLS - 1);
+          if (idx >= pageItems.length) {
+            rowEl.appendChild(mkEl("div", isColLast ? "tv-dev-slot-empty tv-col-last" : "tv-dev-slot-empty"));
+            continue;
+          }
+          var dev = pageItems[idx];
+          var cardCls = "tv-dev-card tv-focusable" + (isColLast ? " tv-col-last" : "");
+          var card = mkEl("button", cardCls);
+          card.type = "button";
+          card.setAttribute("data-dev-id", dev.id);
+          card.setAttribute("data-row", String(r));
+          card.setAttribute("data-col", String(c));
 
-        var pBox = mkEl("div", "tv-dev-photo-box");
-        var img = document.createElement("img");
-        img.className = "tv-dev-photo";
-        img.src = getDevicePhotoSrc(dev);
-        img.alt = dev.name || "";
-        (function (im, dObj) {
-          im.onerror = function () {
-            im.onerror = null;
-            im.src = getDeviceFallbackSrc(dObj);
-          };
-        })(img, dev);
-        pBox.appendChild(img);
-        card.appendChild(pBox);
+          // Top row: status dot + concise label | site name (once)
+          var top = mkEl("div", "tv-dev-card-top");
+          var stWrap = mkEl("span", "tv-dev-status is-unk");
+          stWrap.setAttribute("data-role", "st-wrap");
+          var dot = mkEl("span", "tv-dot tv-dot-unk");
+          dot.setAttribute("data-role", "dot");
+          var stTxt = mkEl("span", "", "待检测");
+          stTxt.setAttribute("data-role", "st-txt");
+          stWrap.appendChild(dot);
+          stWrap.appendChild(stTxt);
+          top.appendChild(stWrap);
+          top.appendChild(mkEl("span", "tv-dev-site", dev.site || ""));
+          card.appendChild(top);
 
-        card.appendChild(mkEl("div", "tv-dev-name", dev.name || "未命名设备"));
-        card.appendChild(mkEl("div", "tv-dev-meta", (dev.site ? dev.site + " · " : "") + (ICON_LABELS[dev.icon] || "网络设备")));
+          // Center: Clean unobstructed hardware photo with optical proportion class
+          var pBox = mkEl("div", "tv-dev-photo-box");
+          var photoSrc = getDevicePhotoSrc(dev);
+          var img = document.createElement("img");
+          img.className = "tv-dev-photo " + getPhotoScaleClass(photoSrc);
+          img.src = photoSrc;
+          img.alt = dev.name || "";
+          (function (im, dObj) {
+            im.onerror = function () {
+              im.onerror = null;
+              im.className = "tv-dev-photo tv-photo-fallback";
+              im.src = getDeviceFallbackSrc(dObj);
+            };
+          })(img, dev);
+          pBox.appendChild(img);
+          card.appendChild(pBox);
 
-        var foot = mkEl("div", "tv-dev-foot");
-        foot.appendChild(mkEl("span", "tv-dev-ip", parseHostLabel(dev.url || dev.desc || "")));
-        var lat = mkEl("span", "tv-dev-lat", "--");
-        lat.setAttribute("data-role", "lat");
-        foot.appendChild(lat);
-        card.appendChild(foot);
+          // Bottom: Prominent name + concise type & latency (NO IP/port/divider bloat)
+          var info = mkEl("div", "tv-dev-info");
+          info.appendChild(mkEl("div", "tv-dev-name", dev.name || "未命名设备"));
+          var subRow = mkEl("div", "tv-dev-subrow");
+          subRow.appendChild(mkEl("span", "tv-dev-type", ICON_LABELS[dev.icon] || "网络设备"));
+          var lat = mkEl("span", "tv-dev-lat", "--");
+          lat.setAttribute("data-role", "lat");
+          subRow.appendChild(lat);
+          info.appendChild(subRow);
+          card.appendChild(info);
 
-        grid.appendChild(card);
-        if (focusedDevId && focusedDevId === dev.id) {
-          setFocusEl(card, false);
+          rowEl.appendChild(card);
+          if (focusedDevId && focusedDevId === dev.id) {
+            setFocusEl(card);
+          }
         }
+        grid.appendChild(rowEl);
       }
     }
 
-    // In-place telemetry patch (ZERO DOM rebuilds!)
+    // In-place telemetry patch (ZERO DOM rebuilds, ZERO focus loss!)
     var probes = (state.status && state.status.probes) || {};
-    for (i = 0; i < grid.children.length; i++) {
-      var cEl = grid.children[i];
+    var cards = grid.querySelectorAll(".tv-dev-card");
+    for (i = 0; i < cards.length; i++) {
+      var cEl = cards[i];
       var did = cEl.getAttribute("data-dev-id");
-      if (!did) continue;
       var dItem = findDeviceById(did);
       if (!dItem) continue;
       var st = getDeviceStatus(dItem);
       var p = probes[did] || {};
-      var pillEl = cEl.querySelector("[data-role='pill']");
+
+      toggleClass(cEl, "tv-dev-abnormal", st.abnormal);
+      toggleClass(cEl, "tv-dev-standby", st.standby);
+
+      var swEl = cEl.querySelector("[data-role='st-wrap']");
       var dotEl = cEl.querySelector("[data-role='dot']");
       var txtEl = cEl.querySelector("[data-role='st-txt']");
       var latEl = cEl.querySelector("[data-role='lat']");
-      if (pillEl) pillEl.className = "tv-status-pill " + st.pillCls;
+      if (swEl) swEl.className = "tv-dev-status " + st.cls;
       if (dotEl) dotEl.className = "tv-dot tv-dot-" + st.tone;
       if (txtEl) txtEl.textContent = st.label;
       if (latEl) {
@@ -1067,120 +1482,261 @@
     }
   }
 
+  /* ==================== Render: VIEW 3 Visual Multi-Site Links Topology ==================== */
+  function computeSiteLatencySummary(siteName) {
+    var probes = (state.status && state.status.probes) || {};
+    var sum = 0;
+    var cnt = 0;
+    for (var i = 0; i < state.devices.length; i++) {
+      var d = state.devices[i];
+      if (d.site !== siteName) continue;
+      var p = probes[d.id];
+      if (p && p.healthy) {
+        var ms = typeof p.httpMs === "number" ? p.httpMs : (typeof p.tcpMs === "number" ? p.tcpMs : null);
+        if (ms !== null) {
+          sum += ms;
+          cnt += 1;
+        }
+      }
+    }
+    return cnt > 0 ? (Math.round(sum / cnt) + "ms") : "--";
+  }
+
   function renderLinksView() {
     if (state.tab !== "links") return;
     var ts = (state.status && state.status.tailscale) || {};
     var entry = (state.status && state.status.entry) || {};
-    var probedEl = byId("tvLinksProbedAt");
-    if (probedEl) probedEl.textContent = state.lastSyncClock + " 更新";
+    var links = ts.siteLinks || {};
 
-    var kv = byId("tvLinksEntryKv");
-    if (kv) {
-      clearEl(kv);
-      appendKv(kv, "访问模式", entry.accessType === "remote" ? "远程 · Tailscale" : "局域网直连");
-      appendKv(kv, "客户端 IP", ts.clientIp || "--");
-      appendKv(kv, "Portal 站点", ts.localSite || "--");
-      appendKv(kv, "Tailscale", ts.available ? (ts.backendState || "Running") : "未接入");
-      var links = ts.siteLinks || {};
-      for (var sName in links) {
-        if (!hasOwn(links, sName)) continue;
-        var sl = links[sName];
-        var lTxt = sl.isLocal ? "局域网" : (sl.state === "ts_direct" ? "TS 直连" : (sl.state === "ts_relay" ? "TS 中继" : "离线"));
-        appendKv(kv, "站点 · " + sName, lTxt + (sl.peerHost ? " (" + sl.peerHost + ")" : ""));
-      }
+    if (byId("tvLinksEntryMeta")) {
+      var modeTxt = entry.accessType === "remote" ? "远程 · Tailscale" : "局域网直连";
+      byId("tvLinksEntryMeta").textContent = modeTxt + (ts.clientIp ? " · 客户端 " + ts.clientIp : "");
+    }
+    if (byId("tvLinksProbedAt")) {
+      byId("tvLinksProbedAt").textContent = state.lastSyncClock + " 更新";
     }
 
-    var evBox = byId("tvLinksEvents");
-    if (evBox) {
-      clearEl(evBox);
-      var events = (state.status && state.status.events) || [];
-      if (!events.length) {
-        evBox.appendChild(mkEl("div", "tv-subtle-note", "暂无近期异常变更记录"));
-      } else {
-        var maxEv = events.length > 8 ? 8 : events.length;
-        for (var i = 0; i < maxEv; i++) {
-          var ev = events[i];
-          var r = mkEl("div", "tv-event-row");
-          var devName = ev.device || ev.name || ev.id || "未知设备";
-          var evLbl = ev.event === "recovered" ? "恢复正常" : "服务不可达";
-          r.appendChild(mkEl("span", "", devName + " · " + evLbl));
-          r.appendChild(mkEl("span", "tv-c-muted", formatClockHm(ev.time || ev.at) || "--"));
-          evBox.appendChild(r);
+    // Build authentic Site A -> Tailscale Bridge -> Site B diagram
+    var stage = byId("tvTopoStage");
+    if (stage) {
+      clearEl(stage);
+      var cfgSites = getConfiguredSites();
+      var allSiteNames = getDeviceFilterSites();
+
+      // Determine Local site & primary Remote site strictly from real config/devices
+      var localName = ts.localSite || (state.config && state.config.localSite) || (cfgSites[0] && cfgSites[0].name) || allSiteNames[0] || "本地站点";
+      var remoteName = "";
+      var i;
+      for (i = 0; i < allSiteNames.length; i++) {
+        if (allSiteNames[i] !== localName) {
+          remoteName = allSiteNames[i];
+          break;
         }
       }
+
+      function buildSiteNode(sName, isLocalNode) {
+        var cfgObj = null;
+        for (var c = 0; c < cfgSites.length; c++) {
+          if (cfgSites[c].name === sName) { cfgObj = cfgSites[c]; break; }
+        }
+        var sDevs = [];
+        for (var k = 0; k < state.devices.length; k++) {
+          if (state.devices[k].site === sName) sDevs.push(state.devices[k]);
+        }
+        var shc = getHealthCounts(sDevs);
+        var icfg = (cfgObj && cfgObj.internet) || {};
+        var sl = links[sName];
+        var desc = isLocalNode ? { label: "本地站点", tone: "ok" } : describeTailscaleState(sl);
+
+        var node = mkEl("div", isLocalNode ? "tv-topo-node tv-topo-node-local" : "tv-topo-node");
+        var head = mkEl("div", "tv-topo-node-head");
+        var nameWrap = mkEl("span", "tv-topo-site-name");
+        nameWrap.appendChild(mkEl("span", "tv-dot tv-dot-" + desc.tone));
+        nameWrap.appendChild(document.createTextNode(sName));
+        head.appendChild(nameWrap);
+        head.appendChild(mkEl("span", "tv-topo-role", isLocalNode ? "本机所在" : desc.label));
+        node.appendChild(head);
+
+        var metaTxt = icfg.isp ? (icfg.isp + (icfg.plan ? " · " + icfg.plan : "")) : (sl && sl.hostname ? ("节点 " + sl.hostname) : "未配置宽带备注");
+        node.appendChild(mkEl("div", "tv-topo-node-meta", metaTxt));
+
+        var stats = mkEl("div", "tv-topo-node-stats");
+        stats.appendChild(mkEl("span", "", "常驻在线 " + shc.healthy + "/" + shc.denom));
+        stats.appendChild(mkEl("span", "tv-mono", "均耗时 " + computeSiteLatencySummary(sName)));
+        node.appendChild(stats);
+        return node;
+      }
+
+      stage.appendChild(buildSiteNode(localName, true));
+
+      if (remoteName) {
+        var rLink = links[remoteName];
+        var rDesc = describeTailscaleState(rLink);
+        var bridge = mkEl("div", "tv-topo-bridge");
+        var lineWrap = mkEl("div", "tv-topo-line-wrap");
+        lineWrap.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
+        var badge = mkEl("div", "tv-topo-badge");
+        badge.appendChild(mkEl("span", "tv-dot tv-dot-" + rDesc.tone));
+        badge.appendChild(document.createTextNode(ts.available ? rDesc.label : "Tailscale 未接入"));
+        lineWrap.appendChild(badge);
+        lineWrap.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
+        bridge.appendChild(lineWrap);
+
+        var subLines = [];
+        if (ts.available) subLines.push("Tailscale " + (ts.backendState || "Running"));
+        if (rLink && rLink.hostname) subLines.push("对端 " + rLink.hostname);
+        if (ts.fetchedAt) subLines.push("同步 " + formatClockHm(ts.fetchedAt));
+        bridge.appendChild(mkEl("div", "tv-topo-bridge-sub", subLines.length ? subLines.join(" · ") : "等待站点链路数据"));
+
+        stage.appendChild(bridge);
+        stage.appendChild(buildSiteNode(remoteName, false));
+      } else {
+        var singleBridge = mkEl("div", "tv-topo-bridge");
+        singleBridge.appendChild(mkEl("div", "tv-topo-badge", ts.available ? ("Tailscale " + (ts.backendState || "Running") + " · 单站点模式") : "单站点局域网模式"));
+        singleBridge.appendChild(mkEl("div", "tv-topo-bridge-sub", "当前仅配置 1 个家庭站点，未发现远端互联站点"));
+        stage.appendChild(singleBridge);
+      }
     }
 
+    // Probe details
     var pBox = byId("tvLinksProbeList");
     if (pBox) {
       clearEl(pBox);
       var probes = (state.status && state.status.probes) || {};
-      for (var j = 0; j < state.devices.length; j++) {
-        var d = state.devices[j];
-        var st = getDeviceStatus(d);
-        var p = probes[d.id] || {};
-        var row = mkEl("div", "tv-probe-row");
-        row.appendChild(mkEl("span", "tv-probe-name", d.name));
-        row.appendChild(mkEl("span", "tv-probe-site", d.site || "--"));
-        var stSpan = mkEl("span", "tv-probe-state");
-        stSpan.appendChild(mkEl("span", "tv-dot tv-dot-" + st.tone));
-        stSpan.appendChild(document.createTextNode(st.label));
-        row.appendChild(stSpan);
-        var msStr = (typeof p.tcpMs === "number" ? p.tcpMs : "—") + " / " + (typeof p.httpMs === "number" ? p.httpMs : "—") + " ms";
-        row.appendChild(mkEl("span", "tv-probe-ms", msStr));
-        pBox.appendChild(row);
+      if (!state.devices.length) {
+        pBox.appendChild(mkEl("div", "tv-empty-hint", "暂无设备探测记录"));
+      } else {
+        for (var j = 0; j < state.devices.length; j++) {
+          var d = state.devices[j];
+          var st = getDeviceStatus(d);
+          var p = probes[d.id] || {};
+          var row = mkEl("div", "tv-probe-row");
+          row.appendChild(mkEl("span", "tv-probe-name", d.name));
+          row.appendChild(mkEl("span", "tv-probe-site", d.site || "--"));
+          var stSpan = mkEl("span", "tv-probe-state");
+          stSpan.appendChild(mkEl("span", "tv-dot tv-dot-" + st.tone));
+          stSpan.appendChild(document.createTextNode(st.label));
+          row.appendChild(stSpan);
+          var msStr = (typeof p.tcpMs === "number" ? p.tcpMs : "—") + " / " + (typeof p.httpMs === "number" ? p.httpMs : "—") + " ms";
+          row.appendChild(mkEl("span", "tv-probe-ms", msStr));
+          pBox.appendChild(row);
+        }
+      }
+    }
+
+    // Recent events
+    var evBox = byId("tvLinksEvents");
+    if (evBox) {
+      clearEl(evBox);
+      var events = (state.status && state.status.events) || [];
+      if (byId("tvLinksEventsMeta")) {
+        byId("tvLinksEventsMeta").textContent = events.length ? (events.length + " 条记录") : "无异常";
+      }
+      if (!events.length) {
+        evBox.appendChild(mkEl("div", "tv-all-ok-msg", "近期无设备离线或异常变更记录"));
+      } else {
+        var maxEv = events.length > 10 ? 10 : events.length;
+        for (var eIdx = 0; eIdx < maxEv; eIdx++) {
+          var ev = events[eIdx];
+          var r = mkEl("div", "tv-event-row");
+          var devName = ev.device || ev.name || ev.id || "未知设备";
+          var evLbl = ev.event === "recovered" ? "恢复正常" : "服务不可达";
+          r.appendChild(mkEl("span", "", devName + " · " + evLbl));
+          r.appendChild(mkEl("span", "tv-c-muted tv-mono", formatClockHm(ev.time || ev.at) || "--"));
+          evBox.appendChild(r);
+        }
       }
     }
   }
 
-  /* ==================== WebView Compatibility Diagnostics ==================== */
+  /* ==================== Render: VIEW 4 Settings & Screen Calibration ==================== */
   function detectWebViewCaps() {
     var ua = navigator.userAgent || "";
     var crMatch = ua.match(/Chrome\/(\d+(?:\.\d+)?)/i);
     var crVer = crMatch ? crMatch[1] : "未知";
-    var cssSupports = (window.CSS && typeof window.CSS.supports === "function");
-    var hasFlex = cssSupports ? (window.CSS.supports("display", "flex") || window.CSS.supports("display", "-webkit-flex")) : true;
-    var hasVar = cssSupports ? window.CSS.supports("--tv-test", "1") : false;
-    var hasGrid = cssSupports ? window.CSS.supports("display", "grid") : false;
-    var hasFetch = typeof window.fetch === "function";
-    var hasPromise = typeof window.Promise === "function";
-    var hasSvg = Boolean(document.createElementNS && document.createElementNS("http://www.w3.org/2000/svg", "svg").createSVGRect);
-    var dpr = window.devicePixelRatio || 1;
+    var m = computeViewportMetrics();
     return {
       chromeVer: crVer,
-      viewport: window.innerWidth + " × " + window.innerHeight + " CSS px",
-      dpr: String(dpr),
-      physApprox: Math.round(window.innerWidth * dpr) + " × " + Math.round(window.innerHeight * dpr) + " px",
-      hasFlex: hasFlex,
-      hasVar: hasVar,
-      hasGrid: hasGrid,
-      hasFetch: hasFetch,
-      hasPromise: hasPromise,
-      hasSvg: hasSvg
+      vw: m.vw,
+      vh: m.vh,
+      dpr: m.dpr,
+      physApprox: Math.round(m.vw * m.dpr) + " × " + Math.round(m.vh * m.dpr) + " px",
+      tierLabel: m.label
     };
   }
 
   function renderSettingsDiagnostics() {
     renderPrefsValues();
     syncNativeHostUI();
+    var connEl = byId("tvSetConnStateVal");
+    if (connEl) {
+      connEl.textContent = state.healthRttMs !== null ? (state.healthRttMs + "ms") : "测试";
+    }
     var kv = byId("tvDiagKv");
     if (!kv) return;
     clearEl(kv);
     var caps = detectWebViewCaps();
-    appendKv(kv, "TV 页面引擎", "ES5 / Android 6.0 兼容版");
-    appendKv(kv, "WebView 内核", "Chromium " + caps.chromeVer);
-    appendKv(kv, "CSS 视口 / DPR", caps.viewport + " (x" + caps.dpr + ")");
-    appendKv(kv, "估算物理分辨率", caps.physApprox);
-    appendKv(kv, "CSS 能力", "Flex:" + (caps.hasFlex ? "✓" : "✗") + " · Var:" + (caps.hasVar ? "✓" : "✗") + " · Grid:" + (caps.hasGrid ? "✓" : "✗") + " · SVG:" + (caps.hasSvg ? "✓" : "✗"));
-    appendKv(kv, "JS 运行时能力", "XHR:✓ · Promise:" + (caps.hasPromise ? "✓" : "✗") + " · Fetch:" + (caps.hasFetch ? "✓" : "✗"));
+    var androidStr = (state.hostInfo && state.hostInfo.androidRelease)
+      ? ("Android " + state.hostInfo.androidRelease + " (API " + (state.hostInfo.sdkInt || "?") + ")")
+      : "浏览器运行环境";
+    var wvPkg = (state.hostInfo && state.hostInfo.webViewPkg) ? (" · " + state.hostInfo.webViewPkg) : "";
+    var apkStr = (state.hostInfo && state.hostInfo.appVersion)
+      ? ("v" + state.hostInfo.appVersion)
+      : ("浏览器 (" + window.location.protocol.replace(":", "").toUpperCase() + ")");
+
     appendKv(kv, "Portal 服务端", "v" + state.serverVersion + (state.healthRttMs !== null ? (" · " + state.healthRttMs + "ms") : ""));
-    if (state.hostInfo) {
-      appendKv(kv, "Android 客户端", "v" + (state.hostInfo.appVersion || "0.1.0") + " · API " + (state.hostInfo.sdkInt || "?") + (state.hostInfo.webViewPkg ? (" · " + state.hostInfo.webViewPkg) : ""));
-    } else {
-      appendKv(kv, "运行载体", "浏览器访问 (" + window.location.protocol.replace(":", "").toUpperCase() + ")");
-    }
+    appendKv(kv, "Android 客户端", apkStr);
+    appendKv(kv, "系统平台", androidStr);
+    appendKv(kv, "WebView 内核", "Chromium " + caps.chromeVer + wvPkg);
+    appendKv(kv, "实际 CSS 视口", caps.vw + " × " + caps.vh + " px");
+    appendKv(kv, "DPR / 估算物理", "x" + caps.dpr + " · " + caps.physApprox);
+    appendKv(kv, "当前布局模式", caps.tierLabel + " · 密度 " + densityLabel(prefs.density));
+    appendKv(kv, "设备矩阵规格", GRID_COLS + " 列 × " + GRID_ROWS + " 行（每页 " + PAGE_SIZE + " 台）");
+    appendKv(kv, "安全边距", overscanLabel(prefs.overscan));
   }
 
-  /* ==================== Modal Handling ==================== */
+  function renderCalibrationMetrics() {
+    var box = byId("tvCalibMetrics");
+    if (!box) return;
+    clearEl(box);
+    var caps = detectWebViewCaps();
+    var items = [
+      ["CSS 视口", caps.vw + " × " + caps.vh + " px"],
+      ["估算物理", caps.physApprox + " (x" + caps.dpr + ")"],
+      ["布局模式", caps.tierLabel + " (" + GRID_COLS + "×" + GRID_ROWS + ")"],
+      ["安全边距", overscanLabel(prefs.overscan) + " · 密度 " + densityLabel(prefs.density)]
+    ];
+    for (var i = 0; i < items.length; i++) {
+      var cell = mkEl("div", "tv-calib-m-item", items[i][0]);
+      cell.appendChild(mkEl("span", "tv-calib-m-val", items[i][1]));
+      box.appendChild(cell);
+    }
+    renderPrefsValues();
+  }
+
+  function openCalibrationModal() {
+    state.calibOpen = true;
+    state.prevFocusEl = state.focusedEl;
+    renderCalibrationMetrics();
+    removeClass(byId("tvCalibModal"), "tv-hidden");
+    setFocusEl(byId("tvCalibOverscanBtn"));
+  }
+
+  function closeCalibrationModal() {
+    var mask = byId("tvCalibModal");
+    if (!mask || hasClass(mask, "tv-hidden")) return false;
+    addClass(mask, "tv-hidden");
+    state.calibOpen = false;
+    if (state.prevFocusEl && isElementVisible(state.prevFocusEl)) {
+      setFocusEl(state.prevFocusEl);
+    } else {
+      focusFirstInActiveView();
+    }
+    state.prevFocusEl = null;
+    return true;
+  }
+
+  /* ==================== Device Detail Modal ==================== */
   function findDeviceById(id) {
     for (var i = 0; i < state.devices.length; i++) {
       if (state.devices[i].id === id) return state.devices[i];
@@ -1239,6 +1795,7 @@
       appendKv(kv, "备用地址", urls[1].label + " · " + urls[1].url);
     }
     appendKv(kv, "监控策略", modeTxt);
+    appendKv(kv, "探测结果", SERVICE_STATE_ZH[p.serviceState] || st.label);
     appendKv(kv, "TCP / HTTP 耗时", (typeof p.tcpMs === "number" ? p.tcpMs : "—") + " / " + (typeof p.httpMs === "number" ? p.httpMs : "—") + " ms");
 
     var openBtn = byId("tvModalOpenBtn");
@@ -1253,7 +1810,7 @@
     }
 
     removeClass(byId("tvDeviceModal"), "tv-hidden");
-    setFocusEl(openBtn, false);
+    setFocusEl(openBtn);
   }
 
   function closeDeviceModal() {
@@ -1262,7 +1819,7 @@
     addClass(mask, "tv-hidden");
     state.modalDevice = null;
     if (state.prevFocusEl && isElementVisible(state.prevFocusEl)) {
-      setFocusEl(state.prevFocusEl, false);
+      setFocusEl(state.prevFocusEl);
     } else {
       focusFirstInActiveView();
     }
@@ -1270,8 +1827,8 @@
     return true;
   }
 
-  /* ==================== Tab Switching & Low-Power Timers ==================== */
-  function switchTab(tabName) {
+  /* ==================== Tab Switching & Low-Power Polling ==================== */
+  function switchTab(tabName, keepNavFocus) {
     if (tabName !== "console" && tabName !== "dashboard" && tabName !== "links" && tabName !== "settings") {
       tabName = "console";
     }
@@ -1289,15 +1846,19 @@
     }
 
     var navBtns = byId("tvBottomNav").querySelectorAll("[data-tv-tab]");
+    var activeNavBtn = null;
     for (var i = 0; i < navBtns.length; i++) {
-      toggleClass(navBtns[i], "tv-nav-active", navBtns[i].getAttribute("data-tv-tab") === tabName);
+      var isAct = navBtns[i].getAttribute("data-tv-tab") === tabName;
+      toggleClass(navBtns[i], "tv-nav-active", isAct);
+      if (isAct) activeNavBtn = navBtns[i];
     }
 
     if (tabName === "console") {
+      renderSiteFilterBar();
       renderDevicesGrid();
-      renderInternetConsoleAndDash();
+      renderInternetPanels();
     } else if (tabName === "dashboard") {
-      renderInternetConsoleAndDash();
+      renderInternetPanels();
     } else if (tabName === "links") {
       renderLinksView();
     } else if (tabName === "settings") {
@@ -1305,7 +1866,11 @@
     }
 
     reconcilePolling();
-    focusFirstInActiveView();
+    if (keepNavFocus && activeNavBtn && isElementVisible(activeNavBtn)) {
+      setFocusEl(activeNavBtn);
+    } else {
+      focusFirstInActiveView();
+    }
   }
 
   function stopAllDataTimers() {
@@ -1369,7 +1934,7 @@
       if (!err && data) {
         state.assetMap = data;
         state.devRenderSig = "";
-        renderDevicesGrid();
+        if (state.tab === "console") renderDevicesGrid();
       }
     });
   }
@@ -1392,8 +1957,9 @@
       if (!err && data && data.ok && data.devices) {
         state.devices = data.devices;
         renderTopbar();
-        renderDevicesGrid();
-        if (state.tab === "dashboard") renderDashboardSitesAndDevices();
+        if (state.tab === "console") renderDevicesGrid();
+        else if (state.tab === "dashboard") renderInternetPanels();
+        else if (state.tab === "links") renderLinksView();
       }
       if (onDone) onDone(err);
     });
@@ -1412,10 +1978,16 @@
         if (byId("tvSyncMeta")) byId("tvSyncMeta").textContent = state.lastSyncClock + " 同步";
         setBanner(false, "");
         renderTopbar();
-        renderDevicesGrid();
-        renderInternetConsoleAndDash();
-        renderLinksView();
-        if (state.tab === "settings") renderSettingsDiagnostics();
+        if (state.tab === "console") {
+          renderDevicesGrid();
+          renderInternetPanels();
+        } else if (state.tab === "dashboard") {
+          renderInternetPanels();
+        } else if (state.tab === "links") {
+          renderLinksView();
+        } else if (state.tab === "settings") {
+          renderSettingsDiagnostics();
+        }
       } else {
         state.statusFailStreak += 1;
         setBanner(true, "无法连接 Homelab Portal 服务端（" + (err || "网络异常") + "），正在自动退避重连...");
@@ -1432,7 +2004,9 @@
       if (!err && data && data.ok) {
         state.inetFailStreak = 0;
         state.internet = data;
-        renderInternetConsoleAndDash();
+        if (state.tab === "console" || state.tab === "dashboard") {
+          renderInternetPanels();
+        }
       } else {
         state.inetFailStreak += 1;
       }
@@ -1447,30 +2021,59 @@
       if (seq !== state.inetSwitchSeq || !isTrafficNeeded()) return;
       if (!err && data && data.ok && data.traffic && state.internet) {
         state.internet.traffic = data.traffic;
-        renderInternetConsoleAndDash();
+        renderTrafficLiveOnly();
       }
       scheduleTrafficTimer();
     });
   }
 
-  /* ==================== Spatial D-Pad Remote Control Navigation ==================== */
+  /* ==================== Region-Aware TV D-Pad Focus Engine ==================== */
   function isElementVisible(el) {
     if (!el || el.disabled) return false;
     if (hasClass(el, "tv-hidden")) return false;
-    var r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
     var cur = el;
     while (cur && cur !== document.body) {
       if (hasClass(cur, "tv-hidden")) return false;
       if (hasClass(cur, "tv-view") && !hasClass(cur, "tv-view-active")) return false;
       cur = cur.parentNode;
     }
-    return true;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function getOverlayScope() {
+    var calib = byId("tvCalibModal");
+    if (calib && !hasClass(calib, "tv-hidden")) return calib;
+    var modal = byId("tvDeviceModal");
+    if (modal && !hasClass(modal, "tv-hidden")) return modal;
+    return null;
+  }
+
+  function getZoneOf(el) {
+    var cur = el;
+    while (cur && cur !== document.body) {
+      if (cur.getAttribute && cur.getAttribute("data-focus-zone")) {
+        return cur.getAttribute("data-focus-zone");
+      }
+      cur = cur.parentNode;
+    }
+    return "";
+  }
+
+  function getVisibleInZone(zoneName) {
+    var root = document.querySelector("[data-focus-zone='" + zoneName + "']");
+    if (!root || !isElementVisible(root)) return [];
+    var all = root.querySelectorAll(".tv-focusable");
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      if (isElementVisible(all[i])) out.push(all[i]);
+    }
+    return out;
   }
 
   function getFocusableList() {
-    var modal = byId("tvDeviceModal");
-    var scope = (modal && !hasClass(modal, "tv-hidden")) ? modal : document;
+    var overlay = getOverlayScope();
+    var scope = overlay || document;
     var all = scope.querySelectorAll(".tv-focusable");
     var out = [];
     for (var i = 0; i < all.length; i++) {
@@ -1479,7 +2082,26 @@
     return out;
   }
 
-  function setFocusEl(el, scroll) {
+  function scrollInsideSettingsIfNeeded(el) {
+    var col = byId("tvSettingsLeftCol");
+    if (!col || !el) return;
+    var cur = el;
+    var inside = false;
+    while (cur && cur !== document.body) {
+      if (cur === col) { inside = true; break; }
+      cur = cur.parentNode;
+    }
+    if (!inside) return;
+    var cr = col.getBoundingClientRect();
+    var er = el.getBoundingClientRect();
+    if (er.top < cr.top + 8) {
+      col.scrollTop = Math.max(0, col.scrollTop - (cr.top + 8 - er.top));
+    } else if (er.bottom > cr.bottom - 8) {
+      col.scrollTop = col.scrollTop + (er.bottom - (cr.bottom - 8));
+    }
+  }
+
+  function setFocusEl(el) {
     if (!el || !isElementVisible(el)) return;
     if (state.focusedEl && state.focusedEl !== el) {
       removeClass(state.focusedEl, "tv-focused");
@@ -1487,108 +2109,300 @@
     state.focusedEl = el;
     addClass(el, "tv-focused");
     try { el.focus(); } catch (e) {}
-    if (scroll !== false && typeof el.scrollIntoView === "function") {
-      try { el.scrollIntoView(false); } catch (e) {}
-    }
+    if (state.tab === "settings") scrollInsideSettingsIfNeeded(el);
   }
 
   function focusFirstInActiveView() {
+    var overlay = getOverlayScope();
+    if (overlay) {
+      var ovList = getFocusableList();
+      if (ovList.length) setFocusEl(ovList[0]);
+      return;
+    }
     if (state.tab === "console") {
-      var firstCard = byId("tvDevicesGrid") ? byId("tvDevicesGrid").querySelector(".tv-dev-card") : null;
-      if (firstCard && isElementVisible(firstCard)) {
-        setFocusEl(firstCard, false);
+      var devCards = getVisibleInZone("devices");
+      if (devCards.length) { setFocusEl(devCards[0]); return; }
+      var siteBtns = getVisibleInZone("sites");
+      if (siteBtns.length) { setFocusEl(siteBtns[0]); return; }
+    } else if (state.tab === "settings") {
+      var setBtns = getVisibleInZone("settings");
+      if (setBtns.length) { setFocusEl(setBtns[0]); return; }
+    } else if (state.tab === "links") {
+      var lnkBtns = getVisibleInZone("links");
+      if (lnkBtns.length) { setFocusEl(lnkBtns[0]); return; }
+    } else if (state.tab === "dashboard") {
+      var dBtns = getVisibleInZone("dash");
+      if (dBtns.length) { setFocusEl(dBtns[0]); return; }
+    }
+    var navBtns = getVisibleInZone("nav");
+    for (var i = 0; i < navBtns.length; i++) {
+      if (hasClass(navBtns[i], "tv-nav-active")) {
+        setFocusEl(navBtns[i]);
         return;
       }
     }
-    var viewIds = {
-      console: "tvViewConsole",
-      dashboard: "tvBottomNav",
-      links: "tvViewLinks",
-      settings: "tvViewSettings"
-    };
-    var root = byId(viewIds[state.tab] || "tvViewConsole");
-    if (root) {
-      var list = root.querySelectorAll(".tv-focusable");
-      for (var i = 0; i < list.length; i++) {
-        if (isElementVisible(list[i])) {
-          setFocusEl(list[i], false);
-          return;
-        }
-      }
-    }
-    var any = getFocusableList();
-    if (any.length) setFocusEl(any[0], false);
+    if (navBtns.length) setFocusEl(navBtns[0]);
   }
 
-  function moveSpatialFocus(dir) {
-    var list = getFocusableList();
-    if (!list.length) return;
-    var cur = state.focusedEl;
-    if (!cur || !isElementVisible(cur)) {
-      setFocusEl(list[0], true);
+  function findDeviceCardAt(row, col) {
+    var grid = byId("tvDevicesGrid");
+    if (!grid) return null;
+    var exact = grid.querySelector(".tv-dev-card[data-row='" + row + "'][data-col='" + col + "']");
+    if (exact && isElementVisible(exact)) return exact;
+    // Fallback to nearest available col in target row
+    for (var c = GRID_COLS - 1; c >= 0; c--) {
+      var cand = grid.querySelector(".tv-dev-card[data-row='" + row + "'][data-col='" + c + "']");
+      if (cand && isElementVisible(cand)) return cand;
+    }
+    return null;
+  }
+
+  function stepDevicePage(delta, targetRow, targetCol) {
+    var list = getFilteredDevices();
+    var totalPages = getTotalPages(list.length);
+    var next = state.devPage + delta;
+    if (next < 0 || next >= totalPages) return false;
+    state.devPage = next;
+    renderDevicesGrid();
+    var card = findDeviceCardAt(targetRow, targetCol) || findDeviceCardAt(0, 0);
+    if (card) setFocusEl(card);
+    return true;
+  }
+
+  function focusActiveNavButton() {
+    var navBtns = getVisibleInZone("nav");
+    for (var i = 0; i < navBtns.length; i++) {
+      if (hasClass(navBtns[i], "tv-nav-active")) {
+        setFocusEl(navBtns[i]);
+        return true;
+      }
+    }
+    if (navBtns.length) {
+      setFocusEl(navBtns[0]);
+      return true;
+    }
+    return false;
+  }
+
+  function moveLinearInList(list, cur, delta) {
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === cur) { idx = i; break; }
+    }
+    if (idx < 0) {
+      if (list.length) setFocusEl(list[0]);
+      return true;
+    }
+    var next = idx + delta;
+    if (next >= 0 && next < list.length) {
+      setFocusEl(list[next]);
+      return true;
+    }
+    return false;
+  }
+
+  function moveRegionFocus(dir) {
+    var overlay = getOverlayScope();
+    if (overlay) {
+      var ovList = getFocusableList();
+      if (!ovList.length) return;
+      var oCur = state.focusedEl;
+      if (!oCur || !isElementVisible(oCur)) { setFocusEl(ovList[0]); return; }
+      if (dir === "left" || dir === "up") moveLinearInList(ovList, oCur, -1);
+      else if (dir === "right" || dir === "down") moveLinearInList(ovList, oCur, 1);
       return;
     }
-    var cr = cur.getBoundingClientRect();
-    var cx = cr.left + cr.width * 0.5;
-    var cy = cr.top + cr.height * 0.5;
 
-    var best = null;
-    var bestScore = 1e12;
+    var cur = state.focusedEl;
+    if (!cur || !isElementVisible(cur)) {
+      focusFirstInActiveView();
+      return;
+    }
+    var zone = getZoneOf(cur);
 
-    for (var i = 0; i < list.length; i++) {
-      var cand = list[i];
-      if (cand === cur) continue;
-      var r = cand.getBoundingClientRect();
-      var tx = r.left + r.width * 0.5;
-      var ty = r.top + r.height * 0.5;
-      var dx = tx - cx;
-      var dy = ty - cy;
-
-      var primary = 0;
-      var secondary = 0;
-      if (dir === "left") {
-        if (dx >= -6) continue;
-        primary = -dx;
-        secondary = Math.abs(dy);
-      } else if (dir === "right") {
-        if (dx <= 6) continue;
-        primary = dx;
-        secondary = Math.abs(dy);
-      } else if (dir === "up") {
-        if (dy >= -6) continue;
-        primary = -dy;
-        secondary = Math.abs(dx);
-      } else if (dir === "down") {
-        if (dy <= 6) continue;
-        primary = dy;
-        secondary = Math.abs(dx);
+    // 1. Bottom Navigation Bar
+    if (zone === "nav") {
+      var navList = getVisibleInZone("nav");
+      if (dir === "left") { moveLinearInList(navList, cur, -1); return; }
+      if (dir === "right") { moveLinearInList(navList, cur, 1); return; }
+      if (dir === "up") {
+        if (state.tab === "console") {
+          var bottomCard = findDeviceCardAt(1, 0) || findDeviceCardAt(0, 0);
+          if (bottomCard) { setFocusEl(bottomCard); return; }
+          var sList = getVisibleInZone("sites");
+          if (sList.length) { setFocusEl(sList[0]); return; }
+        } else if (state.tab === "settings") {
+          var setList = getVisibleInZone("settings");
+          if (setList.length) { setFocusEl(setList[setList.length - 1]); return; }
+        } else if (state.tab === "links") {
+          var lnkList = getVisibleInZone("links");
+          if (lnkList.length) { setFocusEl(lnkList[0]); return; }
+        } else if (state.tab === "dashboard") {
+          var dashList = getVisibleInZone("dash");
+          if (dashList.length) { setFocusEl(dashList[0]); return; }
+        }
       }
+      return;
+    }
 
-      // Strongly favor elements aligned on the same row/column
-      var score = primary + secondary * 2.4;
-      if (score < bestScore) {
-        bestScore = score;
-        best = cand;
+    // 2. Home 3x2 Device Matrix (Exact Row/Col Deterministic Navigation + Cross-Page)
+    if (zone === "devices") {
+      var row = parseInt(cur.getAttribute("data-row") || "0", 10);
+      var col = parseInt(cur.getAttribute("data-col") || "0", 10);
+      if (dir === "left") {
+        if (col > 0) {
+          var leftCard = findDeviceCardAt(row, col - 1);
+          if (leftCard) { setFocusEl(leftCard); return; }
+        } else {
+          if (state.devPage > 0 && stepDevicePage(-1, row, GRID_COLS - 1)) return;
+          var inetBtns = getVisibleInZone("inet");
+          if (inetBtns.length) { setFocusEl(inetBtns[inetBtns.length - 1]); return; }
+        }
+        return;
+      }
+      if (dir === "right") {
+        var rightExact = byId("tvDevicesGrid").querySelector(".tv-dev-card[data-row='" + row + "'][data-col='" + (col + 1) + "']");
+        if (rightExact && isElementVisible(rightExact)) {
+          setFocusEl(rightExact);
+          return;
+        }
+        var totalPages = getTotalPages(getFilteredDevices().length);
+        if (state.devPage < totalPages - 1) {
+          stepDevicePage(1, row, 0);
+        }
+        return;
+      }
+      if (dir === "up") {
+        if (row > 0) {
+          var upCard = findDeviceCardAt(row - 1, col);
+          if (upCard) { setFocusEl(upCard); return; }
+        } else {
+          var sitesList = getVisibleInZone("sites");
+          if (sitesList.length) {
+            for (var si = 0; si < sitesList.length; si++) {
+              if (hasClass(sitesList[si], "tv-active")) { setFocusEl(sitesList[si]); return; }
+            }
+            setFocusEl(sitesList[0]);
+          }
+        }
+        return;
+      }
+      if (dir === "down") {
+        if (row < GRID_ROWS - 1) {
+          var downCard = findDeviceCardAt(row + 1, col);
+          if (downCard) { setFocusEl(downCard); return; }
+        }
+        focusActiveNavButton();
+        return;
       }
     }
 
-    if (best) setFocusEl(best, true);
+    // 3. Site Filter & Pager Row
+    if (zone === "sites") {
+      var sBtns = getVisibleInZone("sites");
+      if (dir === "left") {
+        if (!moveLinearInList(sBtns, cur, -1)) {
+          var iBtns = getVisibleInZone("inet");
+          if (iBtns.length) setFocusEl(iBtns[iBtns.length - 1]);
+        }
+        return;
+      }
+      if (dir === "right") { moveLinearInList(sBtns, cur, 1); return; }
+      if (dir === "down") {
+        var firstDev = findDeviceCardAt(0, 0);
+        if (firstDev) setFocusEl(firstDev);
+        else focusActiveNavButton();
+        return;
+      }
+      return;
+    }
+
+    // 4. Left Internet Site Switcher
+    if (zone === "inet") {
+      var inetList = getVisibleInZone("inet");
+      if (dir === "left") { moveLinearInList(inetList, cur, -1); return; }
+      if (dir === "right") {
+        if (!moveLinearInList(inetList, cur, 1)) {
+          var dev0 = findDeviceCardAt(0, 0);
+          if (dev0) setFocusEl(dev0);
+        }
+        return;
+      }
+      if (dir === "down") { focusActiveNavButton(); return; }
+      return;
+    }
+
+    // 5. Settings Vertical List
+    if (zone === "settings") {
+      var setItems = getVisibleInZone("settings");
+      if (dir === "up") { moveLinearInList(setItems, cur, -1); return; }
+      if (dir === "down") {
+        if (!moveLinearInList(setItems, cur, 1)) focusActiveNavButton();
+        return;
+      }
+      return;
+    }
+
+    // 6. Dashboard / Links Header Controls
+    if (zone === "dash" || zone === "links") {
+      var zItems = getVisibleInZone(zone);
+      if (dir === "left") { moveLinearInList(zItems, cur, -1); return; }
+      if (dir === "right") { moveLinearInList(zItems, cur, 1); return; }
+      if (dir === "down") { focusActiveNavButton(); return; }
+      return;
+    }
+
+    // Fallback: focus first in active view
+    focusFirstInActiveView();
+  }
+
+  /* ==================== Action Dispatch ==================== */
+  function cycleOverscan() {
+    prefs.overscan = prefs.overscan === "std" ? "tight" : (prefs.overscan === "tight" ? "wide" : "std");
+    writeStorage(STORAGE_OVERSCAN, prefs.overscan);
+    applyPrefsToBody();
+    applyViewportLayout();
+  }
+
+  function cycleDensity() {
+    prefs.density = prefs.density === "auto" ? "std" : (prefs.density === "std" ? "large" : "auto");
+    writeStorage(STORAGE_DENSITY, prefs.density);
+    applyPrefsToBody();
   }
 
   function activateElement(el) {
     if (!el) return;
+    var nowMs = (new Date()).getTime();
+    if (nowMs - state.lastOkAt < 200) return;
+    state.lastOkAt = nowMs;
+
     if (el.getAttribute("data-dev-id")) {
       openDeviceModal(findDeviceById(el.getAttribute("data-dev-id")));
       return;
     }
     if (el.getAttribute("data-tv-tab")) {
-      switchTab(el.getAttribute("data-tv-tab"));
+      switchTab(el.getAttribute("data-tv-tab"), true);
       return;
     }
     if (el.getAttribute("data-site-filter")) {
-      state.siteFilter = el.getAttribute("data-site-filter");
-      renderTopbar();
-      renderDevicesGrid();
+      var nextSite = el.getAttribute("data-site-filter");
+      if (nextSite !== state.siteFilter) {
+        state.siteFilter = nextSite;
+        state.devPage = 0;
+        renderSiteFilterBar();
+        renderDevicesGrid();
+      }
+      return;
+    }
+    if (el.getAttribute("data-page-dir")) {
+      var delta = parseInt(el.getAttribute("data-page-dir"), 10) || 0;
+      var list = getFilteredDevices();
+      var totalP = getTotalPages(list.length);
+      var np = state.devPage + delta;
+      if (np >= 0 && np < totalP) {
+        state.devPage = np;
+        renderDevicesGrid();
+      }
       return;
     }
     if (el.getAttribute("data-inet-site")) {
@@ -1596,15 +2410,18 @@
       if (targetSite !== state.inetSelectedSite) {
         state.inetSelectedSite = targetSite;
         state.inetSwitchSeq += 1;
+        state.sparkSigConsole = "";
+        state.sparkSigDash = "";
         abortChannel("traffic");
-        renderInternetConsoleAndDash();
+        renderInternetPanels();
         reconcilePolling();
       }
       return;
     }
+
     var id = el.id;
     if (id === "tvRefreshBtn" || id === "tvLinksRefreshBtn") {
-      showToast("正在刷新全部状态...");
+      showToast("正在刷新数据...");
       fetchDevices(function () { fetchStatus(true); });
       fetchInternet(true);
       return;
@@ -1615,6 +2432,22 @@
     }
     if (id === "tvModalCloseBtn") {
       closeDeviceModal();
+      return;
+    }
+    if (id === "tvOpenCalibBtn") {
+      openCalibrationModal();
+      return;
+    }
+    if (id === "tvCalibOverscanBtn" || id === "tvSetOverscanBtn") {
+      cycleOverscan();
+      return;
+    }
+    if (id === "tvCalibDensityBtn" || id === "tvSetDensityBtn") {
+      cycleDensity();
+      return;
+    }
+    if (id === "tvCalibCloseBtn") {
+      closeCalibrationModal();
       return;
     }
     if (id === "tvRunHealthBtn") {
@@ -1630,12 +2463,6 @@
     if (id === "tvSetOkActionBtn") {
       prefs.okAction = prefs.okAction === "direct" ? "modal" : "direct";
       writeStorage(STORAGE_OK_ACTION, prefs.okAction);
-      applyPrefsToBody();
-      return;
-    }
-    if (id === "tvSetOverscanBtn") {
-      prefs.overscan = prefs.overscan === "std" ? "tight" : (prefs.overscan === "tight" ? "wide" : "std");
-      writeStorage(STORAGE_OVERSCAN, prefs.overscan);
       applyPrefsToBody();
       return;
     }
@@ -1655,9 +2482,9 @@
       prefs.maskIp = !prefs.maskIp;
       writeStorage(STORAGE_MASK_IP, prefs.maskIp ? "1" : "0");
       applyPrefsToBody();
-      renderInternetConsoleAndDash();
       return;
     }
+
     var host = getNativeHost();
     if (host) {
       if (id === "tvNativeServerBtn" && typeof host.openServerSetup === "function") {
@@ -1675,15 +2502,18 @@
   }
 
   function handleBackAction() {
+    if (closeCalibrationModal()) return "handled";
     if (closeDeviceModal()) return "handled";
     if (state.tab !== "console") {
-      switchTab("console");
+      switchTab("console", false);
       return "handled";
     }
-    if (state.siteFilter !== "ALL") {
+    if (state.siteFilter !== "ALL" || state.devPage > 0) {
       state.siteFilter = "ALL";
-      renderTopbar();
+      state.devPage = 0;
+      renderSiteFilterBar();
       renderDevicesGrid();
+      focusFirstInActiveView();
       return "handled";
     }
     return "exit_ready";
@@ -1691,8 +2521,11 @@
 
   function handleAction(action) {
     if (action === "up" || action === "down" || action === "left" || action === "right") {
+      var nowMs = (new Date()).getTime();
+      if (nowMs - state.lastKeyAt < 50) return "handled";
+      state.lastKeyAt = nowMs;
       state.userMovedFocus = true;
-      moveSpatialFocus(action);
+      moveRegionFocus(action);
       return "handled";
     }
     if (action === "ok") {
@@ -1707,8 +2540,9 @@
       return handleBackAction();
     }
     if (action === "menu") {
+      closeCalibrationModal();
       closeDeviceModal();
-      switchTab("settings");
+      switchTab("settings", false);
       return "handled";
     }
     if (action === "refresh") {
@@ -1741,12 +2575,12 @@
       }
     }, false);
 
-    // Click delegation (for USB mouse / touch / AirMouse)
+    // Click delegation (USB mouse / AirMouse / QA tests)
     document.addEventListener("click", function (e) {
       var target = e.target;
       while (target && target !== document.body) {
         if (hasClass(target, "tv-focusable")) {
-          setFocusEl(target, false);
+          setFocusEl(target);
           activateElement(target);
           return;
         }
@@ -1754,10 +2588,18 @@
       }
     }, false);
 
+    window.addEventListener("resize", function () {
+      if (timers.resize) clearTimeout(timers.resize);
+      timers.resize = setTimeout(function () {
+        applyViewportLayout();
+      }, 120);
+    }, false);
+
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
         reconcilePolling();
       } else if (!state.hostPaused) {
+        updateClock();
         fetchStatus(false);
         if (state.tab === "console" || state.tab === "dashboard") fetchInternet(false);
         reconcilePolling();
@@ -1765,9 +2607,12 @@
     }, false);
   }
 
-  /* ==================== Live Clock ==================== */
+  /* ==================== Live Clock (Zero Redundant DOM Writes) ==================== */
   function updateClock() {
     var now = new Date();
+    var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " + now.getHours() + ":" + now.getMinutes();
+    if (key === state.lastClockKey) return;
+    state.lastClockKey = key;
     var weeks = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
     var tEl = byId("tvClockTime");
     var dEl = byId("tvClockDate");
@@ -1787,6 +2632,7 @@
     onHostResume: function () {
       state.hostPaused = false;
       updateClock();
+      applyViewportLayout();
       fetchStatus(false);
       if (state.tab === "console" || state.tab === "dashboard") fetchInternet(false);
       reconcilePolling();
@@ -1797,12 +2643,28 @@
         syncNativeHostUI();
         if (state.tab === "settings") renderSettingsDiagnostics();
       } catch (e) {}
+    },
+    getDiagnostics: function () {
+      return {
+        tab: state.tab,
+        siteFilter: state.siteFilter,
+        devPage: state.devPage,
+        viewportTier: state.viewportTier,
+        viewportW: state.viewportW,
+        viewportH: state.viewportH,
+        overscan: prefs.overscan,
+        density: prefs.density,
+        calibOpen: state.calibOpen,
+        modalOpen: Boolean(state.modalDevice),
+        focusedId: state.focusedEl ? (state.focusedEl.id || state.focusedEl.getAttribute("data-dev-id") || state.focusedEl.getAttribute("data-site-filter") || "") : ""
+      };
     }
   };
 
   /* ==================== Boot ==================== */
   function init() {
     loadPrefs();
+    applyViewportLayout();
     applyPrefsToBody();
     syncNativeHostUI();
     updateClock();
@@ -1813,7 +2675,7 @@
     var initialTab = (reqView === "console" || reqView === "dashboard" || reqView === "links" || reqView === "settings")
       ? reqView
       : prefs.startMode;
-    switchTab(initialTab);
+    switchTab(initialTab, false);
 
     fetchAssetMap();
     fetchHealth(false);

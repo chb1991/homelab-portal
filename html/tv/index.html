@@ -3,34 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0B0F17" />
-  <title>Homelab Portal · TV</title>
+  <meta name="theme-color" content="#0B1016" />
+  <title>Homelab · TV</title>
   <link rel="icon" type="image/png" href="../icon-192.png" />
-  <link rel="stylesheet" href="tv.css?v=2.34.0" />
+  <link rel="stylesheet" href="tv.css?v=2.35.0" />
 </head>
-<body class="overscan-std">
+<body class="overscan-std tv-vp-hd tv-dens-auto">
   <div class="tv-app" id="tvApp">
-    <!-- Top Header Bar -->
+    <!-- Top Global Status Bar -->
     <header class="tv-topbar" id="tvTopbar">
       <div class="tv-brand">
-        <div class="tv-logo-box" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="tv-logo-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
             <polyline points="2 17 12 22 22 17"></polyline>
             <polyline points="2 12 12 17 22 12"></polyline>
           </svg>
         </div>
-        <div class="tv-brand-texts">
-          <span class="tv-brand-title" id="tvBrandTitle">Homelab Portal</span>
-          <span class="tv-badge-tv">TV</span>
-        </div>
-        <div class="tv-global-pill" id="tvGlobalPill">
+        <span class="tv-brand-title" id="tvBrandTitle">HOMELAB</span>
+        <span class="tv-brand-sep" aria-hidden="true"></span>
+        <div class="tv-global-status" id="tvGlobalStatus">
           <span class="tv-dot tv-dot-unk" id="tvGlobalDot"></span>
-          <span id="tvGlobalStatusText">连接中...</span>
+          <span class="tv-global-text" id="tvGlobalStatusText">连接中...</span>
         </div>
       </div>
-
-      <div class="tv-site-bar" id="tvSiteBar" role="tablist" aria-label="站点筛选"></div>
 
       <div class="tv-clock-box">
         <div class="tv-clock-time" id="tvClockTime">--:--</div>
@@ -40,283 +36,408 @@
 
     <!-- Offline / Error Banner -->
     <div class="tv-banner tv-hidden" id="tvBanner" role="status">
+      <span class="tv-dot tv-dot-warn"></span>
       <span id="tvBannerText"></span>
     </div>
 
-    <!-- Main Content Viewport -->
+    <!-- Main Viewport -->
     <main class="tv-main" id="tvMain">
-      <!-- MODE A: Device Console (Default) -->
-      <section class="tv-view tv-view-active" id="tvViewConsole" aria-label="设备控制台">
+      <!-- ==================== VIEW 1: 设备首页 (Default) ==================== -->
+      <section class="tv-view tv-view-active" id="tvViewConsole" aria-label="家庭设备">
         <div class="tv-console-row">
-          <!-- Left ~27% Internet Panel -->
+          <!-- Left ~27.5%: Network Overview -->
           <aside class="tv-inet-col" id="tvInetCol">
             <div class="tv-panel tv-inet-card">
-              <div class="tv-panel-head">
-                <div class="tv-panel-title-wrap">
+              <div class="tv-inet-head">
+                <div class="tv-inet-head-left">
                   <span class="tv-dot tv-dot-unk" id="tvInetDot"></span>
-                  <span class="tv-panel-title">INTERNET</span>
+                  <span class="tv-panel-title">网络概览</span>
                 </div>
-                <span class="tv-panel-meta" id="tvInetSiteName">--</span>
+                <div class="tv-inet-sites tv-hidden" id="tvInetSiteSeg" data-focus-zone="inet"></div>
               </div>
 
-              <div class="tv-inet-sites tv-hidden" id="tvInetSiteSeg"></div>
-
-              <div class="tv-isp-row">
-                <div class="tv-isp-name" id="tvIspName">宽带网络</div>
-                <div class="tv-isp-plan" id="tvIspPlan">--</div>
+              <!-- Layer 1: ISP & Site Plan -->
+              <div class="tv-isp-block">
+                <div class="tv-isp-name" id="tvIspName">家庭宽带</div>
+                <div class="tv-isp-meta" id="tvIspPlan">--</div>
               </div>
 
-              <div class="tv-rate-pair">
+              <!-- Layer 2: Live Download & Upload -->
+              <div class="tv-rate-pair" id="tvRatePair">
                 <div class="tv-rate-box">
-                  <div class="tv-rate-label tv-c-down">下载</div>
+                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-rx"></span>下载</div>
                   <div class="tv-rate-num tv-c-down" id="tvDownVal">—</div>
                 </div>
-                <div class="tv-rate-box">
-                  <div class="tv-rate-label tv-c-up">上传</div>
+                <div class="tv-rate-box tv-rate-box-last">
+                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-tx"></span>上传</div>
                   <div class="tv-rate-num tv-c-up" id="tvUpVal">—</div>
                 </div>
               </div>
 
-              <div class="tv-spark-box" id="tvConsoleSpark"></div>
-              <div class="tv-subtle-note" id="tvTrafficSrc">正在采集节点速率...</div>
-
-              <div class="tv-divider"></div>
-
-              <div class="tv-health-head">
-                <span class="tv-sub-title">Internet Health</span>
-                <span class="tv-mono-val" id="tvHealthPct">--</span>
+              <!-- Layer 3: Live Trend Sparkline -->
+              <div class="tv-spark-wrap">
+                <div class="tv-spark-box" id="tvConsoleSpark"></div>
+                <div class="tv-spark-foot">
+                  <span class="tv-spark-src" id="tvTrafficSrc">正在采集节点流量...</span>
+                  <span class="tv-spark-span" id="tvTrafficSpan">--</span>
+                </div>
               </div>
-              <div class="tv-health-bar" id="tvConsoleHealthBar"></div>
-              <div class="tv-subtle-note" id="tvHealthMeta">24 小时网络采样</div>
 
-              <div class="tv-divider"></div>
+              <div class="tv-hairline"></div>
 
-              <div class="tv-sub-title tv-mb-8">网络质量</div>
-              <div class="tv-targets-row" id="tvConsoleTargets"></div>
+              <!-- Layer 4: Network Health -->
+              <div class="tv-health-block">
+                <div class="tv-health-head">
+                  <span class="tv-sub-label">网络健康</span>
+                  <span class="tv-health-pct" id="tvHealthPct">暂无数据</span>
+                </div>
+                <div class="tv-health-bar" id="tvConsoleHealthBar"></div>
+                <div class="tv-health-meta" id="tvHealthMeta">等待采样数据...</div>
+              </div>
+
+              <div class="tv-hairline"></div>
+
+              <!-- Layer 5: Concise Network Quality Summary -->
+              <div class="tv-quality-block">
+                <div class="tv-quality-head">
+                  <span class="tv-sub-label">网络质量</span>
+                  <span class="tv-quality-hint" id="tvQualityNote">--</span>
+                </div>
+                <div class="tv-quality-list" id="tvConsoleTargets"></div>
+              </div>
             </div>
           </aside>
 
-          <!-- Right ~73% Device Console Grid -->
+          <!-- Right ~72.5%: Home Devices 3x2 Matrix -->
           <div class="tv-dev-col">
             <div class="tv-dev-header">
-              <div class="tv-section-heading" id="tvDevHeading">家庭设备</div>
-              <div class="tv-dev-summary" id="tvDevSummary">加载中...</div>
+              <div class="tv-dev-title-group">
+                <h1 class="tv-section-heading" id="tvDevHeading">家庭设备</h1>
+                <span class="tv-dev-summary" id="tvDevSummary">加载中...</span>
+              </div>
+              <div class="tv-dev-controls" data-focus-zone="sites">
+                <div class="tv-site-tabs" id="tvSiteBar" role="tablist" aria-label="站点筛选"></div>
+                <div class="tv-pager tv-hidden" id="tvDevPager">
+                  <button type="button" class="tv-page-btn tv-focusable" id="tvPagePrevBtn" data-page-dir="-1" aria-label="上一页">‹</button>
+                  <span class="tv-page-ind" id="tvPageInd">1/1</span>
+                  <button type="button" class="tv-page-btn tv-focusable" id="tvPageNextBtn" data-page-dir="1" aria-label="下一页">›</button>
+                </div>
+              </div>
             </div>
-            <div class="tv-dev-grid" id="tvDevicesGrid"></div>
+
+            <div class="tv-dev-matrix" id="tvDevicesGrid" data-focus-zone="devices"></div>
           </div>
         </div>
       </section>
 
-      <!-- MODE B: Network Monitor Dashboard -->
-      <section class="tv-view" id="tvViewDashboard" aria-label="网络监控大屏">
-        <div class="tv-dash-row">
-          <!-- Big Traffic Hero Card -->
-          <div class="tv-panel tv-dash-card tv-dash-wide">
-            <div class="tv-panel-head">
-              <div class="tv-panel-title-wrap">
-                <span class="tv-dot tv-dot-ok" id="tvDashInetDot"></span>
-                <span class="tv-panel-title">实时网络速率与流量趋势</span>
+      <!-- ==================== VIEW 2: 网络监控大屏 ==================== -->
+      <section class="tv-view" id="tvViewDashboard" aria-label="网络监控">
+        <div class="tv-dash-layout">
+          <!-- Top 54%: 65% Traffic Hero + 35% Network Health & Tailscale Summary -->
+          <div class="tv-dash-row tv-dash-row-top">
+            <div class="tv-panel tv-dash-card tv-dash-hero">
+              <div class="tv-panel-head">
+                <div class="tv-inet-head-left">
+                  <span class="tv-dot tv-dot-unk" id="tvDashInetDot"></span>
+                  <span class="tv-panel-title">实时网络流量</span>
+                  <span class="tv-head-sub" id="tvDashIspMeta">--</span>
+                </div>
+                <div class="tv-dash-site-tabs tv-hidden" id="tvDashSiteSeg" data-focus-zone="dash"></div>
               </div>
-              <span class="tv-panel-meta" id="tvDashIspMeta">--</span>
+
+              <div class="tv-dash-rate-strip">
+                <div class="tv-dash-rate-item">
+                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-rx"></span>实时下载</div>
+                  <div class="tv-dash-rate-big tv-c-down" id="tvDashDown">—</div>
+                </div>
+                <div class="tv-dash-rate-item">
+                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-tx"></span>实时上传</div>
+                  <div class="tv-dash-rate-big tv-c-up" id="tvDashUp">—</div>
+                </div>
+                <div class="tv-dash-rate-info">
+                  <div class="tv-info-line"><span class="tv-info-k">数据来源</span><span class="tv-info-v" id="tvDashTrafficSrc">--</span></div>
+                  <div class="tv-info-line"><span class="tv-info-k">公网 IPv4</span><span class="tv-info-v tv-mono" id="tvDashPubIp">--</span></div>
+                  <div class="tv-info-line"><span class="tv-info-k">默认网关</span><span class="tv-info-v tv-mono" id="tvDashGateway">--</span></div>
+                </div>
+              </div>
+
+              <div class="tv-dash-chart-box" id="tvDashTrafficSvg"></div>
+              <div class="tv-chart-foot">
+                <span class="tv-legend-inline"><i class="tv-sw-dot tv-sw-rx"></i>下载</span>
+                <span class="tv-legend-inline"><i class="tv-sw-dot tv-sw-tx"></i>上传</span>
+                <span class="tv-chart-range" id="tvDashChartRange">--</span>
+              </div>
             </div>
-            <div class="tv-dash-rates">
-              <div class="tv-dash-rate-item">
-                <div class="tv-rate-label tv-c-down">实时下载</div>
-                <div class="tv-dash-rate-big tv-c-down" id="tvDashDown">—</div>
+
+            <div class="tv-panel tv-dash-card tv-dash-side">
+              <div class="tv-panel-head">
+                <span class="tv-panel-title">运行摘要</span>
+                <span class="tv-panel-meta" id="tvDashSiteBadge">--</span>
               </div>
-              <div class="tv-dash-rate-item">
-                <div class="tv-rate-label tv-c-up">实时上传</div>
-                <div class="tv-dash-rate-big tv-c-up" id="tvDashUp">—</div>
+              <div class="tv-dash-kpi-grid">
+                <div class="tv-kpi-cell">
+                  <div class="tv-kpi-label">网络健康</div>
+                  <div class="tv-kpi-val" id="tvDashKpiHealth">--</div>
+                </div>
+                <div class="tv-kpi-cell tv-kpi-cell-last">
+                  <div class="tv-kpi-label">常驻在线</div>
+                  <div class="tv-kpi-val" id="tvDashKpiDev">--</div>
+                </div>
               </div>
-              <div class="tv-dash-rate-meta">
-                <div class="tv-kv-mini"><span class="tv-kv-k">公网 IPv4</span><span class="tv-kv-v" id="tvDashPubIp">--</span></div>
-                <div class="tv-kv-mini"><span class="tv-kv-k">默认网关</span><span class="tv-kv-v" id="tvDashGateway">--</span></div>
-                <div class="tv-kv-mini"><span class="tv-kv-k">采集来源</span><span class="tv-kv-v" id="tvDashTrafficSrc">--</span></div>
-              </div>
+              <div class="tv-hairline"></div>
+              <div class="tv-kv-list" id="tvDashTsKv"></div>
+              <div class="tv-dash-alert-inline" id="tvDashSideAlert"></div>
             </div>
-            <div class="tv-dash-chart" id="tvDashTrafficSvg"></div>
           </div>
 
-          <!-- Multi-site & Tailscale Card -->
-          <div class="tv-panel tv-dash-card tv-dash-side">
-            <div class="tv-panel-head">
-              <span class="tv-panel-title">站点与 Tailscale 链路</span>
-              <span class="tv-panel-meta" id="tvDashTsState">--</span>
+          <!-- Bottom 46%: 52% 24h Health + Targets | 48% Sites, Core Devices & Abnormalities -->
+          <div class="tv-dash-row tv-dash-row-bottom">
+            <div class="tv-panel tv-dash-card tv-dash-bot-left">
+              <div class="tv-panel-head">
+                <span class="tv-panel-title">24 小时网络健康</span>
+                <span class="tv-mono-strong" id="tvDashHealthPct">暂无数据</span>
+              </div>
+              <div class="tv-health-bar tv-health-bar-lg" id="tvDashHealthBar"></div>
+              <div class="tv-legend-row">
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-ok"></i>正常</span>
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-minor"></i>波动</span>
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-degraded"></i>降级</span>
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-down"></i>异常</span>
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-sparse"></i>采样不足</span>
+                <span class="tv-legend-item"><i class="tv-sw tv-sw-nodata"></i>未采样</span>
+                <span class="tv-legend-meta" id="tvDashHealthMeta">--</span>
+              </div>
+              <div class="tv-hairline"></div>
+              <div class="tv-sub-label tv-mb-6">探测目标延迟</div>
+              <div class="tv-dash-targets" id="tvDashTargets"></div>
             </div>
-            <div class="tv-dash-sites" id="tvDashSitesList"></div>
-            <div class="tv-divider"></div>
-            <div class="tv-kv-list" id="tvDashTsKv"></div>
-          </div>
-        </div>
 
-        <div class="tv-dash-row tv-dash-row-bottom">
-          <!-- 24h Internet Health + Targets -->
-          <div class="tv-panel tv-dash-card tv-dash-half">
-            <div class="tv-panel-head">
-              <span class="tv-panel-title">Internet Health · 24h</span>
-              <span class="tv-mono-val" id="tvDashHealthPct">--</span>
+            <div class="tv-panel tv-dash-card tv-dash-bot-right">
+              <div class="tv-panel-head">
+                <span class="tv-panel-title">站点与核心设备</span>
+                <span class="tv-panel-meta" id="tvDashDevRatio">--</span>
+              </div>
+              <div class="tv-dash-sites-strip" id="tvDashSitesList"></div>
+              <div class="tv-dash-dev-list" id="tvDashDevPills"></div>
+              <div class="tv-hairline"></div>
+              <div class="tv-abnormal-box" id="tvDashAbnormalBox"></div>
             </div>
-            <div class="tv-health-bar tv-health-bar-lg" id="tvDashHealthBar"></div>
-            <div class="tv-legend-row">
-              <span class="tv-legend-item"><i class="tv-sw tv-sw-ok"></i>正常</span>
-              <span class="tv-legend-item"><i class="tv-sw tv-sw-minor"></i>波动</span>
-              <span class="tv-legend-item"><i class="tv-sw tv-sw-degraded"></i>降级</span>
-              <span class="tv-legend-item"><i class="tv-sw tv-sw-down"></i>异常</span>
-              <span class="tv-legend-item"><i class="tv-sw tv-sw-nodata"></i>未采样</span>
-              <span class="tv-legend-meta" id="tvDashHealthMeta">--</span>
-            </div>
-            <div class="tv-divider"></div>
-            <div class="tv-sub-title tv-mb-8">网络质量延迟</div>
-            <div class="tv-targets-row" id="tvDashTargets"></div>
-          </div>
-
-          <!-- Core Devices & Abnormal Summary -->
-          <div class="tv-panel tv-dash-card tv-dash-half">
-            <div class="tv-panel-head">
-              <span class="tv-panel-title">核心设备状态与提醒</span>
-              <span class="tv-panel-meta" id="tvDashDevRatio">--</span>
-            </div>
-            <div class="tv-dash-dev-pills" id="tvDashDevPills"></div>
-            <div class="tv-divider"></div>
-            <div class="tv-sub-title tv-mb-8">异常提醒（按需设备离线不告警）</div>
-            <div class="tv-abnormal-box" id="tvDashAbnormalBox"></div>
           </div>
         </div>
       </section>
 
-      <!-- MODE C: Links & Diagnostics -->
+      <!-- ==================== VIEW 3: 链路状态 ==================== -->
       <section class="tv-view" id="tvViewLinks" aria-label="链路状态">
-        <div class="tv-links-row">
-          <div class="tv-panel tv-links-left">
+        <div class="tv-links-layout">
+          <!-- Top: Visual Multi-Site Tailscale Interconnection Diagram -->
+          <div class="tv-panel tv-topo-panel">
             <div class="tv-panel-head">
-              <span class="tv-panel-title">站点互联与入口信息</span>
-              <span class="tv-panel-meta" id="tvLinksProbedAt">--</span>
+              <div class="tv-inet-head-left">
+                <span class="tv-panel-title">家庭站点互联</span>
+                <span class="tv-head-sub" id="tvLinksEntryMeta">--</span>
+              </div>
+              <div class="tv-links-head-actions" data-focus-zone="links">
+                <span class="tv-panel-meta tv-mr-12" id="tvLinksProbedAt">--</span>
+                <button type="button" class="tv-btn tv-focusable" id="tvLinksRefreshBtn">重新探测</button>
+              </div>
             </div>
-            <div class="tv-kv-list" id="tvLinksEntryKv"></div>
-            <div class="tv-divider"></div>
-            <div class="tv-sub-title tv-mb-8">最近状态变更记录</div>
-            <div class="tv-events-list" id="tvLinksEvents"></div>
+
+            <div class="tv-topo-stage" id="tvTopoStage"></div>
           </div>
 
-          <div class="tv-panel tv-links-right">
-            <div class="tv-panel-head">
-              <span class="tv-panel-title">核心设备探测明细</span>
-              <button type="button" class="tv-btn tv-focusable" id="tvLinksRefreshBtn">重新探测</button>
+          <!-- Bottom: Core Device Probes (Left 60%) + Recent Events & Alerts (Right 40%) -->
+          <div class="tv-links-bottom">
+            <div class="tv-panel tv-links-probes-panel">
+              <div class="tv-panel-head">
+                <span class="tv-panel-title">核心设备探测明细</span>
+                <span class="tv-panel-meta">TCP / HTTP 延迟</span>
+              </div>
+              <div class="tv-probe-list" id="tvLinksProbeList"></div>
             </div>
-            <div class="tv-probe-list" id="tvLinksProbeList"></div>
+
+            <div class="tv-panel tv-links-events-panel">
+              <div class="tv-panel-head">
+                <span class="tv-panel-title">最近状态变更</span>
+                <span class="tv-panel-meta" id="tvLinksEventsMeta">--</span>
+              </div>
+              <div class="tv-events-list" id="tvLinksEvents"></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- MODE D: TV Settings & WebView Compatibility Diagnostics -->
-      <section class="tv-view" id="tvViewSettings" aria-label="电视设置与诊断">
+      <!-- ==================== VIEW 4: 电视设置与校准 ==================== -->
+      <section class="tv-view" id="tvViewSettings" aria-label="电视设置">
         <div class="tv-settings-row">
-          <!-- TV Preferences (isolated under homelab_tv_*) -->
-          <div class="tv-panel tv-settings-col">
-            <div class="tv-panel-head">
-              <span class="tv-panel-title">电视端偏好设置</span>
-              <span class="tv-panel-meta">仅作用于本台电视</span>
-            </div>
-
+          <!-- Left Column: Grouped TV Display & Network Preferences -->
+          <div class="tv-panel tv-settings-col" id="tvSettingsLeftCol" data-focus-zone="settings">
+            <div class="tv-set-group-title">显示设置</div>
             <div class="tv-set-list">
-              <button type="button" class="tv-set-row tv-focusable" id="tvSetStartModeBtn">
-                <span class="tv-set-left">
-                  <span class="tv-set-name">默认启动模式</span>
-                  <span class="tv-set-desc">打开 TV 客户端后默认进入的页面</span>
-                </span>
-                <span class="tv-set-val" id="tvSetStartModeVal">设备控制台</span>
-              </button>
-
-              <button type="button" class="tv-set-row tv-focusable" id="tvSetOkActionBtn">
-                <span class="tv-set-left">
-                  <span class="tv-set-name">设备卡片确认键行为</span>
-                  <span class="tv-set-desc">按遥控器 OK 键时打开详情弹窗或直接跳转后台</span>
-                </span>
-                <span class="tv-set-val" id="tvSetOkActionVal">显示详情弹窗</span>
-              </button>
-
               <button type="button" class="tv-set-row tv-focusable" id="tvSetOverscanBtn">
                 <span class="tv-set-left">
-                  <span class="tv-set-name">屏幕过扫描安全边距</span>
-                  <span class="tv-set-desc">适配不同电视屏幕边缘裁切</span>
+                  <span class="tv-set-name">屏幕安全边距</span>
+                  <span class="tv-set-desc">适配电视边缘过扫描裁切</span>
                 </span>
                 <span class="tv-set-val" id="tvSetOverscanVal">标准</span>
               </button>
 
+              <button type="button" class="tv-set-row tv-focusable" id="tvSetDensityBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">显示密度</span>
+                  <span class="tv-set-desc">按观看距离调整文字与信息比例</span>
+                </span>
+                <span class="tv-set-val" id="tvSetDensityVal">自动</span>
+              </button>
+
+              <button type="button" class="tv-set-row tv-focusable" id="tvOpenCalibBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">屏幕安全区校准</span>
+                  <span class="tv-set-desc">检查四角边界、实际视口与远距文字可读性</span>
+                </span>
+                <span class="tv-set-val tv-set-val-action">打开校准</span>
+              </button>
+
               <button type="button" class="tv-set-row tv-focusable" id="tvSetLowMotionBtn">
                 <span class="tv-set-left">
-                  <span class="tv-set-name">低性能省动画模式</span>
-                  <span class="tv-set-desc">关闭缩放与过渡动画，降低老旧电视渲染开销</span>
+                  <span class="tv-set-name">低动效模式</span>
+                  <span class="tv-set-desc">关闭过渡动画降低老旧电视开销（保留防烧屏微移）</span>
                 </span>
                 <span class="tv-set-val" id="tvSetLowMotionVal">关闭</span>
               </button>
 
               <button type="button" class="tv-set-row tv-focusable" id="tvSetBurnInBtn">
                 <span class="tv-set-left">
-                  <span class="tv-set-name">防烧屏微移保护</span>
-                  <span class="tv-set-desc">长时间大屏展示时每 5 分钟轻微偏移 2px</span>
+                  <span class="tv-set-name">防烧屏保护</span>
+                  <span class="tv-set-desc">常亮大屏时每 5 分钟微移 2px</span>
                 </span>
                 <span class="tv-set-val" id="tvSetBurnInVal">关闭</span>
+              </button>
+
+              <button type="button" class="tv-set-row tv-focusable tv-hidden" id="tvNativeKeepOnBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">屏幕常亮</span>
+                  <span class="tv-set-desc">防止电视自动熄屏（退出后台自动释放）</span>
+                </span>
+                <span class="tv-set-val" id="tvNativeKeepOnVal">关闭</span>
+              </button>
+            </div>
+
+            <div class="tv-set-group-title tv-mt-12">交互与网络服务</div>
+            <div class="tv-set-list">
+              <button type="button" class="tv-set-row tv-focusable" id="tvSetStartModeBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">默认启动页面</span>
+                  <span class="tv-set-desc">打开 TV 端后默认展示的视图</span>
+                </span>
+                <span class="tv-set-val" id="tvSetStartModeVal">设备</span>
+              </button>
+
+              <button type="button" class="tv-set-row tv-focusable" id="tvSetOkActionBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">设备确认键行为</span>
+                  <span class="tv-set-desc">按 OK 键打开设备详情或直接跳转管理后台</span>
+                </span>
+                <span class="tv-set-val" id="tvSetOkActionVal">详情弹窗</span>
               </button>
 
               <button type="button" class="tv-set-row tv-focusable" id="tvSetMaskIpBtn">
                 <span class="tv-set-left">
                   <span class="tv-set-name">公网 IP 隐私遮挡</span>
-                  <span class="tv-set-desc">客厅电视展示时隐藏公网 IP 末段</span>
+                  <span class="tv-set-desc">客厅展示时隐藏公网地址末段</span>
                 </span>
                 <span class="tv-set-val" id="tvSetMaskIpVal">开启</span>
               </button>
-            </div>
 
-            <!-- Native Android TV Host Actions (shown automatically inside APK) -->
-            <div class="tv-native-box tv-hidden" id="tvNativeBox">
-              <div class="tv-divider"></div>
-              <div class="tv-sub-title tv-mb-8">Android TV 客户端设置</div>
-              <div class="tv-native-actions">
-                <button type="button" class="tv-btn tv-focusable" id="tvNativeServerBtn">修改服务器地址</button>
-                <button type="button" class="tv-btn tv-focusable" id="tvNativeKeepOnBtn">屏幕常亮：关闭</button>
-                <button type="button" class="tv-btn tv-focusable" id="tvNativeReloadBtn">重新加载连接</button>
-              </div>
+              <button type="button" class="tv-set-row tv-focusable" id="tvRunHealthBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">测试服务端连通性</span>
+                  <span class="tv-set-desc" id="tvSetServerAddrDesc">校验 Portal 响应与版本</span>
+                </span>
+                <span class="tv-set-val tv-set-val-action" id="tvSetConnStateVal">检测</span>
+              </button>
+
+              <button type="button" class="tv-set-row tv-focusable tv-hidden" id="tvNativeServerBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">重新配网 / 修改服务地址</span>
+                  <span class="tv-set-desc">打开 Android TV 服务端地址配置页</span>
+                </span>
+                <span class="tv-set-val tv-set-val-action">配置</span>
+              </button>
+
+              <button type="button" class="tv-set-row tv-focusable tv-hidden" id="tvNativeReloadBtn">
+                <span class="tv-set-left">
+                  <span class="tv-set-name">重新加载 TV 页面</span>
+                  <span class="tv-set-desc">重新建立与 Portal 服务端的连接</span>
+                </span>
+                <span class="tv-set-val tv-set-val-action">重载</span>
+              </button>
             </div>
           </div>
 
-          <!-- WebView Compatibility & Connection Diagnostics -->
-          <div class="tv-panel tv-settings-col">
+          <!-- Right Column: Device & WebView Compatibility Diagnostics -->
+          <div class="tv-panel tv-settings-col" id="tvSettingsRightCol">
             <div class="tv-panel-head">
-              <span class="tv-panel-title">WebView 兼容性与运行诊断</span>
-              <button type="button" class="tv-btn tv-focusable" id="tvRunHealthBtn">测试连通性</button>
+              <span class="tv-panel-title">设备与兼容性</span>
+              <span class="tv-panel-meta">仅作用于本台电视</span>
             </div>
             <div class="tv-kv-list" id="tvDiagKv"></div>
-            <div class="tv-divider"></div>
-            <div class="tv-sub-title tv-mb-8">遥控器按键说明</div>
-            <div class="tv-key-guide">
-              <span class="tv-key-chip">方向键：移动焦点</span>
-              <span class="tv-key-chip">确认键：打开 / 切换</span>
-              <span class="tv-key-chip">返回键：关闭弹窗 / 回首页 / 退出</span>
-              <span class="tv-key-chip">菜单键：客户端设置</span>
-            </div>
+            <div class="tv-hairline"></div>
+            <div class="tv-key-hint-line">遥控器：方向键移动焦点 · 确认键打开/切换 · 返回键关闭/回首页/退出 · 菜单键客户端设置</div>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- Bottom TV Navigation Bar -->
-    <nav class="tv-bottom-nav" id="tvBottomNav" aria-label="电视导航">
+    <!-- Bottom Unified TV Navigation Bar -->
+    <nav class="tv-bottom-nav" id="tvBottomNav" aria-label="电视导航" data-focus-zone="nav">
       <div class="tv-nav-group">
-        <button type="button" class="tv-nav-btn tv-focusable tv-nav-active" data-tv-tab="console" id="tvNavConsole">设备控制台</button>
-        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="dashboard" id="tvNavDashboard">网络大屏</button>
-        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="links" id="tvNavLinks">链路状态</button>
-        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="settings" id="tvNavSettings">电视设置</button>
+        <button type="button" class="tv-nav-btn tv-focusable tv-nav-active" data-tv-tab="console" id="tvNavConsole">
+          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+          </svg>
+          <span>设备</span>
+        </button>
+        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="dashboard" id="tvNavDashboard">
+          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>网络</span>
+        </button>
+        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="links" id="tvNavLinks">
+          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="5" cy="12" r="3"></circle>
+            <circle cx="19" cy="12" r="3"></circle>
+            <line x1="8" y1="12" x2="16" y2="12"></line>
+          </svg>
+          <span>链路</span>
+        </button>
+        <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="settings" id="tvNavSettings">
+          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>设置</span>
+        </button>
       </div>
+
       <div class="tv-nav-right">
         <span class="tv-sync-meta" id="tvSyncMeta">--</span>
-        <button type="button" class="tv-nav-btn tv-nav-action tv-focusable" id="tvRefreshBtn">立即刷新</button>
+        <button type="button" class="tv-nav-btn tv-nav-refresh tv-focusable" id="tvRefreshBtn">
+          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span>刷新</span>
+        </button>
       </div>
     </nav>
   </div>
 
   <!-- Device Detail & Launch Modal -->
-  <div class="tv-modal-mask tv-hidden" id="tvDeviceModal" role="dialog" aria-modal="true" aria-labelledby="tvModalTitle">
+  <div class="tv-modal-mask tv-hidden" id="tvDeviceModal" role="dialog" aria-modal="true" aria-labelledby="tvModalTitle" data-focus-zone="modal">
     <div class="tv-modal-box">
       <div class="tv-modal-head">
         <div class="tv-modal-thumb-wrap">
@@ -339,9 +460,40 @@
     </div>
   </div>
 
-  <!-- Toast Notification -->
-  <div class="tv-toast tv-hidden" id="tvToast" role="status"></div>
+  <!-- Display Safe-Area & Readability Calibration Overlay -->
+  <div class="tv-calib-mask tv-hidden" id="tvCalibModal" role="dialog" aria-modal="true" aria-labelledby="tvCalibTitle" data-focus-zone="calibration">
+    <div class="tv-calib-frame">
+      <div class="tv-calib-corner tv-calib-tl" aria-hidden="true"></div>
+      <div class="tv-calib-corner tv-calib-tr" aria-hidden="true"></div>
+      <div class="tv-calib-corner tv-calib-bl" aria-hidden="true"></div>
+      <div class="tv-calib-corner tv-calib-br" aria-hidden="true"></div>
 
-  <script src="tv.js?v=2.34.0"></script>
+      <div class="tv-calib-center">
+        <div class="tv-calib-title" id="tvCalibTitle">电视屏幕安全区校准</div>
+        <div class="tv-calib-sub">确认四角蓝色直角标记完整可见且未被电视边框裁切</div>
+
+        <div class="tv-calib-metrics" id="tvCalibMetrics"></div>
+
+        <div class="tv-calib-samples">
+          <div class="tv-calib-sample-rate">58.4 <span class="tv-rate-unit">Mbps</span></div>
+          <div class="tv-calib-sample-name">群晖 DS220+ · 设备名称可读性参考</div>
+          <div class="tv-calib-sample-sub">次级说明文字 · 2.5～4 米远距观看仍应清晰可辨</div>
+        </div>
+
+        <div class="tv-calib-actions">
+          <button type="button" class="tv-btn tv-focusable" id="tvCalibOverscanBtn">安全边距：标准</button>
+          <button type="button" class="tv-btn tv-focusable" id="tvCalibDensityBtn">显示密度：自动</button>
+          <button type="button" class="tv-btn tv-btn-primary tv-focusable" id="tvCalibCloseBtn">完成校准</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="tv-toast-wrap tv-hidden" id="tvToastWrap" role="status">
+    <div class="tv-toast" id="tvToast"></div>
+  </div>
+
+  <script src="tv.js?v=2.35.0"></script>
 </body>
 </html>
