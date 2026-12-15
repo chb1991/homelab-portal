@@ -756,6 +756,11 @@ body[data-motion="light"] .inet-series-slide {
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .mob-tab {
@@ -768,6 +773,21 @@ body[data-motion="light"] .inet-series-slide {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-muted);
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+summary,
+.topbar,
+.mobile-tabbar *,
+.dev-card,
+.mob-dev-row {
+  touch-action: manipulation;
 }
 
 .mob-tab svg {

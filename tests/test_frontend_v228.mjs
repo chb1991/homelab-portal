@@ -2200,5 +2200,17 @@ await test("v2.33.3: Client Egress concise 5-field layout, Chinese GeoIP mapping
   assert.ok(kvVBlock && kvVBlock[0].includes("max-width: none"), "Hardcoded 148px narrow-sidebar truncation removed");
 });
 
+/* ==================== 34. v2.33.4: Mobile Dock Double-Tap Zoom Prevention ==================== */
+await test("v2.33.4: Mobile Dock touch-action: manipulation & iOS touchend double-tap guard preserve pinch zoom", () => {
+  const dockBlock = CSS.match(/\.mobile-tabbar\s*\{[^}]*\}/);
+  assert.ok(dockBlock && dockBlock[0].includes("touch-action: manipulation"), ".mobile-tabbar must set touch-action: manipulation");
+  assert.ok(dockBlock && dockBlock[0].includes("user-select: none"), ".mobile-tabbar must prevent accidental text selection");
+  const tabBlock = CSS.match(/\.mob-tab\s*\{[^}]*\}/);
+  assert.ok(tabBlock && tabBlock[0].includes("touch-action: manipulation"), ".mob-tab must set touch-action: manipulation");
+  const navFn = extractFn(APP_JS, "bindNavigationEvents");
+  assert.ok(navFn.includes('mobTabbar.addEventListener("touchend"') && navFn.includes("e.preventDefault()"), "iOS fixed Dock touchend double-tap zoom guard present");
+  assert.ok(!HTML.includes("user-scalable=no"), "Keep viewport pinch-to-zoom accessible on page content");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
