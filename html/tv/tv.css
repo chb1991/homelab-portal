@@ -1,13 +1,12 @@
 /* ==========================================================================
-   Homelab TV 2.0 · Obsidian — Legacy Chromium 56 (Android 6.0.1 API 23) Safe CSS
-   Root-Cause Fix (v2.35.1):
-   - Eliminates ALL Chromium 56 flex: N 1 0 / indefinite-parent height:100% collapses
-     (Blink crbug.com/428049 & crbug.com/596743).
-   - Root shell uses definite position:fixed + absolute top/bottom/left/right boxes.
-   - 3x2 device matrix uses definite percentage rows + inline-block cards + explicit
-     pixel photo bounds (zero Flexbox height collapse across Chrome 40 to Chrome 160).
-   - Strictly ZERO var(--*), ZERO --*:, ZERO CSS Grid, ZERO gap, ZERO inset,
-     ZERO clamp/min/max, ZERO backdrop-filter, ZERO aspect-ratio, ZERO radial-gradient.
+   Homelab Portal TV 3.0 · Obsidian Dashboard
+   Single-Page Family Network Monitoring Center
+   Primary Target: Xiaomi Mi TV 4 (Android 6.0.1 / Chromium 56 / CSS 960x540 @ DPR 2)
+   Compatibility Guarantees:
+   - Built strictly on v2.35.1 verified definite-box layout (position:fixed + absolute).
+   - ZERO flex: N 1 0, ZERO min-height: 0, ZERO var(--*), ZERO CSS Grid, ZERO gap,
+     ZERO inset, ZERO clamp/min/max, ZERO backdrop-filter, ZERO aspect-ratio,
+     ZERO radial-gradient, ZERO device-card hover/focus/button hacks.
    ========================================================================== */
 
 * {
@@ -21,11 +20,11 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0B1016;
-  color: #F2F5F8;
+  background-color: #0A0E13;
+  color: #F1F5F9;
   font-family: -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Droid Sans Fallback", Roboto, sans-serif;
-  font-size: 16px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.32;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -51,10 +50,6 @@ button::-moz-focus-inner {
   font-variant-numeric: tabular-nums;
 }
 
-.tv-mb-6  { margin-bottom: 6px; }
-.tv-mt-12 { margin-top: 12px; }
-.tv-mr-12 { margin-right: 12px; }
-
 ::-webkit-scrollbar {
   width: 4px;
   height: 4px;
@@ -63,11 +58,12 @@ button::-moz-focus-inner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #24313D;
+  background: #222C37;
   border-radius: 3px;
 }
 
-/* ==================== Burn-In Micro-Shift (Preserved in Low-Motion) ==================== */
+/* ==================== Burn-In Micro-Shift (Safe Inside Overscan Margin) ==================== */
+/* Preserved even in low-resource mode; shifts only 2px so screen edges are never clipped */
 body.burnin-shift-1 .tv-app {
   -webkit-transform: translate(2px, 0);
   transform: translate(2px, 0);
@@ -81,42 +77,42 @@ body.burnin-shift-3 .tv-app {
   transform: translate(0, 2px);
 }
 
-/* Low-motion disables transitions ONLY; NEVER strips burn-in transform */
-body.tv-low-motion *,
-body.tv-low-motion *::before,
-body.tv-low-motion *::after {
+/* Low-resource mode disables transitions only (never breaks burn-in shift) */
+body.tv-low-resource *,
+body.tv-low-resource *::before,
+body.tv-low-resource *::after {
   -webkit-transition: none !important;
   transition: none !important;
 }
 
-/* ==================== Semantic Colors & Dots ==================== */
+/* ==================== Semantic Palette (Obsidian Dashboard) ==================== */
 .tv-c-down  { color: #38BDF8; }
 .tv-c-up    { color: #A78BFA; }
-.tv-c-ok    { color: #34D399; }
+.tv-c-ok    { color: #2DD4BF; }
 .tv-c-warn  { color: #FBBF24; }
 .tv-c-err   { color: #F87171; }
-.tv-c-muted { color: #9BAAB9; }
-.tv-c-dim   { color: #778596; }
+.tv-c-text  { color: #F1F5F9; }
+.tv-c-muted { color: #9AA8B7; }
+.tv-c-dim   { color: #748496; }
 
 .tv-dot {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  margin-right: 7px;
+  margin-right: 6px;
   vertical-align: middle;
 }
 
-.tv-dot-ok   { background-color: #34D399; }
+.tv-dot-ok   { background-color: #2DD4BF; }
 .tv-dot-warn { background-color: #FBBF24; }
 .tv-dot-err  { background-color: #F87171; }
-.tv-dot-ts   { background-color: #4B9EFF; }
-.tv-dot-unk  { background-color: #778596; }
+.tv-dot-unk  { background-color: #6B7C8F; }
 
 .tv-sw-dot {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   margin-right: 5px;
   vertical-align: middle;
@@ -124,21 +120,16 @@ body.tv-low-motion *::after {
 .tv-sw-rx { background-color: #38BDF8; }
 .tv-sw-tx { background-color: #A78BFA; }
 
-/* ==================== Focus Ring (Single-Layer High Contrast, Zero Glow/Scale) ==================== */
-.tv-focusable {
-  -webkit-transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
-  transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
+/* Focus ring used ONLY inside on-demand Settings/Diagnostics modal (never on main screen) */
+.tv-modal-focusable.tv-focused,
+.tv-modal-focusable:focus {
+  box-shadow: inset 0 0 0 2px #38BDF8 !important;
+  border-color: #38BDF8 !important;
+  background-color: #1A2430 !important;
 }
 
-.tv-focusable.tv-focused,
-.tv-focusable:focus {
-  box-shadow: inset 0 0 0 2px #4B9EFF !important;
-  border-color: #4B9EFF !important;
-  background-color: #1C2735 !important;
-  z-index: 4;
-}
-
-/* ==================== Definite Fixed-Frame App Shell (HD 1280x720 Base) ==================== */
+/* ==================== 960x540 Primary Baseline Definite Frame ==================== */
+/* Mathematically fixed coordinates verified on real Android 6.0 / Chromium 56 */
 .tv-app {
   position: fixed;
   top: 0;
@@ -148,16 +139,16 @@ body.tv-low-motion *::after {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0B1016;
+  background-color: #0A0E13;
 }
 
-/* HD 1280x720 Definite Frame Coordinates */
+/* Topbar: 42px [10..52], Main: 426px [62..488], Footer: 34px [496..530] */
 .tv-topbar {
   position: absolute;
-  top: 16px;
-  left: 26px;
-  right: 26px;
-  height: 44px;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  height: 42px;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -168,17 +159,17 @@ body.tv-low-motion *::after {
 
 .tv-banner {
   position: absolute;
-  top: 66px;
-  left: 26px;
-  right: 26px;
-  height: 30px;
-  line-height: 30px;
-  padding: 0 14px;
-  border-radius: 8px;
-  background-color: #241C12;
-  border: 1px solid #594422;
+  top: 54px;
+  left: 14px;
+  right: 14px;
+  height: 24px;
+  line-height: 24px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background-color: #211A11;
+  border: 1px solid #4A381C;
   color: #F2C97D;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -187,25 +178,25 @@ body.tv-low-motion *::after {
 
 .tv-main {
   position: absolute;
-  top: 72px;
-  bottom: 70px;
-  left: 26px;
-  right: 26px;
+  top: 60px;
+  bottom: 50px;
+  left: 14px;
+  right: 14px;
   overflow: hidden;
 }
 
 body.tv-has-banner .tv-main {
-  top: 104px;
+  top: 84px;
 }
 
-.tv-bottom-nav {
+.tv-footer {
   position: absolute;
-  bottom: 14px;
-  left: 26px;
-  right: 26px;
-  height: 44px;
-  padding-top: 8px;
-  border-top: 1px solid #1E2936;
+  bottom: 8px;
+  left: 14px;
+  right: 14px;
+  height: 34px;
+  padding-top: 7px;
+  border-top: 1px solid #1C2530;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -214,20 +205,20 @@ body.tv-has-banner .tv-main {
   justify-content: space-between;
 }
 
-/* HD Overscan Overrides */
-body.overscan-tight .tv-topbar     { top: 10px; left: 16px; right: 16px; }
-body.overscan-tight .tv-banner     { top: 58px; left: 16px; right: 16px; }
-body.overscan-tight .tv-main       { top: 64px; bottom: 62px; left: 16px; right: 16px; }
-body.overscan-tight.tv-has-banner .tv-main { top: 96px; }
-body.overscan-tight .tv-bottom-nav { bottom: 8px; left: 16px; right: 16px; }
+/* Compact (960x540) Overscan Presets */
+body.overscan-tight .tv-topbar { top: 6px; left: 10px; right: 10px; }
+body.overscan-tight .tv-banner { top: 48px; left: 10px; right: 10px; }
+body.overscan-tight .tv-main   { top: 54px; bottom: 44px; left: 10px; right: 10px; }
+body.overscan-tight.tv-has-banner .tv-main { top: 76px; }
+body.overscan-tight .tv-footer { bottom: 6px; left: 10px; right: 10px; }
 
-body.overscan-wide .tv-topbar     { top: 26px; left: 42px; right: 42px; }
-body.overscan-wide .tv-banner     { top: 76px; left: 42px; right: 42px; }
-body.overscan-wide .tv-main       { top: 82px; bottom: 80px; left: 42px; right: 42px; }
-body.overscan-wide.tv-has-banner .tv-main { top: 114px; }
-body.overscan-wide .tv-bottom-nav { bottom: 22px; left: 42px; right: 42px; }
+body.overscan-wide .tv-topbar  { top: 16px; left: 24px; right: 24px; }
+body.overscan-wide .tv-banner  { top: 60px; left: 24px; right: 24px; }
+body.overscan-wide .tv-main    { top: 66px; bottom: 56px; left: 24px; right: 24px; }
+body.overscan-wide.tv-has-banner .tv-main { top: 88px; }
+body.overscan-wide .tv-footer  { bottom: 14px; left: 24px; right: 24px; }
 
-/* ==================== Top Header Elements ==================== */
+/* ==================== 1. Topbar Elements ==================== */
 .tv-brand {
   display: -webkit-flex;
   display: flex;
@@ -236,33 +227,33 @@ body.overscan-wide .tv-bottom-nav { bottom: 22px; left: 42px; right: 42px; }
 }
 
 .tv-logo-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background-color: #192636;
-  border: 1px solid #2A3B4F;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background-color: #121B25;
+  border: 1px solid #222C37;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
-  margin-right: 10px;
+  margin-right: 9px;
 }
 
 .tv-brand-title {
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 700;
-  color: #F2F5F8;
+  color: #F1F5F9;
   letter-spacing: 0.08em;
 }
 
 .tv-brand-sep {
   display: inline-block;
   width: 1px;
-  height: 16px;
-  background-color: #24313D;
-  margin: 0 14px;
+  height: 14px;
+  background-color: #222C37;
+  margin: 0 11px;
 }
 
 .tv-global-status {
@@ -273,206 +264,120 @@ body.overscan-wide .tv-bottom-nav { bottom: 22px; left: 42px; right: 42px; }
 }
 
 .tv-global-text {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
-  color: #9BAAB9;
+  color: #9AA8B7;
   font-variant-numeric: tabular-nums;
 }
 
 .tv-clock-box {
   white-space: nowrap;
   text-align: right;
+  cursor: pointer;
 }
 
 .tv-clock-time {
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
-  color: #F2F5F8;
+  color: #F1F5F9;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .tv-clock-date {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
-  color: #9BAAB9;
-  margin-left: 12px;
+  color: #9AA8B7;
+  margin-left: 9px;
 }
 
-/* ==================== Active View Box & Shared Panels ==================== */
-.tv-view {
-  display: none;
-}
-
-.tv-view.tv-view-active {
-  display: block;
+/* ==================== 2A. Left 34%: Unified Network Monitor Panel ==================== */
+.tv-net-col {
   position: absolute;
   top: 0;
-  right: 0;
   bottom: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
+  width: 34%;
+  padding-right: 12px;
 }
 
 .tv-panel {
-  background-color: #151D26;
-  border: 1px solid #202C38;
+  background-color: #10161E;
+  border: 1px solid #1C2530;
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 
-.tv-panel-head {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.tv-panel-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #F2F5F8;
-}
-
-.tv-head-sub {
-  font-size: 13px;
-  color: #9BAAB9;
-  margin-left: 10px;
-}
-
-.tv-panel-meta {
-  font-size: 13px;
-  color: #9BAAB9;
-  font-weight: 500;
-}
-
-.tv-sub-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #9BAAB9;
-}
-
-.tv-hairline {
-  height: 1px;
-  background-color: #24313D;
-  margin: 10px 0;
-}
-
-.tv-mono-strong {
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 14px;
-  font-weight: 600;
-  color: #F2F5F8;
-  font-variant-numeric: tabular-nums;
-}
-
-.tv-empty-hint {
-  font-size: 13px;
-  color: #778596;
-  padding: 4px 0;
-}
-
-/* ==================== VIEW 1: Console (Definite Left 28.5% + Right 71.5%) ==================== */
-.tv-inet-col {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 28.5%;
-  padding-right: 14px;
-}
-
-.tv-inet-card {
+.tv-net-card {
   position: relative;
   width: 100%;
   height: 100%;
-  background-color: #111820;
-  border: 1px solid #202C38;
   overflow: hidden;
 }
 
-.tv-inet-head {
+.tv-net-head {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
-.tv-inet-head-left {
+.tv-net-head-left {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
 }
 
-.tv-inet-sites,
-.tv-dash-site-tabs {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
+.tv-net-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #9AA8B7;
+  letter-spacing: 0.02em;
 }
 
-.tv-seg-btn {
-  padding: 4px 9px;
-  margin-left: 4px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: #9BAAB9;
-  font-size: 13px;
-  font-weight: 500;
+.tv-isp-logo {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
-.tv-seg-btn.tv-active {
-  background-color: #1B2633;
-  color: #F2F5F8;
-  border-bottom: 2px solid #4B9EFF;
-}
-
-.tv-isp-block {
+.tv-isp-row {
   margin-bottom: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tv-isp-name {
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 700;
-  color: #F2F5F8;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #F1F5F9;
+  margin-right: 8px;
 }
 
 .tv-isp-meta {
-  font-size: 13px;
-  color: #9BAAB9;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+  color: #9AA8B7;
 }
 
+/* Live Download & Upload Rates */
 .tv-rate-pair {
   width: 100%;
   font-size: 0;
-  margin-bottom: 10px;
+  margin-bottom: 9px;
 }
 
 .tv-rate-box {
   display: inline-block;
   vertical-align: top;
   width: 50%;
-  padding-right: 8px;
-  font-size: 16px;
+  padding-right: 6px;
+  font-size: 13px;
 }
 
 .tv-rate-box-last {
@@ -480,14 +385,14 @@ body.overscan-wide .tv-bottom-nav { bottom: 22px; left: 42px; right: 42px; }
 }
 
 .tv-rate-label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
-  color: #9BAAB9;
+  color: #9AA8B7;
   margin-bottom: 2px;
 }
 
 .tv-rate-num {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
@@ -495,32 +400,27 @@ body.overscan-wide .tv-bottom-nav { bottom: 22px; left: 42px; right: 42px; }
 }
 
 .tv-rate-unit {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   margin-left: 3px;
-  color: #9BAAB9;
+  color: #9AA8B7;
 }
 
-.tv-spark-wrap {
+/* Definite Height Live SVG Traffic Chart */
+.tv-chart-box {
   width: 100%;
-}
-
-/* Definite height sparkline box (ZERO flex collapse!) */
-.tv-spark-box {
-  width: 100%;
-  height: 158px;
-  background-color: #0D131A;
+  height: 122px;
+  background-color: #0C1117;
   border-radius: 8px;
   overflow: hidden;
   position: relative;
 }
 
-body.tv-has-banner .tv-spark-box {
-  height: 128px;
+body.tv-has-banner .tv-chart-box {
+  height: 98px;
 }
 
-.tv-spark-box svg,
-.tv-dash-chart-box svg {
+.tv-chart-box svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -529,13 +429,13 @@ body.tv-has-banner .tv-spark-box {
 .tv-chart-empty {
   width: 100%;
   height: 100%;
-  line-height: 76px;
+  line-height: 122px;
   text-align: center;
-  font-size: 13px;
-  color: #778596;
+  font-size: 12px;
+  color: #748496;
 }
 
-.tv-spark-foot {
+.tv-chart-foot {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -543,21 +443,34 @@ body.tv-has-banner .tv-spark-box {
   -webkit-justify-content: space-between;
   justify-content: space-between;
   margin-top: 5px;
-  font-size: 12px;
-  color: #778596;
+  font-size: 11px;
+  color: #748496;
 }
 
-.tv-spark-src {
+.tv-chart-src {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   padding-right: 8px;
 }
 
-.tv-spark-span {
+.tv-chart-span {
   white-space: nowrap;
 }
 
+.tv-hairline {
+  height: 1px;
+  background-color: #1C2530;
+  margin: 9px 0;
+}
+
+.tv-sub-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #9AA8B7;
+}
+
+/* 24h Network Health */
 .tv-health-head {
   display: -webkit-flex;
   display: flex;
@@ -565,55 +478,52 @@ body.tv-has-banner .tv-spark-box {
   align-items: center;
   -webkit-justify-content: space-between;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .tv-health-pct {
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #F2F5F8;
+  color: #F1F5F9;
   font-variant-numeric: tabular-nums;
 }
 
-/* 48-Slot Health Bar: table-layout:fixed for 100% Chrome 40-160 stability */
+/* 48-slot table-fixed health bar: 100% Chrome 40-160 stable */
 .tv-health-bar {
   display: table;
   table-layout: fixed;
   width: 100%;
-  height: 16px;
+  height: 14px;
   border-collapse: separate;
   border-spacing: 2px 0;
   margin-left: -2px;
-}
-
-.tv-health-bar-lg {
-  height: 22px;
 }
 
 .tv-hslot {
   display: table-cell;
   height: 100%;
   border-radius: 2px;
-  background-color: #1F2A36;
+  background-color: #1B2430;
 }
 
-.tv-hslot.ok       { background-color: #34D399; }
+.tv-hslot.ok       { background-color: #2DD4BF; }
 .tv-hslot.minor    { background-color: #6EE7B7; }
-.tv-hslot.sparse   { background-color: #2D5C4E; }
+.tv-hslot.sparse   { background-color: #25544B; }
 .tv-hslot.degraded { background-color: #FBBF24; }
 .tv-hslot.down     { background-color: #F87171; }
-.tv-hslot.nodata   { background-color: #1F2A36; }
+.tv-hslot.nodata   { background-color: #1B2430; }
 
 .tv-health-meta {
-  font-size: 12px;
-  color: #778596;
-  margin-top: 5px;
+  font-size: 11px;
+  color: #748496;
+  margin-top: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* Network Quality Probes */
 .tv-quality-head {
   display: -webkit-flex;
   display: flex;
@@ -625,57 +535,60 @@ body.tv-has-banner .tv-spark-box {
 }
 
 .tv-quality-hint {
-  font-size: 12px;
-  color: #778596;
+  font-size: 11px;
+  color: #748496;
 }
 
 .tv-quality-list {
   width: 100%;
   font-size: 0;
+  white-space: nowrap;
 }
 
 .tv-q-item {
   display: inline-block;
   vertical-align: top;
-  width: 48.5%;
-  margin-right: 3%;
-  padding: 6px 8px;
+  width: 32%;
+  margin-right: 2%;
+  padding: 5px 6px;
   border-radius: 7px;
-  background-color: #151D26;
-  font-size: 13px;
+  background-color: #141B24;
+  font-size: 12px;
+  white-space: normal;
 }
 
-.tv-q-item:last-child {
+.tv-q-item.tv-q-pair {
+  width: 48.5%;
+  margin-right: 3%;
+}
+
+.tv-q-item.tv-q-single {
+  width: 100%;
   margin-right: 0;
 }
 
-.tv-q-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
+.tv-q-item.tv-q-last {
+  margin-right: 0;
 }
 
-.tv-q-left {
+.tv-q-top {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  overflow: hidden;
+  margin-bottom: 2px;
 }
 
 .tv-q-ico {
-  width: 15px;
-  height: 15px;
-  margin-right: 5px;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
   display: block;
 }
 
 .tv-q-name {
-  font-size: 13px;
-  color: #9BAAB9;
+  font-size: 11px;
+  color: #9AA8B7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -686,126 +599,21 @@ body.tv-has-banner .tv-spark-box {
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  margin-left: 5px;
   white-space: nowrap;
 }
 
-/* ==================== Right 71.5%: Home Devices Definite 3x2 Matrix ==================== */
+/* ==================== 2B. Right 66%: Pure Display 3x2 Device Matrix ==================== */
 .tv-dev-col {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 28.5%;
+  left: 34%;
   right: 0;
 }
 
-.tv-dev-header {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 36px;
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-}
-
-.tv-dev-title-group {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: baseline;
-  align-items: baseline;
-}
-
-.tv-section-heading {
-  font-size: 22px;
-  font-weight: 700;
-  color: #F2F5F8;
-  line-height: 1.1;
-}
-
-.tv-dev-summary {
-  font-size: 14px;
-  color: #9BAAB9;
-  margin-left: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.tv-dev-controls {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-}
-
-.tv-site-tabs {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-}
-
-.tv-site-tab {
-  padding: 5px 14px;
-  margin-left: 6px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: #9BAAB9;
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.tv-site-tab.tv-active {
-  background-color: #18222E;
-  color: #F2F5F8;
-  font-weight: 600;
-  border-bottom: 2px solid #4B9EFF;
-}
-
-.tv-pager {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  margin-left: 12px;
-  padding-left: 12px;
-  border-left: 1px solid #24313D;
-}
-
-.tv-page-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid #24313D;
-  background-color: #151D26;
-  color: #F2F5F8;
-  font-size: 18px;
-  line-height: 28px;
-  text-align: center;
-}
-
-.tv-page-btn.tv-btn-disabled {
-  color: #4A5868;
-  border-color: #1B2530;
-}
-
-.tv-page-ind {
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 13px;
-  color: #9BAAB9;
-  margin: 0 8px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Definite Absolute Matrix (100% immune to Chromium 56 flex collapse!) */
 .tv-dev-matrix {
   position: absolute;
-  top: 46px;
+  top: 0;
   bottom: 0;
   left: 0;
   right: 0;
@@ -830,9 +638,9 @@ body.tv-has-banner .tv-spark-box {
 .tv-dev-slot-empty {
   display: inline-block;
   vertical-align: top;
-  width: 32.1%;
+  width: 32%;
   height: 100%;
-  margin-right: 1.85%;
+  margin-right: 2%;
   white-space: normal;
   position: relative;
 }
@@ -844,63 +652,76 @@ body.tv-has-banner .tv-spark-box {
 
 .tv-dev-slot-empty {
   visibility: hidden;
-  pointer-events: none;
 }
 
+/* Pure display Obsidian card: restrained border, ZERO interactive chrome */
 .tv-dev-card {
-  background-color: #151D26;
-  border: 1px solid #202C38;
+  background-color: #151C25;
+  border: 1px solid #1E2834;
   border-radius: 12px;
   text-align: left;
   overflow: hidden;
-  font-size: 16px;
-  cursor: pointer;
-  outline: none;
+  font-size: 13px;
 }
 
 .tv-dev-card.tv-dev-abnormal {
-  border-left: 3px solid #D95B5B;
+  border-left: 3px solid #F87171;
+  background-color: #18181F;
+}
+
+.tv-dev-card.tv-dev-warn {
+  border-left: 3px solid #FBBF24;
 }
 
 .tv-dev-card.tv-dev-standby .tv-dev-photo {
   opacity: 0.72;
 }
 
-/* Pure Absolute Card Internals (Zero nested flex height bugs!) */
+/* Pure Absolute Card Internals (Zero Flex Collapse on Blink 56) */
 .tv-dev-card-top {
   position: absolute;
-  top: 12px;
-  left: 14px;
-  right: 14px;
-  height: 20px;
-  line-height: 20px;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  height: 18px;
+  line-height: 18px;
 }
 
 .tv-dev-status {
   float: left;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
 }
 
-.tv-dev-status.is-ok   { color: #34D399; }
+.tv-dev-status .tv-dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+}
+
+.tv-dev-status.is-dot-only .tv-dot {
+  margin-right: 0;
+}
+
+.tv-dev-status.is-ok   { color: #2DD4BF; }
 .tv-dev-status.is-warn { color: #FBBF24; }
 .tv-dev-status.is-err  { color: #F87171; }
-.tv-dev-status.is-unk  { color: #9BAAB9; }
+.tv-dev-status.is-unk  { color: #9AA8B7; }
 
 .tv-dev-site {
   float: right;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
-  color: #778596;
+  color: #748496;
 }
 
-/* Definite Absolute Photo Box + Table-Cell Vertical Centering + Explicit Pixel Bounds */
+/* Definite Absolute Photo Stage + Table-Cell Centering + Trimmed Aspect-Preserved Bounds */
 .tv-dev-photo-box {
   position: absolute;
-  top: 36px;
-  bottom: 62px;
-  left: 12px;
-  right: 12px;
+  top: 28px;
+  bottom: 52px;
+  left: 10px;
+  right: 10px;
   overflow: hidden;
 }
 
@@ -916,33 +737,33 @@ body.tv-has-banner .tv-spark-box {
   text-align: center;
 }
 
+/* Explicit pixel limits for Chromium 56 stability; trimmed WebPs have uniform visual weight */
 .tv-dev-photo {
   display: inline-block;
   vertical-align: middle;
   width: auto;
   height: auto;
-  max-width: 186px;
-  max-height: 132px;
+  max-width: 146px;
+  max-height: 112px;
 }
 
-/* Explicit Pixel Optical Compensation (HD 1280x720) — 100% Chrome 56 Safe */
-.tv-dev-photo.tv-photo-sm       { max-width: 162px; max-height: 114px; }
-.tv-dev-photo.tv-photo-md       { max-width: 186px; max-height: 132px; }
-.tv-dev-photo.tv-photo-lg       { max-width: 200px; max-height: 142px; }
-.tv-dev-photo.tv-photo-xl       { max-width: 212px; max-height: 150px; }
-.tv-dev-photo.tv-photo-fallback { max-width: 78px;  max-height: 78px; opacity: 0.72; }
+/* Optical area harmony between tall vertical hardware & wide horizontal hardware */
+.tv-dev-photo.tv-photo-tall     { max-width: 120px; max-height: 112px; }
+.tv-dev-photo.tv-photo-boxy     { max-width: 126px; max-height: 106px; }
+.tv-dev-photo.tv-photo-wide     { max-width: 144px; max-height: 98px; }
+.tv-dev-photo.tv-photo-fallback { max-width: 58px;  max-height: 58px; opacity: 0.72; }
 
 .tv-dev-info {
   position: absolute;
-  bottom: 12px;
-  left: 14px;
-  right: 14px;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
 }
 
 .tv-dev-name {
-  font-size: 19px;
+  font-size: 15px;
   font-weight: 700;
-  color: #F2F5F8;
+  color: #F1F5F9;
   line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
@@ -950,16 +771,16 @@ body.tv-has-banner .tv-spark-box {
 }
 
 .tv-dev-subrow {
-  margin-top: 4px;
-  height: 18px;
-  line-height: 18px;
+  margin-top: 3px;
+  height: 17px;
+  line-height: 17px;
 }
 
 .tv-dev-type {
   float: left;
-  font-size: 13px;
-  color: #9BAAB9;
-  max-width: 72%;
+  font-size: 12px;
+  color: #9AA8B7;
+  max-width: 64%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -968,10 +789,14 @@ body.tv-has-banner .tv-spark-box {
 .tv-dev-lat {
   float: right;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  color: #9BAAB9;
+  color: #CBD5E1;
   font-variant-numeric: tabular-nums;
+}
+
+.tv-dev-lat.is-dim {
+  color: #748496;
 }
 
 .tv-dev-empty-state {
@@ -983,8 +808,8 @@ body.tv-has-banner .tv-spark-box {
   display: table;
   width: 100%;
   height: 100%;
-  background-color: #111820;
-  border: 1px solid #202C38;
+  background-color: #10161E;
+  border: 1px solid #1C2530;
   border-radius: 12px;
 }
 
@@ -992,659 +817,77 @@ body.tv-has-banner .tv-spark-box {
   display: table-cell;
   vertical-align: middle;
   text-align: center;
-  color: #9BAAB9;
-  font-size: 18px;
-}
-
-/* ==================== VIEW 2: Network Monitor Dashboard (Definite Top/Bottom) ==================== */
-.tv-dash-layout {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-}
-
-.tv-dash-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-}
-
-.tv-dash-row-top {
-  top: 0;
-  height: 53.5%;
-}
-
-.tv-dash-row-bottom {
-  bottom: 0;
-  height: 43.8%;
-}
-
-.tv-dash-card {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  overflow: hidden;
-}
-
-.tv-dash-hero {
-  left: 0;
-  width: 64.5%;
-}
-
-.tv-dash-side {
-  right: 0;
-  width: 34%;
-  background-color: #111820;
-}
-
-.tv-dash-bot-left {
-  left: 0;
-  width: 51.5%;
-}
-
-.tv-dash-bot-right {
-  right: 0;
-  width: 47%;
-  background-color: #111820;
-}
-
-.tv-dash-rate-strip {
-  width: 100%;
-  font-size: 0;
-  margin-bottom: 8px;
-}
-
-.tv-dash-rate-item {
-  display: inline-block;
-  vertical-align: middle;
-  width: 31%;
-  padding-right: 10px;
+  color: #9AA8B7;
   font-size: 16px;
 }
 
-.tv-dash-rate-big {
-  font-size: 38px;
-  font-weight: 700;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.tv-dash-rate-info {
-  display: inline-block;
-  vertical-align: middle;
-  width: 38%;
-  border-left: 1px solid #24313D;
-  padding-left: 14px;
-  font-size: 13px;
-}
-
-.tv-info-line {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  font-size: 13px;
-  margin-bottom: 3px;
-}
-.tv-info-line:last-child { margin-bottom: 0; }
-.tv-info-k { color: #778596; padding-right: 8px; white-space: nowrap; }
-.tv-info-v { color: #F2F5F8; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* Definite Absolute Chart Container (ZERO zero-height init bug!) */
-.tv-dash-chart-box {
+/* Optional subtle rotation badge shown ONLY when >6 devices exist */
+.tv-rot-badge {
   position: absolute;
-  top: 112px;
-  bottom: 30px;
-  left: 16px;
-  right: 16px;
-  background-color: #0D131A;
-  border-radius: 8px;
-  overflow: hidden;
+  top: -2px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background-color: #10161E;
+  border: 1px solid #222C37;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 10px;
+  color: #9AA8B7;
+  z-index: 3;
 }
 
-.tv-chart-foot {
-  position: absolute;
-  bottom: 9px;
-  left: 16px;
-  right: 16px;
+/* ==================== 3. Bottom Sites & Tailscale Operational Strip ==================== */
+.tv-footer-items {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  font-size: 12px;
-  color: #778596;
-}
-
-.tv-legend-inline {
-  margin-right: 14px;
-  color: #9BAAB9;
-}
-
-.tv-chart-range {
-  margin-left: auto;
-}
-
-.tv-dash-kpi-grid {
-  width: 100%;
-  font-size: 0;
-  margin-bottom: 4px;
-}
-
-.tv-kpi-cell {
-  display: inline-block;
-  vertical-align: top;
-  width: 48%;
-  margin-right: 4%;
-  padding: 9px 11px;
-  border-radius: 8px;
-  background-color: #151D26;
-  font-size: 14px;
-}
-
-.tv-kpi-cell-last { margin-right: 0; }
-.tv-kpi-label { font-size: 12px; color: #9BAAB9; margin-bottom: 3px; }
-.tv-kpi-val {
-  font-size: 20px;
-  font-weight: 700;
-  color: #F2F5F8;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.tv-dash-alert-inline {
-  position: absolute;
-  bottom: 12px;
-  left: 16px;
-  right: 16px;
-  font-size: 13px;
-  color: #9BAAB9;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tv-legend-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-flex-wrap: wrap;
-  flex-wrap: wrap;
-  margin-top: 7px;
-  font-size: 12px;
-  color: #9BAAB9;
-}
-
-.tv-legend-item {
+.tv-foot-item {
   display: -webkit-inline-flex;
   display: inline-flex;
   -webkit-align-items: center;
   align-items: center;
-  margin-right: 10px;
-}
-
-.tv-legend-meta { margin-left: auto; color: #778596; }
-
-.tv-sw {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  margin-right: 4px;
-}
-.tv-sw-ok       { background-color: #34D399; }
-.tv-sw-minor    { background-color: #6EE7B7; }
-.tv-sw-sparse   { background-color: #2D5C4E; }
-.tv-sw-degraded { background-color: #FBBF24; }
-.tv-sw-down     { background-color: #F87171; }
-.tv-sw-nodata   { background-color: #1F2A36; }
-
-.tv-dash-targets {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-flex-wrap: wrap;
-  flex-wrap: wrap;
-}
-
-.tv-dt-item {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  padding: 5px 10px;
-  margin: 0 8px 6px 0;
-  border-radius: 7px;
-  background-color: #111820;
-  border: 1px solid #202C38;
-}
-
-.tv-dash-sites-strip {
-  width: 100%;
-  font-size: 0;
-  margin-bottom: 8px;
-}
-
-.tv-dash-site-card {
-  display: inline-block;
-  vertical-align: top;
-  width: 48.5%;
-  margin-right: 3%;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background-color: #151D26;
-  font-size: 14px;
-}
-.tv-dash-site-card:last-child { margin-right: 0; }
-.tv-dash-site-card.tv-site-single { width: 100%; margin-right: 0; }
-.tv-dash-site-name { font-size: 15px; font-weight: 600; color: #F2F5F8; }
-.tv-dash-site-sub  { font-size: 12px; color: #9BAAB9; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.tv-dash-dev-list {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-flex-wrap: wrap;
-  flex-wrap: wrap;
-}
-
-.tv-dash-dev-chip {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  padding: 4px 9px;
-  margin: 0 6px 5px 0;
-  border-radius: 6px;
-  background-color: #151D26;
-  font-size: 13px;
-  color: #D5DEE8;
-}
-
-.tv-abnormal-box {
-  font-size: 13px;
-  overflow: hidden;
-}
-
-.tv-abnormal-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  padding: 5px 9px;
-  margin-bottom: 4px;
-  border-radius: 7px;
-  background-color: #24161A;
-  border-left: 3px solid #F87171;
-  color: #F6C2C2;
-}
-
-.tv-all-ok-msg {
-  padding: 6px 10px;
-  border-radius: 7px;
-  background-color: #11221E;
-  border-left: 3px solid #34D399;
-  color: #7DE6BE;
   font-size: 13px;
   font-weight: 500;
-}
-
-/* ==================== VIEW 3: Links & Interconnection Topology (Definite Top/Bottom) ==================== */
-.tv-links-layout {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-}
-
-.tv-topo-panel {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 41.5%;
-  overflow: hidden;
-}
-
-.tv-links-head-actions {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-}
-
-.tv-topo-stage {
-  position: absolute;
-  top: 52px;
-  bottom: 12px;
-  left: 16px;
-  right: 16px;
-}
-
-.tv-topo-table {
-  display: table;
-  table-layout: fixed;
-  width: 100%;
-  height: 100%;
-}
-
-.tv-topo-cell {
-  display: table-cell;
-  vertical-align: middle;
-}
-
-.tv-topo-cell-node   { width: 34%; }
-.tv-topo-cell-bridge { width: 32%; padding: 0 12px; text-align: center; }
-
-.tv-topo-node {
-  padding: 12px 15px;
-  border-radius: 10px;
-  background-color: #111820;
-  border: 1px solid #24313D;
-}
-
-.tv-topo-node-local { border-left: 3px solid #34D399; }
-
-.tv-topo-node-head {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  margin-bottom: 5px;
-}
-
-.tv-topo-site-name { font-size: 18px; font-weight: 700; color: #F2F5F8; }
-.tv-topo-role      { font-size: 12px; color: #9BAAB9; }
-.tv-topo-node-meta { font-size: 13px; color: #9BAAB9; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.tv-topo-node-stats {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  padding-top: 6px;
-  border-top: 1px solid #1E2936;
-  font-size: 13px;
-  color: #D5DEE8;
+  color: #CBD5E1;
   font-variant-numeric: tabular-nums;
 }
 
-.tv-topo-line-wrap {
-  display: table;
-  width: 100%;
-  margin-bottom: 8px;
-}
-
-.tv-topo-wire-cell {
-  display: table-cell;
-  vertical-align: middle;
-  width: 30%;
-}
-
-.tv-topo-badge-cell {
-  display: table-cell;
-  vertical-align: middle;
-  text-align: center;
-  padding: 0 6px;
-}
-
-.tv-topo-wire {
-  height: 2px;
-  width: 100%;
-  background-color: #2A3A4A;
-}
-
-.tv-topo-wire.is-direct { background-color: #34D399; }
-.tv-topo-wire.is-relay  { background-color: #FBBF24; }
-.tv-topo-wire.is-err    { background-color: #F87171; }
-
-.tv-topo-badge {
+.tv-foot-sep {
   display: inline-block;
-  padding: 5px 12px;
-  border-radius: 8px;
-  background-color: #111820;
-  border: 1px solid #2A3A4A;
-  font-size: 14px;
-  font-weight: 600;
-  color: #F2F5F8;
+  width: 1px;
+  height: 12px;
+  background-color: #222C37;
+  margin: 0 12px;
+}
+
+.tv-foot-muted {
+  color: #9AA8B7;
+}
+
+.tv-footer-right {
   white-space: nowrap;
 }
 
-.tv-topo-bridge-sub {
-  font-size: 12px;
-  color: #9BAAB9;
-  line-height: 1.4;
-}
-
-.tv-links-bottom {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 55.8%;
-}
-
-.tv-links-probes-panel {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 59.5%;
-  overflow: hidden;
-}
-
-.tv-links-events-panel {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: 39%;
-  background-color: #111820;
-  overflow: hidden;
-}
-
-.tv-probe-list,
-.tv-events-list {
-  position: absolute;
-  top: 46px;
-  bottom: 12px;
-  left: 16px;
-  right: 16px;
-  overflow-y: auto;
-}
-
-.tv-probe-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  padding: 8px 12px;
-  margin-bottom: 6px;
-  border-radius: 8px;
-  background-color: #111820;
-  font-size: 14px;
-}
-
-.tv-probe-name  { width: 34%; font-weight: 600; color: #F2F5F8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tv-probe-site  { width: 14%; color: #9BAAB9; }
-.tv-probe-state { width: 28%; font-weight: 500; }
-.tv-probe-ms    { width: 24%; text-align: right; font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; color: #9BAAB9; font-variant-numeric: tabular-nums; }
-
-.tv-event-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  padding: 7px 0;
-  border-bottom: 1px solid #1E2936;
-  font-size: 14px;
-  color: #D5DEE8;
-}
-.tv-event-row:last-child { border-bottom: none; }
-
-/* ==================== Shared KV List ==================== */
-.tv-kv-list { width: 100%; }
-
-.tv-kv-row {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  -webkit-align-items: center;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid #1E2936;
-  font-size: 14px;
-}
-.tv-kv-row:last-child { border-bottom: none; }
-.tv-kv-k { color: #9BAAB9; padding-right: 12px; white-space: nowrap; }
-.tv-kv-v { color: #F2F5F8; font-weight: 500; text-align: right; font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; font-variant-numeric: tabular-nums; word-break: break-all; }
-
-/* ==================== VIEW 4: Settings (Definite Independently Scrollable Columns) ==================== */
-.tv-settings-row {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-}
-
-.tv-settings-col {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 49.2%;
-  overflow-y: auto;
-}
-
-.tv-settings-left  { left: 0; }
-.tv-settings-right { right: 0; }
-
-.tv-set-group-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #778596;
-  letter-spacing: 0.04em;
-  margin-bottom: 7px;
-}
-
-.tv-set-row {
-  width: 100%;
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: space-between;
-  justify-content: space-between;
-  padding: 8px 13px;
-  margin-bottom: 6px;
-  border-radius: 9px;
-  background-color: #111820;
-  border: 1px solid #202C38;
-  text-align: left;
-}
-
-.tv-set-left {
-  display: block;
-  padding-right: 12px;
-}
-
-.tv-set-name { display: block; font-size: 15px; font-weight: 600; color: #F2F5F8; }
-.tv-set-desc { display: block; font-size: 12px; color: #778596; margin-top: 2px; }
-.tv-set-val  { font-size: 14px; font-weight: 600; color: #9BAAB9; white-space: nowrap; }
-.tv-set-val-action { color: #4B9EFF; }
-
-.tv-key-hint-line {
-  font-size: 12px;
-  color: #778596;
-  line-height: 1.45;
-}
-
-/* Buttons */
-.tv-btn {
-  padding: 7px 16px;
-  border-radius: 8px;
-  background-color: #1A2430;
-  border: 1px solid #2A394A;
-  color: #F2F5F8;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.tv-btn-sm {
-  padding: 5px 12px;
-  font-size: 13px;
-}
-
-.tv-btn-primary {
-  background-color: #1F5FAD;
-  border-color: #3A7BD5;
-  color: #FFFFFF;
-}
-
-/* ==================== Bottom Unified Navigation ==================== */
-.tv-nav-group,
-.tv-nav-right {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-}
-
-.tv-nav-btn {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  padding: 6px 15px;
-  margin-right: 8px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: #9BAAB9;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.tv-nav-ico { margin-right: 7px; display: block; }
-
-.tv-nav-btn.tv-nav-active {
-  background-color: #16202B;
-  color: #F2F5F8;
-  border-bottom: 2px solid #4B9EFF;
-}
-
-.tv-nav-refresh {
-  margin-right: 0;
-  padding: 6px 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #9BAAB9;
-}
-
 .tv-sync-meta {
-  font-size: 13px;
-  color: #778596;
-  margin-right: 12px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 12px;
+  color: #748496;
   font-variant-numeric: tabular-nums;
 }
 
-/* ==================== Modals & Layout Diagnostics ==================== */
+/* ==================== On-Demand Hidden Settings & Diagnostics Overlay ==================== */
 .tv-modal-mask {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  background-color: rgba(6, 9, 14, 0.85);
+  background-color: rgba(6, 9, 13, 0.86);
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -1655,186 +898,137 @@ body.tv-has-banner .tv-spark-box {
 }
 
 .tv-modal-box {
-  width: 640px;
-  max-width: 90%;
-  background-color: #151D26;
-  border: 1px solid #2A394A;
-  border-radius: 14px;
-  padding: 20px 22px;
-}
-
-.tv-diag-modal-box {
-  width: 860px;
-  max-width: 94%;
+  width: 780px;
+  max-width: 92%;
   max-height: 88%;
+  background-color: #10161E;
+  border: 1px solid #222C37;
+  border-radius: 14px;
+  padding: 16px 18px;
+  overflow: hidden;
 }
-
-.tv-diag-summary {
-  font-size: 12px;
-  color: #9BAAB9;
-  margin-top: 2px;
-}
-
-.tv-diag-actions {
-  display: -webkit-flex;
-  display: flex;
-}
-
-.tv-diag-actions .tv-btn {
-  margin-left: 8px;
-}
-
-.tv-diag-scroll {
-  max-height: 360px;
-  overflow-y: auto;
-  background-color: #0D131A;
-  border: 1px solid #202C38;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 11px;
-  line-height: 1.45;
-  color: #D5DEE8;
-}
-
-.tv-diag-line {
-  padding: 3px 0;
-  border-bottom: 1px solid #18222E;
-  word-break: break-all;
-}
-.tv-diag-line:last-child { border-bottom: none; }
-.tv-diag-line.is-err  { color: #F87171; }
-.tv-diag-line.is-ok   { color: #34D399; }
-.tv-diag-line.is-warn { color: #FBBF24; }
 
 .tv-modal-head {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
-  margin-bottom: 14px;
-}
-
-.tv-modal-thumb-wrap {
-  width: 64px;
-  height: 64px;
-  border-radius: 10px;
-  background-color: #111820;
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: center;
-  justify-content: center;
-  margin-right: 14px;
-}
-
-.tv-modal-thumb { max-width: 52px; max-height: 52px; width: auto; height: auto; }
-.tv-modal-titles { -webkit-flex: 1 1 auto; flex: 1 1 auto; }
-.tv-modal-title  { font-size: 21px; font-weight: 700; color: #F2F5F8; word-break: break-word; }
-.tv-modal-sub    { font-size: 14px; color: #9BAAB9; margin-top: 2px; }
-.tv-modal-status { font-size: 15px; font-weight: 600; margin-left: 12px; white-space: nowrap; }
-.tv-modal-kv     { margin-bottom: 16px; }
-.tv-modal-actions { display: -webkit-flex; display: flex; -webkit-justify-content: flex-end; justify-content: flex-end; }
-.tv-modal-actions .tv-btn { margin-left: 10px; padding: 8px 18px; }
-
-/* ==================== Screen Calibration Overlay ==================== */
-.tv-calib-mask {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background-color: #0B1016;
-  z-index: 100;
-}
-
-body.overscan-tight .tv-calib-mask { padding: 10px 16px 8px 16px; }
-body.overscan-std .tv-calib-mask   { padding: 16px 26px 14px 26px; }
-body.overscan-wide .tv-calib-mask  { padding: 26px 42px 22px 42px; }
-
-.tv-calib-frame {
-  width: 100%;
-  height: 100%;
-  position: relative;
-  border: 1px dashed #2E4257;
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
-  -webkit-justify-content: center;
-  justify-content: center;
-}
-
-.tv-calib-corner {
-  position: absolute;
-  width: 32px;
-  height: 32px;
-  border-color: #4B9EFF;
-  border-style: solid;
-  border-width: 0;
-}
-.tv-calib-tl { top: -1px; left: -1px; border-top-width: 4px; border-left-width: 4px; }
-.tv-calib-tr { top: -1px; right: -1px; border-top-width: 4px; border-right-width: 4px; }
-.tv-calib-bl { bottom: -1px; left: -1px; border-bottom-width: 4px; border-left-width: 4px; }
-.tv-calib-br { bottom: -1px; right: -1px; border-bottom-width: 4px; border-right-width: 4px; }
-
-.tv-calib-center {
-  width: 660px;
-  max-width: 88%;
-  background-color: #151D26;
-  border: 1px solid #24313D;
-  border-radius: 14px;
-  padding: 18px 22px;
-  text-align: center;
-}
-
-.tv-calib-title { font-size: 20px; font-weight: 700; color: #F2F5F8; }
-.tv-calib-sub   { font-size: 13px; color: #9BAAB9; margin-top: 4px; margin-bottom: 12px; }
-
-.tv-calib-metrics {
-  font-size: 0;
-  text-align: left;
-  background-color: #111820;
-  border-radius: 9px;
-  padding: 8px 12px;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
   margin-bottom: 12px;
 }
 
-.tv-calib-m-item {
-  display: inline-block;
-  width: 50%;
-  padding: 4px 6px;
-  font-size: 13px;
-  color: #9BAAB9;
+.tv-modal-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #F1F5F9;
 }
 
-.tv-calib-m-val {
-  color: #F2F5F8;
+.tv-modal-sub {
+  font-size: 11px;
+  color: #9AA8B7;
+  margin-top: 2px;
+}
+
+.tv-modal-actions {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+
+.tv-btn {
+  padding: 6px 13px;
+  margin-left: 8px;
+  border-radius: 8px;
+  background-color: #151C25;
+  border: 1px solid #263341;
+  color: #F1F5F9;
+  font-size: 12px;
   font-weight: 600;
-  margin-left: 6px;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 }
 
-.tv-calib-samples {
-  background-color: #111820;
+.tv-btn-primary {
+  background-color: #1A4E8A;
+  border-color: #38BDF8;
+  color: #FFFFFF;
+}
+
+.tv-set-scroll {
+  max-height: 332px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.tv-set-row {
+  width: 100%;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 6px;
   border-radius: 9px;
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  background-color: #151C25;
+  border: 1px solid #1E2834;
+  text-align: left;
 }
 
-.tv-calib-sample-rate { font-size: 32px; font-weight: 700; color: #38BDF8; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.tv-calib-sample-name { font-size: 19px; font-weight: 700; color: #F2F5F8; margin-top: 5px; }
-.tv-calib-sample-sub  { font-size: 13px; color: #9BAAB9; margin-top: 3px; }
-.tv-calib-actions { display: -webkit-flex; display: flex; -webkit-justify-content: center; justify-content: center; }
-.tv-calib-actions .tv-btn { margin: 0 6px; }
+.tv-set-left {
+  display: block;
+  padding-right: 12px;
+}
 
-/* ==================== Toast Notification ==================== */
+.tv-set-name { display: block; font-size: 13px; font-weight: 600; color: #F1F5F9; }
+.tv-set-desc { display: block; font-size: 11px; color: #748496; margin-top: 2px; }
+.tv-set-val  { font-size: 12px; font-weight: 600; color: #9AA8B7; white-space: nowrap; }
+.tv-set-val-action { color: #38BDF8; }
+
+.tv-diag-scroll {
+  max-height: 350px;
+  overflow-y: auto;
+  background-color: #0A0E13;
+  border: 1px solid #1C2530;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #CBD5E1;
+}
+
+.tv-diag-sec {
+  font-weight: 700;
+  color: #38BDF8;
+  margin-top: 8px;
+  margin-bottom: 3px;
+}
+.tv-diag-sec:first-child { margin-top: 0; }
+
+.tv-diag-line {
+  padding: 3px 0;
+  border-bottom: 1px solid #151C25;
+  word-break: break-all;
+}
+.tv-diag-line:last-child { border-bottom: none; }
+.tv-diag-line.is-ok   { color: #2DD4BF; }
+.tv-diag-line.is-warn { color: #FBBF24; }
+.tv-diag-line.is-err  { color: #F87171; }
+
+.tv-modal-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #748496;
+}
+
+/* Toast Notification */
 .tv-toast-wrap {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 66px;
+  bottom: 52px;
   text-align: center;
   z-index: 120;
   pointer-events: none;
@@ -1842,389 +1036,244 @@ body.overscan-wide .tv-calib-mask  { padding: 26px 42px 22px 42px; }
 
 .tv-toast {
   display: inline-block;
-  padding: 8px 18px;
-  border-radius: 9px;
-  background-color: #1B2633;
-  border: 1px solid #2E4257;
-  color: #F2F5F8;
-  font-size: 14px;
+  padding: 7px 16px;
+  border-radius: 8px;
+  background-color: #151C25;
+  border: 1px solid #2A3848;
+  color: #F1F5F9;
+  font-size: 13px;
   font-weight: 600;
 }
 
 /* ==========================================================================
-   VIEWPORT TIER 1: Compact 960x540 (Xiaomi Mi TV 4 Real CSS Viewport!)
-   Mathematically guaranteed 434px definite main box, 3x2 cards 212x193px!
+   VIEWPORT TIER 2: HD 1280x720
    ========================================================================== */
-body.tv-vp-compact { font-size: 13px; }
-body.tv-vp-compact .tv-topbar     { top: 10px; left: 16px; right: 16px; height: 36px; }
-body.tv-vp-compact .tv-banner     { top: 50px; left: 16px; right: 16px; height: 24px; line-height: 24px; font-size: 11px; }
-body.tv-vp-compact .tv-main       { top: 54px; bottom: 52px; left: 16px; right: 16px; }
-body.tv-vp-compact.tv-has-banner .tv-main { top: 80px; }
-body.tv-vp-compact .tv-bottom-nav { bottom: 8px; left: 16px; right: 16px; height: 36px; padding-top: 6px; }
+body.tv-vp-hd { font-size: 16px; }
+body.tv-vp-hd .tv-topbar { top: 16px; left: 24px; right: 24px; height: 50px; }
+body.tv-vp-hd .tv-banner { top: 70px; left: 24px; right: 24px; height: 30px; line-height: 30px; font-size: 13px; }
+body.tv-vp-hd .tv-main   { top: 76px; bottom: 64px; left: 24px; right: 24px; }
+body.tv-vp-hd.tv-has-banner .tv-main { top: 108px; }
+body.tv-vp-hd .tv-footer { bottom: 12px; left: 24px; right: 24px; height: 42px; padding-top: 10px; }
 
-body.tv-vp-compact.overscan-tight .tv-topbar     { top: 6px; left: 10px; right: 10px; }
-body.tv-vp-compact.overscan-tight .tv-banner     { top: 46px; left: 10px; right: 10px; }
-body.tv-vp-compact.overscan-tight .tv-main       { top: 48px; bottom: 48px; left: 10px; right: 10px; }
-body.tv-vp-compact.overscan-tight.tv-has-banner .tv-main { top: 74px; }
-body.tv-vp-compact.overscan-tight .tv-bottom-nav { bottom: 6px; left: 10px; right: 10px; }
-body.tv-vp-compact.overscan-tight .tv-calib-mask { padding: 6px 10px 6px 10px; }
+body.tv-vp-hd.overscan-tight .tv-topbar { top: 10px; left: 16px; right: 16px; }
+body.tv-vp-hd.overscan-tight .tv-main   { top: 68px; bottom: 56px; left: 16px; right: 16px; }
+body.tv-vp-hd.overscan-tight .tv-footer { bottom: 8px; left: 16px; right: 16px; }
+body.tv-vp-hd.overscan-wide .tv-topbar  { top: 24px; left: 38px; right: 38px; }
+body.tv-vp-hd.overscan-wide .tv-main    { top: 84px; bottom: 72px; left: 38px; right: 38px; }
+body.tv-vp-hd.overscan-wide .tv-footer  { bottom: 20px; left: 38px; right: 38px; }
 
-body.tv-vp-compact.overscan-std .tv-calib-mask   { padding: 10px 16px 8px 16px; }
+body.tv-vp-hd .tv-logo-mark    { width: 32px; height: 32px; border-radius: 8px; margin-right: 12px; }
+body.tv-vp-hd .tv-brand-title  { font-size: 21px; }
+body.tv-vp-hd .tv-brand-sep    { height: 18px; margin: 0 14px; }
+body.tv-vp-hd .tv-global-text  { font-size: 17px; }
+body.tv-vp-hd .tv-clock-time   { font-size: 34px; }
+body.tv-vp-hd .tv-clock-date   { font-size: 16px; margin-left: 12px; }
+body.tv-vp-hd .tv-dot          { width: 8px; height: 8px; margin-right: 7px; }
 
-body.tv-vp-compact.overscan-wide .tv-topbar     { top: 16px; left: 26px; right: 26px; }
-body.tv-vp-compact.overscan-wide .tv-banner     { top: 56px; left: 26px; right: 26px; }
-body.tv-vp-compact.overscan-wide .tv-main       { top: 58px; bottom: 56px; left: 26px; right: 26px; }
-body.tv-vp-compact.overscan-wide.tv-has-banner .tv-main { top: 84px; }
-body.tv-vp-compact.overscan-wide .tv-bottom-nav { bottom: 14px; left: 26px; right: 26px; }
-body.tv-vp-compact.overscan-wide .tv-calib-mask { padding: 16px 26px 14px 26px; }
+body.tv-vp-hd .tv-net-col      { padding-right: 16px; }
+body.tv-vp-hd .tv-panel        { padding: 16px 18px; border-radius: 14px; }
+body.tv-vp-hd .tv-net-label    { font-size: 15px; }
+body.tv-vp-hd .tv-isp-logo     { width: 22px; height: 22px; }
+body.tv-vp-hd .tv-isp-row      { margin-bottom: 14px; }
+body.tv-vp-hd .tv-isp-name     { font-size: 22px; }
+body.tv-vp-hd .tv-isp-meta     { font-size: 15px; }
+body.tv-vp-hd .tv-rate-pair    { margin-bottom: 12px; }
+body.tv-vp-hd .tv-rate-label   { font-size: 14px; }
+body.tv-vp-hd .tv-rate-num     { font-size: 40px; }
+body.tv-vp-hd .tv-rate-unit    { font-size: 15px; }
+body.tv-vp-hd .tv-chart-box    { height: 186px; border-radius: 10px; }
+body.tv-vp-hd.tv-has-banner .tv-chart-box { height: 154px; }
+body.tv-vp-hd .tv-chart-empty  { line-height: 186px; font-size: 14px; }
+body.tv-vp-hd .tv-chart-foot   { font-size: 13px; margin-top: 7px; }
+body.tv-vp-hd .tv-hairline     { margin: 13px 0; }
+body.tv-vp-hd .tv-sub-label    { font-size: 14px; }
+body.tv-vp-hd .tv-health-pct   { font-size: 15px; }
+body.tv-vp-hd .tv-health-bar   { height: 18px; }
+body.tv-vp-hd .tv-health-meta  { font-size: 13px; margin-top: 6px; }
+body.tv-vp-hd .tv-quality-hint { font-size: 13px; }
+body.tv-vp-hd .tv-q-item       { padding: 7px 9px; border-radius: 8px; }
+body.tv-vp-hd .tv-q-ico        { width: 15px; height: 15px; margin-right: 5px; }
+body.tv-vp-hd .tv-q-name       { font-size: 13px; }
+body.tv-vp-hd .tv-q-ms         { font-size: 16px; }
 
-body.tv-vp-compact .tv-logo-mark    { width: 24px; height: 24px; border-radius: 6px; margin-right: 8px; }
-body.tv-vp-compact .tv-brand-title  { font-size: 16px; }
-body.tv-vp-compact .tv-brand-sep    { height: 13px; margin: 0 10px; }
-body.tv-vp-compact .tv-global-text  { font-size: 13px; }
-body.tv-vp-compact .tv-clock-time   { font-size: 22px; }
-body.tv-vp-compact .tv-clock-date   { font-size: 12px; margin-left: 8px; }
-body.tv-vp-compact .tv-dot          { width: 7px; height: 7px; margin-right: 5px; }
+body.tv-vp-hd .tv-dev-card     { border-radius: 14px; }
+body.tv-vp-hd .tv-dev-card-top { top: 14px; left: 16px; right: 16px; height: 22px; line-height: 22px; }
+body.tv-vp-hd .tv-dev-status,
+body.tv-vp-hd .tv-dev-site     { font-size: 14px; }
+body.tv-vp-hd .tv-dev-photo-box { top: 38px; bottom: 68px; left: 14px; right: 14px; }
+body.tv-vp-hd .tv-dev-photo             { max-width: 196px; max-height: 154px; }
+body.tv-vp-hd .tv-dev-photo.tv-photo-tall { max-width: 164px; max-height: 154px; }
+body.tv-vp-hd .tv-dev-photo.tv-photo-boxy { max-width: 170px; max-height: 146px; }
+body.tv-vp-hd .tv-dev-photo.tv-photo-wide { max-width: 194px; max-height: 134px; }
+body.tv-vp-hd .tv-dev-photo.tv-photo-fallback { max-width: 78px; max-height: 78px; }
+body.tv-vp-hd .tv-dev-info     { bottom: 14px; left: 16px; right: 16px; }
+body.tv-vp-hd .tv-dev-name     { font-size: 20px; }
+body.tv-vp-hd .tv-dev-subrow   { margin-top: 4px; height: 22px; line-height: 22px; }
+body.tv-vp-hd .tv-dev-type     { font-size: 14px; }
+body.tv-vp-hd .tv-dev-lat      { font-size: 18px; }
 
-body.tv-vp-compact .tv-panel        { padding: 10px 12px; border-radius: 10px; }
-body.tv-vp-compact .tv-panel-head   { margin-bottom: 6px; }
-body.tv-vp-compact .tv-panel-title  { font-size: 13px; }
-body.tv-vp-compact .tv-head-sub,
-body.tv-vp-compact .tv-panel-meta   { font-size: 11px; }
-body.tv-vp-compact .tv-sub-label    { font-size: 11px; }
-body.tv-vp-compact .tv-hairline     { margin: 7px 0; }
-
-body.tv-vp-compact .tv-inet-col     { width: 29%; padding-right: 11px; }
-body.tv-vp-compact .tv-dev-col      { left: 29%; }
-body.tv-vp-compact .tv-inet-head    { margin-bottom: 6px; }
-body.tv-vp-compact .tv-seg-btn      { padding: 2px 7px; font-size: 11px; }
-body.tv-vp-compact .tv-isp-block    { margin-bottom: 6px; }
-body.tv-vp-compact .tv-isp-name     { font-size: 16px; }
-body.tv-vp-compact .tv-isp-meta     { font-size: 11px; }
-body.tv-vp-compact .tv-rate-pair    { margin-bottom: 6px; }
-body.tv-vp-compact .tv-rate-label   { font-size: 11px; }
-body.tv-vp-compact .tv-rate-num     { font-size: 24px; }
-body.tv-vp-compact .tv-rate-unit    { font-size: 11px; }
-body.tv-vp-compact .tv-spark-box    { height: 84px; }
-body.tv-vp-compact.tv-has-banner .tv-spark-box { height: 64px; }
-body.tv-vp-compact .tv-spark-foot   { font-size: 10px; margin-top: 3px; }
-body.tv-vp-compact .tv-health-head  { margin-bottom: 4px; }
-body.tv-vp-compact .tv-health-bar   { height: 12px; }
-body.tv-vp-compact .tv-health-bar-lg{ height: 16px; }
-body.tv-vp-compact .tv-health-pct   { font-size: 11px; }
-body.tv-vp-compact .tv-health-meta  { font-size: 10px; margin-top: 3px; }
-body.tv-vp-compact .tv-quality-head { margin-bottom: 4px; }
-body.tv-vp-compact .tv-quality-hint { font-size: 10px; }
-body.tv-vp-compact .tv-q-item       { padding: 4px 5px; }
-body.tv-vp-compact .tv-q-ico        { width: 12px; height: 12px; margin-right: 3px; }
-body.tv-vp-compact .tv-q-name       { font-size: 10px; }
-body.tv-vp-compact .tv-q-ms         { font-size: 11px; margin-left: 3px; }
-
-body.tv-vp-compact .tv-dev-header   { height: 28px; }
-body.tv-vp-compact .tv-section-heading { font-size: 17px; }
-body.tv-vp-compact .tv-dev-summary  { font-size: 12px; margin-left: 8px; }
-body.tv-vp-compact .tv-site-tab     { padding: 3px 10px; margin-left: 4px; font-size: 12px; }
-body.tv-vp-compact .tv-pager        { margin-left: 8px; padding-left: 8px; }
-body.tv-vp-compact .tv-page-btn     { width: 24px; height: 24px; line-height: 22px; font-size: 15px; }
-body.tv-vp-compact .tv-page-ind     { font-size: 11px; margin: 0 6px; }
-
-body.tv-vp-compact .tv-dev-matrix   { top: 36px; }
-body.tv-vp-compact .tv-dev-card     { border-radius: 10px; }
-body.tv-vp-compact .tv-dev-card-top { top: 8px; left: 10px; right: 10px; height: 16px; line-height: 16px; }
-body.tv-vp-compact .tv-dev-status,
-body.tv-vp-compact .tv-dev-site     { font-size: 11px; }
-body.tv-vp-compact .tv-dev-photo-box { top: 26px; bottom: 44px; left: 8px; right: 8px; }
-body.tv-vp-compact .tv-dev-photo             { max-width: 132px; max-height: 92px; }
-body.tv-vp-compact .tv-dev-photo.tv-photo-sm { max-width: 114px; max-height: 82px; }
-body.tv-vp-compact .tv-dev-photo.tv-photo-md { max-width: 132px; max-height: 92px; }
-body.tv-vp-compact .tv-dev-photo.tv-photo-lg { max-width: 142px; max-height: 100px; }
-body.tv-vp-compact .tv-dev-photo.tv-photo-xl { max-width: 152px; max-height: 106px; }
-body.tv-vp-compact .tv-dev-photo.tv-photo-fallback { max-width: 56px; max-height: 56px; }
-body.tv-vp-compact .tv-dev-info     { bottom: 8px; left: 10px; right: 10px; }
-body.tv-vp-compact .tv-dev-name     { font-size: 15px; }
-body.tv-vp-compact .tv-dev-subrow   { margin-top: 2px; height: 15px; line-height: 15px; }
-body.tv-vp-compact .tv-dev-type,
-body.tv-vp-compact .tv-dev-lat      { font-size: 11px; }
-
-/* Compact Dashboard, Links, Settings, Bottom Nav */
-body.tv-vp-compact .tv-dash-rate-big { font-size: 26px; }
-body.tv-vp-compact .tv-info-line     { font-size: 11px; margin-bottom: 2px; }
-body.tv-vp-compact .tv-dash-chart-box { top: 82px; bottom: 24px; left: 12px; right: 12px; }
-body.tv-vp-compact .tv-chart-foot    { bottom: 6px; left: 12px; right: 12px; font-size: 10px; }
-body.tv-vp-compact .tv-kpi-cell      { padding: 6px 8px; }
-body.tv-vp-compact .tv-kpi-label     { font-size: 10px; margin-bottom: 2px; }
-body.tv-vp-compact .tv-kpi-val       { font-size: 15px; }
-body.tv-vp-compact .tv-dash-alert-inline { bottom: 8px; left: 12px; right: 12px; font-size: 11px; }
-body.tv-vp-compact .tv-kv-row        { padding: 4px 0; font-size: 11px; }
-body.tv-vp-compact .tv-legend-row    { font-size: 10px; margin-top: 4px; }
-body.tv-vp-compact .tv-dt-item       { padding: 3px 7px; margin: 0 5px 4px 0; }
-body.tv-vp-compact .tv-dash-site-card { padding: 5px 8px; }
-body.tv-vp-compact .tv-dash-site-name { font-size: 12px; }
-body.tv-vp-compact .tv-dash-site-sub  { font-size: 10px; }
-body.tv-vp-compact .tv-dash-dev-chip  { padding: 2px 6px; font-size: 10px; margin: 0 4px 3px 0; }
-body.tv-vp-compact .tv-abnormal-box,
-body.tv-vp-compact .tv-all-ok-msg    { font-size: 11px; padding: 4px 8px; }
-
-body.tv-vp-compact .tv-topo-stage    { top: 38px; bottom: 8px; left: 12px; right: 12px; }
-body.tv-vp-compact .tv-topo-node     { padding: 8px 11px; }
-body.tv-vp-compact .tv-topo-site-name { font-size: 14px; }
-body.tv-vp-compact .tv-topo-role,
-body.tv-vp-compact .tv-topo-node-meta,
-body.tv-vp-compact .tv-topo-node-stats,
-body.tv-vp-compact .tv-topo-bridge-sub { font-size: 10px; }
-body.tv-vp-compact .tv-topo-badge    { font-size: 11px; padding: 4px 8px; }
-body.tv-vp-compact .tv-probe-list,
-body.tv-vp-compact .tv-events-list   { top: 34px; bottom: 8px; left: 12px; right: 12px; }
-body.tv-vp-compact .tv-probe-row     { padding: 5px 9px; font-size: 11px; margin-bottom: 4px; }
-body.tv-vp-compact .tv-event-row     { padding: 4px 0; font-size: 11px; }
-
-body.tv-vp-compact .tv-set-row       { padding: 6px 10px; margin-bottom: 5px; }
-body.tv-vp-compact .tv-set-name      { font-size: 13px; }
-body.tv-vp-compact .tv-set-desc      { font-size: 10px; }
-body.tv-vp-compact .tv-set-val       { font-size: 12px; }
-body.tv-vp-compact .tv-btn           { padding: 5px 12px; font-size: 12px; }
-body.tv-vp-compact .tv-diag-scroll   { max-height: 310px; font-size: 10px; }
-
-body.tv-vp-compact .tv-nav-btn       { padding: 4px 12px; margin-right: 6px; font-size: 13px; }
-body.tv-vp-compact .tv-nav-ico       { width: 13px; height: 13px; margin-right: 5px; }
-body.tv-vp-compact .tv-sync-meta     { font-size: 11px; margin-right: 8px; }
-body.tv-vp-compact .tv-calib-center  { padding: 12px 16px; }
-body.tv-vp-compact .tv-calib-title   { font-size: 16px; }
-body.tv-vp-compact .tv-calib-sample-rate { font-size: 24px; }
-body.tv-vp-compact .tv-calib-sample-name { font-size: 15px; }
+body.tv-vp-hd .tv-foot-item    { font-size: 16px; }
+body.tv-vp-hd .tv-foot-sep     { height: 15px; margin: 0 16px; }
+body.tv-vp-hd .tv-sync-meta    { font-size: 15px; }
 
 /* ==========================================================================
    VIEWPORT TIER 3: Full HD 1920x1080
    ========================================================================== */
-body.tv-vp-fhd { font-size: 20px; }
-body.tv-vp-fhd .tv-focusable.tv-focused,
-body.tv-vp-fhd .tv-focusable:focus { box-shadow: inset 0 0 0 3px #4B9EFF !important; }
+body.tv-vp-fhd { font-size: 22px; }
+body.tv-vp-fhd .tv-topbar { top: 24px; left: 36px; right: 36px; height: 70px; }
+body.tv-vp-fhd .tv-banner { top: 100px; left: 36px; right: 36px; height: 42px; line-height: 42px; font-size: 18px; }
+body.tv-vp-fhd .tv-main   { top: 108px; bottom: 92px; left: 36px; right: 36px; }
+body.tv-vp-fhd.tv-has-banner .tv-main { top: 154px; }
+body.tv-vp-fhd .tv-footer { bottom: 18px; left: 36px; right: 36px; height: 60px; padding-top: 14px; }
 
-body.tv-vp-fhd .tv-topbar     { top: 26px; left: 40px; right: 40px; height: 64px; }
-body.tv-vp-fhd .tv-banner     { top: 96px; left: 40px; right: 40px; height: 42px; line-height: 42px; font-size: 18px; }
-body.tv-vp-fhd .tv-main       { top: 106px; bottom: 102px; left: 40px; right: 40px; }
-body.tv-vp-fhd.tv-has-banner .tv-main { top: 148px; }
-body.tv-vp-fhd .tv-bottom-nav { bottom: 22px; left: 40px; right: 40px; height: 62px; padding-top: 12px; }
+body.tv-vp-fhd.overscan-tight .tv-topbar { top: 14px; left: 22px; right: 22px; }
+body.tv-vp-fhd.overscan-tight .tv-main   { top: 96px; bottom: 82px; left: 22px; right: 22px; }
+body.tv-vp-fhd.overscan-tight .tv-footer { bottom: 12px; left: 22px; right: 22px; }
+body.tv-vp-fhd.overscan-wide .tv-topbar  { top: 36px; left: 56px; right: 56px; }
+body.tv-vp-fhd.overscan-wide .tv-main    { top: 120px; bottom: 104px; left: 56px; right: 56px; }
+body.tv-vp-fhd.overscan-wide .tv-footer  { bottom: 28px; left: 56px; right: 56px; }
 
-body.tv-vp-fhd.overscan-tight .tv-topbar     { top: 16px; left: 24px; right: 24px; }
-body.tv-vp-fhd.overscan-tight .tv-main       { top: 94px; bottom: 90px; left: 24px; right: 24px; }
-body.tv-vp-fhd.overscan-tight .tv-bottom-nav { bottom: 14px; left: 24px; right: 24px; }
-body.tv-vp-fhd.overscan-tight .tv-calib-mask { padding: 16px 24px 14px 24px; }
-body.tv-vp-fhd.overscan-std .tv-calib-mask   { padding: 26px 40px 22px 40px; }
-body.tv-vp-fhd.overscan-wide .tv-topbar      { top: 42px; left: 64px; right: 64px; }
-body.tv-vp-fhd.overscan-wide .tv-main        { top: 122px; bottom: 118px; left: 64px; right: 64px; }
-body.tv-vp-fhd.overscan-wide .tv-bottom-nav  { bottom: 36px; left: 64px; right: 64px; }
-body.tv-vp-fhd.overscan-wide .tv-calib-mask  { padding: 42px 64px 36px 64px; }
+body.tv-vp-fhd .tv-logo-mark    { width: 44px; height: 44px; border-radius: 11px; margin-right: 16px; }
+body.tv-vp-fhd .tv-logo-mark svg { width: 24px; height: 24px; }
+body.tv-vp-fhd .tv-brand-title  { font-size: 30px; }
+body.tv-vp-fhd .tv-brand-sep    { height: 24px; margin: 0 20px; }
+body.tv-vp-fhd .tv-global-text  { font-size: 24px; }
+body.tv-vp-fhd .tv-clock-time   { font-size: 48px; }
+body.tv-vp-fhd .tv-clock-date   { font-size: 22px; margin-left: 16px; }
+body.tv-vp-fhd .tv-dot          { width: 11px; height: 11px; margin-right: 10px; }
 
-body.tv-vp-fhd .tv-logo-mark    { width: 42px; height: 42px; border-radius: 10px; margin-right: 14px; }
-body.tv-vp-fhd .tv-brand-title  { font-size: 28px; }
-body.tv-vp-fhd .tv-brand-sep    { height: 22px; margin: 0 20px; }
-body.tv-vp-fhd .tv-global-text  { font-size: 22px; }
-body.tv-vp-fhd .tv-clock-time   { font-size: 42px; }
-body.tv-vp-fhd .tv-clock-date   { font-size: 20px; margin-left: 16px; }
-body.tv-vp-fhd .tv-dot          { width: 10px; height: 10px; margin-right: 9px; }
+body.tv-vp-fhd .tv-net-col      { padding-right: 24px; }
+body.tv-vp-fhd .tv-panel        { padding: 24px 26px; border-radius: 18px; }
+body.tv-vp-fhd .tv-net-label    { font-size: 20px; }
+body.tv-vp-fhd .tv-isp-logo     { width: 30px; height: 30px; }
+body.tv-vp-fhd .tv-isp-row      { margin-bottom: 20px; }
+body.tv-vp-fhd .tv-isp-name     { font-size: 32px; }
+body.tv-vp-fhd .tv-isp-meta     { font-size: 21px; }
+body.tv-vp-fhd .tv-rate-pair    { margin-bottom: 18px; }
+body.tv-vp-fhd .tv-rate-label   { font-size: 19px; }
+body.tv-vp-fhd .tv-rate-num     { font-size: 56px; }
+body.tv-vp-fhd .tv-rate-unit    { font-size: 21px; }
+body.tv-vp-fhd .tv-chart-box    { height: 300px; border-radius: 12px; }
+body.tv-vp-fhd.tv-has-banner .tv-chart-box { height: 254px; }
+body.tv-vp-fhd .tv-chart-empty  { line-height: 300px; font-size: 19px; }
+body.tv-vp-fhd .tv-chart-foot   { font-size: 18px; margin-top: 10px; }
+body.tv-vp-fhd .tv-hairline     { margin: 20px 0; }
+body.tv-vp-fhd .tv-sub-label    { font-size: 20px; }
+body.tv-vp-fhd .tv-health-pct   { font-size: 21px; }
+body.tv-vp-fhd .tv-health-bar   { height: 26px; }
+body.tv-vp-fhd .tv-health-meta  { font-size: 18px; margin-top: 9px; }
+body.tv-vp-fhd .tv-quality-hint { font-size: 18px; }
+body.tv-vp-fhd .tv-q-item       { padding: 11px 14px; border-radius: 10px; }
+body.tv-vp-fhd .tv-q-ico        { width: 20px; height: 20px; margin-right: 7px; }
+body.tv-vp-fhd .tv-q-name       { font-size: 18px; }
+body.tv-vp-fhd .tv-q-ms         { font-size: 22px; }
 
-body.tv-vp-fhd .tv-panel        { padding: 22px 24px; border-radius: 16px; }
-body.tv-vp-fhd .tv-panel-head   { margin-bottom: 14px; }
-body.tv-vp-fhd .tv-panel-title  { font-size: 24px; }
-body.tv-vp-fhd .tv-head-sub,
-body.tv-vp-fhd .tv-panel-meta   { font-size: 18px; }
-body.tv-vp-fhd .tv-sub-label    { font-size: 18px; }
-body.tv-vp-fhd .tv-hairline     { margin: 16px 0; }
+body.tv-vp-fhd .tv-dev-card     { border-radius: 18px; }
+body.tv-vp-fhd .tv-dev-card-top { top: 20px; left: 24px; right: 24px; height: 30px; line-height: 30px; }
+body.tv-vp-fhd .tv-dev-status,
+body.tv-vp-fhd .tv-dev-site     { font-size: 19px; }
+body.tv-vp-fhd .tv-dev-status .tv-dot { width: 12px; height: 12px; }
+body.tv-vp-fhd .tv-dev-photo-box { top: 54px; bottom: 98px; left: 20px; right: 20px; }
+body.tv-vp-fhd .tv-dev-photo             { max-width: 280px; max-height: 230px; }
+body.tv-vp-fhd .tv-dev-photo.tv-photo-tall { max-width: 230px; max-height: 230px; }
+body.tv-vp-fhd .tv-dev-photo.tv-photo-boxy { max-width: 248px; max-height: 216px; }
+body.tv-vp-fhd .tv-dev-photo.tv-photo-wide { max-width: 280px; max-height: 200px; }
+body.tv-vp-fhd .tv-dev-photo.tv-photo-fallback { max-width: 110px; max-height: 110px; }
+body.tv-vp-fhd .tv-dev-info     { bottom: 20px; left: 24px; right: 24px; }
+body.tv-vp-fhd .tv-dev-name     { font-size: 28px; }
+body.tv-vp-fhd .tv-dev-subrow   { margin-top: 6px; height: 30px; line-height: 30px; }
+body.tv-vp-fhd .tv-dev-type     { font-size: 20px; }
+body.tv-vp-fhd .tv-dev-lat      { font-size: 25px; }
 
-body.tv-vp-fhd .tv-inet-col     { width: 27.5%; padding-right: 22px; }
-body.tv-vp-fhd .tv-dev-col      { left: 27.5%; }
-body.tv-vp-fhd .tv-seg-btn      { padding: 6px 14px; font-size: 17px; }
-body.tv-vp-fhd .tv-isp-name     { font-size: 28px; }
-body.tv-vp-fhd .tv-isp-meta     { font-size: 18px; }
-body.tv-vp-fhd .tv-rate-label   { font-size: 17px; }
-body.tv-vp-fhd .tv-rate-num     { font-size: 48px; }
-body.tv-vp-fhd .tv-rate-unit    { font-size: 18px; }
-body.tv-vp-fhd .tv-spark-box    { height: 260px; }
-body.tv-vp-fhd.tv-has-banner .tv-spark-box { height: 220px; }
-body.tv-vp-fhd .tv-spark-foot   { font-size: 16px; margin-top: 8px; }
-body.tv-vp-fhd .tv-health-bar   { height: 22px; }
-body.tv-vp-fhd .tv-health-bar-lg{ height: 30px; }
-body.tv-vp-fhd .tv-health-pct   { font-size: 18px; }
-body.tv-vp-fhd .tv-health-meta  { font-size: 16px; margin-top: 8px; }
-body.tv-vp-fhd .tv-quality-hint { font-size: 16px; }
-body.tv-vp-fhd .tv-q-item       { padding: 10px 12px; border-radius: 10px; }
-body.tv-vp-fhd .tv-q-ico        { width: 20px; height: 20px; margin-right: 8px; }
-body.tv-vp-fhd .tv-q-name       { font-size: 17px; }
-body.tv-vp-fhd .tv-q-ms         { font-size: 19px; }
-
-body.tv-vp-fhd .tv-dev-header   { height: 50px; }
-body.tv-vp-fhd .tv-section-heading { font-size: 32px; }
-body.tv-vp-fhd .tv-dev-summary  { font-size: 20px; margin-left: 16px; }
-body.tv-vp-fhd .tv-site-tab     { padding: 8px 20px; margin-left: 8px; font-size: 20px; border-radius: 10px; }
-body.tv-vp-fhd .tv-page-btn     { width: 40px; height: 40px; line-height: 38px; font-size: 24px; }
-body.tv-vp-fhd .tv-page-ind     { font-size: 18px; margin: 0 12px; }
-body.tv-vp-fhd .tv-dev-matrix   { top: 64px; }
-body.tv-vp-fhd .tv-dev-card     { border-radius: 16px; }
-body.tv-vp-fhd .tv-dev-card-top { top: 18px; left: 22px; right: 22px; height: 26px; line-height: 26px; }
-body.tv-vp-fhd .tv-dev-status   { font-size: 18px; }
-body.tv-vp-fhd .tv-dev-site     { font-size: 17px; }
-body.tv-vp-fhd .tv-dev-photo-box { top: 52px; bottom: 88px; left: 18px; right: 18px; }
-body.tv-vp-fhd .tv-dev-photo             { max-width: 280px; max-height: 206px; }
-body.tv-vp-fhd .tv-dev-photo.tv-photo-sm { max-width: 246px; max-height: 182px; }
-body.tv-vp-fhd .tv-dev-photo.tv-photo-md { max-width: 280px; max-height: 206px; }
-body.tv-vp-fhd .tv-dev-photo.tv-photo-lg { max-width: 300px; max-height: 220px; }
-body.tv-vp-fhd .tv-dev-photo.tv-photo-xl { max-width: 318px; max-height: 232px; }
-body.tv-vp-fhd .tv-dev-photo.tv-photo-fallback { max-width: 112px; max-height: 112px; }
-body.tv-vp-fhd .tv-dev-info     { bottom: 18px; left: 22px; right: 22px; }
-body.tv-vp-fhd .tv-dev-name     { font-size: 26px; }
-body.tv-vp-fhd .tv-dev-subrow   { margin-top: 6px; height: 24px; line-height: 24px; }
-body.tv-vp-fhd .tv-dev-type,
-body.tv-vp-fhd .tv-dev-lat      { font-size: 18px; }
-
-body.tv-vp-fhd .tv-dash-rate-big { font-size: 56px; }
-body.tv-vp-fhd .tv-info-line     { font-size: 18px; margin-bottom: 6px; }
-body.tv-vp-fhd .tv-dash-chart-box { top: 162px; bottom: 44px; left: 24px; right: 24px; }
-body.tv-vp-fhd .tv-chart-foot    { bottom: 14px; left: 24px; right: 24px; font-size: 16px; }
-body.tv-vp-fhd .tv-kpi-label     { font-size: 16px; }
-body.tv-vp-fhd .tv-kpi-val       { font-size: 28px; }
-body.tv-vp-fhd .tv-kv-row        { padding: 10px 0; font-size: 19px; }
-body.tv-vp-fhd .tv-legend-row    { font-size: 16px; margin-top: 10px; }
-body.tv-vp-fhd .tv-topo-stage    { top: 76px; bottom: 18px; left: 24px; right: 24px; }
-body.tv-vp-fhd .tv-topo-site-name { font-size: 26px; }
-body.tv-vp-fhd .tv-topo-badge    { font-size: 20px; padding: 8px 18px; }
-body.tv-vp-fhd .tv-probe-list,
-body.tv-vp-fhd .tv-events-list   { top: 68px; bottom: 18px; left: 24px; right: 24px; }
-body.tv-vp-fhd .tv-probe-row     { padding: 12px 16px; font-size: 19px; margin-bottom: 8px; }
-body.tv-vp-fhd .tv-set-name      { font-size: 22px; }
-body.tv-vp-fhd .tv-set-desc      { font-size: 16px; }
-body.tv-vp-fhd .tv-set-val       { font-size: 20px; }
-body.tv-vp-fhd .tv-btn           { padding: 11px 22px; font-size: 19px; }
-body.tv-vp-fhd .tv-nav-btn       { padding: 10px 24px; margin-right: 12px; font-size: 22px; }
-body.tv-vp-fhd .tv-nav-ico       { width: 22px; height: 22px; margin-right: 10px; }
-body.tv-vp-fhd .tv-sync-meta     { font-size: 17px; margin-right: 16px; }
+body.tv-vp-fhd .tv-foot-item    { font-size: 22px; }
+body.tv-vp-fhd .tv-foot-sep     { height: 22px; margin: 0 24px; }
+body.tv-vp-fhd .tv-sync-meta    { font-size: 20px; }
 
 /* ==========================================================================
    VIEWPORT TIER 4: Native 4K 3840x2160
    ========================================================================== */
-body.tv-vp-4k { font-size: 36px; }
-body.tv-vp-4k .tv-focusable.tv-focused,
-body.tv-vp-4k .tv-focusable:focus { box-shadow: inset 0 0 0 5px #4B9EFF !important; }
+body.tv-vp-4k { font-size: 40px; }
+body.tv-vp-4k .tv-topbar { top: 44px; left: 68px; right: 68px; height: 126px; }
+body.tv-vp-4k .tv-banner { top: 180px; left: 68px; right: 68px; height: 74px; line-height: 74px; font-size: 32px; }
+body.tv-vp-4k .tv-main   { top: 194px; bottom: 168px; left: 68px; right: 68px; }
+body.tv-vp-4k.tv-has-banner .tv-main { top: 272px; }
+body.tv-vp-4k .tv-footer { bottom: 32px; left: 68px; right: 68px; height: 110px; padding-top: 24px; }
 
-body.tv-vp-4k .tv-topbar     { top: 48px; left: 74px; right: 74px; height: 116px; }
-body.tv-vp-4k .tv-banner     { top: 174px; left: 74px; right: 74px; height: 74px; line-height: 74px; font-size: 32px; }
-body.tv-vp-4k .tv-main       { top: 192px; bottom: 184px; left: 74px; right: 74px; }
-body.tv-vp-4k.tv-has-banner .tv-main { top: 266px; }
-body.tv-vp-4k .tv-bottom-nav { bottom: 40px; left: 74px; right: 74px; height: 108px; padding-top: 20px; }
+body.tv-vp-4k .tv-logo-mark    { width: 76px; height: 76px; border-radius: 18px; margin-right: 26px; }
+body.tv-vp-4k .tv-logo-mark svg { width: 42px; height: 42px; }
+body.tv-vp-4k .tv-brand-title  { font-size: 54px; }
+body.tv-vp-4k .tv-brand-sep    { height: 44px; margin: 0 34px; }
+body.tv-vp-4k .tv-global-text  { font-size: 42px; }
+body.tv-vp-4k .tv-clock-time   { font-size: 86px; }
+body.tv-vp-4k .tv-clock-date   { font-size: 38px; margin-left: 28px; }
+body.tv-vp-4k .tv-dot          { width: 20px; height: 20px; margin-right: 16px; }
 
-body.tv-vp-4k .tv-logo-mark    { width: 72px; height: 72px; border-radius: 18px; margin-right: 24px; }
-body.tv-vp-4k .tv-logo-mark svg{ width: 40px; height: 40px; }
-body.tv-vp-4k .tv-brand-title  { font-size: 52px; }
-body.tv-vp-4k .tv-brand-sep    { height: 40px; margin: 0 34px; }
-body.tv-vp-4k .tv-global-text  { font-size: 40px; }
-body.tv-vp-4k .tv-clock-time   { font-size: 76px; }
-body.tv-vp-4k .tv-clock-date   { font-size: 36px; margin-left: 28px; }
-body.tv-vp-4k .tv-dot          { width: 18px; height: 18px; margin-right: 16px; }
-body.tv-vp-4k .tv-sw-dot       { width: 14px; height: 14px; margin-right: 10px; }
+body.tv-vp-4k .tv-net-col      { padding-right: 44px; }
+body.tv-vp-4k .tv-panel        { padding: 44px 48px; border-radius: 30px; }
+body.tv-vp-4k .tv-net-label    { font-size: 36px; }
+body.tv-vp-4k .tv-isp-logo     { width: 52px; height: 52px; }
+body.tv-vp-4k .tv-isp-name     { font-size: 56px; }
+body.tv-vp-4k .tv-isp-meta     { font-size: 36px; }
+body.tv-vp-4k .tv-rate-label   { font-size: 34px; }
+body.tv-vp-4k .tv-rate-num     { font-size: 98px; }
+body.tv-vp-4k .tv-rate-unit    { font-size: 36px; }
+body.tv-vp-4k .tv-chart-box    { height: 640px; border-radius: 22px; }
+body.tv-vp-4k .tv-chart-foot   { font-size: 32px; margin-top: 18px; }
+body.tv-vp-4k .tv-hairline     { margin: 34px 0; height: 2px; }
+body.tv-vp-4k .tv-sub-label    { font-size: 34px; }
+body.tv-vp-4k .tv-health-pct   { font-size: 36px; }
+body.tv-vp-4k .tv-health-bar   { height: 46px; }
+body.tv-vp-4k .tv-health-meta  { font-size: 30px; margin-top: 16px; }
+body.tv-vp-4k .tv-q-item       { padding: 18px 22px; border-radius: 16px; }
+body.tv-vp-4k .tv-q-ico        { width: 34px; height: 34px; margin-right: 12px; }
+body.tv-vp-4k .tv-q-name       { font-size: 32px; }
+body.tv-vp-4k .tv-q-ms         { font-size: 38px; }
 
-body.tv-vp-4k .tv-panel        { padding: 40px 44px; border-radius: 26px; }
-body.tv-vp-4k .tv-panel-title  { font-size: 44px; }
-body.tv-vp-4k .tv-head-sub,
-body.tv-vp-4k .tv-panel-meta   { font-size: 32px; }
-body.tv-vp-4k .tv-sub-label    { font-size: 32px; }
-body.tv-vp-4k .tv-hairline     { margin: 28px 0; height: 2px; }
-
-body.tv-vp-4k .tv-inet-col     { width: 27.5%; padding-right: 40px; }
-body.tv-vp-4k .tv-dev-col      { left: 27.5%; }
-body.tv-vp-4k .tv-isp-name     { font-size: 52px; }
-body.tv-vp-4k .tv-isp-meta     { font-size: 32px; }
-body.tv-vp-4k .tv-rate-label   { font-size: 30px; }
-body.tv-vp-4k .tv-rate-num     { font-size: 84px; }
-body.tv-vp-4k .tv-rate-unit    { font-size: 32px; }
-body.tv-vp-4k .tv-spark-box    { height: 560px; }
-body.tv-vp-4k .tv-spark-foot   { font-size: 28px; margin-top: 14px; }
-body.tv-vp-4k .tv-health-bar   { height: 40px; }
-body.tv-vp-4k .tv-health-pct   { font-size: 32px; }
-body.tv-vp-4k .tv-health-meta  { font-size: 28px; margin-top: 14px; }
-body.tv-vp-4k .tv-quality-hint { font-size: 26px; }
-body.tv-vp-4k .tv-q-item       { padding: 16px 20px; border-radius: 16px; }
-body.tv-vp-4k .tv-q-ico        { width: 34px; height: 34px; margin-right: 14px; }
-body.tv-vp-4k .tv-q-name       { font-size: 30px; }
-body.tv-vp-4k .tv-q-ms         { font-size: 34px; }
-
-body.tv-vp-4k .tv-dev-header   { height: 86px; }
-body.tv-vp-4k .tv-section-heading { font-size: 56px; }
-body.tv-vp-4k .tv-dev-summary  { font-size: 34px; margin-left: 28px; }
-body.tv-vp-4k .tv-site-tab     { padding: 14px 34px; margin-left: 14px; font-size: 34px; border-radius: 16px; }
-body.tv-vp-4k .tv-dev-matrix   { top: 112px; }
-body.tv-vp-4k .tv-dev-card     { border-radius: 26px; }
-body.tv-vp-4k .tv-dev-card-top { top: 32px; left: 38px; right: 38px; height: 46px; line-height: 46px; }
+body.tv-vp-4k .tv-dev-card     { border-radius: 30px; }
+body.tv-vp-4k .tv-dev-card-top { top: 36px; left: 42px; right: 42px; height: 52px; line-height: 52px; }
 body.tv-vp-4k .tv-dev-status,
-body.tv-vp-4k .tv-dev-site     { font-size: 30px; }
-body.tv-vp-4k .tv-dev-photo-box { top: 96px; bottom: 164px; left: 32px; right: 32px; }
-body.tv-vp-4k .tv-dev-photo             { max-width: 560px; max-height: 430px; }
-body.tv-vp-4k .tv-dev-photo.tv-photo-sm { max-width: 490px; max-height: 380px; }
-body.tv-vp-4k .tv-dev-photo.tv-photo-md { max-width: 560px; max-height: 430px; }
-body.tv-vp-4k .tv-dev-photo.tv-photo-lg { max-width: 600px; max-height: 460px; }
-body.tv-vp-4k .tv-dev-photo.tv-photo-xl { max-width: 640px; max-height: 490px; }
-body.tv-vp-4k .tv-dev-photo.tv-photo-fallback { max-width: 220px; max-height: 220px; }
-body.tv-vp-4k .tv-dev-info     { bottom: 32px; left: 38px; right: 38px; }
-body.tv-vp-4k .tv-dev-name     { font-size: 46px; }
-body.tv-vp-4k .tv-dev-subrow   { margin-top: 12px; height: 44px; line-height: 44px; }
-body.tv-vp-4k .tv-dev-type,
-body.tv-vp-4k .tv-dev-lat      { font-size: 32px; }
+body.tv-vp-4k .tv-dev-site     { font-size: 34px; }
+body.tv-vp-4k .tv-dev-status .tv-dot { width: 22px; height: 22px; }
+body.tv-vp-4k .tv-dev-photo-box { top: 96px; bottom: 176px; left: 36px; right: 36px; }
+body.tv-vp-4k .tv-dev-photo             { max-width: 520px; max-height: 440px; }
+body.tv-vp-4k .tv-dev-photo.tv-photo-tall { max-width: 420px; max-height: 440px; }
+body.tv-vp-4k .tv-dev-photo.tv-photo-boxy { max-width: 450px; max-height: 410px; }
+body.tv-vp-4k .tv-dev-photo.tv-photo-wide { max-width: 520px; max-height: 380px; }
+body.tv-vp-4k .tv-dev-photo.tv-photo-fallback { max-width: 200px; max-height: 200px; }
+body.tv-vp-4k .tv-dev-info     { bottom: 36px; left: 42px; right: 42px; }
+body.tv-vp-4k .tv-dev-name     { font-size: 50px; }
+body.tv-vp-4k .tv-dev-subrow   { margin-top: 12px; height: 52px; line-height: 52px; }
+body.tv-vp-4k .tv-dev-type     { font-size: 36px; }
+body.tv-vp-4k .tv-dev-lat      { font-size: 44px; }
 
-body.tv-vp-4k .tv-nav-btn      { padding: 16px 40px; margin-right: 20px; font-size: 38px; border-radius: 16px; }
-body.tv-vp-4k .tv-nav-ico      { width: 38px; height: 38px; margin-right: 16px; }
-body.tv-vp-4k .tv-sync-meta    { font-size: 30px; margin-right: 28px; }
-body.tv-vp-4k .tv-dash-rate-big { font-size: 96px; }
-body.tv-vp-4k .tv-dash-chart-box { top: 290px; bottom: 72px; left: 44px; right: 44px; }
-body.tv-vp-4k .tv-chart-foot    { bottom: 22px; left: 44px; right: 44px; font-size: 28px; }
-body.tv-vp-4k .tv-topo-stage    { top: 126px; bottom: 32px; left: 44px; right: 44px; }
-body.tv-vp-4k .tv-probe-list,
-body.tv-vp-4k .tv-events-list   { top: 118px; bottom: 32px; left: 44px; right: 44px; }
+body.tv-vp-4k .tv-foot-item    { font-size: 38px; }
+body.tv-vp-4k .tv-foot-sep     { height: 38px; margin: 0 42px; }
+body.tv-vp-4k .tv-sync-meta    { font-size: 34px; }
 
 /* ==================== Display Density Boost (tv-dens-large) ==================== */
-body.tv-dens-large .tv-dev-name    { font-size: 22px; }
-body.tv-dens-large .tv-rate-num    { font-size: 36px; }
-body.tv-dens-large .tv-clock-time  { font-size: 32px; }
-body.tv-dens-large .tv-nav-btn     { font-size: 17px; }
+body.tv-dens-large .tv-dev-name    { font-size: 17px; }
+body.tv-dens-large .tv-dev-lat     { font-size: 15px; }
+body.tv-dens-large .tv-rate-num    { font-size: 33px; }
+body.tv-dens-large .tv-clock-time  { font-size: 28px; }
+body.tv-dens-large .tv-foot-item   { font-size: 14px; }
 
-body.tv-vp-compact.tv-dens-large .tv-dev-name   { font-size: 17px; }
-body.tv-vp-compact.tv-dens-large .tv-rate-num   { font-size: 26px; }
-body.tv-vp-compact.tv-dens-large .tv-clock-time { font-size: 25px; }
-body.tv-vp-compact.tv-dens-large .tv-nav-btn    { font-size: 14px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-name   { font-size: 23px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-lat    { font-size: 20px; }
+body.tv-vp-hd.tv-dens-large .tv-rate-num   { font-size: 44px; }
+body.tv-vp-hd.tv-dens-large .tv-clock-time { font-size: 38px; }
 
-body.tv-vp-fhd.tv-dens-large .tv-dev-name   { font-size: 30px; }
-body.tv-vp-fhd.tv-dens-large .tv-rate-num   { font-size: 54px; }
-body.tv-vp-fhd.tv-dens-large .tv-clock-time { font-size: 46px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-name   { font-size: 32px; }
+body.tv-vp-fhd.tv-dens-large .tv-rate-num   { font-size: 62px; }
 
-body.tv-vp-4k.tv-dens-large .tv-dev-name    { font-size: 52px; }
-body.tv-vp-4k.tv-dens-large .tv-rate-num    { font-size: 92px; }
+body.tv-vp-4k.tv-dens-large .tv-dev-name    { font-size: 56px; }
+body.tv-vp-4k.tv-dens-large .tv-rate-num    { font-size: 108px; }
 
-/* ==================== Stacked Rates When Narrow ==================== */
-body.tv-rates-stack .tv-rate-box {
-  display: block;
-  width: 100%;
-  padding-right: 0;
-  margin-bottom: 4px;
-}
-
-/* ==================== Emergency Legacy Fallback Layout (If Guard Triggers) ==================== */
+/* ==================== Emergency Legacy Fallback (If Layout Guard Triggers) ==================== */
 body.tv-legacy-fallback .tv-main {
   overflow-y: auto;
 }
 body.tv-legacy-fallback .tv-dev-row {
   position: static;
-  height: 184px;
+  height: 196px;
   margin-bottom: 10px;
-}
-body.tv-legacy-fallback .tv-dash-row {
-  position: static;
-  height: 210px;
-  margin-bottom: 10px;
-}
-body.tv-legacy-fallback .tv-topo-panel {
-  position: static;
-  height: 175px;
-  margin-bottom: 10px;
-}
-body.tv-legacy-fallback .tv-links-bottom {
-  position: static;
-  height: 230px;
 }
