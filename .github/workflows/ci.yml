@@ -25,7 +25,9 @@ jobs:
         run: |
           node --check html/app.js
           node --check html/sw.js
+          node --check html/tv/tv.js
           node tests/test_frontend_v228.mjs
+          node tests/test_tv_es5_compat.mjs
       - name: Check shell script syntax and run updater behavioral tests
         run: |
           bash -n install.sh

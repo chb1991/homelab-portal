@@ -6834,6 +6834,20 @@ html.theme-switching *::after {
   }
 }
 
+/* 4K Desktop Monitors (>= 2800px): stay in Desktop Console mode, cap canvas to prevent stretched cards */
+@media (min-width: 2800px) {
+  :root {
+    --inet-w: 280px;
+    --rail-exp: 332px;
+    --space-page: 36px;
+  }
+  .view-pane {
+    max-width: 2280px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
 /* ==========================================================================
    v2.16.1 Strict CSP Utility & Component Classes (Zero Inline Styles in HTML)
    ========================================================================== */

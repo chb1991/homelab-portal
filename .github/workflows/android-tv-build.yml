@@ -1,0 +1,161 @@
+name: Android TV APK Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: "Gradle build variant (release or debug)"
+        required: false
+        default: "release"
+  push:
+    branches: [ main, "feat/tri-platform-tv" ]
+    paths:
+      - "android-tv/**"
+      - ".github/workflows/android-tv-build.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "android-tv/**"
+      - ".github/workflows/android-tv-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-tv
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Prepare signing keystore (release secret or RSA-2048 Android 6.0 test key)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            echo "ks_path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+            echo "signed_mode=release-keystore" >> "$GITHUB_OUTPUT"
+            echo "Using official release signing keystore from GitHub Secrets."
+          else
+            TEST_KS="$RUNNER_TEMP/test-debug.keystore"
+            rm -f "$TEST_KS"
+            keytool -genkeypair -noprompt \
+              -keystore "$TEST_KS" \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias homelabtvtest \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -dname "CN=Homelab Portal TV Test,OU=TV,O=Homelab,C=CN"
+            echo "ks_path=$TEST_KS" >> "$GITHUB_OUTPUT"
+            echo "signed_mode=test-debug-key" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; generated RSA-2048 test signing key (Android 6.0 API 23 compatible)."
+          fi
+
+      - name: Build Android TV APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.ks_path }}
+          ANDROID_KEYSTORE_PASS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEYSTORE_PASS || 'android' }}
+          ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEY_ALIAS || 'homelabtvtest' }}
+          ANDROID_KEY_PASS: ${{ steps.keystore.outputs.signed_mode == 'release-keystore' && secrets.ANDROID_KEY_PASS || 'android' }}
+          ANDROID_DEFAULT_SERVER_URL: ${{ secrets.ANDROID_DEFAULT_SERVER_URL || '' }}
+        run: |
+          VARIANT="${{ github.event.inputs.build_variant || 'release' }}"
+          if [ "$VARIANT" = "debug" ]; then
+            gradle assembleDebug --no-daemon --stacktrace
+          else
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Verify APK minSdk, signature, and generate SHA256
+        id: verify
+        run: |
+          APP_VER="$(grep -E 'versionName[[:space:]]+"[^"]+"' app/build.gradle | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          VARIANT="${{ github.event.inputs.build_variant || 'release' }}"
+          if [ "$VARIANT" = "debug" ]; then
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          else
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          fi
+          if [ ! -f "$SRC_APK" ]; then
+            echo "::error::Expected APK not found at $SRC_APK"
+            ls -la app/build/outputs/apk/release/ app/build/outputs/apk/debug/ 2>/dev/null || true
+            exit 1
+          fi
+
+          mkdir -p dist
+          OUT_NAME="Homelab-Portal-TV-v${APP_VER}.apk"
+          OUT_APK="dist/${OUT_NAME}"
+          cp "$SRC_APK" "$OUT_APK"
+
+          SDK_BASE="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BUILD_TOOLS_DIR="$(find "$SDK_BASE/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            echo "::error::Android build-tools with aapt2 not found under $SDK_BASE"
+            exit 1
+          fi
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          echo "=== Verify minSdkVersion ==="
+          BADGING="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$OUT_APK" 2>&1 || true)"
+          echo "$BADGING"
+          SUMMARY_FLAT="$(grep -E "package:|sdkVersion:|minSdk|targetSdk|application-label:" <<< "$BADGING" | tr '\n' ' | ' || true)"
+          XML_SDK="$("$BUILD_TOOLS_DIR/aapt2" dump xmltree "$OUT_APK" --file AndroidManifest.xml | grep -E "uses-sdk|minSdkVersion|targetSdkVersion" | tr '\n' ' | ' || true)"
+          echo "XML_SDK: $XML_SDK"
+          if ! (grep -Eq "sdkVersion:[[:space:]]*'23'" <<< "$BADGING" || grep -Eq "minSdkVersion.*=.*(23|0x17)" <<< "$XML_SDK"); then
+            echo "::error::APK minSdkVersion check failed! Badging=[$SUMMARY_FLAT] XmlSdk=[$XML_SDK]"
+            exit 1
+          fi
+
+          echo "=== Verify APK signature (including Android 6.0 / API 23 v1 JAR scheme) ==="
+          if ! VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 23 --verbose --print-certs "$OUT_APK" 2>&1)"; then
+            echo "::error::apksigner verify failed: $VERIFY_OUT"
+            exit 1
+          fi
+          echo "$VERIFY_OUT"
+
+          (cd dist && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")
+          SHA_LINE="$(cat "dist/${OUT_NAME}.sha256")"
+          APK_BYTES="$(stat -c%s "$OUT_APK")"
+          echo "=== APK SHA-256 ==="
+          echo "$SHA_LINE"
+          ls -lh "$OUT_APK"
+          echo "::notice title=APK Verified::${OUT_NAME} | size=${APK_BYTES}B | ${SHA_LINE} | minSdk=23 | signed=${{ steps.keystore.outputs.signed_mode }}"
+
+          echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_ver=${APP_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/test-debug.keystore"
+
+      - name: Upload Android TV APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Homelab-Portal-TV-v${{ steps.verify.outputs.apk_ver }}-${{ steps.keystore.outputs.signed_mode }}
+          path: |
+            android-tv/dist/*.apk
+            android-tv/dist/*.sha256
+          retention-days: 30
