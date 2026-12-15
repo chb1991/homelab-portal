@@ -2211,6 +2211,7 @@ await test("v2.33.4: Mobile Dock touch-action: manipulation, iOS touchend double
   assert.ok(!HTML.includes("user-scalable=no"), "Keep viewport pinch-to-zoom accessible on page content");
   assert.ok(!HTML.includes('id="recentSection"') && !HTML.includes('id="recentHideBtn"'), "Recent strip removed from both Mobile and PC");
   assert.ok(!APP_JS.includes('{ id: "recent"'), "Recent module removed from home layout defaults");
+  assert.ok(CSS.includes("repeat(8, minmax(0, 1fr))") && CSS.includes("repeat(10, minmax(0, 1fr))"), "PC wide-screen online terminals scale cleanly up to 8-12 columns");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
