@@ -6,15 +6,15 @@
   <meta name="theme-color" content="#0B1016" />
   <title>Homelab · TV</title>
   <link rel="icon" type="image/png" href="../icon-192.png" />
-  <link rel="stylesheet" href="tv.css?v=2.35.0" />
+  <link rel="stylesheet" href="tv.css?v=2.35.1" />
 </head>
-<body class="overscan-std tv-vp-hd tv-dens-auto">
+<body class="overscan-std tv-vp-compact tv-dens-auto">
   <div class="tv-app" id="tvApp">
-    <!-- Top Global Status Bar -->
+    <!-- Top Global Status Bar (Definite Position & Height) -->
     <header class="tv-topbar" id="tvTopbar">
       <div class="tv-brand">
         <div class="tv-logo-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
             <polyline points="2 17 12 22 22 17"></polyline>
             <polyline points="2 12 12 17 22 12"></polyline>
@@ -29,113 +29,111 @@
       </div>
 
       <div class="tv-clock-box">
-        <div class="tv-clock-time" id="tvClockTime">--:--</div>
-        <div class="tv-clock-date" id="tvClockDate">----</div>
+        <span class="tv-clock-time" id="tvClockTime">--:--</span>
+        <span class="tv-clock-date" id="tvClockDate">----</span>
       </div>
     </header>
 
-    <!-- Offline / Error Banner -->
+    <!-- Offline / Layout Guard Banner -->
     <div class="tv-banner tv-hidden" id="tvBanner" role="status">
       <span class="tv-dot tv-dot-warn"></span>
       <span id="tvBannerText"></span>
     </div>
 
-    <!-- Main Viewport -->
+    <!-- Main Viewport (Definite Absolute Top/Bottom Box — 100% Chromium 56 Safe) -->
     <main class="tv-main" id="tvMain">
       <!-- ==================== VIEW 1: 设备首页 (Default) ==================== -->
       <section class="tv-view tv-view-active" id="tvViewConsole" aria-label="家庭设备">
-        <div class="tv-console-row">
-          <!-- Left ~27.5%: Network Overview -->
-          <aside class="tv-inet-col" id="tvInetCol">
-            <div class="tv-panel tv-inet-card">
-              <div class="tv-inet-head">
-                <div class="tv-inet-head-left">
-                  <span class="tv-dot tv-dot-unk" id="tvInetDot"></span>
-                  <span class="tv-panel-title">网络概览</span>
-                </div>
-                <div class="tv-inet-sites tv-hidden" id="tvInetSiteSeg" data-focus-zone="inet"></div>
+        <!-- Left ~28.5%: Network Overview -->
+        <aside class="tv-inet-col" id="tvInetCol">
+          <div class="tv-panel tv-inet-card" id="tvInetCard">
+            <div class="tv-inet-head">
+              <div class="tv-inet-head-left">
+                <span class="tv-dot tv-dot-unk" id="tvInetDot"></span>
+                <span class="tv-panel-title">网络概览</span>
               </div>
-
-              <!-- Layer 1: ISP & Site Plan -->
-              <div class="tv-isp-block">
-                <div class="tv-isp-name" id="tvIspName">家庭宽带</div>
-                <div class="tv-isp-meta" id="tvIspPlan">--</div>
-              </div>
-
-              <!-- Layer 2: Live Download & Upload -->
-              <div class="tv-rate-pair" id="tvRatePair">
-                <div class="tv-rate-box">
-                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-rx"></span>下载</div>
-                  <div class="tv-rate-num tv-c-down" id="tvDownVal">—</div>
-                </div>
-                <div class="tv-rate-box tv-rate-box-last">
-                  <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-tx"></span>上传</div>
-                  <div class="tv-rate-num tv-c-up" id="tvUpVal">—</div>
-                </div>
-              </div>
-
-              <!-- Layer 3: Live Trend Sparkline -->
-              <div class="tv-spark-wrap">
-                <div class="tv-spark-box" id="tvConsoleSpark"></div>
-                <div class="tv-spark-foot">
-                  <span class="tv-spark-src" id="tvTrafficSrc">正在采集节点流量...</span>
-                  <span class="tv-spark-span" id="tvTrafficSpan">--</span>
-                </div>
-              </div>
-
-              <div class="tv-hairline"></div>
-
-              <!-- Layer 4: Network Health -->
-              <div class="tv-health-block">
-                <div class="tv-health-head">
-                  <span class="tv-sub-label">网络健康</span>
-                  <span class="tv-health-pct" id="tvHealthPct">暂无数据</span>
-                </div>
-                <div class="tv-health-bar" id="tvConsoleHealthBar"></div>
-                <div class="tv-health-meta" id="tvHealthMeta">等待采样数据...</div>
-              </div>
-
-              <div class="tv-hairline"></div>
-
-              <!-- Layer 5: Concise Network Quality Summary -->
-              <div class="tv-quality-block">
-                <div class="tv-quality-head">
-                  <span class="tv-sub-label">网络质量</span>
-                  <span class="tv-quality-hint" id="tvQualityNote">--</span>
-                </div>
-                <div class="tv-quality-list" id="tvConsoleTargets"></div>
-              </div>
+              <div class="tv-inet-sites tv-hidden" id="tvInetSiteSeg" data-focus-zone="inet"></div>
             </div>
-          </aside>
 
-          <!-- Right ~72.5%: Home Devices 3x2 Matrix -->
-          <div class="tv-dev-col">
-            <div class="tv-dev-header">
-              <div class="tv-dev-title-group">
-                <h1 class="tv-section-heading" id="tvDevHeading">家庭设备</h1>
-                <span class="tv-dev-summary" id="tvDevSummary">加载中...</span>
+            <!-- Layer 1: ISP & Site Plan -->
+            <div class="tv-isp-block">
+              <div class="tv-isp-name" id="tvIspName">家庭宽带</div>
+              <div class="tv-isp-meta" id="tvIspPlan">--</div>
+            </div>
+
+            <!-- Layer 2: Live Download & Upload -->
+            <div class="tv-rate-pair" id="tvRatePair">
+              <div class="tv-rate-box">
+                <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-rx"></span>下载</div>
+                <div class="tv-rate-num tv-c-down" id="tvDownVal">—</div>
               </div>
-              <div class="tv-dev-controls" data-focus-zone="sites">
-                <div class="tv-site-tabs" id="tvSiteBar" role="tablist" aria-label="站点筛选"></div>
-                <div class="tv-pager tv-hidden" id="tvDevPager">
-                  <button type="button" class="tv-page-btn tv-focusable" id="tvPagePrevBtn" data-page-dir="-1" aria-label="上一页">‹</button>
-                  <span class="tv-page-ind" id="tvPageInd">1/1</span>
-                  <button type="button" class="tv-page-btn tv-focusable" id="tvPageNextBtn" data-page-dir="1" aria-label="下一页">›</button>
-                </div>
+              <div class="tv-rate-box tv-rate-box-last">
+                <div class="tv-rate-label"><span class="tv-sw-dot tv-sw-tx"></span>上传</div>
+                <div class="tv-rate-num tv-c-up" id="tvUpVal">—</div>
               </div>
             </div>
 
-            <div class="tv-dev-matrix" id="tvDevicesGrid" data-focus-zone="devices"></div>
+            <!-- Layer 3: Live Trend Sparkline (Definite Height Box) -->
+            <div class="tv-spark-wrap">
+              <div class="tv-spark-box" id="tvConsoleSpark"></div>
+              <div class="tv-spark-foot">
+                <span class="tv-spark-src" id="tvTrafficSrc">正在采集节点流量...</span>
+                <span class="tv-spark-span" id="tvTrafficSpan">--</span>
+              </div>
+            </div>
+
+            <div class="tv-hairline"></div>
+
+            <!-- Layer 4: Network Health -->
+            <div class="tv-health-block">
+              <div class="tv-health-head">
+                <span class="tv-sub-label">网络健康</span>
+                <span class="tv-health-pct" id="tvHealthPct">暂无数据</span>
+              </div>
+              <div class="tv-health-bar" id="tvConsoleHealthBar"></div>
+              <div class="tv-health-meta" id="tvHealthMeta">等待采样数据...</div>
+            </div>
+
+            <div class="tv-hairline"></div>
+
+            <!-- Layer 5: Concise Network Quality Summary -->
+            <div class="tv-quality-block">
+              <div class="tv-quality-head">
+                <span class="tv-sub-label">网络质量</span>
+                <span class="tv-quality-hint" id="tvQualityNote">--</span>
+              </div>
+              <div class="tv-quality-list" id="tvConsoleTargets"></div>
+            </div>
           </div>
+        </aside>
+
+        <!-- Right ~71.5%: Home Devices 3x2 Definite Matrix -->
+        <div class="tv-dev-col" id="tvDevCol">
+          <div class="tv-dev-header" id="tvDevHeader">
+            <div class="tv-dev-title-group">
+              <h1 class="tv-section-heading" id="tvDevHeading">家庭设备</h1>
+              <span class="tv-dev-summary" id="tvDevSummary">加载中...</span>
+            </div>
+            <div class="tv-dev-controls" data-focus-zone="sites">
+              <div class="tv-site-tabs" id="tvSiteBar" role="tablist" aria-label="站点筛选"></div>
+              <div class="tv-pager tv-hidden" id="tvDevPager">
+                <button type="button" class="tv-page-btn tv-focusable" id="tvPagePrevBtn" data-page-dir="-1" aria-label="上一页">‹</button>
+                <span class="tv-page-ind" id="tvPageInd">1/1</span>
+                <button type="button" class="tv-page-btn tv-focusable" id="tvPageNextBtn" data-page-dir="1" aria-label="下一页">›</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tv-dev-matrix" id="tvDevicesGrid" data-focus-zone="devices"></div>
         </div>
       </section>
 
-      <!-- ==================== VIEW 2: 网络监控大屏 ==================== -->
+      <!-- ==================== VIEW 2: 网络监控大屏 (Definite Top/Bottom Panels) ==================== -->
       <section class="tv-view" id="tvViewDashboard" aria-label="网络监控">
-        <div class="tv-dash-layout">
-          <!-- Top 54%: 65% Traffic Hero + 35% Network Health & Tailscale Summary -->
-          <div class="tv-dash-row tv-dash-row-top">
-            <div class="tv-panel tv-dash-card tv-dash-hero">
+        <div class="tv-dash-layout" id="tvDashLayout">
+          <!-- Top 53%: 64.5% Traffic Hero + 34% Summary -->
+          <div class="tv-dash-row tv-dash-row-top" id="tvDashRowTop">
+            <div class="tv-panel tv-dash-card tv-dash-hero" id="tvDashHero">
               <div class="tv-panel-head">
                 <div class="tv-inet-head-left">
                   <span class="tv-dot tv-dot-unk" id="tvDashInetDot"></span>
@@ -169,7 +167,7 @@
               </div>
             </div>
 
-            <div class="tv-panel tv-dash-card tv-dash-side">
+            <div class="tv-panel tv-dash-card tv-dash-side" id="tvDashSide">
               <div class="tv-panel-head">
                 <span class="tv-panel-title">运行摘要</span>
                 <span class="tv-panel-meta" id="tvDashSiteBadge">--</span>
@@ -190,8 +188,8 @@
             </div>
           </div>
 
-          <!-- Bottom 46%: 52% 24h Health + Targets | 48% Sites, Core Devices & Abnormalities -->
-          <div class="tv-dash-row tv-dash-row-bottom">
+          <!-- Bottom 44.5%: 51.5% 24h Health + Targets | 47% Sites & Core Devices -->
+          <div class="tv-dash-row tv-dash-row-bottom" id="tvDashRowBottom">
             <div class="tv-panel tv-dash-card tv-dash-bot-left">
               <div class="tv-panel-head">
                 <span class="tv-panel-title">24 小时网络健康</span>
@@ -226,11 +224,11 @@
         </div>
       </section>
 
-      <!-- ==================== VIEW 3: 链路状态 ==================== -->
+      <!-- ==================== VIEW 3: 链路状态 (Definite Top/Bottom Panels) ==================== -->
       <section class="tv-view" id="tvViewLinks" aria-label="链路状态">
-        <div class="tv-links-layout">
-          <!-- Top: Visual Multi-Site Tailscale Interconnection Diagram -->
-          <div class="tv-panel tv-topo-panel">
+        <div class="tv-links-layout" id="tvLinksLayout">
+          <!-- Top 41%: Visual Multi-Site Tailscale Interconnection Diagram -->
+          <div class="tv-panel tv-topo-panel" id="tvTopoPanel">
             <div class="tv-panel-head">
               <div class="tv-inet-head-left">
                 <span class="tv-panel-title">家庭站点互联</span>
@@ -245,8 +243,8 @@
             <div class="tv-topo-stage" id="tvTopoStage"></div>
           </div>
 
-          <!-- Bottom: Core Device Probes (Left 60%) + Recent Events & Alerts (Right 40%) -->
-          <div class="tv-links-bottom">
+          <!-- Bottom 56.5%: Core Device Probes (Left 59.5%) + Recent Events (Right 39%) -->
+          <div class="tv-links-bottom" id="tvLinksBottom">
             <div class="tv-panel tv-links-probes-panel">
               <div class="tv-panel-head">
                 <span class="tv-panel-title">核心设备探测明细</span>
@@ -266,11 +264,11 @@
         </div>
       </section>
 
-      <!-- ==================== VIEW 4: 电视设置与校准 ==================== -->
+      <!-- ==================== VIEW 4: 电视设置与实机布局诊断 ==================== -->
       <section class="tv-view" id="tvViewSettings" aria-label="电视设置">
-        <div class="tv-settings-row">
-          <!-- Left Column: Grouped TV Display & Network Preferences -->
-          <div class="tv-panel tv-settings-col" id="tvSettingsLeftCol" data-focus-zone="settings">
+        <div class="tv-settings-row" id="tvSettingsRow">
+          <!-- Left Column: Independently Scrollable Preferences -->
+          <div class="tv-panel tv-settings-col tv-settings-left" id="tvSettingsLeftCol" data-focus-zone="settings">
             <div class="tv-set-group-title">显示设置</div>
             <div class="tv-set-list">
               <button type="button" class="tv-set-row tv-focusable" id="tvSetOverscanBtn">
@@ -300,7 +298,7 @@
               <button type="button" class="tv-set-row tv-focusable" id="tvSetLowMotionBtn">
                 <span class="tv-set-left">
                   <span class="tv-set-name">低动效模式</span>
-                  <span class="tv-set-desc">关闭过渡动画降低老旧电视开销（保留防烧屏微移）</span>
+                  <span class="tv-set-desc">旧版内核默认开启，降低渲染开销（保留防烧屏微移）</span>
                 </span>
                 <span class="tv-set-val" id="tvSetLowMotionVal">关闭</span>
               </button>
@@ -374,11 +372,11 @@
             </div>
           </div>
 
-          <!-- Right Column: Device & WebView Compatibility Diagnostics -->
-          <div class="tv-panel tv-settings-col" id="tvSettingsRightCol">
+          <!-- Right Column: Device, Compatibility & On-Demand Layout Diagnostics -->
+          <div class="tv-panel tv-settings-col tv-settings-right" id="tvSettingsRightCol" data-focus-zone="settings_diag">
             <div class="tv-panel-head">
               <span class="tv-panel-title">设备与兼容性</span>
-              <span class="tv-panel-meta">仅作用于本台电视</span>
+              <button type="button" class="tv-btn tv-btn-sm tv-focusable" id="tvRunLayoutDiagBtn">布局诊断</button>
             </div>
             <div class="tv-kv-list" id="tvDiagKv"></div>
             <div class="tv-hairline"></div>
@@ -388,11 +386,11 @@
       </section>
     </main>
 
-    <!-- Bottom Unified TV Navigation Bar -->
+    <!-- Bottom Unified TV Navigation Bar (Definite Position & Height) -->
     <nav class="tv-bottom-nav" id="tvBottomNav" aria-label="电视导航" data-focus-zone="nav">
       <div class="tv-nav-group">
         <button type="button" class="tv-nav-btn tv-focusable tv-nav-active" data-tv-tab="console" id="tvNavConsole">
-          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="7" height="7" rx="1"></rect>
             <rect x="14" y="3" width="7" height="7" rx="1"></rect>
             <rect x="3" y="14" width="7" height="7" rx="1"></rect>
@@ -401,13 +399,13 @@
           <span>设备</span>
         </button>
         <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="dashboard" id="tvNavDashboard">
-          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
           <span>网络</span>
         </button>
         <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="links" id="tvNavLinks">
-          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="5" cy="12" r="3"></circle>
             <circle cx="19" cy="12" r="3"></circle>
             <line x1="8" y1="12" x2="16" y2="12"></line>
@@ -415,7 +413,7 @@
           <span>链路</span>
         </button>
         <button type="button" class="tv-nav-btn tv-focusable" data-tv-tab="settings" id="tvNavSettings">
-          <svg class="tv-nav-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
@@ -426,7 +424,7 @@
       <div class="tv-nav-right">
         <span class="tv-sync-meta" id="tvSyncMeta">--</span>
         <button type="button" class="tv-nav-btn tv-nav-refresh tv-focusable" id="tvRefreshBtn">
-          <svg class="tv-nav-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="tv-nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="23 4 23 10 17 10"></polyline>
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
           </svg>
@@ -457,6 +455,23 @@
         <button type="button" class="tv-btn tv-focusable tv-hidden" id="tvModalAltUrlBtn">备用地址打开</button>
         <button type="button" class="tv-btn tv-focusable" id="tvModalCloseBtn">返回</button>
       </div>
+    </div>
+  </div>
+
+  <!-- On-Demand Real-Device Layout & Error Diagnostics Modal -->
+  <div class="tv-modal-mask tv-hidden" id="tvDiagModal" role="dialog" aria-modal="true" aria-labelledby="tvDiagModalTitle" data-focus-zone="diag_modal">
+    <div class="tv-modal-box tv-diag-modal-box">
+      <div class="tv-panel-head">
+        <div>
+          <div class="tv-panel-title" id="tvDiagModalTitle">实机布局与渲染诊断</div>
+          <div class="tv-diag-summary" id="tvDiagSummary">按需采集真实容器尺寸与最近错误</div>
+        </div>
+        <div class="tv-diag-actions">
+          <button type="button" class="tv-btn tv-btn-sm tv-focusable" id="tvDiagRecalcBtn">重新采集</button>
+          <button type="button" class="tv-btn tv-btn-sm tv-btn-primary tv-focusable" id="tvDiagCloseBtn">关闭</button>
+        </div>
+      </div>
+      <div class="tv-diag-scroll" id="tvDiagTableBody"></div>
     </div>
   </div>
 
@@ -494,6 +509,6 @@
     <div class="tv-toast" id="tvToast"></div>
   </div>
 
-  <script src="tv.js?v=2.35.0"></script>
+  <script src="tv.js?v=2.35.1"></script>
 </body>
 </html>

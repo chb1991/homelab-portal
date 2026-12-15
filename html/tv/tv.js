@@ -1,11 +1,12 @@
 /* ==========================================================================
-   Homelab TV 2.0 · Obsidian — Pure ES5 Android 6.0 (Chromium 56) Runtime
-   - 100% ES5 syntax: var / function / XMLHttpRequest (ZERO let/const/=>/async/spread/fetch)
-   - Strict CSP: ZERO inline styles, ZERO eval, ZERO unsafe innerHTML
-   - Multi-viewport layout engine (960x540 / 1280x720 / 1920x1080 / 3840x2160)
-   - Exact 3x2 device matrix with TV pagination (>6 devices) & zero-rebuild patching
-   - Region-aware D-Pad focus navigation, screen calibration, & low-power polling
-   - Isolated TV preferences strictly under homelab_tv_* localStorage keys
+   Homelab TV 2.0 · Obsidian — Pure ES5 Legacy Chromium 56 Compatibility Runtime
+   v2.35.1 Hotfix:
+   - 100% pure ES5 (var / function / XMLHttpRequest; ZERO let/const/=>/fetch/Promise)
+   - Matches definite-box CSS layout (zero Chromium 56 flex:1 1 0 collapse)
+   - Auto low-motion on legacy Chromium <= 60 (preserves burn-in shift & crisp focus)
+   - On-demand real-device layout & JS error diagnostics (Settings -> 布局诊断)
+   - One-shot anti-blank runtime guard with safe legacy fallback (zero retry loops)
+   - Chart zero-size initialization guard & dynamic viewport labeling (960x540)
    ========================================================================== */
 (function () {
   "use strict";
@@ -86,6 +87,7 @@
     config: null,
     modalDevice: null,
     calibOpen: false,
+    diagOpen: false,
     prevFocusEl: null,
     focusedEl: null,
     userMovedFocus: false,
@@ -103,11 +105,18 @@
     burnInStep: 0,
     lastKeyAt: 0,
     lastOkAt: 0,
-    viewportTier: "hd",
-    viewportLabel: "标准 720p",
-    viewportW: 1280,
-    viewportH: 720,
-    viewportDpr: 1
+    viewportTier: "compact",
+    viewportLabel: "紧凑 · 960×540",
+    viewportW: 960,
+    viewportH: 540,
+    viewportDpr: 1,
+    chromeMajor: 0,
+    renderStage: "boot",
+    lastTabSwitch: "init",
+    lastLayoutGuard: "ok",
+    legacyFallbackApplied: false,
+    tabDiagCache: {},
+    recentErrors: []
   };
 
   var timers = {
@@ -117,7 +126,8 @@
     traffic: null,
     burnIn: null,
     toast: null,
-    resize: null
+    resize: null,
+    guard: null
   };
 
   var activeXhr = {};
@@ -129,6 +139,21 @@
     lowMotion: false,
     burnIn: false,
     maskIp: true
+  };
+
+  /* ==================== Lightweight Bounded Error Capture ==================== */
+  function recordError(stage, msg) {
+    var now = new Date();
+    var ts = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
+    state.recentErrors.push(ts + " [" + stage + "] " + String(msg || "unknown"));
+    if (state.recentErrors.length > 5) {
+      state.recentErrors.shift();
+    }
+  }
+
+  window.onerror = function (message, source, lineno, colno) {
+    recordError(state.renderStage || "runtime", String(message || "error") + (lineno ? (" @" + lineno + ":" + (colno || 0)) : ""));
+    return false;
   };
 
   /* ==================== ES5 Utility Helpers ==================== */
@@ -143,6 +168,11 @@
   function pad2(n) {
     var s = String(n);
     return s.length < 2 ? "0" + s : s;
+  }
+
+  function parseChromeMajor(ua) {
+    var m = String(ua || "").match(/Chrome\/(\d+)/i);
+    return m ? (parseInt(m[1], 10) || 0) : 0;
   }
 
   function readStorage(key, fallback) {
@@ -299,8 +329,10 @@
     if (show && text) {
       txt.textContent = text;
       removeClass(el, "tv-hidden");
+      addClass(document.body, "tv-has-banner");
     } else {
       addClass(el, "tv-hidden");
+      removeClass(document.body, "tv-has-banner");
     }
   }
 
@@ -311,31 +343,31 @@
     parent.appendChild(row);
   }
 
-  /* ==================== Multi-Viewport Layout Engine (Width + Height + DPR) ==================== */
+  /* ==================== Multi-Viewport Layout Engine ==================== */
   function computeViewportMetrics() {
     var iw = window.innerWidth || 0;
     var ih = window.innerHeight || 0;
     var cw = (document.documentElement && document.documentElement.clientWidth) || iw;
     var ch = (document.documentElement && document.documentElement.clientHeight) || ih;
-    var vw = (iw > 0 && cw > 0) ? Math.min(iw, cw) : (iw || cw || 1280);
-    var vh = (ih > 0 && ch > 0) ? Math.min(ih, ch) : (ih || ch || 720);
+    var vw = (iw > 0 && cw > 0) ? Math.min(iw, cw) : (iw || cw || 960);
+    var vh = (ih > 0 && ch > 0) ? Math.min(ih, ch) : (ih || ch || 540);
     var dpr = window.devicePixelRatio || 1;
 
     var tier = "hd";
-    var label = "标准 720p";
+    var tierName = "标准";
     if (vw >= 2800 && vh >= 1500) {
       tier = "4k";
-      label = "超清 4K";
+      tierName = "超清";
     } else if (vw >= 1680 && vh >= 920) {
       tier = "fhd";
-      label = "高清 1080p";
+      tierName = "高清";
     } else if (vw < 1160 || vh < 640) {
       tier = "compact";
-      label = "紧凑 960p";
+      tierName = "紧凑";
     }
 
-    var narrow = vw < 720;
-    var estInetInnerW = vw * 0.275 - 48;
+    var label = tierName + " · " + vw + "×" + vh;
+    var estInetInnerW = vw * (tier === "compact" ? 0.29 : 0.285) - 36;
     var stackRates = estInetInnerW < 185;
 
     return {
@@ -344,7 +376,6 @@
       dpr: dpr,
       tier: tier,
       label: label,
-      narrow: narrow,
       stackRates: stackRates
     };
   }
@@ -363,7 +394,6 @@
     removeClass(b, "tv-vp-fhd");
     removeClass(b, "tv-vp-4k");
     addClass(b, "tv-vp-" + m.tier);
-    toggleClass(b, "tv-vp-narrow", m.narrow);
     toggleClass(b, "tv-rates-stack", m.stackRates);
 
     if (state.calibOpen) renderCalibrationMetrics();
@@ -429,8 +459,9 @@
     }
   }
 
-  /* ==================== TV Preferences & Native Android Host Bridge ==================== */
+  /* ==================== TV Preferences & Native Bridge ==================== */
   function loadPrefs() {
+    state.chromeMajor = parseChromeMajor(navigator.userAgent || "");
     var sm = readStorage(STORAGE_START_MODE, "console");
     prefs.startMode = sm === "dashboard" ? "dashboard" : "console";
     var okAct = readStorage(STORAGE_OK_ACTION, "modal");
@@ -439,7 +470,13 @@
     prefs.overscan = (os === "tight" || os === "wide") ? os : "std";
     var dn = readStorage(STORAGE_DENSITY, "auto");
     prefs.density = (dn === "std" || dn === "large") ? dn : "auto";
-    prefs.lowMotion = readStorage(STORAGE_LOW_MOTION, "0") === "1";
+    // Legacy Chromium <= 60 (e.g. Mi TV 4 WebView 56) defaults to low-motion unless explicitly set by user
+    var rawLm = readStorage(STORAGE_LOW_MOTION, null);
+    if (rawLm === null) {
+      prefs.lowMotion = (state.chromeMajor > 0 && state.chromeMajor <= 60);
+    } else {
+      prefs.lowMotion = rawLm === "1";
+    }
     prefs.burnIn = readStorage(STORAGE_BURNIN, "0") === "1";
     prefs.maskIp = readStorage(STORAGE_MASK_IP, "1") !== "0";
   }
@@ -549,7 +586,7 @@
     }
   }
 
-  /* ==================== Domain Logic (100% Authentic Backend Semantics) ==================== */
+  /* ==================== Domain Logic ==================== */
   function getDeviceMonitorMode(dev) {
     var m = String((dev && dev.monitorMode) || "always").toLowerCase();
     if (m === "on_demand" || m === "shortcut_only") return m;
@@ -663,7 +700,6 @@
     return list;
   }
 
-  /* Configured sites ONLY (used for authentic Internet collection; never fabricates remote agents) */
   function getConfiguredSites() {
     var cfg = state.config || {};
     var sites = cfg.sites;
@@ -673,7 +709,6 @@
     return [];
   }
 
-  /* Dynamic device filter sites: unions configured sites + real device.site values */
   function getDeviceFilterSites() {
     var out = [];
     var seen = {};
@@ -734,7 +769,7 @@
     return { label: "链路未知", wireCls: "", tone: "unk" };
   }
 
-  /* ==================== Lightweight ES5 SVG Traffic Chart (Zero-Rebuild Signature) ==================== */
+  /* ==================== Lightweight ES5 SVG Traffic Chart (Zero-Size Guard) ==================== */
   function seriesSignature(series, emptyLabel) {
     if (!series || !series.length) return "empty:" + (emptyLabel || "");
     var last = series[series.length - 1] || {};
@@ -744,6 +779,11 @@
 
   function buildTrafficSvg(hostEl, series, vh, sigKeyName, emptyLabel) {
     if (!hostEl) return;
+    // Never initialize SVG inside a hidden or zero-sized container
+    if (hostEl.clientWidth <= 10 || hostEl.clientHeight <= 10) {
+      state[sigKeyName] = "";
+      return;
+    }
     var nextSig = seriesSignature(series, emptyLabel);
     if (state[sigKeyName] === nextSig && hostEl.firstChild) return;
     state[sigKeyName] = nextSig;
@@ -835,7 +875,7 @@
     if (dnEl) dnEl.setAttribute("d", makePath("downMbps"));
   }
 
-  /* ==================== 48-Slot Health Bar (5-Tier + Sparse, Zero Rebuild) ==================== */
+  /* ==================== 48-Slot Health Bar ==================== */
   function classifyHealthSlot(b) {
     if (!b || !b.status || b.status === "nodata") return "nodata";
     if (b.status === "ok" && typeof b.samples === "number" && b.samples > 0 && b.samples < 6) {
@@ -863,6 +903,7 @@
 
   /* ==================== Render: Topbar & Site Filter ==================== */
   function renderTopbar() {
+    state.renderStage = "renderTopbar";
     var rawTitle = (state.config && state.config.title) || "HOMELAB";
     var cleanTitle = String(rawTitle).replace(/\s*portal\s*/i, "").replace(/^\s+|\s+$/g, "") || "HOMELAB";
     var titleEl = byId("tvBrandTitle");
@@ -897,7 +938,6 @@
     if (!bar) return;
     var siteNames = getDeviceFilterSites();
 
-    // Ensure current filter still exists
     if (state.siteFilter !== "ALL") {
       var found = false;
       for (var f = 0; f < siteNames.length; f++) {
@@ -1056,7 +1096,6 @@
       hintEl.textContent = isLocal ? "节点探测" : (hasRemote ? (rem.stale ? "远端过期" : "远端探测") : "未配置");
     }
 
-    // Build compact signature to avoid recreating <img> nodes when unchanged
     var sig = (isLocal ? "L:" : "R:") + (hasRemote ? "1:" : "0:");
     var limit = list.length > 2 ? 2 : list.length;
     var i;
@@ -1078,6 +1117,7 @@
     for (i = 0; i < limit; i++) {
       var t = list[i];
       var item = mkEl("div", "tv-q-item");
+      var row = mkEl("div", "tv-q-row");
       var left = mkEl("div", "tv-q-left");
       var logoSrc = BRAND_LOGOS[t.brand];
       if (logoSrc) {
@@ -1088,9 +1128,10 @@
         left.appendChild(img);
       }
       left.appendChild(mkEl("span", "tv-q-name", t.name || t.host));
-      item.appendChild(left);
+      row.appendChild(left);
       var msCls = t.ok ? "tv-q-ms tv-c-ok" : (t.critical === false ? "tv-q-ms tv-c-warn" : "tv-q-ms tv-c-err");
-      item.appendChild(mkEl("span", msCls, t.ok ? (t.ms + "ms") : "超时"));
+      row.appendChild(mkEl("span", msCls, t.ok ? (t.ms + "ms") : "超时"));
+      item.appendChild(row);
       container.appendChild(item);
     }
   }
@@ -1134,9 +1175,10 @@
     }
   }
 
-  /* Fast-path 5s traffic update: NEVER rebuilds targets, health bar, or sites! */
+  /* 5s Live Traffic Fast Path: zero rebuild of targets, health bar, or sites */
   function renderTrafficLiveOnly() {
     if (state.tab !== "console" && state.tab !== "dashboard") return;
+    state.renderStage = "renderTrafficLiveOnly:" + state.tab;
     var vm = resolveInternetViewModel();
     var spanTxt = formatSeriesSpan(vm.series);
     if (state.tab === "console") {
@@ -1144,18 +1186,19 @@
       renderRateEl(byId("tvUpVal"), vm.upMbps);
       if (byId("tvTrafficSrc")) byId("tvTrafficSrc").textContent = vm.srcText;
       if (byId("tvTrafficSpan")) byId("tvTrafficSpan").textContent = spanTxt;
-      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 80, "sparkSigConsole", vm.emptyChartMsg);
+      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 84, "sparkSigConsole", vm.emptyChartMsg);
     } else if (state.tab === "dashboard") {
       renderRateEl(byId("tvDashDown"), vm.downMbps);
       renderRateEl(byId("tvDashUp"), vm.upMbps);
       if (byId("tvDashTrafficSrc")) byId("tvDashTrafficSrc").textContent = vm.srcText;
       if (byId("tvDashChartRange")) byId("tvDashChartRange").textContent = spanTxt;
-      buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 140, "sparkSigDash", vm.emptyChartMsg);
+      buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 130, "sparkSigDash", vm.emptyChartMsg);
     }
   }
 
   function renderInternetPanels() {
     if (state.tab !== "console" && state.tab !== "dashboard") return;
+    state.renderStage = "renderInternetPanels:" + state.tab;
     var sites = getConfiguredSites();
     var vm = resolveInternetViewModel();
     var spanTxt = formatSeriesSpan(vm.series);
@@ -1169,7 +1212,7 @@
       renderRateEl(byId("tvUpVal"), vm.upMbps);
       if (byId("tvTrafficSrc")) byId("tvTrafficSrc").textContent = vm.srcText;
       if (byId("tvTrafficSpan")) byId("tvTrafficSpan").textContent = spanTxt;
-      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 80, "sparkSigConsole", vm.emptyChartMsg);
+      buildTrafficSvg(byId("tvConsoleSpark"), vm.series, 84, "sparkSigConsole", vm.emptyChartMsg);
       patchHealthBar(byId("tvConsoleHealthBar"), vm.healthBins);
       if (byId("tvHealthPct")) byId("tvHealthPct").textContent = vm.healthPctText;
       if (byId("tvHealthMeta")) byId("tvHealthMeta").textContent = vm.healthMetaText;
@@ -1193,7 +1236,7 @@
     if (byId("tvDashGateway")) byId("tvDashGateway").textContent = gwIp ? maskIp(gwIp) : "未配置";
     if (byId("tvDashTrafficSrc")) byId("tvDashTrafficSrc").textContent = vm.srcText;
     if (byId("tvDashChartRange")) byId("tvDashChartRange").textContent = spanTxt;
-    buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 140, "sparkSigDash", vm.emptyChartMsg);
+    buildTrafficSvg(byId("tvDashTrafficSvg"), vm.series, 130, "sparkSigDash", vm.emptyChartMsg);
 
     patchHealthBar(byId("tvDashHealthBar"), vm.healthBins);
     if (byId("tvDashHealthPct")) byId("tvDashHealthPct").textContent = vm.healthPctText;
@@ -1243,13 +1286,13 @@
       }
     }
 
-    // Sites strip
     var sitesEl = byId("tvDashSitesList");
     if (sitesEl) {
       clearEl(sitesEl);
       var siteNames = getDeviceFilterSites();
       var cfgSites = getConfiguredSites();
-      for (var i = 0; i < siteNames.length; i++) {
+      var showMax = siteNames.length > 2 ? 2 : siteNames.length;
+      for (var i = 0; i < showMax; i++) {
         var sName = siteNames[i];
         var cfgObj = null;
         for (var c = 0; c < cfgSites.length; c++) {
@@ -1265,7 +1308,8 @@
           if (state.devices[k].site === sName) sDevs.push(state.devices[k]);
         }
         var shc = getHealthCounts(sDevs);
-        var card = mkEl("div", "tv-dash-site-card");
+        var cardCls = showMax === 1 ? "tv-dash-site-card tv-site-single" : "tv-dash-site-card";
+        var card = mkEl("div", cardCls);
         var nm = mkEl("div", "tv-dash-site-name");
         nm.appendChild(mkEl("span", "tv-dot tv-dot-" + desc.tone));
         nm.appendChild(document.createTextNode(sName));
@@ -1280,7 +1324,6 @@
       }
     }
 
-    // Core devices summary & abnormal events
     var pillsEl = byId("tvDashDevPills");
     var abnEl = byId("tvDashAbnormalBox");
     if (pillsEl) clearEl(pillsEl);
@@ -1312,7 +1355,7 @@
     }
   }
 
-  /* ==================== Render: 3x2 Paginated Home Device Matrix (Zero-Rebuild Patch) ==================== */
+  /* ==================== Render: Definite 3x2 Device Matrix (Zero Flex Collapse) ==================== */
   function getFilteredDevices() {
     if (state.siteFilter === "ALL") return state.devices;
     var out = [];
@@ -1329,6 +1372,7 @@
   function renderDevicesGrid() {
     var grid = byId("tvDevicesGrid");
     if (!grid) return;
+    state.renderStage = "renderDevicesGrid";
     var list = getFilteredDevices();
     var totalPages = getTotalPages(list.length);
     if (state.devPage >= totalPages) state.devPage = totalPages - 1;
@@ -1337,17 +1381,12 @@
     var startIdx = state.devPage * PAGE_SIZE;
     var pageItems = list.slice(startIdx, startIdx + PAGE_SIZE);
 
-    var heading = byId("tvDevHeading");
-    if (heading) {
-      heading.textContent = "家庭设备";
-    }
     var sumEl = byId("tvDevSummary");
     if (sumEl) {
       var hc = getHealthCounts(list);
       sumEl.textContent = list.length + " 台 · " + hc.healthy + "/" + hc.denom + " 在线" + (hc.standby ? " · " + hc.standby + " 按需" : "");
     }
 
-    // Pagination bar
     var pager = byId("tvDevPager");
     var prevBtn = byId("tvPagePrevBtn");
     var nextBtn = byId("tvPageNextBtn");
@@ -1375,12 +1414,14 @@
       clearEl(grid);
 
       if (!pageItems.length) {
-        grid.appendChild(mkEl("div", "tv-dev-empty-state", "当前站点筛选下暂无设备"));
+        var emptyWrap = mkEl("div", "tv-dev-empty-state");
+        emptyWrap.appendChild(mkEl("div", "tv-dev-empty-cell", "当前站点筛选下暂无设备"));
+        grid.appendChild(emptyWrap);
         return;
       }
 
       for (var r = 0; r < GRID_ROWS; r++) {
-        var rowEl = mkEl("div", r === GRID_ROWS - 1 ? "tv-dev-row tv-dev-row-last" : "tv-dev-row");
+        var rowEl = mkEl("div", r === 0 ? "tv-dev-row" : "tv-dev-row tv-dev-row-second");
         for (var c = 0; c < GRID_COLS; c++) {
           var idx = r * GRID_COLS + c;
           var isColLast = (c === GRID_COLS - 1);
@@ -1390,13 +1431,16 @@
           }
           var dev = pageItems[idx];
           var cardCls = "tv-dev-card tv-focusable" + (isColLast ? " tv-col-last" : "");
-          var card = mkEl("button", cardCls);
-          card.type = "button";
+          // Pure <div> (LayoutBlockFlow) instead of <button> (LayoutButton) to eliminate
+          // Blink 56 anonymous-flex & absolute-positioning quirks inside <button>
+          var card = mkEl("div", cardCls);
+          card.setAttribute("role", "button");
+          card.setAttribute("tabindex", "0");
           card.setAttribute("data-dev-id", dev.id);
           card.setAttribute("data-row", String(r));
           card.setAttribute("data-col", String(c));
 
-          // Top row: status dot + concise label | site name (once)
+          // Top bar (absolute)
           var top = mkEl("div", "tv-dev-card-top");
           var stWrap = mkEl("span", "tv-dev-status is-unk");
           stWrap.setAttribute("data-role", "st-wrap");
@@ -1410,8 +1454,10 @@
           top.appendChild(mkEl("span", "tv-dev-site", dev.site || ""));
           card.appendChild(top);
 
-          // Center: Clean unobstructed hardware photo with optical proportion class
+          // Center photo stage (definite absolute + table-cell centering)
           var pBox = mkEl("div", "tv-dev-photo-box");
+          var pTbl = mkEl("div", "tv-dev-photo-table");
+          var pCell = mkEl("div", "tv-dev-photo-cell");
           var photoSrc = getDevicePhotoSrc(dev);
           var img = document.createElement("img");
           img.className = "tv-dev-photo " + getPhotoScaleClass(photoSrc);
@@ -1424,10 +1470,12 @@
               im.src = getDeviceFallbackSrc(dObj);
             };
           })(img, dev);
-          pBox.appendChild(img);
+          pCell.appendChild(img);
+          pTbl.appendChild(pCell);
+          pBox.appendChild(pTbl);
           card.appendChild(pBox);
 
-          // Bottom: Prominent name + concise type & latency (NO IP/port/divider bloat)
+          // Bottom info block (absolute)
           var info = mkEl("div", "tv-dev-info");
           info.appendChild(mkEl("div", "tv-dev-name", dev.name || "未命名设备"));
           var subRow = mkEl("div", "tv-dev-subrow");
@@ -1447,7 +1495,7 @@
       }
     }
 
-    // In-place telemetry patch (ZERO DOM rebuilds, ZERO focus loss!)
+    // In-place telemetry patch (ZERO DOM rebuild, ZERO image reload)
     var probes = (state.status && state.status.probes) || {};
     var cards = grid.querySelectorAll(".tv-dev-card");
     for (i = 0; i < cards.length; i++) {
@@ -1482,7 +1530,7 @@
     }
   }
 
-  /* ==================== Render: VIEW 3 Visual Multi-Site Links Topology ==================== */
+  /* ==================== Render: VIEW 3 Visual Topology (Table-Cell Safe) ==================== */
   function computeSiteLatencySummary(siteName) {
     var probes = (state.status && state.status.probes) || {};
     var sum = 0;
@@ -1504,6 +1552,7 @@
 
   function renderLinksView() {
     if (state.tab !== "links") return;
+    state.renderStage = "renderLinksView";
     var ts = (state.status && state.status.tailscale) || {};
     var entry = (state.status && state.status.entry) || {};
     var links = ts.siteLinks || {};
@@ -1516,18 +1565,15 @@
       byId("tvLinksProbedAt").textContent = state.lastSyncClock + " 更新";
     }
 
-    // Build authentic Site A -> Tailscale Bridge -> Site B diagram
     var stage = byId("tvTopoStage");
     if (stage) {
       clearEl(stage);
       var cfgSites = getConfiguredSites();
       var allSiteNames = getDeviceFilterSites();
 
-      // Determine Local site & primary Remote site strictly from real config/devices
       var localName = ts.localSite || (state.config && state.config.localSite) || (cfgSites[0] && cfgSites[0].name) || allSiteNames[0] || "本地站点";
       var remoteName = "";
-      var i;
-      for (i = 0; i < allSiteNames.length; i++) {
+      for (var i = 0; i < allSiteNames.length; i++) {
         if (allSiteNames[i] !== localName) {
           remoteName = allSiteNames[i];
           break;
@@ -1567,38 +1613,48 @@
         return node;
       }
 
-      stage.appendChild(buildSiteNode(localName, true));
+      var tbl = mkEl("div", "tv-topo-table");
+      var leftCell = mkEl("div", "tv-topo-cell tv-topo-cell-node");
+      leftCell.appendChild(buildSiteNode(localName, true));
+      tbl.appendChild(leftCell);
 
+      var midCell = mkEl("div", "tv-topo-cell tv-topo-cell-bridge");
       if (remoteName) {
         var rLink = links[remoteName];
         var rDesc = describeTailscaleState(rLink);
-        var bridge = mkEl("div", "tv-topo-bridge");
         var lineWrap = mkEl("div", "tv-topo-line-wrap");
-        lineWrap.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
-        var badge = mkEl("div", "tv-topo-badge");
+        var wL = mkEl("div", "tv-topo-wire-cell");
+        wL.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
+        var bC = mkEl("div", "tv-topo-badge-cell");
+        var badge = mkEl("span", "tv-topo-badge");
         badge.appendChild(mkEl("span", "tv-dot tv-dot-" + rDesc.tone));
         badge.appendChild(document.createTextNode(ts.available ? rDesc.label : "Tailscale 未接入"));
-        lineWrap.appendChild(badge);
-        lineWrap.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
-        bridge.appendChild(lineWrap);
+        bC.appendChild(badge);
+        var wR = mkEl("div", "tv-topo-wire-cell");
+        wR.appendChild(mkEl("div", "tv-topo-wire " + rDesc.wireCls));
+        lineWrap.appendChild(wL);
+        lineWrap.appendChild(bC);
+        lineWrap.appendChild(wR);
+        midCell.appendChild(lineWrap);
 
         var subLines = [];
         if (ts.available) subLines.push("Tailscale " + (ts.backendState || "Running"));
         if (rLink && rLink.hostname) subLines.push("对端 " + rLink.hostname);
         if (ts.fetchedAt) subLines.push("同步 " + formatClockHm(ts.fetchedAt));
-        bridge.appendChild(mkEl("div", "tv-topo-bridge-sub", subLines.length ? subLines.join(" · ") : "等待站点链路数据"));
+        midCell.appendChild(mkEl("div", "tv-topo-bridge-sub", subLines.length ? subLines.join(" · ") : "等待站点链路数据"));
+        tbl.appendChild(midCell);
 
-        stage.appendChild(bridge);
-        stage.appendChild(buildSiteNode(remoteName, false));
+        var rightCell = mkEl("div", "tv-topo-cell tv-topo-cell-node");
+        rightCell.appendChild(buildSiteNode(remoteName, false));
+        tbl.appendChild(rightCell);
       } else {
-        var singleBridge = mkEl("div", "tv-topo-bridge");
-        singleBridge.appendChild(mkEl("div", "tv-topo-badge", ts.available ? ("Tailscale " + (ts.backendState || "Running") + " · 单站点模式") : "单站点局域网模式"));
-        singleBridge.appendChild(mkEl("div", "tv-topo-bridge-sub", "当前仅配置 1 个家庭站点，未发现远端互联站点"));
-        stage.appendChild(singleBridge);
+        midCell.appendChild(mkEl("div", "tv-topo-badge", ts.available ? ("Tailscale " + (ts.backendState || "Running") + " · 单站点模式") : "单站点局域网模式"));
+        midCell.appendChild(mkEl("div", "tv-topo-bridge-sub", "当前仅配置 1 个家庭站点，未发现远端互联站点"));
+        tbl.appendChild(midCell);
       }
+      stage.appendChild(tbl);
     }
 
-    // Probe details
     var pBox = byId("tvLinksProbeList");
     if (pBox) {
       clearEl(pBox);
@@ -1624,7 +1680,6 @@
       }
     }
 
-    // Recent events
     var evBox = byId("tvLinksEvents");
     if (evBox) {
       clearEl(evBox);
@@ -1649,6 +1704,238 @@
     }
   }
 
+  /* ==================== On-Demand Real-Device Layout Diagnostics & Guard ==================== */
+  function isInsideHiddenTab(el) {
+    var cur = el;
+    while (cur && cur !== document.body) {
+      if (hasClass(cur, "tv-hidden")) return true;
+      if (hasClass(cur, "tv-view") && !hasClass(cur, "tv-view-active")) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  function measureNode(label, el) {
+    if (!el) return { label: label, missing: true };
+    var r = el.getBoundingClientRect();
+    var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    var inactive = isInsideHiddenTab(el);
+    return {
+      label: label,
+      missing: false,
+      inactive: inactive,
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      top: Math.round(r.top),
+      bottom: Math.round(r.bottom),
+      ch: el.clientHeight || 0,
+      oh: el.offsetHeight || 0,
+      sh: el.scrollHeight || 0,
+      display: cs ? cs.display : "?",
+      position: cs ? cs.position : "?",
+      cssHeight: cs ? cs.height : "?",
+      minHeight: cs ? cs.minHeight : "?",
+      flexBasis: cs ? (cs.flexBasis || cs.webkitFlexBasis || "auto") : "?",
+      flexShrink: cs ? (cs.flexShrink || cs.webkitFlexShrink || "1") : "?",
+      overflow: cs ? cs.overflow : "?"
+    };
+  }
+
+  function collectLayoutDiagnostics() {
+    var activeView = document.querySelector(".tv-view.tv-view-active");
+    var grid = byId("tvDevicesGrid");
+    var row0 = grid ? grid.querySelector(".tv-dev-row") : null;
+    var row1 = grid ? grid.querySelector(".tv-dev-row-second") : null;
+    var card0 = grid ? grid.querySelector(".tv-dev-card") : null;
+
+    var nodes = [
+      ["body", document.body],
+      ["#tvApp", byId("tvApp")],
+      ["#tvTopbar", byId("tvTopbar")],
+      ["#tvBottomNav", byId("tvBottomNav")],
+      ["#tvMain", byId("tvMain")],
+      ["activeView (" + (activeView ? activeView.id : "none") + ")", activeView],
+      ["#tvDevCol", byId("tvDevCol")],
+      ["#tvDevicesGrid", grid],
+      ["devRow0", row0],
+      ["devRow1", row1],
+      ["devCard0", card0],
+      ["#tvDashRowTop", byId("tvDashRowTop")],
+      ["#tvDashTrafficSvg", byId("tvDashTrafficSvg")],
+      ["#tvTopoPanel", byId("tvTopoPanel")],
+      ["#tvTopoStage", byId("tvTopoStage")]
+    ];
+
+    var rows = [];
+    var firstCollapsed = "";
+    for (var i = 0; i < nodes.length; i++) {
+      var m = measureNode(nodes[i][0], nodes[i][1]);
+      rows.push(m);
+      if (!firstCollapsed && !m.missing && !m.inactive && m.display !== "none" && m.h < 24) {
+        firstCollapsed = m.label + " (h=" + m.h + "px, pos=" + m.position + ", disp=" + m.display + ")";
+      }
+    }
+    return {
+      rows: rows,
+      firstCollapsed: firstCollapsed,
+      renderStage: state.renderStage,
+      lastTabSwitch: state.lastTabSwitch,
+      lastLayoutGuard: state.lastLayoutGuard,
+      legacyFallback: state.legacyFallbackApplied,
+      errors: state.recentErrors.slice(0)
+    };
+  }
+
+  function renderLayoutDiagnosticsModal() {
+    var box = byId("tvDiagTableBody");
+    var sum = byId("tvDiagSummary");
+    if (!box) return;
+    var d = collectLayoutDiagnostics();
+    if (sum) {
+      sum.textContent = "阶段=" + d.renderStage + " · 切换=" + d.lastTabSwitch + " · 守护=" + d.lastLayoutGuard
+        + (d.firstCollapsed ? (" · 首个坍塌=" + d.firstCollapsed) : " · 可见容器高度正常");
+    }
+    clearEl(box);
+
+    if (d.firstCollapsed) {
+      box.appendChild(mkEl("div", "tv-diag-line is-err", "[异常] 首个高度异常节点: " + d.firstCollapsed));
+    } else {
+      box.appendChild(mkEl("div", "tv-diag-line is-ok", "[正常] 当前可见核心容器均具有有效高度 (fallback=" + (d.legacyFallback ? "ON" : "OFF") + ")"));
+    }
+
+    if (d.errors.length) {
+      for (var e = 0; e < d.errors.length; e++) {
+        box.appendChild(mkEl("div", "tv-diag-line is-err", "[JS ERR] " + d.errors[e]));
+      }
+    } else {
+      box.appendChild(mkEl("div", "tv-diag-line", "[JS ERR] 无运行期脚本异常"));
+    }
+
+    var tabOrder = ["console", "dashboard", "links", "settings"];
+    var cachedParts = [];
+    for (var ti = 0; ti < tabOrder.length; ti++) {
+      var tk = tabOrder[ti];
+      if (state.tabDiagCache[tk]) cachedParts.push(tk + ": " + state.tabDiagCache[tk]);
+    }
+    if (cachedParts.length) {
+      box.appendChild(mkEl("div", "tv-diag-line is-ok", "[各页已访实测] " + cachedParts.join(" | ")));
+    }
+
+    for (var i = 0; i < d.rows.length; i++) {
+      var r = d.rows[i];
+      if (r.missing) {
+        box.appendChild(mkEl("div", "tv-diag-line", r.label + " : (not mounted)"));
+        continue;
+      }
+      var cls = "tv-diag-line";
+      if (!r.inactive && r.display !== "none" && r.h < 24) cls += " is-err";
+      else if (r.inactive || r.display === "none") cls += " is-warn";
+      var line = r.label
+        + (r.inactive ? " [hidden-tab]" : "")
+        + " | rect=" + r.w + "x" + r.h + " [" + r.top + ".." + r.bottom + "]"
+        + " | ch/oh/sh=" + r.ch + "/" + r.oh + "/" + r.sh
+        + " | " + r.display + "/" + r.position
+        + " | h=" + r.cssHeight + " minH=" + r.minHeight
+        + " | fb=" + r.flexBasis + " fs=" + r.flexShrink + " ov=" + r.overflow;
+      box.appendChild(mkEl("div", cls, line));
+    }
+  }
+
+  function openDiagModal() {
+    state.diagOpen = true;
+    state.prevFocusEl = state.focusedEl;
+    renderLayoutDiagnosticsModal();
+    removeClass(byId("tvDiagModal"), "tv-hidden");
+    setFocusEl(byId("tvDiagCloseBtn"));
+  }
+
+  function closeDiagModal() {
+    var mask = byId("tvDiagModal");
+    if (!mask || hasClass(mask, "tv-hidden")) return false;
+    addClass(mask, "tv-hidden");
+    state.diagOpen = false;
+    if (state.prevFocusEl && isElementVisible(state.prevFocusEl)) {
+      setFocusEl(state.prevFocusEl);
+    } else {
+      focusFirstInActiveView();
+    }
+    state.prevFocusEl = null;
+    return true;
+  }
+
+  /* One-shot anti-blank runtime guard (NO interval, NO infinite retry loop) */
+  function checkActiveLayoutHealth() {
+    var mainEl = byId("tvMain");
+    if (!mainEl) return true;
+    var mr = mainEl.getBoundingClientRect();
+    if (mr.height < 120 || mr.width < 300) {
+      state.lastLayoutGuard = "main_collapsed_" + Math.round(mr.width) + "x" + Math.round(mr.height);
+      state.tabDiagCache[state.tab] = "main=" + Math.round(mr.width) + "x" + Math.round(mr.height) + " (COLLAPSED)";
+      return false;
+    }
+    if (state.tab === "console" && state.devices.length > 0) {
+      var gridEl = byId("tvDevicesGrid");
+      var card0 = gridEl ? gridEl.querySelector(".tv-dev-card") : null;
+      var gr = gridEl ? gridEl.getBoundingClientRect() : null;
+      var cr = card0 ? card0.getBoundingClientRect() : null;
+      state.tabDiagCache.console = "grid=" + (gr ? (Math.round(gr.width) + "x" + Math.round(gr.height)) : "?")
+        + " card=" + (cr ? (Math.round(cr.width) + "x" + Math.round(cr.height)) : "none");
+      if (cr && cr.height < 60) {
+        state.lastLayoutGuard = "dev_card_collapsed_h=" + Math.round(cr.height);
+        return false;
+      }
+    } else if (state.tab === "dashboard") {
+      var topEl = byId("tvDashRowTop");
+      var chartEl = byId("tvDashTrafficSvg");
+      var tr = topEl ? topEl.getBoundingClientRect() : null;
+      var chr = chartEl ? chartEl.getBoundingClientRect() : null;
+      state.tabDiagCache.dashboard = "top=" + (tr ? (Math.round(tr.width) + "x" + Math.round(tr.height)) : "?")
+        + " chart=" + (chr ? (Math.round(chr.width) + "x" + Math.round(chr.height)) : "?");
+      if (chr && chr.height < 40) {
+        state.lastLayoutGuard = "dash_chart_collapsed_h=" + Math.round(chr.height);
+        return false;
+      }
+    } else if (state.tab === "links") {
+      var topoEl = byId("tvTopoStage");
+      var tPr = byId("tvTopoPanel") ? byId("tvTopoPanel").getBoundingClientRect() : null;
+      var tSr = topoEl ? topoEl.getBoundingClientRect() : null;
+      state.tabDiagCache.links = "topo=" + (tPr ? (Math.round(tPr.width) + "x" + Math.round(tPr.height)) : "?")
+        + " stage=" + (tSr ? (Math.round(tSr.width) + "x" + Math.round(tSr.height)) : "?");
+      if (tSr && tSr.height < 40) {
+        state.lastLayoutGuard = "links_topo_collapsed_h=" + Math.round(tSr.height);
+        return false;
+      }
+    } else if (state.tab === "settings") {
+      var sCol = byId("tvSettingsLeftCol");
+      var sr = sCol ? sCol.getBoundingClientRect() : null;
+      state.tabDiagCache.settings = "col=" + (sr ? (Math.round(sr.width) + "x" + Math.round(sr.height)) : "?");
+    }
+    state.lastLayoutGuard = "ok";
+    return true;
+  }
+
+  function scheduleLayoutGuard() {
+    if (timers.guard) clearTimeout(timers.guard);
+    timers.guard = setTimeout(function () {
+      timers.guard = null;
+      if (state.hostPaused || document.hidden) return;
+      if (checkActiveLayoutHealth()) return;
+      // Single safe fallback attempt
+      if (!state.legacyFallbackApplied) {
+        state.legacyFallbackApplied = true;
+        addClass(document.body, "tv-legacy-fallback");
+        state.sparkSigConsole = "";
+        state.sparkSigDash = "";
+        if (state.tab === "console" || state.tab === "dashboard") renderInternetPanels();
+        if (!checkActiveLayoutHealth()) {
+          setBanner(true, "检测到布局高度异常（" + state.lastLayoutGuard + "），请在设置 → 布局诊断中查看详情");
+        }
+      } else {
+        setBanner(true, "检测到布局高度异常（" + state.lastLayoutGuard + "），请在设置 → 布局诊断中查看详情");
+      }
+    }, 180);
+  }
+
   /* ==================== Render: VIEW 4 Settings & Screen Calibration ==================== */
   function detectWebViewCaps() {
     var ua = navigator.userAgent || "";
@@ -1666,6 +1953,7 @@
   }
 
   function renderSettingsDiagnostics() {
+    state.renderStage = "renderSettingsDiagnostics";
     renderPrefsValues();
     syncNativeHostUI();
     var connEl = byId("tvSetConnStateVal");
@@ -1689,10 +1977,10 @@
     appendKv(kv, "系统平台", androidStr);
     appendKv(kv, "WebView 内核", "Chromium " + caps.chromeVer + wvPkg);
     appendKv(kv, "实际 CSS 视口", caps.vw + " × " + caps.vh + " px");
-    appendKv(kv, "DPR / 估算物理", "x" + caps.dpr + " · " + caps.physApprox);
+    appendKv(kv, "DPR / 渲染像素", "x" + caps.dpr + " · " + caps.physApprox);
     appendKv(kv, "当前布局模式", caps.tierLabel + " · 密度 " + densityLabel(prefs.density));
     appendKv(kv, "设备矩阵规格", GRID_COLS + " 列 × " + GRID_ROWS + " 行（每页 " + PAGE_SIZE + " 台）");
-    appendKv(kv, "安全边距", overscanLabel(prefs.overscan));
+    appendKv(kv, "布局引擎状态", state.lastLayoutGuard === "ok" ? "定高兼容布局 · 正常" : ("异常: " + state.lastLayoutGuard));
   }
 
   function renderCalibrationMetrics() {
@@ -1702,7 +1990,7 @@
     var caps = detectWebViewCaps();
     var items = [
       ["CSS 视口", caps.vw + " × " + caps.vh + " px"],
-      ["估算物理", caps.physApprox + " (x" + caps.dpr + ")"],
+      ["渲染像素", caps.physApprox + " (x" + caps.dpr + ")"],
       ["布局模式", caps.tierLabel + " (" + GRID_COLS + "×" + GRID_ROWS + ")"],
       ["安全边距", overscanLabel(prefs.overscan) + " · 密度 " + densityLabel(prefs.density)]
     ];
@@ -1833,6 +2121,8 @@
       tabName = "console";
     }
     state.tab = tabName;
+    state.lastTabSwitch = tabName;
+    state.renderStage = "switchTab:" + tabName;
 
     var map = {
       console: "tvViewConsole",
@@ -1853,11 +2143,14 @@
       if (isAct) activeNavBtn = navBtns[i];
     }
 
+    // Force fresh chart init after becoming visible from display:none
     if (tabName === "console") {
+      state.sparkSigConsole = "";
       renderSiteFilterBar();
       renderDevicesGrid();
       renderInternetPanels();
     } else if (tabName === "dashboard") {
+      state.sparkSigDash = "";
       renderInternetPanels();
     } else if (tabName === "links") {
       renderLinksView();
@@ -1866,6 +2159,8 @@
     }
 
     reconcilePolling();
+    scheduleLayoutGuard();
+
     if (keepNavFocus && activeNavBtn && isElementVisible(activeNavBtn)) {
       setFocusEl(activeNavBtn);
     } else {
@@ -1957,9 +2252,14 @@
       if (!err && data && data.ok && data.devices) {
         state.devices = data.devices;
         renderTopbar();
-        if (state.tab === "console") renderDevicesGrid();
-        else if (state.tab === "dashboard") renderInternetPanels();
-        else if (state.tab === "links") renderLinksView();
+        if (state.tab === "console") {
+          renderDevicesGrid();
+          scheduleLayoutGuard();
+        } else if (state.tab === "dashboard") {
+          renderInternetPanels();
+        } else if (state.tab === "links") {
+          renderLinksView();
+        }
       }
       if (onDone) onDone(err);
     });
@@ -2044,6 +2344,8 @@
   function getOverlayScope() {
     var calib = byId("tvCalibModal");
     if (calib && !hasClass(calib, "tv-hidden")) return calib;
+    var diag = byId("tvDiagModal");
+    if (diag && !hasClass(diag, "tv-hidden")) return diag;
     var modal = byId("tvDeviceModal");
     if (modal && !hasClass(modal, "tv-hidden")) return modal;
     return null;
@@ -2134,14 +2436,7 @@
       var dBtns = getVisibleInZone("dash");
       if (dBtns.length) { setFocusEl(dBtns[0]); return; }
     }
-    var navBtns = getVisibleInZone("nav");
-    for (var i = 0; i < navBtns.length; i++) {
-      if (hasClass(navBtns[i], "tv-nav-active")) {
-        setFocusEl(navBtns[i]);
-        return;
-      }
-    }
-    if (navBtns.length) setFocusEl(navBtns[0]);
+    focusActiveNavButton();
   }
 
   function findDeviceCardAt(row, col) {
@@ -2149,7 +2444,6 @@
     if (!grid) return null;
     var exact = grid.querySelector(".tv-dev-card[data-row='" + row + "'][data-col='" + col + "']");
     if (exact && isElementVisible(exact)) return exact;
-    // Fallback to nearest available col in target row
     for (var c = GRID_COLS - 1; c >= 0; c--) {
       var cand = grid.querySelector(".tv-dev-card[data-row='" + row + "'][data-col='" + c + "']");
       if (cand && isElementVisible(cand)) return cand;
@@ -2204,6 +2498,14 @@
   function moveRegionFocus(dir) {
     var overlay = getOverlayScope();
     if (overlay) {
+      // Allow Up/Down scrolling inside diagnostics modal body
+      if (overlay.id === "tvDiagModal" && (dir === "up" || dir === "down")) {
+        var dScroll = byId("tvDiagTableBody");
+        if (dScroll) {
+          dScroll.scrollTop = Math.max(0, dScroll.scrollTop + (dir === "down" ? 72 : -72));
+          return;
+        }
+      }
       var ovList = getFocusableList();
       if (!ovList.length) return;
       var oCur = state.focusedEl;
@@ -2220,7 +2522,6 @@
     }
     var zone = getZoneOf(cur);
 
-    // 1. Bottom Navigation Bar
     if (zone === "nav") {
       var navList = getVisibleInZone("nav");
       if (dir === "left") { moveLinearInList(navList, cur, -1); return; }
@@ -2245,7 +2546,6 @@
       return;
     }
 
-    // 2. Home 3x2 Device Matrix (Exact Row/Col Deterministic Navigation + Cross-Page)
     if (zone === "devices") {
       var row = parseInt(cur.getAttribute("data-row") || "0", 10);
       var col = parseInt(cur.getAttribute("data-col") || "0", 10);
@@ -2297,7 +2597,6 @@
       }
     }
 
-    // 3. Site Filter & Pager Row
     if (zone === "sites") {
       var sBtns = getVisibleInZone("sites");
       if (dir === "left") {
@@ -2317,7 +2616,6 @@
       return;
     }
 
-    // 4. Left Internet Site Switcher
     if (zone === "inet") {
       var inetList = getVisibleInZone("inet");
       if (dir === "left") { moveLinearInList(inetList, cur, -1); return; }
@@ -2332,7 +2630,6 @@
       return;
     }
 
-    // 5. Settings Vertical List
     if (zone === "settings") {
       var setItems = getVisibleInZone("settings");
       if (dir === "up") { moveLinearInList(setItems, cur, -1); return; }
@@ -2340,10 +2637,24 @@
         if (!moveLinearInList(setItems, cur, 1)) focusActiveNavButton();
         return;
       }
+      if (dir === "right") {
+        var diagBtns = getVisibleInZone("settings_diag");
+        if (diagBtns.length) setFocusEl(diagBtns[0]);
+        return;
+      }
       return;
     }
 
-    // 6. Dashboard / Links Header Controls
+    if (zone === "settings_diag") {
+      if (dir === "left") {
+        var leftSet = getVisibleInZone("settings");
+        if (leftSet.length) setFocusEl(leftSet[0]);
+        return;
+      }
+      if (dir === "down") { focusActiveNavButton(); return; }
+      return;
+    }
+
     if (zone === "dash" || zone === "links") {
       var zItems = getVisibleInZone(zone);
       if (dir === "left") { moveLinearInList(zItems, cur, -1); return; }
@@ -2352,7 +2663,6 @@
       return;
     }
 
-    // Fallback: focus first in active view
     focusFirstInActiveView();
   }
 
@@ -2434,6 +2744,19 @@
       closeDeviceModal();
       return;
     }
+    if (id === "tvRunLayoutDiagBtn") {
+      openDiagModal();
+      return;
+    }
+    if (id === "tvDiagRecalcBtn") {
+      renderLayoutDiagnosticsModal();
+      showToast("已重新采集容器尺寸");
+      return;
+    }
+    if (id === "tvDiagCloseBtn") {
+      closeDiagModal();
+      return;
+    }
     if (id === "tvOpenCalibBtn") {
       openCalibrationModal();
       return;
@@ -2503,6 +2826,7 @@
 
   function handleBackAction() {
     if (closeCalibrationModal()) return "handled";
+    if (closeDiagModal()) return "handled";
     if (closeDeviceModal()) return "handled";
     if (state.tab !== "console") {
       switchTab("console", false);
@@ -2541,6 +2865,7 @@
     }
     if (action === "menu") {
       closeCalibrationModal();
+      closeDiagModal();
       closeDeviceModal();
       switchTab("settings", false);
       return "handled";
@@ -2575,7 +2900,6 @@
       }
     }, false);
 
-    // Click delegation (USB mouse / AirMouse / QA tests)
     document.addEventListener("click", function (e) {
       var target = e.target;
       while (target && target !== document.body) {
@@ -2607,7 +2931,7 @@
     }, false);
   }
 
-  /* ==================== Live Clock (Zero Redundant DOM Writes) ==================== */
+  /* ==================== Live Clock ==================== */
   function updateClock() {
     var now = new Date();
     var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " + now.getHours() + ":" + now.getMinutes();
@@ -2650,19 +2974,25 @@
         siteFilter: state.siteFilter,
         devPage: state.devPage,
         viewportTier: state.viewportTier,
+        viewportLabel: state.viewportLabel,
         viewportW: state.viewportW,
         viewportH: state.viewportH,
         overscan: prefs.overscan,
         density: prefs.density,
+        lowMotion: prefs.lowMotion,
         calibOpen: state.calibOpen,
+        diagOpen: state.diagOpen,
         modalOpen: Boolean(state.modalDevice),
+        lastLayoutGuard: state.lastLayoutGuard,
         focusedId: state.focusedEl ? (state.focusedEl.id || state.focusedEl.getAttribute("data-dev-id") || state.focusedEl.getAttribute("data-site-filter") || "") : ""
       };
-    }
+    },
+    collectLayoutDiagnostics: collectLayoutDiagnostics
   };
 
   /* ==================== Boot ==================== */
   function init() {
+    state.renderStage = "init";
     loadPrefs();
     applyViewportLayout();
     applyPrefsToBody();

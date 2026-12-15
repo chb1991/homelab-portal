@@ -107,7 +107,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.35.0";
+  const CLIENT_APP_VERSION = "2.35.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -7961,6 +7961,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.35.1", "Homelab TV 2.0 · Legacy WebView (Chromium 56 / Android 6.0.1) 实机布局崩溃紧急修复：根除 Blink 56 下 flex-grow 非定高父容器导致嵌套 flex:N 1 0 子容器坍塌为 0px 的兼容性故障（导致小米电视 4 960×540 设备首页仅剩顶部边框、网络大屏全空白、链路页仅剩顶条）；全面改用定高绝对边界框（fixed/absolute top/bottom/left/right）+ inline-block 3×2 设备矩阵 + 显式像素图片边界 + table-cell 站点拓扑，确保全四页在旧版 WebView 稳定呈现且设置页独立可滚动访问全部选项；新增设置页按需「实机布局诊断」与有限 window.onerror 捕获、单次防空白运行时守护与兼容回退、SVG 图表零尺寸防护、旧版 Chromium ≤60 默认启用低动效省资源策略，并将布局命名修正为真实动态视口「紧凑 · 960×540」。免重装 APK，零影响手机与 PC 端。"],
         ["v2.35.0", "Homelab TV 2.0 · Obsidian 大屏视觉与交互专项重构（保持 100% 纯 ES5 + Chromium 56 兼容、严格 CSP、免重装 APK、零影响手机与 PC 端）：重构基于宽高与 DPR 的四级 TV 视口引擎（960×540 / 1280×720 / 1920×1080 / 3840×2160），首页 3×2 六台设备零滚屏零裁切完整呈现，超过 6 台支持遥控器跨页分页且少于 6 台不拉伸；修复设备站点筛选缺失远端站点（动态合并配置与设备站点，Internet 采集仍严格按真实配置隔离）；设备卡片采用低饱和石墨黑与光学实物比例，精简冗余 IP/分隔线/径向渐变，焦点改为无缩放单层高对比描边并与选中态解耦；升级网络监控大屏、真实 Tailscale 站点互联拓扑（修正 ts_derp_relay/ts_peer_relay/link_idle 映射）、轻量底部图标导航、分组设置与交互式电视屏幕安全区校准；修复低动效模式误清防烧屏偏移，并为 5 秒实时流量拆分零 DOM 重建快路径。"],
         ["v2.34.0", "三端融合正式版（Mobile · Desktop · TV）：正式合入独立电视大屏端入口 `/tv/`（纯 ES5 + 旧版 Flexbox，原生兼容小米电视4 Android 6.0 / Chromium 56，支持遥控器 D-Pad 焦点导航、总览大屏、设备看板、链路监控与电视端配置，零额外后台开销、零影响手机与 PC 端）；内置独立 Android TV 客户端源码与自动化 APK 构建流水线（`android-tv/`，Scheme A1 HOMELAB 多分辨率图标与 Leanback 横幅）；同时补充 4K 超宽桌面显示画布宽度上限以防止卡片过度拉伸。"],
         ["v2.33.4", "禁用手机端底部 Dock 栏（.mobile-tabbar）及全站交互控件的快速连续点击误放大（touch-action: manipulation + iOS 固定底栏 touchend 防双击护盾，保留正文正常双指缩放）；全面移除手机端与 PC 端首页的「最近」访问条及关联显示开关；优化 PC 宽屏最大化时「在线终端」的容器自适应阶梯列数（最高扩展至 7～12 列，单卡宽保持 150～200px 紧凑黄金比例，消除宽屏卡片内部空洞）。"],
