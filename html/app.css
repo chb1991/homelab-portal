@@ -756,6 +756,11 @@ body[data-motion="light"] .inet-series-slide {
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .mob-tab {
@@ -768,6 +773,21 @@ body[data-motion="light"] .inet-series-slide {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-muted);
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+summary,
+.topbar,
+.mobile-tabbar *,
+.dev-card,
+.mob-dev-row {
+  touch-action: manipulation;
 }
 
 .mob-tab svg {
@@ -8409,7 +8429,8 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
   gap: 8px;
 }
 
-/* Desktop container-adaptive grid (>= 960px): 3 -> 4 -> 5 -> 6 cols (5-6 cols on normal desktop) */
+/* Desktop container-adaptive grid (>= 960px): 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10 -> 11 -> 12 cols
+   Keeps each horizontal terminal tile in the 150-200px sweet spot on 1080p/2K/4K maximized monitors */
 @media (min-width: 960px) {
   .presence-body {
     container-type: inline-size;
@@ -8440,9 +8461,45 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
     }
   }
 
-  @container presence-grid (min-width: 1040px) {
+  @container presence-grid (min-width: 1040px) and (max-width: 1259px) {
     .presence-grid {
       grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 1260px) and (max-width: 1459px) {
+    .presence-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 1460px) and (max-width: 1679px) {
+    .presence-grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 1680px) and (max-width: 1899px) {
+    .presence-grid {
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 1900px) and (max-width: 2119px) {
+    .presence-grid {
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 2120px) and (max-width: 2399px) {
+    .presence-grid {
+      grid-template-columns: repeat(11, minmax(0, 1fr));
+    }
+  }
+
+  @container presence-grid (min-width: 2400px) {
+    .presence-grid {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
     }
   }
 }
