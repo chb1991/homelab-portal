@@ -107,7 +107,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.33.4";
+  const CLIENT_APP_VERSION = "2.34.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -7961,6 +7961,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.34.0", "三端融合正式版（Mobile · Desktop · TV）：正式合入独立电视大屏端入口 `/tv/`（纯 ES5 + 旧版 Flexbox，原生兼容小米电视4 Android 6.0 / Chromium 56，支持遥控器 D-Pad 焦点导航、总览大屏、设备看板、链路监控与电视端配置，零额外后台开销、零影响手机与 PC 端）；内置独立 Android TV 客户端源码与自动化 APK 构建流水线（`android-tv/`，Scheme A1 HOMELAB 多分辨率图标与 Leanback 横幅）；同时补充 4K 超宽桌面显示画布宽度上限以防止卡片过度拉伸。"],
         ["v2.33.4", "禁用手机端底部 Dock 栏（.mobile-tabbar）及全站交互控件的快速连续点击误放大（touch-action: manipulation + iOS 固定底栏 touchend 防双击护盾，保留正文正常双指缩放）；全面移除手机端与 PC 端首页的「最近」访问条及关联显示开关；优化 PC 宽屏最大化时「在线终端」的容器自适应阶梯列数（最高扩展至 7～12 列，单卡宽保持 150～200px 紧凑黄金比例，消除宽屏卡片内部空洞）。"],
         ["v2.33.3", "「客户端出口」信息层级与文案精修：将「浏览器直测」统一更正为「客户端实测」（避免误导为绕过代理的直连检测）；IP 归属地升级为中文优先显示（如「美国 · 洛杉矶」，内置本地零外链矢量国旗 SVG 彻底解决 Windows 端国旗退化为重复字母 US 的问题，无可靠映射保留原始名称）；明细字段统一精简为服务商（保留原始企业名）、ASN、协议、查询耗时（准确标明 IP 接口请求耗时）与更新于，删除重复检测方式行并精简底部 GeoIP 说明；统一等宽数字排版并移除窄侧栏硬编码截断上限。"],
         ["v2.33.2", "修复手机端顶部摘要、PC/移动端 Internet 实时节点流量与响应趋势三处折线图在按需低功耗采样下出现空白断层与孤立散点的问题（统一改用连续等距真实样本轴，零数据伪造且零额外后台轮询）；升级网络质量 Google 浏览器直测为 Happy Eyeballs 双节点接力探测（www.google.com/generate_204 5.5s 主测 + 1.8s 慢响应自动接力 clients3.google.com/generate_204 5s、严格限定 *.google.com 零误判、失败冷却缩至 15s、点击重测即时展示检测中并自动中止过期/后台请求）。"],
