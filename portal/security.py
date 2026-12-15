@@ -56,6 +56,17 @@ ALLOWED_COLORS = {
     "c-blue", "c-violet", "c-teal", "c-amber", "c-rose",
     "c-indigo", "c-green", "c-slate",
 }
+ALLOWED_BM_ICONS = {
+    "auto", "panel", "sub", "proxy", "cloud", "globe", "code",
+    "video", "music", "book", "tool", "shield", "drive",
+    "terminal", "download", "mail", "star",
+}
+ALLOWED_BM_COLORS = {
+    "blue", "indigo", "teal", "emerald", "amber", "rose", "violet", "slate",
+}
+DEFAULT_BOOKMARK_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"]
+MAX_BOOKMARKS = 200
+MAX_BOOKMARK_GROUPS = 24
 ALLOWED_ASSET_KEY_RE = re.compile(r"^[\w\u4e00-\u9fff .+-]{1,64}$")
 IMAGE_DATA_URI_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$")
 ALLOWED_URL_KEYS = ("lan", "tailscale", "magicdns", "custom", "fallback")
@@ -926,3 +937,100 @@ def validate_sites_list(sites, existing_sites=None, allow_probe_nets=None):
             "internet": inet,
         })
     return cleaned
+
+
+def sanitize_bookmark(raw, index=0):
+    """Validate and sanitize a single personal navigation bookmark dict."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"bookmark[{index}] must be an object")
+
+    name = sanitize_text(raw.get("name"), 60)
+    if not name:
+        raise ValueError(f"bookmark[{index}].name is required")
+
+    url = str(raw.get("url") or "").strip()
+    if not is_valid_http_url(url):
+        raise ValueError(f"bookmark[{index}].url must be a valid http/https URL without credentials")
+
+    bm_id = sanitize_text(raw.get("id") or f"bm_{index + 1}", 64)
+    if not ID_RE.match(bm_id):
+        bm_id = f"bm_{index + 1}"
+
+    desc = sanitize_text(raw.get("desc"), 100)
+    group = sanitize_text(raw.get("group") or DEFAULT_BOOKMARK_GROUPS[0], 32) or DEFAULT_BOOKMARK_GROUPS[0]
+
+    icon = sanitize_text(raw.get("icon") or "auto", 24).lower()
+    if icon not in ALLOWED_BM_ICONS:
+        icon = "auto"
+
+    color = sanitize_text(raw.get("color") or "blue", 24).lower()
+    if color not in ALLOWED_BM_COLORS:
+        color = "blue"
+
+    pinned = bool(raw.get("pinned", False))
+    raw_order = raw.get("order", index)
+    if isinstance(raw_order, bool) or not isinstance(raw_order, (int, float)):
+        order = index
+    else:
+        order = max(0, min(9999, int(raw_order)))
+
+    return {
+        "id": bm_id,
+        "name": name,
+        "url": url,
+        "desc": desc,
+        "group": group,
+        "icon": icon,
+        "color": color,
+        "pinned": pinned,
+        "order": order,
+    }
+
+
+def validate_bookmarks_payload(raw_items, raw_groups=None):
+    """Validate bookmarks items & group names; returns (cleaned_items, cleaned_groups)."""
+    if not isinstance(raw_items, list):
+        raise ValueError("items must be a list")
+    if len(raw_items) > MAX_BOOKMARKS:
+        raise ValueError(f"too many bookmarks (max {MAX_BOOKMARKS})")
+
+    seen_ids = set()
+    cleaned_items = []
+    for idx, raw in enumerate(raw_items):
+        bm = sanitize_bookmark(raw, idx)
+        base_id = bm["id"]
+        suffix = 1
+        while bm["id"] in seen_ids:
+            bm["id"] = f"{base_id}_{suffix}"
+            suffix += 1
+        seen_ids.add(bm["id"])
+        cleaned_items.append(bm)
+
+    groups = []
+    seen_groups = set()
+    if raw_groups is not None:
+        if not isinstance(raw_groups, list):
+            raise ValueError("groups must be a list")
+        for g in raw_groups:
+            gn = sanitize_text(g, 32)
+            if gn and gn not in seen_groups:
+                seen_groups.add(gn)
+                groups.append(gn)
+            if len(groups) >= MAX_BOOKMARK_GROUPS:
+                break
+    else:
+        for gn in DEFAULT_BOOKMARK_GROUPS:
+            seen_groups.add(gn)
+            groups.append(gn)
+
+    # Guarantee every bookmark's group exists in groups list
+    for bm in cleaned_items:
+        gn = bm["group"]
+        if gn not in seen_groups and len(groups) < MAX_BOOKMARK_GROUPS:
+            seen_groups.add(gn)
+            groups.append(gn)
+
+    if not groups:
+        groups = list(DEFAULT_BOOKMARK_GROUPS)
+
+    return cleaned_items, groups

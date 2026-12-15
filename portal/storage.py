@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from .security import (
+    DEFAULT_BOOKMARK_GROUPS,
     is_ip_allowed_for_policy,
     is_valid_admin_token_value,
     is_valid_http_url,
@@ -31,13 +32,16 @@ from .security import (
     parse_networks,
     redact_url_userinfo,
     sanitize_text,
+    validate_bookmarks_payload,
     validate_devices_list,
     validate_sites_list,
 )
 
 SCHEMA_VERSION = 2
+BOOKMARK_SCHEMA_VERSION = 1
 MAX_BACKUPS = 10
 BACKUP_NAME_RE = re.compile(r"^devices_(\d{8}T\d{6}Z)_r(\d+)_(\d{1,6})\.json$")
+BOOKMARK_BACKUP_NAME_RE = re.compile(r"^bookmarks_(\d{8}T\d{6}Z)_r(\d+)_(\d{1,6})\.json$")
 
 DEFAULT_CONFIG = {
     "config_revision": 1,
@@ -839,3 +843,164 @@ class DeviceStore:
         if loaded is None:
             raise ValueError("backup unreadable")
         return self.save_devices(loaded["devices"], expected_revision=expected_revision, require_backup=True)
+
+
+class BookmarkStore:
+    """Thread-safe JSON store for personal navigation bookmarks (atomic writes, optimistic lock, rolling backups)."""
+
+    def __init__(self, data_file):
+        self.data_file = os.path.abspath(data_file)
+        self.backup_dir = os.path.join(os.path.dirname(self.data_file), "backups")
+        self._lock = threading.RLock()
+        self._state = None
+        self._recovery_readonly = False
+        self._recovery_reason = ""
+        self._load_or_init()
+
+    def recovery_status(self):
+        with self._lock:
+            return {
+                "readOnly": bool(self._recovery_readonly),
+                "reason": self._recovery_reason,
+            }
+
+    def _parse_raw_state(self, raw):
+        if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+            raw_groups = raw.get("groups") if isinstance(raw.get("groups"), list) else None
+            items, groups = validate_bookmarks_payload(raw["items"], raw_groups)
+            rev = raw.get("revision", 1)
+            if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+                rev = 1
+            return {
+                "schema_version": BOOKMARK_SCHEMA_VERSION,
+                "revision": rev,
+                "updated_at": str(raw.get("updated_at") or datetime.now(timezone.utc).isoformat()),
+                "groups": groups,
+                "items": items,
+            }
+        raise ValueError("unrecognized bookmarks file format")
+
+    def _try_load_file(self, path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            return self._parse_raw_state(raw)
+        except Exception:
+            return None
+
+    def _backup_sort_key(self, path):
+        name = os.path.basename(path)
+        m = BOOKMARK_BACKUP_NAME_RE.match(name)
+        if m:
+            return (1, int(m.group(2)), m.group(1), int(m.group(3)))
+        try:
+            return (0, 0, "", int(os.stat(path).st_mtime))
+        except OSError:
+            return (0, 0, "", 0)
+
+    def _list_backups_newest_first(self):
+        if not os.path.isdir(self.backup_dir):
+            return []
+        files = [
+            os.path.join(self.backup_dir, name)
+            for name in os.listdir(self.backup_dir)
+            if name.startswith("bookmarks_") and name.endswith(".json")
+        ]
+        files.sort(key=self._backup_sort_key, reverse=True)
+        return files
+
+    def _preserve_corrupted_file(self):
+        if not os.path.exists(self.data_file):
+            return
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        dst = f"{self.data_file}.corrupt.{stamp}"
+        try:
+            shutil.copy2(self.data_file, dst)
+            print(f"[WARN] Corrupted bookmarks.json preserved at {dst}", file=sys.stderr, flush=True)
+        except OSError as exc:
+            print(f"[WARN] Failed to preserve corrupted bookmarks.json copy: {exc}", file=sys.stderr, flush=True)
+
+    def _load_or_init(self):
+        with self._lock:
+            had_main_file = os.path.exists(self.data_file)
+            if had_main_file:
+                loaded = self._try_load_file(self.data_file)
+                if loaded is not None:
+                    self._state = loaded
+                    return
+                print("[WARN] bookmarks.json unreadable, trying rolling backups", file=sys.stderr, flush=True)
+                self._preserve_corrupted_file()
+
+            for bpath in self._list_backups_newest_first():
+                loaded = self._try_load_file(bpath)
+                if loaded is not None:
+                    self._state = loaded
+                    try:
+                        _atomic_write_json(self.data_file, loaded)
+                    except OSError as exc:
+                        self._recovery_readonly = True
+                        self._recovery_reason = f"bookmarks_writeback_failed:{type(exc).__name__}"
+                    return
+
+            if had_main_file:
+                self._recovery_readonly = True
+                self._recovery_reason = "corrupted_bookmarks_no_valid_backup"
+
+            self._state = {
+                "schema_version": BOOKMARK_SCHEMA_VERSION,
+                "revision": 0,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "groups": list(DEFAULT_BOOKMARK_GROUPS),
+                "items": [],
+            }
+
+    def _write_backup_locked(self, state_snapshot):
+        os.makedirs(self.backup_dir, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        rev = state_snapshot.get("revision", 0)
+        bname = f"bookmarks_{stamp}_r{rev}_{int(time.time() * 1000) % 1000:03d}.json"
+        _atomic_write_json(os.path.join(self.backup_dir, bname), state_snapshot)
+        backups = self._list_backups_newest_first()
+        for old in backups[MAX_BACKUPS:]:
+            try:
+                os.unlink(old)
+            except OSError:
+                pass
+
+    def get_snapshot(self):
+        with self._lock:
+            return {
+                "schema_version": self._state["schema_version"],
+                "revision": self._state["revision"],
+                "updated_at": self._state["updated_at"],
+                "groups": list(self._state["groups"]),
+                "items": [copy.deepcopy(it) for it in self._state["items"]],
+            }
+
+    def save_bookmarks(self, items, expected_revision, groups=None):
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
+            raise ValueError("expectedRevision is required and must be an integer")
+        cleaned_items, cleaned_groups = validate_bookmarks_payload(items, groups)
+        with self._lock:
+            if self._recovery_readonly:
+                raise StorageReadOnlyError(f"storage_recovery_readonly:{self._recovery_reason}")
+            current_rev = self._state["revision"]
+            if expected_revision != current_rev:
+                raise RevisionConflictError(current_rev, expected_revision)
+
+            if current_rev > 0 and os.path.exists(self.data_file):
+                try:
+                    self._write_backup_locked(self._state)
+                except OSError as exc:
+                    print(f"[WARN] Bookmarks backup failed before save r{current_rev + 1}: {exc}", file=sys.stderr, flush=True)
+
+            new_state = {
+                "schema_version": BOOKMARK_SCHEMA_VERSION,
+                "revision": current_rev + 1,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "groups": cleaned_groups,
+                "items": cleaned_items,
+            }
+            _atomic_write_json(self.data_file, new_state)
+            self._state = new_state
+            return self.get_snapshot()

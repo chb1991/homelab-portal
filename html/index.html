@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.36.2" />
+  <link rel="stylesheet" href="app.css?v=2.37.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -39,7 +39,7 @@
     <div class="topbar-center">
       <button type="button" class="global-search global-search-trigger" id="globalSearchTrigger" aria-label="打开全局快捷搜索">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <span class="search-placeholder">搜索设备、服务、IP 或站点...</span>
+        <span class="search-placeholder">搜索设备、插件、导航或站点...</span>
         <span class="kbd">⌘K</span>
       </button>
     </div>
@@ -88,11 +88,15 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
           <span class="rail-label">首页</span>
         </button>
-        <button class="rail-btn" data-tab="links" data-tooltip="链路" title="链路（2）">
+        <button class="rail-btn" data-tab="nav" data-tooltip="导航" title="导航（2）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span class="rail-label">导航</span>
+        </button>
+        <button class="rail-btn" data-tab="links" data-tooltip="链路" title="链路（3）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.6"/><circle cx="5.5" cy="18.5" r="2.6"/><circle cx="18.5" cy="18.5" r="2.6"/><path d="M10.7 7.3 6.8 16.2"/><path d="M13.3 7.3 17.2 16.2"/><path d="M8.1 18.5h7.8"/></svg>
           <span class="rail-label">链路</span>
         </button>
-        <button class="rail-btn" data-tab="settings" data-tooltip="设置" title="设置（3）">
+        <button class="rail-btn" data-tab="settings" data-tooltip="设置" title="设置（4）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span class="rail-label">设置</span>
         </button>
@@ -394,6 +398,21 @@
           <div id="devicesHost"></div>
         </div>
 
+        <!-- Home Pinned Personal Navigation Quick Strip (Only shown when >= 1 bookmark is pinned) -->
+        <section class="home-nav-pinned" id="homeNavPinnedSection" data-module="navPinned" aria-label="常用导航" hidden>
+          <div class="home-nav-pinned-head">
+            <div class="home-nav-pinned-left">
+              <span class="home-nav-pinned-title">常用导航</span>
+              <span class="home-nav-pinned-count tabular" id="homeNavPinnedCount">0</span>
+            </div>
+            <div class="home-nav-pinned-acts">
+              <button type="button" class="btn btn-ghost btn-xs" id="homeNavAddBtn" title="添加快捷导航">+ 添加</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="homeNavAllBtn">全部导航 ›</button>
+            </div>
+          </div>
+          <div class="nav-pin-grid" id="homeNavPinnedHost"></div>
+        </section>
+
         <!-- Compact Online Terminals Module (UniFi / Apple Native Micro-Grid) -->
         <section class="presence-section" id="presenceSection" aria-label="在线终端">
           <div class="presence-head">
@@ -538,7 +557,43 @@
         </section>
       </section>
 
-      <!-- ==================== TAB 2: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
+      <!-- ==================== TAB 2: NAV (PERSONAL NAVIGATION HUB: SELF-HOSTED & CURATED BOOKMARKS) ==================== -->
+      <section class="view-pane" id="view-nav" aria-label="导航">
+        <div class="view-head view-head-tight nav-view-head">
+          <div class="inline-flex-8">
+            <h1 class="view-title">导航</h1>
+            <span class="nav-total-pill tabular" id="navTotalCount">0</span>
+          </div>
+          <div class="view-actions nav-head-actions">
+            <div class="nav-inline-search">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="navSearchInput" placeholder="筛选导航..." autocomplete="off" aria-label="筛选个人导航" />
+            </div>
+            <button type="button" class="btn btn-secondary nav-desk-btn" id="navSortBtn" title="调整导航顺序">排序</button>
+            <div class="nav-more-wrap">
+              <button type="button" class="icon-btn bordered" id="navMoreBtn" title="分组与导入导出" aria-label="分组与导入导出" aria-haspopup="menu" aria-expanded="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
+              </button>
+              <div class="nav-more-menu" id="navMoreMenu" role="menu" hidden>
+                <button type="button" class="nav-menu-item" id="navMenuSortBtn" role="menuitem">调整网址顺序</button>
+                <button type="button" class="nav-menu-item" id="navMenuGroupsBtn" role="menuitem">管理导航分组</button>
+                <button type="button" class="nav-menu-item" id="navMenuExportBtn" role="menuitem">导出导航备份 (JSON)</button>
+                <button type="button" class="nav-menu-item" id="navMenuImportBtn" role="menuitem">导入导航备份 (JSON)</button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="navAddBtn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>添加网址</span>
+            </button>
+            <input type="file" id="navImportFile" accept="application/json,.json" hidden />
+          </div>
+        </div>
+
+        <div class="site-tabs nav-group-bar" id="navGroupTabs" role="tablist" aria-label="导航分组筛选"></div>
+        <div id="navHost"></div>
+      </section>
+
+      <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
       <section class="view-pane" id="view-links" aria-label="链路">
         <div class="view-head view-head-tight net-view-head">
           <div class="net-head-left">
@@ -1052,11 +1107,15 @@
     </aside>
   </div>
 
-  <!-- Mobile Bottom Navigation (3 Equal-Width Tabs: 首页 · 链路 · 设置) -->
+  <!-- Mobile Bottom Navigation (4 Equal-Width Tabs: 首页 · 导航 · 链路 · 设置) -->
   <nav class="mobile-tabbar" aria-label="移动端底部导航">
     <button class="mob-tab active" data-tab="devices">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></span>
       <span>首页</span>
+    </button>
+    <button class="mob-tab" data-tab="nav">
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span>
+      <span>导航</span>
     </button>
     <button class="mob-tab" data-tab="links">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.6"/><circle cx="5.5" cy="18.5" r="2.6"/><circle cx="18.5" cy="18.5" r="2.6"/><path d="M10.7 7.3 6.8 16.2"/><path d="M13.3 7.3 17.2 16.2"/><path d="M8.1 18.5h7.8"/></svg></span>
@@ -1091,7 +1150,7 @@
     <div class="cmd-box">
       <div class="cmd-input-row">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="text" id="cmdInput" placeholder="搜索设备、服务、IP 或站点，回车直接打开..." autocomplete="off" />
+        <input type="text" id="cmdInput" placeholder="搜索设备、插件、导航网址或站点，回车直接打开..." autocomplete="off" />
         <span class="kbd">ESC</span>
       </div>
       <div class="cmd-results" id="cmdResults"></div>
@@ -1300,6 +1359,69 @@
     </div>
   </div>
 
+  <!-- Add / Edit Personal Navigation Bookmark Modal -->
+  <div class="modal-mask" id="bookmarkModal" role="dialog" aria-modal="true" aria-labelledby="bmModalTitle">
+    <div class="modal-box bm-modal-box">
+      <h3 id="bmModalTitle">添加网址</h3>
+      <div class="bm-preview-card" aria-hidden="true">
+        <div class="nav-badge bm-c-blue" id="bmPreviewBadge"></div>
+        <div class="bm-preview-txt">
+          <div class="bm-preview-name" id="bmPreviewName">3x-ui 面板</div>
+          <div class="bm-preview-sub mono" id="bmPreviewSub">自建服务 · https://...</div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="bmInName">名称 *</label>
+        <input type="text" id="bmInName" placeholder="例如：3x-ui 面板、订阅转换、GitHub" maxlength="60" />
+      </div>
+      <div class="field">
+        <label for="bmInUrl">网址（http / https）*</label>
+        <input type="url" id="bmInUrl" placeholder="https://example.com" maxlength="512" />
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="bmInGroup">分组</label>
+          <input type="text" id="bmInGroup" list="bmGroupOptions" placeholder="自建服务" maxlength="32" />
+          <datalist id="bmGroupOptions"></datalist>
+        </div>
+        <div class="field">
+          <label for="bmInDesc">简短备注（可选）</label>
+          <input type="text" id="bmInDesc" placeholder="例如：节点管理 / 订阅转换" maxlength="100" />
+        </div>
+      </div>
+      <div class="field">
+        <label>图标风格（本地矢量 / 首字母）</label>
+        <div class="bm-icon-grid" id="bmIconGrid" role="radiogroup" aria-label="选择图标"></div>
+      </div>
+      <div class="field">
+        <label>徽标主题色</label>
+        <div class="bm-color-row" id="bmColorRow" role="radiogroup" aria-label="选择颜色"></div>
+      </div>
+      <label class="check-row"><input type="checkbox" id="bmInPinned" /><span>置顶到首页快捷导航栏</span></label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="bmCancelBtn">取消</button>
+        <button type="button" class="btn btn-primary" id="bmSaveBtn">保存网址</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Navigation Groups Modal -->
+  <div class="modal-mask" id="navGroupsModal" role="dialog" aria-modal="true" aria-labelledby="navGroupsTitle">
+    <div class="modal-box">
+      <h3 id="navGroupsTitle">管理导航分组</h3>
+      <p class="setting-desc mb-10">调整分组顺序、重命名或新增分组。删除包含网址的分组时，其中的网址会自动移入第一个分组，不会丢失。</p>
+      <div class="nav-groups-list" id="navGroupsEditorList"></div>
+      <div class="nav-group-add-row">
+        <input type="text" id="navNewGroupInput" placeholder="输入新分组名称（如：VPS / 网盘）" maxlength="32" />
+        <button type="button" class="btn btn-secondary" id="navAddGroupBtn">+ 添加分组</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="navGroupsCancelBtn">取消</button>
+        <button type="button" class="btn btn-primary" id="navGroupsSaveBtn">保存分组</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Device Context Menu -->
   <div class="ctx-menu" id="devContextMenu" role="menu" hidden></div>
 
@@ -1315,6 +1437,6 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="app.js?v=2.36.2" defer></script>
+  <script src="app.js?v=2.37.0" defer></script>
 </body>
 </html>

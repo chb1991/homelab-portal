@@ -90,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "2.36.2")
+            self.assertEqual(pub["version"], "2.37.0")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(
@@ -100,6 +100,63 @@ class TestProbeAndServer(unittest.TestCase):
             self.assertEqual(snap["revision"], 1)
             with self.assertRaises(RevisionConflictError):
                 app.store.save_devices([], expected_revision=0)
+
+    def test_bookmarks_store_crud_validation_and_recovery(self):
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            app = PortalApp(
+                html_dir=html_dir,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            init_snap = app.bookmarks.get_snapshot()
+            self.assertEqual(init_snap["revision"], 0)
+            self.assertEqual(init_snap["items"], [])
+            self.assertIn("自建服务", init_snap["groups"])
+
+            # Save valid bookmarks + custom group + pinned flag
+            s1 = app.bookmarks.save_bookmarks(
+                [
+                    {"id": "b1", "name": "3x-ui 面板", "url": "https://panel.example.com:2053", "group": "自建服务", "icon": "panel", "color": "indigo", "pinned": True},
+                    {"id": "b2", "name": "订阅转换", "url": "https://sub.example.com", "group": "代理工具", "icon": "sub", "color": "teal", "pinned": False},
+                ],
+                expected_revision=0,
+                groups=["自建服务", "常用工具"],
+            )
+            self.assertEqual(s1["revision"], 1)
+            self.assertEqual(len(s1["items"]), 2)
+            self.assertIn("代理工具", s1["groups"])
+
+            # Optimistic lock rejects stale revision
+            with self.assertRaises(RevisionConflictError):
+                app.bookmarks.save_bookmarks([], expected_revision=0)
+
+            # Reject dangerous javascript: URL or embedded userinfo credentials
+            with self.assertRaises(ValueError):
+                app.bookmarks.save_bookmarks([{"name": "XSS", "url": "javascript:alert(1)"}], expected_revision=1)
+            with self.assertRaises(ValueError):
+                app.bookmarks.save_bookmarks([{"name": "Cred", "url": "https://user:pass@example.com"}], expected_revision=1)
+
+            # Second save writes rolling backup and persists cleanly across reload
+            s2 = app.bookmarks.save_bookmarks(s1["items"][:1], expected_revision=1, groups=s1["groups"])
+            self.assertEqual(s2["revision"], 2)
+            bm_file = os.path.join(td, "bookmarks.json")
+            self.assertTrue(os.path.isfile(bm_file))
+
+            # Corrupt bookmarks.json -> recovers automatically from rolling backup
+            with open(bm_file, "w", encoding="utf-8") as f:
+                f.write("{corrupted")
+            app2 = PortalApp(
+                html_dir=html_dir,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            rec = app2.bookmarks.get_snapshot()
+            self.assertEqual(rec["revision"], 1)
+            self.assertEqual(len(rec["items"]), 2)
 
 
 if __name__ == "__main__":

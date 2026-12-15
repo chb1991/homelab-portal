@@ -2284,5 +2284,38 @@ await test("v2.36.2: Device admin backend strictly separated from plugin backend
   assert.ok(!/\.u-card\s+\.svc-chips\s*\{\s*display:\s*none;/.test(CSS), "Mobile card plugin chips must not be hidden with display:none");
 });
 
+/* ==================== 36. v2.37.0: Personal Navigation Hub (4-Tab IA, Local Badges, Pinned Bar & Zero External Favicons) ==================== */
+await test("v2.37.0: 4-tab IA (devices/nav/links/settings), monogram/URL helpers, strict CSP & zero external favicons", () => {
+  for (const t of ["devices", "nav", "links", "settings"]) {
+    assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
+    assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
+    assert.ok(HTML.includes(`id="view-${t}"`), `Missing view pane #view-${t}`);
+  }
+  assert.ok(HTML.includes('id="homeNavPinnedSection"') && HTML.includes('id="bookmarkModal"') && HTML.includes('id="navGroupsModal"'), "Pinned Home strip and Bookmark/Groups modals present");
+  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "Mobile bottom dock updated to 4 equal columns");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+  assert.ok(!APP_JS.includes("google.com/s2/favicons") && !APP_JS.includes("favicon.ico"), "Zero external third-party favicon requests");
+
+  const code = [
+    extractFn(APP_JS, "isSafeHttpUrl"),
+    extractFn(APP_JS, "getBookmarkMonogram"),
+    extractFn(APP_JS, "normalizeBookmarkUrlInput"),
+    extractFn(APP_JS, "normalizeRouteSpec"),
+    "({ getBookmarkMonogram, normalizeBookmarkUrlInput, normalizeRouteSpec })"
+  ].join("\n");
+  const ctx = vm.runInNewContext(code, { URL, String, Boolean });
+
+  assert.equal(ctx.getBookmarkMonogram("3x-ui 面板", "https://panel.example.com"), "3U");
+  assert.equal(ctx.getBookmarkMonogram("订阅转换", "https://sub.example.com"), "订");
+  assert.equal(ctx.getBookmarkMonogram("GitHub", "https://github.com"), "GH");
+  assert.equal(ctx.getBookmarkMonogram("Cloudflare", "https://dash.cloudflare.com"), "CL");
+  assert.equal(ctx.normalizeBookmarkUrlInput("sub.example.com"), "https://sub.example.com");
+  assert.equal(ctx.normalizeBookmarkUrlInput("192.168.10.1:5140"), "http://192.168.10.1:5140");
+  assert.equal(ctx.normalizeBookmarkUrlInput("https://panel.example.com:2053"), "https://panel.example.com:2053");
+  assert.equal(ctx.normalizeBookmarkUrlInput("javascript:alert(1)"), "javascript:alert(1)");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("nav"))), { tab: "nav", subtab: null, focus: "" });
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("#bookmarks"))), { tab: "nav", subtab: null, focus: "" });
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

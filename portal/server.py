@@ -38,6 +38,7 @@ from .security import (
     resolve_request_scheme,
 )
 from .storage import (
+    BookmarkStore,
     ConfigIntegrityError,
     ConfigRevisionConflictError,
     DeviceStore,
@@ -91,6 +92,10 @@ class PortalApp:
             _sec_log("storage_recovery_readonly", self.store.recovery_status()["reason"])
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
         data_dir = os.path.dirname(os.path.abspath(data_file))
+        self.bookmarks = BookmarkStore(os.path.join(data_dir, "bookmarks.json"))
+        if self.bookmarks.recovery_status()["readOnly"]:
+            self.degraded_modules["bookmarks"] = self.bookmarks.recovery_status()["reason"]
+            _sec_log("bookmarks_recovery_readonly", self.bookmarks.recovery_status()["reason"])
 
         # Non-core monitoring collectors degrade independently on bad optional config so device access NEVER crashes
         try:
@@ -544,12 +549,19 @@ def make_handler(app: PortalApp):
                     "exportedAt": datetime.now(timezone.utc).isoformat(),
                     "config": app.public_config(),
                     "devices": app.store.get_snapshot(),
+                    "bookmarks": app.bookmarks.get_snapshot(),
                 })
                 return
 
             if path == "/api/devices":
                 snap = app.store.get_snapshot()
                 self.send_json(200, {"ok": True, **snap})
+                return
+
+            if path == "/api/bookmarks":
+                snap = app.bookmarks.get_snapshot()
+                sec = app.config.get("security") or {}
+                self.send_json(200, {"ok": True, "readOnly": bool(sec.get("read_only", False)), **snap})
                 return
 
             if path == "/api/backups":
@@ -723,6 +735,38 @@ def make_handler(app: PortalApp):
                         "currentRevision": exc.current_revision,
                         "expectedRevision": exc.expected_revision,
                         "latest": app.store.get_snapshot(),
+                    })
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "internal_save_error"})
+                return
+
+            if path == "/api/bookmarks":
+                if not self._guard_write():
+                    return
+                body, err = self._read_json_body()
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                items = body.get("items")
+                groups = body.get("groups") if "groups" in body else None
+                expected_rev = body.get("expectedRevision")
+                if isinstance(expected_rev, bool) or not isinstance(expected_rev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
+                    return
+                try:
+                    snap = app.bookmarks.save_bookmarks(items, expected_revision=expected_rev, groups=groups)
+                    self.send_json(200, {"ok": True, **snap})
+                except StorageReadOnlyError as exc:
+                    self.send_json(503, {"ok": False, "error": "storage_recovery_readonly", "detail": str(exc)})
+                except RevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "revision_conflict",
+                        "currentRevision": exc.current_revision,
+                        "expectedRevision": exc.expected_revision,
+                        "latest": app.bookmarks.get_snapshot(),
                     })
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
