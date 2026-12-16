@@ -2514,5 +2514,55 @@ await test("v2.37.2 Batch 1: Cross-platform P-06 health parity (Web vs TV ES5), 
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
 
+/* ---------- 39. v2.37.3 Batch 2: M-03/05/06/08/09/10 & P-10 ---------- */
+await test("v2.37.3 Batch 2: M-03 sheet swipe, M-05 scroll-top only, M-06 safe launch, M-08 topo pan guard, M-09 sheet capability & dirty confirm, M-10 top toast, P-10 modal focus trap", () => {
+  // 1. M-06 safe direct-launch resolver (strictly single safe device/service/bookmark URL; NEVER dangerous actions)
+  const m06Ctx = vm.runInNewContext([
+    extractFn(APP_JS, "isSafeHttpUrl"),
+    extractFn(APP_JS, "resolveSafeDirectLaunchTarget"),
+    "({ resolveSafeDirectLaunchTarget })"
+  ].join("\n"), { URL, String, Array });
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "bookmark", title: "3XUI", url: "https://panel.example.com/" }], "3xui")?.title, "3XUI");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "device", title: "NAS", url: "http://10.0.0.2:5000/" }], "nas")?.title, "NAS");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "service", title: "OC", url: "http://10.0.0.1:9090/" }], "oc")?.title, "OC");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "bookmark", title: "A", url: "https://a.example/" }, { type: "bookmark", title: "B", url: "https://b.example/" }], "a"), null, "Multiple matches must NOT direct-launch");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "action", title: "Reboot", url: "https://a.example/" }], "reboot"), null, "System/action item must NEVER auto-launch");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "danger", title: "Reset", url: "https://a.example/" }], "reset"), null, "Danger action must NEVER auto-launch");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "bookmark", title: "Bad", url: "javascript:alert(1)" }], "bad"), null, "Non-HTTP(S) URL blocked");
+  assert.equal(m06Ctx.resolveSafeDirectLaunchTarget([{ type: "bookmark", title: "A", url: "https://a.example/" }], "   "), null, "Empty query blocked");
+
+  // 2. M-08 topology touch pan gating
+  const m08Ctx = vm.runInNewContext([
+    extractFn(APP_JS, "isTopoTouchPanAllowed"),
+    "({ isTopoTouchPanAllowed })"
+  ].join("\n"), { Number });
+  assert.equal(m08Ctx.isTopoTouchPanAllowed({ isFullscreen: false, scale: 0.9, fitScale: 0.9 }), false, "Unzoomed mobile canvas yields vertical scroll");
+  assert.equal(m08Ctx.isTopoTouchPanAllowed({ isFullscreen: false, scale: 1.35, fitScale: 0.9 }), true, "Zoomed canvas unlocks pan");
+  assert.equal(m08Ctx.isTopoTouchPanAllowed({ isFullscreen: true, scale: 0.9, fitScale: 0.9 }), true, "Fullscreen canvas unlocks pan");
+
+  // 3. M-09 sheet modal capability (viewport width/height, coarse pointer, virtual keyboard — NOT only 960px!)
+  const m09Ctx = vm.runInNewContext([
+    extractFn(APP_JS, "shouldUseSheetModalMode"),
+    "({ shouldUseSheetModalMode })"
+  ].join("\n"), { Number });
+  assert.equal(m09Ctx.shouldUseSheetModalMode({ viewportWidth: 1440, viewportHeight: 900, coarsePointer: false, vkbOpen: false }), false, "Desktop stays centered dialog");
+  assert.equal(m09Ctx.shouldUseSheetModalMode({ viewportWidth: 390, viewportHeight: 844, coarsePointer: true, vkbOpen: false }), true, "Phone uses iOS sheet");
+  assert.equal(m09Ctx.shouldUseSheetModalMode({ viewportWidth: 1000, viewportHeight: 740, coarsePointer: true, vkbOpen: false }), true, "Coarse touch tablet <=1024 uses sheet");
+  assert.equal(m09Ctx.shouldUseSheetModalMode({ viewportWidth: 1024, viewportHeight: 480, coarsePointer: false, vkbOpen: false }), true, "Short landscape viewport <=560 uses sheet");
+  assert.equal(m09Ctx.shouldUseSheetModalMode({ viewportWidth: 1080, viewportHeight: 420, coarsePointer: false, vkbOpen: true }), true, "Virtual keyboard open switches to sheet");
+
+  // 4. Static & architectural contracts across M-03, M-05, M-06, M-08, M-09, M-10, P-10
+  assert.ok(APP_JS.includes("initMobSheetSwipeDismiss") && CSS.includes(".ios-sheet.open.drag-dismiss"), "M-03: ActionSheet swipe-down handle/head dismiss with zero-inline CSS stages");
+  assert.ok(APP_JS.includes('b.classList.contains("mob-tab") && b.dataset.tab === activeTab'), "M-05: Dock second tap scrolls to top without clearing filters");
+  assert.ok(HTML.includes('id="cmdInput" enterkeyhint="search"') && HTML.includes('id="navSearchInput" enterkeyhint="search"') && HTML.includes('id="cmdCloseBtn"'), "M-06: enterkeyhint=search and mobile global search close button present");
+  assert.ok(HTML.includes('id="navMobSearchBtn" title="筛选当前导航"') && HTML.includes('polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"'), "M-06: Nav toolbar filter uses distinct funnel icon");
+  assert.ok(CSS.includes("touch-action: pan-y pinch-zoom;"), "M-08: Unzoomed mobile topology allows vertical scroll");
+  assert.ok(HTML.includes('class="modal-box modal-form-box"') && CSS.includes("html.modal-sheet-mode .modal-form-box") && CSS.includes("#confirmModal {\n  z-index: 160;"), "M-09: Sheet form modals & confirm z-index layering present");
+  assert.ok(APP_JS.includes("requestCloseDeviceModal") && APP_JS.includes("requestCloseBookmarkModal"), "M-09: Unsaved changes discard confirmation wired for Device & Bookmark modals");
+  assert.ok(CSS.includes("top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 6px);") && CSS.includes("@media (prefers-reduced-motion: reduce)"), "M-10: Mobile top toast below topbar with reduced-motion guard");
+  assert.ok(APP_JS.includes("function handleModalFocusTrapKeydown") && APP_JS.includes('if (top.container.id === "detailDrawer") return false;'), "P-10: True modal focus trap present & explicitly exempts non-modal detailDrawer");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

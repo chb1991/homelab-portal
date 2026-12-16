@@ -117,7 +117,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.2";
+  const CLIENT_APP_VERSION = "2.37.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -401,8 +401,13 @@
   let topoScale = 1;
   let topoPanX = 0;
   let topoPanY = 0;
+  let topoFitScale = 1;
+  let topoFitPanX = 0;
+  let topoFitPanY = 0;
   let topoDragging = false;
   let topoDragStart = { x: 0, y: 0 };
+  let deviceFormBaseline = null;
+  let bookmarkFormBaseline = null;
 
   // Spotlight palette & Chart state
   let cmdActiveIdx = 0;
@@ -1696,11 +1701,179 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), actionCb ? 4800 : 2200);
   }
 
+  /* ==================== Batch 2 Pure Helpers & True Modal Focus Manager (M-06/M-08/M-09/P-10) ==================== */
+  function shouldReduceMotion() {
+    if (motionLevel === "off") return true;
+    try {
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function resolveSafeDirectLaunchTarget(items, query) {
+    const q = String(query || "").trim();
+    if (!q || !Array.isArray(items) || items.length !== 1) return null;
+    const item = items[0];
+    if (!item || typeof item !== "object") return null;
+    const t = String(item.type || "").toLowerCase();
+    if (t !== "device" && t !== "service" && t !== "bookmark") return null;
+    if (!isSafeHttpUrl(item.url)) return null;
+    return item;
+  }
+
+  function isTopoTouchPanAllowed({ isFullscreen = false, scale = 1, fitScale = 1 } = {}) {
+    if (isFullscreen) return true;
+    return (Number(scale) || 1) > ((Number(fitScale) || 1) + 0.03);
+  }
+
+  function shouldUseSheetModalMode({ viewportWidth = 1280, viewportHeight = 800, coarsePointer = false, vkbOpen = false } = {}) {
+    const vw = Number(viewportWidth) || 0;
+    const vh = Number(viewportHeight) || 0;
+    if (vkbOpen && vw <= 1180) return true;
+    if (vw > 0 && vw < 960) return true;
+    if (coarsePointer && vw <= 1024) return true;
+    if (vh > 0 && vh <= 560 && vw <= 1180) return true;
+    return false;
+  }
+
+  function syncSheetModalCapability() {
+    const vv = window.visualViewport;
+    const vw = vv && vv.width ? Math.round(vv.width) : (window.innerWidth || 1280);
+    const vh = vv && vv.height ? Math.round(vv.height) : (window.innerHeight || 800);
+    const layoutH = window.innerHeight || vh;
+    const vkbOpen = Boolean(vv && (layoutH - vh) > 110);
+    let coarse = false;
+    try {
+      coarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    } catch {}
+    const useSheet = shouldUseSheetModalMode({
+      viewportWidth: vw,
+      viewportHeight: vh,
+      coarsePointer: coarse,
+      vkbOpen
+    });
+    document.documentElement.classList.toggle("modal-sheet-mode", useSheet);
+    document.documentElement.classList.toggle("vkb-open", vkbOpen);
+  }
+
+  const modalFocusStack = [];
+
+  function getFocusableElements(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    const sel = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+    const raw = [...container.querySelectorAll(sel)];
+    return raw.filter((el) => {
+      if (!el || el.hidden || el.closest("[hidden]")) return false;
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden") return false;
+      } catch {}
+      if (el.offsetParent === null) {
+        try {
+          if (getComputedStyle(el).position !== "fixed") return false;
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  function getTopOpenTrueModal() {
+    for (let i = modalFocusStack.length - 1; i >= 0; i--) {
+      const entry = modalFocusStack[i];
+      if (entry && entry.container && entry.container.classList.contains("open")) {
+        return entry;
+      }
+      modalFocusStack.splice(i, 1);
+    }
+    return null;
+  }
+
+  function openTrueModal(el, opts = {}) {
+    if (!el || el.id === "detailDrawer") return;
+    const opener = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement
+      : null;
+    const existingIdx = modalFocusStack.findIndex((x) => x.container === el);
+    if (existingIdx >= 0) modalFocusStack.splice(existingIdx, 1);
+    modalFocusStack.push({ container: el, opener });
+    el.classList.add("open");
+    if (el.hasAttribute("aria-hidden")) el.setAttribute("aria-hidden", "false");
+    syncSheetModalCapability();
+    if (!opts.skipAutoFocus) {
+      requestAnimationFrame(() => {
+        if (!el.classList.contains("open")) return;
+        if (el.contains(document.activeElement)) return;
+        const focusables = getFocusableElements(el);
+        if (focusables.length) {
+          try { focusables[0].focus({ preventScroll: true }); } catch {}
+        }
+      });
+    }
+  }
+
+  function closeTrueModal(el, opts = {}) {
+    if (!el) return;
+    el.classList.remove("open");
+    if (el.id === "mobActionSheet") el.setAttribute("aria-hidden", "true");
+    let opener = null;
+    const idx = modalFocusStack.findIndex((x) => x.container === el);
+    if (idx >= 0) {
+      opener = modalFocusStack[idx].opener;
+      modalFocusStack.splice(idx, 1);
+    }
+    if (opts.skipRestoreFocus) return;
+    const under = getTopOpenTrueModal();
+    if (under && under.container) {
+      if (opener && opener.isConnected && under.container.contains(opener)) {
+        try { opener.focus({ preventScroll: true }); return; } catch {}
+      }
+      const focusables = getFocusableElements(under.container);
+      if (focusables.length) {
+        try { focusables[0].focus({ preventScroll: true }); return; } catch {}
+      }
+      return;
+    }
+    if (opener && opener.isConnected && typeof opener.focus === "function") {
+      try { opener.focus({ preventScroll: true }); } catch {}
+    }
+  }
+
+  function handleModalFocusTrapKeydown(e) {
+    if (e.key !== "Tab") return false;
+    const top = getTopOpenTrueModal();
+    if (!top || !top.container) return false;
+    // Non-modal detail drawer is explicitly never trapped
+    if (top.container.id === "detailDrawer") return false;
+    const focusables = getFocusableElements(top.container);
+    if (!focusables.length) {
+      e.preventDefault();
+      return true;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (!top.container.contains(active) || active === first) {
+        e.preventDefault();
+        last.focus();
+        return true;
+      }
+    } else if (!top.container.contains(active) || active === last) {
+      e.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
+  }
+
   function openConfirm(title, desc, onOk) {
     document.getElementById("confirmTitle").textContent = title;
     document.getElementById("confirmDesc").textContent = desc;
     confirmCallback = onOk;
-    document.getElementById("confirmModal").classList.add("open");
+    openTrueModal(document.getElementById("confirmModal"));
   }
 
   function getAdminToken() {
@@ -2804,7 +2977,8 @@
         setSyncState("err", "版本冲突");
         document.getElementById("conflictDesc").textContent =
           `服务端已更新至 r${data.currentRevision}（你基于 r${data.expectedRevision} 修改）。本地修改已保留，请选择处理方式：`;
-        document.getElementById("conflictModal").classList.add("open");
+        if (typeof openTrueModal === "function") openTrueModal(document.getElementById("conflictModal"));
+        else document.getElementById("conflictModal").classList.add("open");
         return false;
       }
       const offerSortRollback = Boolean(
@@ -4072,8 +4246,8 @@
     const sh = document.getElementById("mobActionSheet");
     if (bd) bd.classList.remove("open");
     if (sh) {
-      sh.classList.remove("open");
-      sh.setAttribute("aria-hidden", "true");
+      sh.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
+      closeTrueModal(sh);
     }
     document.body.classList.remove("drawer-lock");
   }
@@ -4085,6 +4259,7 @@
     const sEl = document.getElementById("mobSheetSub");
     const body = document.getElementById("mobSheetBody");
     if (!sh || !body) return;
+    sh.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
     tEl.textContent = title || "操作";
     if (sub) {
       sEl.textContent = sub;
@@ -4120,8 +4295,7 @@
       body.appendChild(btn);
     }
     bd.classList.add("open");
-    sh.classList.add("open");
-    sh.setAttribute("aria-hidden", "false");
+    openTrueModal(sh);
     document.body.classList.add("drawer-lock");
   }
 
@@ -5928,6 +6102,15 @@
     if (!g) return;
     g.classList.toggle("topo-vp-smooth", Boolean(smooth) && !topoDragging);
     g.setAttribute("transform", `translate(${topoPanX.toFixed(1)}, ${topoPanY.toFixed(1)}) scale(${topoScale.toFixed(3)})`);
+    const stage = document.getElementById("topoStage");
+    if (stage) {
+      const unlocked = isTopoTouchPanAllowed({
+        isFullscreen: stage.classList.contains("topo-fullscreen"),
+        scale: topoScale,
+        fitScale: topoFitScale
+      });
+      stage.classList.toggle("topo-pan-unlocked", unlocked);
+    }
   }
 
   function fitTopoToView(smooth = false) {
@@ -5950,6 +6133,9 @@
       topoScale = Math.max(0.55, Math.min(1.6, isMob ? Math.min(sx, 1.15) : Math.min(sx, sy, 1.1)));
       topoPanX = (cw - bb.width * topoScale) / 2 - bb.x * topoScale;
       topoPanY = isMob ? (padTop - bb.y * topoScale) : ((ch - bb.height * topoScale) / 2 - bb.y * topoScale);
+      topoFitScale = topoScale;
+      topoFitPanX = topoPanX;
+      topoFitPanY = topoPanY;
       applyTopoTransform(smooth);
     } catch {}
   }
@@ -7487,6 +7673,56 @@
     return { status: "merged", conflicts: [], merged };
   }
 
+  function captureDeviceFormSnapshot() {
+    const svcRows = [...document.querySelectorAll("#svcEditorList .svc-edit-row")].map((r) => [
+      (r.querySelector(".svc-name")?.value || "").trim(),
+      (r.querySelector(".svc-url")?.value || "").trim()
+    ]);
+    return JSON.stringify({
+      name: document.getElementById("inName")?.value || "",
+      url: document.getElementById("inUrl")?.value || "",
+      desc: document.getElementById("inDesc")?.value || "",
+      site: document.getElementById("inSite")?.value || "",
+      icon: document.getElementById("inIcon")?.value || "",
+      mon: document.getElementById("inMonitorMode")?.value || "always",
+      pref: document.getElementById("inPreferredUrl")?.value || "auto",
+      ts: document.getElementById("inUrlTs")?.value || "",
+      dns: document.getElementById("inUrlDns")?.value || "",
+      custom: document.getElementById("inUrlCustom")?.value || "",
+      fb: document.getElementById("inUrlFallback")?.value || "",
+      ssh: document.getElementById("inSsh")?.value || "",
+      note: document.getElementById("inNote")?.value || "",
+      pinned: Boolean(document.getElementById("inPinned")?.checked),
+      image: pendingImageData || "",
+      services: svcRows
+    });
+  }
+
+  function isDeviceFormDirty() {
+    if (deviceFormBaseline === null) return false;
+    return captureDeviceFormSnapshot() !== deviceFormBaseline;
+  }
+
+  function forceCloseDeviceModal() {
+    imageUploadSeq += 1;
+    imageUploading = false;
+    editingOriginDevice = null;
+    editingBaseRevision = null;
+    editingConflictConfirmed = false;
+    deviceFormBaseline = null;
+    closeTrueModal(document.getElementById("deviceModal"));
+  }
+
+  function requestCloseDeviceModal() {
+    const modal = document.getElementById("deviceModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    if (isDeviceFormDirty()) {
+      openConfirm("放弃未保存的修改？", "当前设备表单有尚未保存的改动，确认放弃并关闭吗？", forceCloseDeviceModal);
+      return;
+    }
+    forceCloseDeviceModal();
+  }
+
   function openDeviceModal(dev, opts = null) {
     imageUploadSeq += 1;
     imageUploading = false;
@@ -7526,7 +7762,8 @@
       addedRow = buildSvcEditRow({});
       document.getElementById("svcEditorList").appendChild(addedRow);
     }
-    document.getElementById("deviceModal").classList.add("open");
+    deviceFormBaseline = captureDeviceFormSnapshot();
+    openTrueModal(document.getElementById("deviceModal"), { skipAutoFocus: true });
     setTimeout(() => {
       if (addedRow) {
         const nameIn = addedRow.querySelector(".svc-name");
@@ -7681,7 +7918,8 @@
     editingOriginDevice = null;
     editingBaseRevision = null;
     editingConflictConfirmed = false;
-    document.getElementById("deviceModal").classList.remove("open");
+    deviceFormBaseline = null;
+    closeTrueModal(document.getElementById("deviceModal"));
     refreshActiveViews();
     enqueueSave();
     showToast(actionToast);
@@ -7819,12 +8057,23 @@
 
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.addEventListener("click", () => {
-        if (b.classList.contains("mob-tab") && motionLevel !== "off") {
+        if (b.classList.contains("mob-tab") && !shouldReduceMotion()) {
           b.classList.remove("tapped");
           void b.offsetWidth;
           b.classList.add("tapped");
           clearTimeout(b._tapTimer);
           b._tapTimer = setTimeout(() => b.classList.remove("tapped"), 420);
+        }
+        // M-05: Tapping the already-active mobile Dock tab smoothly scrolls to top ONLY
+        // without clearing active filters, category selection, or search keywords.
+        if (b.classList.contains("mob-tab") && b.dataset.tab === activeTab) {
+          tabScrollY[scrollKeyForCurrentView()] = 0;
+          try {
+            window.scrollTo({ top: 0, behavior: shouldReduceMotion() ? "auto" : "smooth" });
+          } catch {
+            window.scrollTo(0, 0);
+          }
+          return;
         }
         switchTab(b.dataset.tab);
       });
@@ -8024,19 +8273,27 @@
     openCmdPalette = () => {
       cmdActiveIdx = 0;
       cmdInput.value = "";
-      cmdMask.classList.add("open");
+      const toastEl = document.getElementById("toast");
+      const toastAct = document.getElementById("toastAction");
+      if (toastEl && toastEl.classList.contains("show") && (!toastAct || toastAct.hidden)) {
+        toastEl.classList.remove("show");
+      }
+      openTrueModal(cmdMask, { skipAutoFocus: true });
       renderCmdResults();
       setTimeout(() => cmdInput.focus(), 20);
     };
 
     closeCmdPalette = () => {
-      cmdMask.classList.remove("open");
+      closeTrueModal(cmdMask);
     };
 
     document.getElementById("globalSearchTrigger").addEventListener("click", openCmdPalette);
+    const cmdCloseBtn = document.getElementById("cmdCloseBtn");
+    if (cmdCloseBtn) cmdCloseBtn.addEventListener("click", closeCmdPalette);
     cmdMask.addEventListener("click", (e) => { if (e.target === cmdMask) closeCmdPalette(); });
     cmdInput.addEventListener("input", () => { cmdActiveIdx = 0; renderCmdResults(); });
     cmdInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx + 1) % cmdItemsCache.length; renderCmdResults(); }
@@ -8046,11 +8303,19 @@
       } else if (e.key === "Enter") {
         e.preventDefault();
         const it = cmdItemsCache[cmdActiveIdx];
-        if (it && isSafeHttpUrl(it.url)) { recordVisit(it.title, it.url); closeCmdPalette(); window.open(it.url, "_blank", "noopener,noreferrer"); }
-      } else if (e.key === "Tab") {
-        e.preventDefault();
+        const safeTypes = new Set(["device", "service", "bookmark", "recent"]);
+        if (it && safeTypes.has(String(it.type || "").toLowerCase()) && isSafeHttpUrl(it.url)) {
+          recordVisit(it.title, it.url);
+          closeCmdPalette();
+          window.open(it.url, "_blank", "noopener,noreferrer");
+        }
+      } else if (e.key === "Tab" && !e.shiftKey) {
         const it = cmdItemsCache[cmdActiveIdx];
-        if (it && it.dev) { closeCmdPalette(); openDeviceDrawer(it.dev); }
+        if (it && it.dev) {
+          e.preventDefault();
+          closeCmdPalette();
+          openDeviceDrawer(it.dev);
+        }
       } else if (e.key === "Escape") {
         e.preventDefault();
         closeCmdPalette();
@@ -8070,25 +8335,28 @@
       if (activeTab !== "devices") switchTab("devices");
       renderDevices();
     });
-    document.getElementById("mobileSearchToggle").addEventListener("click", () => {
-      const bar = document.getElementById("mobileSearchBar");
-      bar.hidden = !bar.hidden;
-      if (!bar.hidden) {
-        mSearch.placeholder = activeTab === "nav" ? "筛选个人导航网址、备注或分组..." : "搜索设备、插件、IP 或站点...";
-        mSearch.value = activeTab === "nav" ? navSearchQuery : searchQuery;
-        mSearch.focus();
-      } else {
-        mSearch.value = "";
-        if (activeTab === "nav") {
-          navSearchQuery = "";
-          const nIn = document.getElementById("navSearchInput");
-          if (nIn) nIn.value = "";
-          if (typeof renderNavView === "function") renderNavView();
-        } else {
-          searchQuery = "";
-          renderDevices();
-        }
+    mSearch.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
+      const q = mSearch.value.trim().toLowerCase();
+      if (!q) return;
+      const cands = activeTab === "nav"
+        ? (Array.isArray(bookmarks) ? bookmarks : [])
+          .filter((b) => b && isSafeHttpUrl(b.url) && `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(q))
+          .map((b) => ({ type: "bookmark", title: b.name, url: b.url }))
+        : devices
+          .filter((d) => `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url}`.toLowerCase().includes(q))
+          .map((d) => ({ type: "device", title: d.name, url: resolveDeviceAdminUrl(d).url }));
+      const target = resolveSafeDirectLaunchTarget(cands, q);
+      if (target) {
+        e.preventDefault();
+        recordVisit(target.title, target.url);
+        window.open(target.url, "_blank", "noopener,noreferrer");
       }
+    });
+    // M-06: Topbar search icon is dedicated to Global Search (Devices + Plugins + Navigation),
+    // cleanly separated from the Navigation page's current-page filter button.
+    document.getElementById("mobileSearchToggle").addEventListener("click", () => {
+      openCmdPalette();
     });
   }
 
@@ -8132,6 +8400,62 @@
     if (mobSheetBd) mobSheetBd.addEventListener("click", closeMobSheet);
     const mobSheetCancel = document.getElementById("mobSheetCancelBtn");
     if (mobSheetCancel) mobSheetCancel.addEventListener("click", closeMobSheet);
+
+    // M-03: ActionSheet swipe-down dismiss restricted strictly to top handle & header (never conflicts with body scroll)
+    (function initMobSheetSwipeDismiss() {
+      const sh = document.getElementById("mobActionSheet");
+      if (!sh) return;
+      const handle = sh.querySelector(".ios-sheet-handle");
+      const head = sh.querySelector(".ios-sheet-head");
+      const zones = [handle, head].filter(Boolean);
+      if (!zones.length) return;
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let startAt = 0;
+      let lastDy = 0;
+      const clearDragClasses = () => sh.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
+      const onStart = (e) => {
+        if (!sh.classList.contains("open") || !e.touches || e.touches.length !== 1) return;
+        dragging = true;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startAt = Date.now();
+        lastDy = 0;
+        clearDragClasses();
+      };
+      const onMove = (e) => {
+        if (!dragging || !e.touches || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+        if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+          clearDragClasses();
+          lastDy = 0;
+          return;
+        }
+        lastDy = dy;
+        e.preventDefault();
+        sh.classList.toggle("drag-s1", dy >= 16 && dy < 40);
+        sh.classList.toggle("drag-s2", dy >= 40 && dy < 64);
+        sh.classList.toggle("drag-dismiss", dy >= 64);
+      };
+      const onEnd = () => {
+        if (!dragging) return;
+        dragging = false;
+        const dt = Date.now() - startAt;
+        clearDragClasses();
+        if (lastDy >= 56 || (lastDy >= 32 && dt < 220)) {
+          closeMobSheet();
+        }
+        lastDy = 0;
+      };
+      for (const z of zones) {
+        z.addEventListener("touchstart", onStart, { passive: true });
+        z.addEventListener("touchmove", onMove, { passive: false });
+        z.addEventListener("touchend", onEnd, { passive: true });
+        z.addEventListener("touchcancel", onEnd, { passive: true });
+      }
+    })();
 
     // PWA / Safari-safe Pull-to-Refresh (zero inline style mutations; respects horizontal swipe & nested scroll)
     (function initPullToRefresh() {
@@ -8267,11 +8591,11 @@
     const openLayoutModal = () => {
       draftLayout = homeLayout.map((x) => ({ ...x }));
       renderLayoutEditor();
-      document.getElementById("layoutModal").classList.add("open");
+      openTrueModal(document.getElementById("layoutModal"));
     };
     document.getElementById("openLayoutModalBtn").addEventListener("click", openLayoutModal);
     document.getElementById("settingsLayoutBtn").addEventListener("click", openLayoutModal);
-    document.getElementById("layoutCancelBtn").addEventListener("click", () => document.getElementById("layoutModal").classList.remove("open"));
+    document.getElementById("layoutCancelBtn").addEventListener("click", () => closeTrueModal(document.getElementById("layoutModal")));
     document.getElementById("layoutResetBtn").addEventListener("click", () => {
       draftLayout = DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
       renderLayoutEditor();
@@ -8282,7 +8606,7 @@
       applyHomeLayout();
       renderPinnedSection();
       reconcileInternetPolling();
-      document.getElementById("layoutModal").classList.remove("open");
+      closeTrueModal(document.getElementById("layoutModal"));
       showToast("首页布局已保存");
     });
 
@@ -8416,12 +8740,20 @@
         const fs = stage.classList.toggle("topo-fullscreen");
         topoFsBtn.textContent = fs ? "退出" : "全屏";
         document.body.classList.toggle("drawer-lock", fs);
+        applyTopoTransform(false);
         requestAnimationFrame(() => renderTopology());
       });
     }
     let pinchStartDist = 0;
     let pinchStartScale = 1;
     let lastTopoTapMs = 0;
+    let lastTopoTapX = 0;
+    let lastTopoTapY = 0;
+    const isTopoAltered = () => (
+      Math.abs(topoScale - topoFitScale) > 0.03
+      || Math.abs(topoPanX - topoFitPanX) > 6
+      || Math.abs(topoPanY - topoFitPanY) > 6
+    );
     stage.addEventListener("touchstart", (e) => {
       if (e.touches.length === 2) {
         topoDragging = false;
@@ -8432,12 +8764,17 @@
         pinchStartScale = topoScale;
       } else if (e.touches.length === 1 && !e.target.closest(".topo-node") && !e.target.closest("button")) {
         const now = Date.now();
-        if (now - lastTopoTapMs < 300) {
-          if (topoScale > 1.15) fitTopoToView(true);
-          else { topoScale = Math.min(1.6, +(topoScale * 1.35).toFixed(2)); applyTopoTransform(true); }
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        const tapDist = Math.hypot(tx - lastTopoTapX, ty - lastTopoTapY);
+        if (now - lastTopoTapMs < 300 && tapDist < 28) {
+          if (isTopoAltered()) fitTopoToView(true);
+          else { topoScale = Math.min(1.6, +(topoFitScale * 1.38).toFixed(2)); applyTopoTransform(true); }
           lastTopoTapMs = 0;
         } else {
           lastTopoTapMs = now;
+          lastTopoTapX = tx;
+          lastTopoTapY = ty;
         }
       }
     }, { passive: true });
@@ -8453,6 +8790,10 @@
       }
     }, { passive: false });
     stage.addEventListener("touchend", () => { pinchStartDist = 0; }, { passive: true });
+    stage.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".topo-node") || e.target.closest("button")) return;
+      fitTopoToView(true);
+    });
     stage.addEventListener("wheel", (e) => {
       e.preventDefault();
       topoScale = Math.max(0.5, Math.min(2, +(topoScale + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
@@ -8460,6 +8801,15 @@
     }, { passive: false });
     stage.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".topo-node") || e.target.closest("button")) return;
+      // M-08: On touch devices when not zoomed/fullscreen, yield single-finger vertical gesture to native page scroll
+      if (e.pointerType === "touch" && !isTopoTouchPanAllowed({
+        isFullscreen: stage.classList.contains("topo-fullscreen"),
+        scale: topoScale,
+        fitScale: topoFitScale
+      })) {
+        topoDragging = false;
+        return;
+      }
       topoDragging = true;
       topoDragStart = { x: e.clientX - topoPanX, y: e.clientY - topoPanY };
     });
@@ -8470,6 +8820,7 @@
       applyTopoTransform();
     });
     window.addEventListener("pointerup", () => { topoDragging = false; });
+    window.addEventListener("pointercancel", () => { topoDragging = false; });
   }
 
   function bindSettingsEvents() {
@@ -8734,14 +9085,7 @@
         }
       }
     });
-    document.getElementById("cancelDeviceBtn").addEventListener("click", () => {
-      imageUploadSeq += 1;
-      imageUploading = false;
-      editingOriginDevice = null;
-      editingBaseRevision = null;
-      editingConflictConfirmed = false;
-      document.getElementById("deviceModal").classList.remove("open");
-    });
+    document.getElementById("cancelDeviceBtn").addEventListener("click", requestCloseDeviceModal);
     document.getElementById("saveDeviceBtn").addEventListener("click", saveDeviceFromModal);
 
     document.getElementById("conflictUseServerBtn").addEventListener("click", () => {
@@ -8751,25 +9095,29 @@
         setSyncState("ok", `已同步 r${revision}`);
         refreshActiveViews();
       }
-      document.getElementById("conflictModal").classList.remove("open");
+      closeTrueModal(document.getElementById("conflictModal"));
       showToast("已采用服务端最新配置");
     });
     document.getElementById("conflictForceMineBtn").addEventListener("click", () => {
       if (conflictServerLatest && typeof conflictServerLatest.revision === "number") revision = conflictServerLatest.revision;
-      document.getElementById("conflictModal").classList.remove("open");
+      closeTrueModal(document.getElementById("conflictModal"));
       retryExistingDraft();
     });
-    document.getElementById("confirmCancelBtn").addEventListener("click", () => { confirmCallback = null; document.getElementById("confirmModal").classList.remove("open"); });
+    document.getElementById("confirmCancelBtn").addEventListener("click", () => {
+      confirmCallback = null;
+      closeTrueModal(document.getElementById("confirmModal"));
+    });
     document.getElementById("confirmOkBtn").addEventListener("click", () => {
       const cb = confirmCallback; confirmCallback = null;
-      document.getElementById("confirmModal").classList.remove("open");
+      closeTrueModal(document.getElementById("confirmModal"));
       if (cb) cb();
     });
-    document.getElementById("closeChangelogBtn").addEventListener("click", () => document.getElementById("changelogModal").classList.remove("open"));
+    document.getElementById("closeChangelogBtn").addEventListener("click", () => closeTrueModal(document.getElementById("changelogModal")));
     document.getElementById("openChangelogBtn").addEventListener("click", () => {
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.3", "第二批操作体验与移动端交互精修（M-03 / M-05 / M-06 / M-08 / M-09 / M-10 / P-10）：① M-03：iOS 底部 ActionSheet 新增顶部把手/标题区专属下滑关闭手势（三档无内联样式阻力反馈，不干扰选项列表纵向滚动，并与 Esc 关闭链联动）；② M-05：手机底部 Dock 二次点击当前页面仅执行平滑回顶，严格保留当前站点/分类筛选与搜索关键词；③ M-06：清晰区隔顶栏「全局搜索」（打开全站设备/插件/导航搜索）与导航页「漏斗筛选」（筛选当前导航页），补齐 enterkeyhint=\"search\"，仅在唯一明确匹配安全 http(s) 网址/设备快捷入口时支持回车直达；④ M-08：修复手机端链路拓扑画布未放大状态下截断单指纵向页面滚动的冲突（touch-action: pan-y pinch-zoom 与触摸指针门控），完整保留双指缩放、放大后平移、全屏交互与双击复位；⑤ M-09：基于 visualViewport、触控能力与可视高度（不仅依赖 960px 断点）将手机编辑/添加表单升级为 iOS 原生贴底 Sheet（取消/标题/保存吸顶永不被软键盘遮挡），并为设备与导航表单补齐未保存修改退出确认保护；⑥ M-10：手机端 Toast 移至顶栏下方 8px 轻量浮出（远离底部 Dock 与顶部快捷按钮，穿透点击不遮操作，全面支持减少动效）；⑦ P-10：完善真正模态弹窗的 Tab 键盘焦点循环、关闭后焦点恢复、最顶层嵌套 Escape 退出顺序及克制微缩放动效（非模态详情抽屉不强制锁定焦点）。"],
         ["v2.37.2", "第一批核心逻辑与稳定性专项修复（M-01 / M-02 / M-04 / M-07 / P-01 / P-02 / P-04 / P-06）：① 统一手机、PC 与 TV（保持纯 ES5 独立兼容）三端设备健康统计口径，明确常驻监控、按需待机、免检、未知（未探测）与数据过期状态，严禁将未知或免检设备计入在线/离线分母；② 修复手机导航卡片长按与 iOS Safari 原生链接预览冲突并补齐滚动取消、排序态屏蔽与防点击穿透；③ 统一手机下拉刷新（含三段式无内联样式拉动反馈）、手机/PC 顶栏刷新与快捷键 R 至 runContextAwareRefresh 上下文调度并复用并发去重；④ 移除切回首页超 8 秒的无必要全量设备重建与重复入场闪烁（结构变更仍正常重绘）；⑤ 完善远程低功耗模式下的诚实缓存时效提示（缓存·X分钟前 / 正在更新 / 暂无法连接，零新增网络轮询）；⑥ 修复 PC 单键快捷键误拦截 Ctrl/Cmd/Alt 组合键，并补齐输入法组合态、长按重复键、contenteditable 与弹窗期防护及 Escape 分层关闭；⑦ 统一首页设备排序模式为提示条 + 拖拽/按键调整 + 取消快照回滚 + 完成一次性保存，补齐多客户端并发修改冲突保护与保存失败恢复原顺序。"],
         ["v2.37.1", "Navigation Launchpad 专项优化：重构导航页为基于 CSS Container Queries 的容器自适应多列网格（彻底消除 1280px–1440px 展开侧栏时的 3+1 孤立卡片，并在侧栏收起与 2K/4K 宽屏平滑扩展至 5–6 列）；新增独立持久化的 4 种导航视图模式（大图标启动台 / 中图标主力 / 小图标高密度 / 列表管理，与设备页布局解耦）；全链条脱敏导航地址展示（卡片、列表、提示、首页置顶与 ⌘K 仅展示安全域名与非默认端口，不泄露 token/key 参数，跳转与复制完整保留原链接）；新增安全本地自定义图标上传（客户端 Canvas 压缩 WebP/PNG ≤48KB + 后端严格格式校验，暗色卡片自适应防融底）与分组默认配色推导；优化分组折叠记忆、无 0 噪音分类标签、轻量化空状态、独立右侧置顶按钮、桌面拖拽/移动按键双模排序（含取消与完成一次性保存）以及「移动分类 / 更换图标」快捷菜单。"],
         ["v2.37.0", "升级为个人私有导航入口（四段式导航：首页 · 导航 · 链路 · 设置）：新增独立「导航」页面与首页「常用导航」置顶快捷栏，集中管理 3x-ui、订阅转换、VPS 面板等自建服务及精选高频网站；后端独立持久化 bookmarks.json（乐观锁 + 原子写入 + 10 份滚动备份，手机与电脑多端实时同步，零后台轮询探测功耗、零影响 TV 大屏）；统一采用 Apple / Linear 风格本地矢量分类图标与彩色首字母徽标（零第三方外链图标请求、严守 CSP）；支持自定义分组管理、按键排序、JSON 备份导出导入及 ⌘K 全局联合搜索设备、插件与导航网址。"],
@@ -8822,7 +9170,7 @@
         ["v2.7.0", "新增页面内一键安全升级：自动校验源码、健康检查与失败自动回滚。"]
       ];
       for (const [v, t] of notes) box.appendChild(makeKvRow(v, t));
-      document.getElementById("changelogModal").classList.add("open");
+      openTrueModal(document.getElementById("changelogModal"));
     });
 
     document.getElementById("addSvcRowBtn").addEventListener("click", () => {
@@ -8836,8 +9184,9 @@
       const el = document.getElementById(id);
       el.addEventListener("click", (e) => {
         if (e.target === el) {
-          if (id === "deviceModal") { imageUploadSeq += 1; imageUploading = false; }
-          el.classList.remove("open");
+          if (id === "deviceModal") { requestCloseDeviceModal(); return; }
+          if (id === "confirmModal") confirmCallback = null;
+          closeTrueModal(el);
         }
       });
     }
@@ -8906,7 +9255,7 @@
     }
     const aboutUpdateBtn = document.getElementById("aboutCheckUpdateBtn");
     if (aboutUpdateBtn) aboutUpdateBtn.addEventListener("click", () => checkForUpdates(true, false));
-    document.getElementById("updateCloseBtn").addEventListener("click", () => document.getElementById("updateModal").classList.remove("open"));
+    document.getElementById("updateCloseBtn").addEventListener("click", () => closeTrueModal(document.getElementById("updateModal")));
     const modalCheckBtn = document.getElementById("updateModalCheckBtn");
     if (modalCheckBtn) modalCheckBtn.addEventListener("click", () => checkForUpdates(true, false));
     document.getElementById("updateApplyBtn").addEventListener("click", () => startWebUpgrade());
@@ -8967,13 +9316,13 @@
     });
     document.getElementById("inetRunSpeedBtn").addEventListener("click", triggerSpeedtest);
     document.getElementById("inetEditTargetsBtn").addEventListener("click", openInetTargetsModal);
-    document.getElementById("inetTargetsCancelBtn").addEventListener("click", () => document.getElementById("inetTargetsModal").classList.remove("open"));
+    document.getElementById("inetTargetsCancelBtn").addEventListener("click", () => closeTrueModal(document.getElementById("inetTargetsModal")));
     document.getElementById("inetTargetsSaveBtn").addEventListener("click", saveInetTargetsModal);
     document.getElementById("inetAddTargetBtn").addEventListener("click", () => {
       document.getElementById("inetTargetsEditor").appendChild(buildInetTargetRow({}));
     });
     document.getElementById("inetTargetsModal").addEventListener("click", (e) => {
-      if (e.target === e.currentTarget) e.currentTarget.classList.remove("open");
+      if (e.target === e.currentTarget) closeTrueModal(e.currentTarget);
     });
     document.querySelectorAll("#inetPresetBtns button").forEach((b) => {
       b.addEventListener("click", () => {
@@ -9107,8 +9456,14 @@
 
   function bindLifecycleEvents() {
     const cmdMask = document.getElementById("cmdPalette");
+    syncSheetModalCapability();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncSheetModalCapability);
+    }
+    window.addEventListener("orientationchange", syncSheetModalCapability);
     document.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229) return;
+      if (!e.defaultPrevented && handleModalFocusTrapKeydown(e)) return;
       const keyLower = String(e.key || "").toLowerCase();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && keyLower === "k") {
         if (e.repeat) return;
@@ -9135,6 +9490,18 @@
           if (colPop) colPop.hidden = true;
           return;
         }
+        // P-10: Close ONLY the topmost true modal on the focus stack (preserving lower modals when closing confirm dialogs)
+        const topModal = getTopOpenTrueModal();
+        if (topModal && topModal.container) {
+          const cid = topModal.container.id;
+          if (cid === "cmdPalette") { closeCmdPalette(); return; }
+          if (cid === "mobActionSheet") { closeMobSheet(); return; }
+          if (cid === "deviceModal") { requestCloseDeviceModal(); return; }
+          if (cid === "bookmarkModal") { requestCloseBookmarkModal(); return; }
+          if (cid === "confirmModal") { confirmCallback = null; closeTrueModal(topModal.container); return; }
+          closeTrueModal(topModal.container);
+          return;
+        }
         if (cmdMask && cmdMask.classList.contains("open")) {
           closeCmdPalette();
           return;
@@ -9144,12 +9511,12 @@
           closeMobSheet();
           return;
         }
-        const openModals = document.querySelectorAll(".modal-mask.open");
+        const openModals = [...document.querySelectorAll(".modal-mask.open")];
         if (openModals.length) {
-          editingOriginDevice = null;
-          editingBaseRevision = null;
-          editingConflictConfirmed = false;
-          openModals.forEach((m) => m.classList.remove("open"));
+          const lastM = openModals[openModals.length - 1];
+          if (lastM.id === "deviceModal") { requestCloseDeviceModal(); return; }
+          if (lastM.id === "bookmarkModal") { requestCloseBookmarkModal(); return; }
+          closeTrueModal(lastM);
           return;
         }
         const drawer = document.getElementById("detailDrawer");
@@ -9211,6 +9578,7 @@
     };
 
     window.addEventListener("resize", () => {
+      syncSheetModalCapability();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         syncInternetHostForViewport();
@@ -10730,7 +11098,7 @@
       : null;
     const cur = (savedTargets && savedTargets.length) ? savedTargets : ((internetPayload && internetPayload.targets) || []);
     for (const t of cur) ed.appendChild(buildInetTargetRow(t));
-    document.getElementById("inetTargetsModal").classList.add("open");
+    openTrueModal(document.getElementById("inetTargetsModal"));
   }
 
   async function saveInetTargetsModal() {
@@ -10761,7 +11129,7 @@
       if (res.ok && data.ok) {
         if (data.config) publicConfig = data.config;
         if (data.internet) internetPayload = data.internet;
-        document.getElementById("inetTargetsModal").classList.remove("open");
+        closeTrueModal(document.getElementById("inetTargetsModal"));
         renderInternetSidebar();
         showToast("检测目标已保存");
       } else {
@@ -10961,7 +11329,7 @@
   function openUpdateModal() {
     renderUpdateModalContent();
     syncMobileUpgradeBtn(false);
-    document.getElementById("updateModal").classList.add("open");
+    openTrueModal(document.getElementById("updateModal"));
     if (activeUpgradeTaskId && !document.hidden) {
       scheduleUpgradePoll(500, false);
     }
@@ -12535,7 +12903,7 @@
     presenceModalBaseRev = publicConfig && typeof publicConfig.configRevision === "number" ? publicConfig.configRevision : null;
     const current = (publicConfig && Array.isArray(publicConfig.lanClients)) ? publicConfig.lanClients : [];
     for (const item of current) listEl.appendChild(buildPresenceEditorRow(item));
-    document.getElementById("presenceModal").classList.add("open");
+    openTrueModal(document.getElementById("presenceModal"));
   }
 
   function collectPresenceEditorRows() {
@@ -12594,7 +12962,7 @@
       }
       if (data.config) publicConfig = data.config;
       const confirmedCount = (data.config && Array.isArray(data.config.lanClients)) ? data.config.lanClients.length : items.length;
-      document.getElementById("presenceModal").classList.remove("open");
+      closeTrueModal(document.getElementById("presenceModal"));
       showToast(`已保存 ${confirmedCount} 台在线终端，正在探测...`);
       fetchPresence(true, false);
     } catch {
@@ -12645,8 +13013,8 @@
     const menuRefBtn = document.getElementById("presenceMenuRefreshBtn");
     if (menuRefBtn) menuRefBtn.addEventListener("click", () => { closePresenceMoreMenu(); fetchPresence(true, true); });
 
-    if (cancelBtn && modal) cancelBtn.addEventListener("click", () => modal.classList.remove("open"));
-    if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+    if (cancelBtn && modal) cancelBtn.addEventListener("click", () => closeTrueModal(modal));
+    if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeTrueModal(modal); });
     if (saveBtn) saveBtn.addEventListener("click", savePresenceModal);
     if (addRowBtn) addRowBtn.addEventListener("click", () => {
       const listEl = document.getElementById("presenceEditorList");
@@ -14009,6 +14377,39 @@
     }
   }
 
+  function captureBookmarkFormSnapshot() {
+    return JSON.stringify({
+      name: document.getElementById("bmInName")?.value || "",
+      url: document.getElementById("bmInUrl")?.value || "",
+      group: document.getElementById("bmInGroup")?.value || "",
+      desc: document.getElementById("bmInDesc")?.value || "",
+      pinned: Boolean(document.getElementById("bmInPinned")?.checked),
+      icon: bmModalIcon || "auto",
+      color: bmModalColor || "",
+      image: bmModalImage || ""
+    });
+  }
+
+  function isBookmarkFormDirty() {
+    if (bookmarkFormBaseline === null) return false;
+    return captureBookmarkFormSnapshot() !== bookmarkFormBaseline;
+  }
+
+  function forceCloseBookmarkModal() {
+    bookmarkFormBaseline = null;
+    closeTrueModal(document.getElementById("bookmarkModal"));
+  }
+
+  function requestCloseBookmarkModal() {
+    const modal = document.getElementById("bookmarkModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    if (isBookmarkFormDirty()) {
+      openConfirm("放弃未保存的修改？", "当前导航表单有尚未保存的改动，确认放弃并关闭吗？", forceCloseBookmarkModal);
+      return;
+    }
+    forceCloseBookmarkModal();
+  }
+
   function openBookmarkModal(bm = null, preset = null) {
     if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
       showToast("只读模式禁止修改导航");
@@ -14041,7 +14442,8 @@
     }
     renderBmIconAndColorPickers();
     updateBmModalPreview();
-    document.getElementById("bookmarkModal").classList.add("open");
+    bookmarkFormBaseline = captureBookmarkFormSnapshot();
+    openTrueModal(document.getElementById("bookmarkModal"), { skipAutoFocus: true });
     setTimeout(() => {
       if (preset && preset.focusIcon) {
         const upBtn = document.getElementById("bmUploadIconBtn");
@@ -14102,7 +14504,8 @@
       bookmarks.push(entry);
     }
 
-    document.getElementById("bookmarkModal").classList.remove("open");
+    bookmarkFormBaseline = null;
+    closeTrueModal(document.getElementById("bookmarkModal"));
     renderHomePinnedNav();
     renderNavView(true);
     saveBookmarksToServer(msg);
@@ -14158,7 +14561,7 @@
     renderNavGroupsEditor();
     const nIn = document.getElementById("navNewGroupInput");
     if (nIn) nIn.value = "";
-    document.getElementById("navGroupsModal").classList.add("open");
+    openTrueModal(document.getElementById("navGroupsModal"));
   }
 
   function saveNavGroupsModal() {
@@ -14179,7 +14582,7 @@
       return { ...b, group: nextGroup };
     });
     bookmarkGroups = cleaned;
-    document.getElementById("navGroupsModal").classList.remove("open");
+    closeTrueModal(document.getElementById("navGroupsModal"));
     renderHomePinnedNav();
     renderNavView();
     saveBookmarksToServer("导航分组已保存");
@@ -14271,6 +14674,27 @@
         const mIn = document.getElementById("mobileSearchInput");
         if (mIn && activeTab === "nav" && mIn.value !== navSearchQuery) mIn.value = navSearchQuery;
         renderNavView();
+      });
+      // M-06: Safe Enter direct-launch ONLY when current filter has a single unambiguous bookmark URL
+      nSearch.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
+        const q = navSearchQuery.trim().toLowerCase();
+        if (!q) return;
+        const validItems = (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => b && isSafeHttpUrl(b.url));
+        const filtered = validItems.filter((b) => {
+          if (navActiveGroup === "pinned" && !b.pinned) return false;
+          if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && b.group !== navActiveGroup) return false;
+          return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(q);
+        });
+        const target = resolveSafeDirectLaunchTarget(
+          filtered.map((b) => ({ type: "bookmark", title: b.name, url: b.url })),
+          q
+        );
+        if (target) {
+          e.preventDefault();
+          recordVisit(target.title, target.url);
+          window.open(target.url, "_blank", "noopener,noreferrer");
+        }
       });
     }
     if (nSearchClear) {
@@ -14376,10 +14800,10 @@
     // Bookmark Modal bindings (including safe custom local icon upload)
     const bmModal = document.getElementById("bookmarkModal");
     if (bmModal) {
-      bmModal.addEventListener("click", (e) => { if (e.target === bmModal) bmModal.classList.remove("open"); });
+      bmModal.addEventListener("click", (e) => { if (e.target === bmModal) requestCloseBookmarkModal(); });
     }
     const bmCancel = document.getElementById("bmCancelBtn");
-    if (bmCancel) bmCancel.addEventListener("click", () => document.getElementById("bookmarkModal").classList.remove("open"));
+    if (bmCancel) bmCancel.addEventListener("click", requestCloseBookmarkModal);
     const bmSave = document.getElementById("bmSaveBtn");
     if (bmSave) bmSave.addEventListener("click", saveBookmarkFromModal);
     for (const id of ["bmInName", "bmInUrl", "bmInDesc"]) {
@@ -14451,10 +14875,10 @@
     // Group Manager Modal bindings
     const ngModal = document.getElementById("navGroupsModal");
     if (ngModal) {
-      ngModal.addEventListener("click", (e) => { if (e.target === ngModal) ngModal.classList.remove("open"); });
+      ngModal.addEventListener("click", (e) => { if (e.target === ngModal) closeTrueModal(ngModal); });
     }
     const ngCancel = document.getElementById("navGroupsCancelBtn");
-    if (ngCancel) ngCancel.addEventListener("click", () => document.getElementById("navGroupsModal").classList.remove("open"));
+    if (ngCancel) ngCancel.addEventListener("click", () => closeTrueModal(document.getElementById("navGroupsModal")));
     const ngSave = document.getElementById("navGroupsSaveBtn");
     if (ngSave) ngSave.addEventListener("click", saveNavGroupsModal);
     const ngAdd = document.getElementById("navAddGroupBtn");

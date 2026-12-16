@@ -12780,3 +12780,309 @@ body[data-motion="off"] .is-long-pressing {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Batch 2 (v2.37.3): Interaction & Mobile UX Polish
+   M-03 ActionSheet Swipe | M-06 Global Search | M-08 Topo Scroll Safety
+   M-09 iOS Sheet Form Modals | M-10 Mobile Top Toast | P-10 Modal Polish
+   ========================================================================== */
+
+/* Keep confirm / conflict dialogs strictly above later-in-DOM modals (#bookmarkModal / #navGroupsModal) */
+#conflictModal {
+  z-index: 155;
+}
+
+#confirmModal {
+  z-index: 160;
+}
+
+/* M-03: ActionSheet swipe-down handle/header zone & zero-inline-style drag stages */
+.ios-sheet-handle,
+.ios-sheet-head {
+  touch-action: none;
+}
+
+.ios-sheet-handle {
+  position: relative;
+}
+
+.ios-sheet-handle::after {
+  content: "";
+  position: absolute;
+  inset: -8px -28px;
+}
+
+.ios-sheet.open.drag-s1 {
+  transform: translateY(18px);
+  transition-duration: 60ms;
+}
+
+.ios-sheet.open.drag-s2 {
+  transform: translateY(44px);
+  transition-duration: 60ms;
+}
+
+.ios-sheet.open.drag-dismiss {
+  transform: translateY(72px);
+  opacity: 0.92;
+  transition-duration: 60ms;
+}
+
+/* M-06: Global Search mobile close button & touch layout */
+.cmd-mob-close {
+  display: none;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--r-btn);
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--brand);
+}
+
+@media (max-width: 959px) {
+  .cmd-mask {
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 10px 16px;
+  }
+
+  .cmd-esc-kbd,
+  .cmd-foot {
+    display: none;
+  }
+
+  .cmd-mob-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cmd-results {
+    max-height: 58dvh;
+  }
+}
+
+html.vkb-open .cmd-results {
+  max-height: 42dvh;
+}
+
+/* M-08: Yield single-finger vertical scroll on mobile/touch topology when not zoomed or fullscreen */
+@media (max-width: 959px), (hover: none) and (pointer: coarse) {
+  #view-links .topo-stage:not(.topo-fullscreen):not(.topo-pan-unlocked) {
+    touch-action: pan-y pinch-zoom;
+  }
+
+  #view-links .topo-stage.topo-pan-unlocked,
+  #view-links .topo-stage.topo-fullscreen {
+    touch-action: none;
+  }
+}
+
+/* M-09: Default desktop form wrapper is layout-transparent; capability-driven iOS Sheet on compact/touch/vkb */
+.modal-form-head {
+  display: block;
+}
+
+.modal-form-body {
+  display: contents;
+}
+
+html.modal-sheet-mode #deviceModal.open,
+html.modal-sheet-mode #bookmarkModal.open,
+html.modal-sheet-mode #presenceModal.open,
+html.modal-sheet-mode #inetTargetsModal.open,
+html.modal-sheet-mode #navGroupsModal.open {
+  align-items: flex-end;
+  padding: 0;
+}
+
+html.modal-sheet-mode .modal-form-box {
+  width: 100%;
+  max-width: 600px;
+  max-height: 92dvh;
+  max-height: 92svh;
+  padding: 0;
+  border-radius: 16px 16px 0 0;
+  border-bottom: none;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html.modal-sheet-mode.vkb-open .modal-form-box {
+  max-height: 98dvh;
+  border-radius: 14px 14px 0 0;
+}
+
+html.modal-sheet-mode .modal-form-head {
+  grid-row: 1;
+  grid-column: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 16px 86px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-subtle);
+  pointer-events: none;
+  z-index: 1;
+}
+
+html.modal-sheet-mode .modal-form-head::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border);
+}
+
+html.modal-sheet-mode .modal-form-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+html.modal-sheet-mode .modal-form-box > .modal-actions {
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+  padding: 12px 12px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+html.modal-sheet-mode .modal-form-box > .modal-actions > button {
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+
+html.modal-sheet-mode .modal-form-box > .modal-actions > .btn-secondary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  padding-left: 6px;
+  padding-right: 10px;
+}
+
+html.modal-sheet-mode .modal-form-body {
+  display: block;
+  grid-row: 2;
+  grid-column: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 359px) {
+  html.modal-sheet-mode .modal-form-head {
+    padding: 16px 76px 10px;
+  }
+
+  html.modal-sheet-mode .modal-form-box > .modal-actions > button {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+}
+
+/* M-10: Mobile Top Toast positioned safely below topbar & far from bottom Dock */
+@media (max-width: 959px) {
+  .toast {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 6px);
+    bottom: auto;
+    max-width: calc(100vw - 24px);
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 1.35;
+    transform: translate(-50%, -10px);
+    pointer-events: none;
+    transition: opacity 180ms var(--ease-smooth), transform 180ms var(--ease-spring);
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: none;
+  }
+
+  .toast.show .toast-action {
+    pointer-events: auto;
+  }
+}
+
+/* P-10: Restrained modal micro-scale / sheet slide-in with full reduced-motion support */
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.985) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes modalSheetIn {
+  from {
+    opacity: 0.45;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-mask.open .modal-box {
+  animation: modalPopIn 140ms var(--ease-smooth);
+}
+
+html.modal-sheet-mode .modal-mask.open .modal-form-box {
+  animation: modalSheetIn 180ms var(--ease-smooth);
+}
+
+body[data-motion="off"] .modal-mask.open .modal-box,
+body[data-motion="off"] .cmd-mask.open,
+body[data-motion="off"] .cmd-box {
+  animation: none !important;
+}
+
+body[data-motion="off"] .toast,
+body[data-motion="off"] .ios-sheet {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-mask.open .modal-box,
+  .cmd-mask.open,
+  .cmd-box {
+    animation: none !important;
+  }
+
+  .toast,
+  .ios-sheet {
+    transition: none !important;
+  }
+
+  .toast {
+    transform: translate(-50%, 0) !important;
+  }
+}
