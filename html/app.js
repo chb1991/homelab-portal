@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.1.5";
+  const CLIENT_APP_VERSION = "3.2.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -418,9 +418,9 @@
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
   const MOTION_LEVEL_DESCS = {
     off: "关闭：即时显示真实状态，不播放任何过渡与循环动效",
-    light: "轻量：仅保留点击、菜单、抽屉与导航反馈（低功耗）",
-    standard: "标准：增加图表过渡、速率平滑与状态色变化（移动端默认）",
-    enhanced: "增强：增加流光微交互、流量曲线平滑过渡与完整布局动画（桌面默认）"
+    light: "轻量：仅保留点击、菜单、抽屉与弹窗反馈（移动端默认）",
+    standard: "标准：增加进度条平滑、速率过渡与克制微交互（桌面默认）",
+    enhanced: "增强：增加柔和进场、流量曲线过渡与完整微交互动效"
   };
 
   const mediaReduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -430,8 +430,8 @@
     if (saved && ["off", "light", "standard", "enhanced"].includes(saved)) return saved;
     if (localStorage.getItem(REDUCE_MOTION_KEY) === "1") return "off";
     if (mediaReduceMotion && mediaReduceMotion.matches) return "off";
-    // Mobile defaults to standard (battery-friendly); desktop defaults to enhanced
-    return window.innerWidth < 960 ? "standard" : "enhanced";
+    // P1-10: Mobile fresh install defaults to light (battery-friendly); desktop defaults to standard (restrained)
+    return window.innerWidth < 960 ? "light" : "standard";
   }
 
   let motionLevel = resolveInitialMotionLevel();
@@ -534,7 +534,7 @@
   const _flashBound = new WeakMap();
 
   function triggerCssFlash(el, clsName) {
-    if (!el || document.hidden) return;
+    if (!el || document.hidden || motionLevel === "off" || motionLevel === "light") return;
     let bound = _flashBound.get(el);
     if (!bound) {
       bound = new Set();
@@ -5946,8 +5946,10 @@
     // Abnormal panel (compact when empty to eliminate wasted blank space; links to Link Diagnostics when abnormal)
     const abPanel = document.getElementById("ovAbnormalPanel");
     const abBody = document.getElementById("ovAbnormalBody");
+    const botGrid = document.getElementById("ovBottomGrid");
     const jumpDiagBtn = document.getElementById("ovJumpDiagBtn");
     if (jumpDiagBtn) jumpDiagBtn.hidden = isStale || !abnormal.length;
+    if (botGrid) botGrid.classList.toggle("is-ab-empty", !abnormal.length);
     abBody.textContent = "";
     if (!statusPayload) {
       abPanel.classList.add("ov-abnormal-compact");
@@ -6373,18 +6375,33 @@
         );
       }
     }
+    // P1-06: Compact tabular latency comparison with P95 outlier clamping & honest unprobed/error badges
+    const allLatVals = [];
+    for (const d of devices) {
+      const p = probes[d.id] || {};
+      if (typeof p.tcpMs === "number" && Number.isFinite(p.tcpMs)) allLatVals.push(p.tcpMs);
+      if (typeof p.httpMs === "number" && Number.isFinite(p.httpMs)) allLatVals.push(p.httpMs);
+    }
+    allLatVals.sort((a, b) => a - b);
+    const rawMaxLat = allLatVals.length ? allLatVals[allLatVals.length - 1] : 20;
+    const medLat = allLatVals.length ? allLatVals[Math.floor(allLatVals.length / 2)] : 20;
+    const outlierThreshold = Math.max(120, medLat * 4);
+    const normalVals = allLatVals.filter((v) => v <= outlierThreshold);
+    const normalMax = normalVals.length ? normalVals[normalVals.length - 1] : medLat;
+    const candidateCap = Math.max(60, Math.ceil((Math.max(normalMax, medLat * 2.5) * 1.45) / 10) * 10);
+    const hasOutlier = allLatVals.length >= 3 && normalVals.length >= 2 && rawMaxLat > outlierThreshold && rawMaxLat > candidateCap;
+    const scaleCap = hasOutlier
+      ? candidateCap
+      : Math.max(20, Math.ceil((rawMaxLat * 1.1) / 10) * 10);
+
     const barHint = document.getElementById("barSortHint");
     if (barHint) {
-      barHint.textContent = barSortMode === "desc"
-        ? "TCP / HTTP (ms) · 降序"
-        : (barSortMode === "asc" ? "TCP / HTTP (ms) · 升序" : "TCP / HTTP (ms)");
+      const sortLbl = barSortMode === "desc" ? " · 降序" : (barSortMode === "asc" ? " · 升序" : "");
+      const capLbl = hasOutlier ? ` · 刻度上限 ${scaleCap}ms (异常高值已截断)` : ` · 刻度 0–${scaleCap}ms`;
+      barHint.textContent = `TCP / HTTP (ms)${sortLbl}${capLbl}`;
     }
 
     const barHost = document.getElementById("ovBarHost");
-    const maxLat = Math.max(20, ...devices.map((d) => {
-      const p = probes[d.id] || {};
-      return Math.max(p.tcpMs || 0, p.httpMs || 0);
-    }));
     const sortedDevs = [...devices];
     if (barSortMode !== "default") {
       const score = (d) => {
@@ -6397,32 +6414,76 @@
     const barSig = `${isMobBar ? "m" : "d"}|${sortedDevs.map((d) => `${d.id}:${d.name}`).join(",")}`;
     const existingBarWrap = barHost.querySelector(".bar-chart");
 
+    const calcBarState = (dev, p) => {
+      const mode = getDeviceMonitorMode(dev);
+      const hasTcp = typeof p.tcpMs === "number" && Number.isFinite(p.tcpMs);
+      const hasHttp = typeof p.httpMs === "number" && Number.isFinite(p.httpMs);
+      let badgeTxt = "";
+      let badgeTone = "unk";
+      if (!hasTcp && !hasHttp) {
+        if (mode === "shortcut_only") { badgeTxt = "快捷访问"; badgeTone = "unk"; }
+        else if (isStale) { badgeTxt = "数据过期"; badgeTone = "unk"; }
+        else if (!statusPayload || !p.serviceState || p.serviceState === "unknown") { badgeTxt = "未探测"; badgeTone = "unk"; }
+        else if (mode === "on_demand" && !p.healthy) { badgeTxt = "按需离线"; badgeTone = "unk"; }
+        else { badgeTxt = formatServiceStateZh(p.serviceState, p.httpStatus); badgeTone = "err"; }
+      }
+      const tcpPct = hasTcp ? Math.min(100, Math.max(3, Math.round((p.tcpMs / scaleCap) * 100))) : 0;
+      const httpPct = hasHttp ? Math.min(100, Math.max(3, Math.round((p.httpMs / scaleCap) * 100))) : 0;
+      return {
+        hasTcp, hasHttp, tcpPct, httpPct,
+        tcpClamped: hasTcp && p.tcpMs > scaleCap,
+        httpClamped: hasHttp && p.httpMs > scaleCap,
+        tcpLabel: hasTcp ? `${p.tcpMs} ms` : "—",
+        httpLabel: hasHttp ? `${p.httpMs} ms` : "—",
+        badgeTxt, badgeTone
+      };
+    };
+
     if (existingBarWrap && existingBarWrap.dataset.barSig === barSig) {
-      // Update native <progress> bar values & latency labels in-place without rebuilding DOM or using inline styles
       for (const d of sortedDevs) {
         const p = probes[d.id] || {};
+        const st = calcBarState(d, p);
         const row = existingBarWrap.querySelector(`.bar-item[data-dev-id="${CSS.escape(d.id)}"]`);
         if (!row) continue;
         const f1 = row.querySelector(".bar-fill-tcp");
         const f2 = row.querySelector(".bar-fill-http");
-        const val = row.querySelector(".bar-val-txt");
-        if (f1) f1.value = p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0;
-        if (f2) f2.value = p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0;
-        if (val) val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
+        const vTcp = row.querySelector(".bar-tcp-val");
+        const vHttp = row.querySelector(".bar-http-val");
+        const vComb = row.querySelector(".bar-val-txt");
+        const bEl = row.querySelector(".bar-state-pill");
+        if (f1) { f1.value = st.tcpPct; f1.classList.toggle("is-clamped", st.tcpClamped); }
+        if (f2) { f2.value = st.httpPct; f2.classList.toggle("is-clamped", st.httpClamped); }
+        if (vTcp) { vTcp.textContent = st.tcpLabel; vTcp.classList.toggle("is-clamped", st.tcpClamped); }
+        if (vHttp) { vHttp.textContent = st.httpLabel; vHttp.classList.toggle("is-clamped", st.httpClamped); }
+        if (vComb) vComb.textContent = st.badgeTxt ? st.badgeTxt : `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
+        if (bEl) {
+          bEl.hidden = !st.badgeTxt;
+          bEl.textContent = st.badgeTxt;
+          bEl.className = `bar-state-pill is-${st.badgeTone}`;
+        }
+        row.classList.toggle("has-no-latency", Boolean(st.badgeTxt));
       }
     } else {
       barHost.textContent = "";
       const barWrap = document.createElement("div");
-      barWrap.className = "bar-chart";
+      barWrap.className = "bar-chart" + (isMobBar ? " is-mobile" : " is-tabular");
       barWrap.dataset.barSig = barSig;
-      const barAnim = "";
+      if (!isMobBar && sortedDevs.length) {
+        const hdr = document.createElement("div");
+        hdr.className = "bar-tbl-head";
+        const h1 = document.createElement("span"); h1.textContent = "设备";
+        const h2 = document.createElement("span"); h2.textContent = "TCP 握手";
+        const h3 = document.createElement("span"); h3.textContent = "HTTP 响应";
+        hdr.append(h1, h2, h3);
+        barWrap.appendChild(hdr);
+      }
       for (const d of sortedDevs) {
         const p = probes[d.id] || {};
+        const st = calcBarState(d, p);
         const devId = d.id;
         const item = document.createElement("div");
-        item.className = "bar-item bar-item-clickable";
+        item.className = "bar-item bar-item-clickable" + (st.badgeTxt ? " has-no-latency" : "");
         item.dataset.devId = devId;
-        // Always resolve the latest device object by ID on click so address changes never open stale targets (P1-22)
         item.addEventListener("click", () => {
           const latest = getDeviceById(devId);
           if (latest) openDeviceDrawer(latest);
@@ -6431,35 +6492,53 @@
         const nm = document.createElement("div");
         nm.className = "bar-name";
         nm.textContent = d.name;
+        nm.title = `${d.name} (${d.site})`;
 
-        const tracks = document.createElement("div");
-        tracks.className = "bar-tracks";
         const t1 = document.createElement("div"); t1.className = "bar-track";
         const f1 = document.createElement("progress");
-        f1.className = "bar-progress bar-fill-tcp" + barAnim;
+        f1.className = "bar-progress bar-fill-tcp" + (st.tcpClamped ? " is-clamped" : "");
         f1.max = 100;
-        f1.value = p.tcpMs != null ? Math.max(3, Math.round((p.tcpMs / maxLat) * 100)) : 0;
+        f1.value = st.tcpPct;
         t1.appendChild(f1);
 
         const t2 = document.createElement("div"); t2.className = "bar-track";
         const f2 = document.createElement("progress");
-        f2.className = "bar-progress bar-fill-http" + barAnim;
+        f2.className = "bar-progress bar-fill-http" + (st.httpClamped ? " is-clamped" : "");
         f2.max = 100;
-        f2.value = p.httpMs != null ? Math.max(3, Math.round((p.httpMs / maxLat) * 100)) : 0;
+        f2.value = st.httpPct;
         t2.appendChild(f2);
-        tracks.append(t1, t2);
-
-        const val = document.createElement("div");
-        val.className = isMobBar ? "mono bar-val-txt" : "mono bar-val-txt bar-val-desk";
-        val.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
 
         if (isMobBar) {
+          const tracks = document.createElement("div");
+          tracks.className = "bar-tracks";
+          tracks.append(t1, t2);
+          const val = document.createElement("div");
+          val.className = "mono bar-val-txt";
+          val.textContent = st.badgeTxt ? st.badgeTxt : `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
           const head = document.createElement("div");
           head.className = "bar-mob-head";
           head.append(nm, val);
           item.append(head, tracks);
         } else {
-          item.append(nm, tracks, val);
+          const tcpCell = document.createElement("div");
+          tcpCell.className = "bar-metric-cell";
+          const vTcp = document.createElement("span");
+          vTcp.className = "mono tabular bar-metric-val bar-tcp-val" + (st.tcpClamped ? " is-clamped" : "");
+          vTcp.textContent = st.tcpLabel;
+          tcpCell.append(t1, vTcp);
+
+          const httpCell = document.createElement("div");
+          httpCell.className = "bar-metric-cell";
+          const vHttp = document.createElement("span");
+          vHttp.className = "mono tabular bar-metric-val bar-http-val" + (st.httpClamped ? " is-clamped" : "");
+          vHttp.textContent = st.httpLabel;
+          const bEl = document.createElement("span");
+          bEl.className = `bar-state-pill is-${st.badgeTone}`;
+          bEl.textContent = st.badgeTxt;
+          bEl.hidden = !st.badgeTxt;
+          httpCell.append(t2, vHttp, bEl);
+
+          item.append(nm, tcpCell, httpCell);
         }
         barWrap.appendChild(item);
       }
@@ -8079,6 +8158,28 @@
     if (inetDeskColBtn) {
       inetDeskColBtn.addEventListener("click", () => applyRailCollapsed(true));
     }
+    const inetWidthBtn = document.getElementById("inetWidthToggleBtn");
+    const applyInetWidthMode = (wide, persist = false) => {
+      document.body.classList.toggle("inet-wide", Boolean(wide));
+      if (inetWidthBtn) {
+        inetWidthBtn.classList.toggle("active", Boolean(wide));
+        inetWidthBtn.title = wide ? "切换为紧凑侧栏 (256px)" : "切换为宽适侧栏 (300px)";
+      }
+      if (persist) {
+        try { localStorage.setItem("homelab_inet_width_v1", wide ? "wide" : "compact"); } catch {}
+      }
+      if (typeof renderInternetTrafficOnly === "function" && isInternetVisible()) {
+        requestAnimationFrame(() => renderInternetTrafficOnly());
+      }
+    };
+    try {
+      applyInetWidthMode(localStorage.getItem("homelab_inet_width_v1") === "wide", false);
+    } catch {}
+    if (inetWidthBtn) {
+      inetWidthBtn.addEventListener("click", () => {
+        applyInetWidthMode(!document.body.classList.contains("inet-wide"), true);
+      });
+    }
     document.getElementById("railInetMiniBtn").addEventListener("click", () => {
       applyRailCollapsed(false);
     });
@@ -9285,6 +9386,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.0", "全平台体验、视觉与宽屏布局升级（P1-01～P1-11）：完善深浅双主题语义与数据配色变量；建立 1366px～3840px 容器自适应与宽屏最大容器收敛（大/中/小设备卡片严格控制黄金宽度，基础设施支持 4 列平滑排布）；左侧 Internet 面板支持 8 模块独立持久化折叠（测速默认折叠、子网路由刷新不重置）及紧凑/宽适双宽度切换；在线终端默认改为固定配置顺序并新增持久化排序器，视觉清晰区分「未观测（仅MAC）」与「确认离线」；网络概览响应耗时重构为紧凑表格双条对比与 P95 异常值截断刻度；导航页新增「新标签页 / 当前窗口」打开方式设置；链路拓扑新增「访问链路 / 逻辑拓扑」双视图切换、连线点击详情、100% 居中重置与首绘自适应；设置页桌面端升级 macOS 双栏分类导航与全站实时设置搜索；升级四档动画能力矩阵（新设备默认 PC 标准 / 移动轻量）。"],
         ["v3.1.5", "数据准确性与运行稳定性专项升级（P0-01～P0-05）：统一设备与 Tailscale 链路状态语义（新增最近直连/中继空闲态与 socks5 映射、修复离线站点路由与客户端未检测口径、修正户外双跳与未探测圆环展示）；建立全模块时钟漂移无关的数据新鲜度与后台恢复刷新；所有历史趋势图全面切换真实时间戳比例 X 轴与长断档断线（修复基础设施 24h 图表 5 分钟聚合空白缺陷，增加系统休眠/计数器回绕防尖峰）；加固口令防爆破限频、测试通知限流、SSH 安全选项与输入框零回显；全后台采集引擎接入离线/异常指数退避并清理冗余定时器。"],
         ["v3.1.4", "修正同站点二级子网设备（如嘉森局域网内的 OpenWrt 路由）在线状态识别：当用户身处本地家庭站点（含经二级路由 NAT 访问面板）时，同站点二级子网设备优先显示「局域网在线」（悬停保留服务端内网 TS 探测说明），跨站点与户外访问依然按真实隧道显示「TS直连 在线 / TS中转 在线 / TS远程 在线」；手机端列表模式同步对齐统一口径。"],
         ["v3.1.3", "全入口强制新标签页打开设备与插件后台（iOS Safari 深度兼容）：① 手机端默认「列表模式」设备行、底部操作菜单（打开设备后台 / 插件后台 / 网址）及全局搜索结果全面由脚本 `window.open` 升级为原生 `<a target=\"_blank\" rel=\"noopener noreferrer\">`，彻底规避 iPhone Safari 弹窗拦截及旧版 `noopener,noreferrer` 特性串触发的覆盖当前页问题；② 新增统一 `openExternalInNewTab()` 工具函数接管插件微胶囊、PC 表格行与右键菜单，同步隔离 `opener` 并自动在后台原地同步最新局域网 / Tailscale 跳转地址，点击设备稳定新开标签页且永不覆盖当前面板。"],
@@ -9472,14 +9574,44 @@
         showToast(inetMasked ? "已开启 IP 隐私遮挡" : "已显示完整 IP");
       });
     }
-    const ipeDet = document.getElementById("ipEgressDetails");
-    if (ipeDet) {
-      const savedOpen = localStorage.getItem("homelab_ip_egress_open_v1");
-      ipeDet.open = savedOpen === null ? true : savedOpen === "1";
-      ipeDet.addEventListener("toggle", () => {
-        localStorage.setItem("homelab_ip_egress_open_v1", ipeDet.open ? "1" : "0");
+    // P1-04: Persist independent fold state for all Internet sidebar modules (Speed Test default collapsed)
+    const INET_FOLDS_KEY = "homelab_inet_folds_v1";
+    const loadInetFolds = () => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(INET_FOLDS_KEY) || "null");
+        return (parsed && typeof parsed === "object") ? parsed : {};
+      } catch {
+        return {};
+      }
+    };
+    const saveInetFold = (mod, open) => {
+      try {
+        const cur = loadInetFolds();
+        cur[mod] = Boolean(open);
+        localStorage.setItem(INET_FOLDS_KEY, JSON.stringify(cur));
+      } catch {}
+    };
+    window.__inetFoldsStore = { load: loadInetFolds, save: saveInetFold };
+    const savedFolds = loadInetFolds();
+    document.querySelectorAll("#internetSidebar details[data-inet-mod]").forEach((det) => {
+      const mod = det.dataset.inetMod;
+      if (!mod) return;
+      if (Object.prototype.hasOwnProperty.call(savedFolds, mod)) {
+        det.open = Boolean(savedFolds[mod]);
+      } else if (mod === "ipEgress") {
+        const legacy = localStorage.getItem("homelab_ip_egress_open_v1");
+        if (legacy !== null) det.open = legacy === "1";
+      } else if (mod === "speedtest") {
+        det.open = false;
+      }
+      det.addEventListener("toggle", () => {
+        saveInetFold(mod, det.open);
+        if (mod === "ipEgress") localStorage.setItem("homelab_ip_egress_open_v1", det.open ? "1" : "0");
+        if (mod === "traffic" && det.open) {
+          requestAnimationFrame(() => renderInternetTrafficOnly());
+        }
       });
-    }
+    });
 
     const inetCls = document.getElementById("inetCloseBtn");
     if (inetCls) inetCls.addEventListener("click", () => setInetMobileOpen(false));
@@ -9494,8 +9626,89 @@
       fetchInternetSnapshot(true, true);
       if (getProxyEgressConfig().enabled) fetchProxyEgress(true, false);
     });
-    document.getElementById("inetRunSpeedBtn").addEventListener("click", triggerSpeedtest);
-    document.getElementById("inetEditTargetsBtn").addEventListener("click", openInetTargetsModal);
+    document.getElementById("inetRunSpeedBtn").addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const spDet = document.getElementById("inetSpeedtestDetails");
+      if (spDet && !spDet.open) spDet.open = true;
+      triggerSpeedtest();
+    });
+    document.getElementById("inetEditTargetsBtn").addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openInetTargetsModal();
+    });
+
+    // P1-09: macOS-style 2-column Settings category navigation + instant live search + mobile quick jump
+    const setNav = document.getElementById("settingsCatNav");
+    const setSearch = document.getElementById("settingsSearchInput");
+    const setSearchClear = document.getElementById("settingsSearchClearBtn");
+    const setEmpty = document.getElementById("settingsSearchEmpty");
+    let activeSettingsCat = "all";
+    const applySettingsFilter = () => {
+      const q = (setSearch ? setSearch.value : "").trim().toLowerCase();
+      if (setSearchClear) setSearchClear.hidden = !q.length;
+      const isDesk = window.innerWidth >= 960;
+      const sections = Array.from(document.querySelectorAll("#settingsContentPane .settings-section"));
+      let visibleCount = 0;
+      for (const sec of sections) {
+        const cat = sec.dataset.settingsCat || "";
+        if (q) {
+          const rows = Array.from(sec.querySelectorAll(":scope > .ios-set-group > .ios-set-row, :scope > .ios-set-group > .ios-disclosure"));
+          let secHit = false;
+          for (const r of rows) {
+            if (r.id === "tokenRow" && publicConfig && !publicConfig.authRequired) continue;
+            const hay = (r.textContent || "").toLowerCase();
+            const hit = hay.includes(q);
+            r.classList.toggle("set-search-hidden", !hit);
+            if (hit) {
+              secHit = true;
+              if (r.tagName === "DETAILS") r.open = true;
+            }
+          }
+          sec.hidden = !secHit;
+          if (secHit) visibleCount += 1;
+        } else {
+          sec.querySelectorAll(".set-search-hidden").forEach((el) => el.classList.remove("set-search-hidden"));
+          const showSec = !isDesk || activeSettingsCat === "all" || cat === activeSettingsCat;
+          sec.hidden = !showSec;
+          if (showSec) visibleCount += 1;
+        }
+      }
+      if (setEmpty) setEmpty.hidden = !(q && visibleCount === 0);
+      if (setNav) {
+        setNav.querySelectorAll(".settings-cat-btn").forEach((b) => {
+          b.classList.toggle("active", !q && b.dataset.settingsCat === activeSettingsCat);
+        });
+      }
+    };
+    window.__selectSettingsCategory = (cat) => {
+      activeSettingsCat = cat || "all";
+      if (setSearch && setSearch.value) setSearch.value = "";
+      applySettingsFilter();
+    };
+    if (setNav) {
+      setNav.addEventListener("click", (e) => {
+        const btn = e.target.closest(".settings-cat-btn");
+        if (!btn) return;
+        const cat = btn.dataset.settingsCat || "all";
+        activeSettingsCat = cat;
+        if (setSearch && setSearch.value) setSearch.value = "";
+        applySettingsFilter();
+        if (window.innerWidth < 960 && cat !== "all") {
+          const targetSec = document.querySelector(`#settingsContentPane .settings-section[data-settings-cat="${cat}"]`);
+          if (targetSec) targetSec.scrollIntoView({ behavior: shouldReduceMotion() ? "auto" : "smooth", block: "start" });
+        }
+      });
+    }
+    if (setSearch) setSearch.addEventListener("input", applySettingsFilter);
+    if (setSearchClear) {
+      setSearchClear.addEventListener("click", () => {
+        if (setSearch) { setSearch.value = ""; setSearch.focus(); }
+        applySettingsFilter();
+      });
+    }
+    applySettingsFilter();
     document.getElementById("inetTargetsCancelBtn").addEventListener("click", () => closeTrueModal(document.getElementById("inetTargetsModal")));
     document.getElementById("inetTargetsSaveBtn").addEventListener("click", saveInetTargetsModal);
     document.getElementById("inetAddTargetBtn").addEventListener("click", () => {
@@ -11101,6 +11314,11 @@
       if (routeItems.length) {
         const det = document.createElement("details");
         det.className = "inet-routes-details";
+        const folds = window.__inetFoldsStore ? window.__inetFoldsStore.load() : {};
+        det.open = Boolean(folds.tsRoutes);
+        det.addEventListener("toggle", () => {
+          if (window.__inetFoldsStore) window.__inetFoldsStore.save("tsRoutes", det.open);
+        });
         const sum = document.createElement("summary");
         sum.textContent = `子网路由 (${routeItems.length})`;
         const list = document.createElement("div");
@@ -12848,11 +13066,16 @@
 
     const stLabel = stateCls === "is-on"
       ? "在线"
-      : (stateCls === "is-chk" ? "探测中" : (stateCls === "is-unk" ? "状态过期" : "离线"));
+      : (stateCls === "is-chk"
+        ? "探测中"
+        : (stateCls === "is-unobs"
+          ? "未观测（仅MAC）"
+          : (stateCls === "is-unk" ? "状态过期" : "离线")));
     const aria = `${nameTxt}，${stLabel}`;
     if (rec.ariaLabel !== aria) {
       rec.ariaLabel = aria;
       rec.el.setAttribute("aria-label", aria);
+      rec.el.title = `${nameTxt} · ${stLabel}`;
     }
   }
 
@@ -12958,9 +13181,32 @@
       return rec.el;
     };
 
+    const PRESENCE_SORT_KEY = "homelab_presence_sort_v1";
+    const sortSelEl = document.getElementById("presenceSortSelect");
+    let sortModeVal = "stable";
+    try {
+      const sv = localStorage.getItem(PRESENCE_SORT_KEY);
+      if (["stable", "online", "name", "category"].includes(sv)) sortModeVal = sv;
+    } catch {}
+    if (sortSelEl && sortSelEl.value !== sortModeVal) sortSelEl.value = sortModeVal;
+
+    const sortPresenceList = (arr) => {
+      const copy = [...arr];
+      if (sortModeVal === "online") {
+        const rank = (x) => (x.online === true ? 0 : (x.online === false ? 2 : 1));
+        copy.sort((a, b) => rank(a) - rank(b));
+      } else if (sortModeVal === "name") {
+        copy.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN"));
+      } else if (sortModeVal === "category") {
+        copy.sort((a, b) => String(a.category || "").localeCompare(String(b.category || "")) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN"));
+      }
+      return copy;
+    };
+
     const mobileMode = isMobilePresenceViewport();
     if (!mobileMode) {
-      const ordered = [...onlineItems, ...checkingItems, ...offlineItems];
+      // P1-05: Stable configured order by default (no tile jumping when devices sleep/wake)
+      const ordered = sortPresenceList(items);
       const nodes = ordered.map(getOrPatch);
       host.hidden = false;
       reconcilePresenceGrid(host, nodes);
@@ -12969,8 +13215,8 @@
     } else {
       const unobservedItems = checkingItems.filter((x) => x.method === "unobserved");
       const activeCheckingItems = checkingItems.filter((x) => x.method !== "unobserved");
-      const topItems = [...onlineItems, ...activeCheckingItems];
-      const collapsedItems = [...offlineItems, ...unobservedItems];
+      const topItems = sortPresenceList([...onlineItems, ...activeCheckingItems]);
+      const collapsedItems = sortPresenceList([...offlineItems, ...unobservedItems]);
       const topNodes = topItems.map(getOrPatch);
       const offNodes = collapsedItems.map(getOrPatch);
 
@@ -12981,7 +13227,15 @@
         if (offNodes.length > 0) {
           offWrap.hidden = false;
           offWrap.classList.toggle("is-only-offline", topNodes.length === 0);
-          if (offLabel) offLabel.textContent = `${offNodes.length} 台离线设备`;
+          if (offLabel) {
+            if (offlineItems.length > 0 && unobservedItems.length > 0) {
+              offLabel.textContent = `${offlineItems.length} 离线 · ${unobservedItems.length} 未观测`;
+            } else if (unobservedItems.length > 0) {
+              offLabel.textContent = `${unobservedItems.length} 台未观测终端`;
+            } else {
+              offLabel.textContent = `${offlineItems.length} 台离线设备`;
+            }
+          }
           reconcilePresenceGrid(offHost, offNodes);
           if (menuOffBtn) {
             menuOffBtn.hidden = false;
@@ -13284,6 +13538,17 @@
         showToast("这些终端及地址已在列表中");
       }
     });
+    const sortSel = document.getElementById("presenceSortSelect");
+    if (sortSel) {
+      try {
+        const sv = localStorage.getItem("homelab_presence_sort_v1");
+        if (["stable", "online", "name", "category"].includes(sv)) sortSel.value = sv;
+      } catch {}
+      sortSel.addEventListener("change", () => {
+        try { localStorage.setItem("homelab_presence_sort_v1", sortSel.value); } catch {}
+        renderPresenceSection();
+      });
+    }
     applyPresenceCollapsed(presenceCollapsed, false);
     applyPresenceOfflineExpanded(presenceOfflineExpanded, false);
   }
@@ -14019,6 +14284,21 @@
     );
   }
 
+  const NAV_OPEN_MODE_KEY = "homelab_nav_open_mode_v1";
+  let navOpenMode = (function () {
+    try { return localStorage.getItem(NAV_OPEN_MODE_KEY) === "same_tab" ? "same_tab" : "new_tab"; } catch { return "new_tab"; }
+  })();
+
+  function applyBookmarkAnchorTarget(a) {
+    if (navOpenMode === "same_tab") {
+      a.target = "_self";
+      a.removeAttribute("rel");
+    } else {
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
+  }
+
   function renderHomePinnedNav() {
     const sec = document.getElementById("homeNavPinnedSection");
     const host = document.getElementById("homeNavPinnedHost");
@@ -14037,8 +14317,7 @@
       const a = document.createElement("a");
       a.className = "nav-pin-tile";
       a.href = bm.url;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
+      applyBookmarkAnchorTarget(a);
       a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
       a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
       const txt = document.createElement("div");
@@ -14172,8 +14451,7 @@
       + (bm.pinned ? " is-pinned-item" : "");
     a.dataset.bmId = bm.id;
     a.href = bm.url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    applyBookmarkAnchorTarget(a);
     a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
     a.appendChild(buildBookmarkBadge(bm, badgeSize));
 
@@ -14212,8 +14490,7 @@
       + (bm.pinned ? " is-pinned-item" : "");
     a.dataset.bmId = bm.id;
     a.href = bm.url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    applyBookmarkAnchorTarget(a);
     a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
 
     a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
@@ -15249,6 +15526,24 @@
 
     const moreBtn = document.getElementById("navMoreBtn");
     const moreMenu = document.getElementById("navMoreMenu");
+    const openModeBtn = document.getElementById("navMenuOpenModeBtn");
+    const syncNavOpenModeUi = () => {
+      if (openModeBtn) {
+        openModeBtn.textContent = navOpenMode === "same_tab" ? "打开方式：当前窗口" : "打开方式：新标签页";
+      }
+    };
+    syncNavOpenModeUi();
+    if (openModeBtn) {
+      openModeBtn.addEventListener("click", () => {
+        navOpenMode = navOpenMode === "same_tab" ? "new_tab" : "same_tab";
+        try { localStorage.setItem(NAV_OPEN_MODE_KEY, navOpenMode); } catch {}
+        syncNavOpenModeUi();
+        renderHomePinnedNav();
+        renderNavView(true);
+        closeNavMoreMenu();
+        showToast(navOpenMode === "same_tab" ? "导航链接将在当前窗口打开" : "导航链接将在新标签页打开");
+      });
+    }
     if (moreBtn && moreMenu) {
       moreBtn.addEventListener("click", (e) => {
         e.stopPropagation();

@@ -8,6 +8,7 @@
   /* 1. Light Surface & Border Hierarchy */
   --bg: #F2F4F7;
   --bg-subtle: #F7F9FB;
+  --bg-elevated: #F8FAFC;
   --rail-bg: #ECEFF4;
   --panel: #FFFFFF;
   --panel-elevated: #FFFFFF;
@@ -21,6 +22,7 @@
   /* 2. Typography Ink (Verified WCAG AA >= 4.5:1) */
   --text: #182230;
   --text-secondary: #516075;
+  --text-sub: #64748B;
   --text-muted: #748195;
 
   /* 3. Brand & Accent */
@@ -40,8 +42,12 @@
   --st-err: #DC3545;
   --st-err-soft: rgba(220, 53, 69, 0.10);
   --st-unk: #8C98AA;
+  --st-unknown-bg: rgba(140, 152, 170, 0.14);
+  --data-tcp: #3B82F6;
+  --data-http: #10B981;
   --inet-down: #0891B2;
   --inet-up: #7C3AED;
+  --content-max-w: 1640px;
   --halo-blue: #4295FF;
   --halo-purple: #9B87F5;
   --halo-cyan: #22C3DF;
@@ -130,6 +136,7 @@
   /* Dedicated Deep Blue-Slate Dark Palette (Linear / Apple Precision) */
   --bg: #10141B;
   --bg-subtle: #151B24;
+  --bg-elevated: #172337;
   --rail-bg: #131821;
   --panel: #1A202A;
   --panel-elevated: #202835;
@@ -143,6 +150,7 @@
   /* Dark Typography Ink (Balanced Contrast, No Glare) */
   --text: #E7ECF4;
   --text-secondary: #B4C0D0;
+  --text-sub: #94A3B8;
   --text-muted: #94A3B8;
 
   /* Brand & Accent */
@@ -162,6 +170,9 @@
   --st-err: #F06A6A;
   --st-err-soft: rgba(240, 106, 106, 0.15);
   --st-unk: #8695AA;
+  --st-unknown-bg: rgba(134, 149, 170, 0.16);
+  --data-tcp: #60A5FA;
+  --data-http: #34D399;
   --inet-down: #22D3EE;
   --inet-up: #A78BFA;
   --halo-blue: #4295FF;
@@ -14033,4 +14044,516 @@ body[data-motion="off"] .infra-ico-btn.spinning svg {
   .infra-ico-btn.spinning svg {
     animation: none !important;
   }
+}
+
+/* ==========================================================================
+   v3.2.0 Phase 2 (P1-01 .. P1-11): Widescreen Responsive Caps, Internet Folds,
+   Presence Stable Sort, Tabular Latency Bars, Logical Topology & macOS Settings
+   ========================================================================== */
+
+/* P1-04: Internet Sidebar Independent Folds & Compact/Wide Width Toggle */
+.inet-fold > summary,
+.inet-subfold > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.inet-fold > summary::-webkit-details-marker,
+.inet-subfold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inet-fold-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.inet-fold-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.inet-fold-body {
+  padding-top: 6px;
+}
+
+.inet-fold .ipe-chevron,
+.inet-subfold .ipe-chevron {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: transform 150ms var(--ease);
+}
+
+.inet-fold:not([open]) > summary .ipe-chevron,
+.inet-subfold:not([open]) > summary .ipe-chevron {
+  transform: rotate(-90deg);
+}
+
+.inet-subfold > .ipe-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.inet-subfold > .ipe-group-head > .ipe-group-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.inet-subfold > .ipe-group-head > .inet-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inet-subfold > .ipe-group-head .ipe-group-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inet-desk-width-btn {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .inet-desk-width-btn {
+    display: inline-flex;
+  }
+
+  body.inet-wide {
+    --inet-w: 300px;
+    --rail-exp: 352px;
+  }
+
+  .inet-desk-width-btn.active {
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+}
+
+/* P1-05: Online Terminals Sort Selector & Distinct Unknown/Unobserved State */
+.presence-sort-select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.presence-sort-select:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.presence-tile.is-unobs {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  opacity: 0.78;
+}
+
+.presence-dot.is-unobs {
+  background: transparent;
+  border: 1.5px solid var(--st-unk);
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .presence-sort-select {
+    height: 26px;
+    padding: 0 5px;
+    font-size: 11px;
+    max-width: 78px;
+  }
+}
+
+/* P1-06: Overview Compact Tabular Latency Comparison & Outlier Clamp */
+.bar-chart.is-tabular {
+  gap: 7px;
+}
+
+.bar-tbl-head {
+  display: grid;
+  grid-template-columns: minmax(124px, 180px) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 6px 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.bar-chart.is-tabular .bar-item {
+  display: grid;
+  grid-template-columns: minmax(124px, 180px) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  transition: background 140ms var(--ease);
+}
+
+.bar-chart.is-tabular .bar-item:hover {
+  background: var(--hover-neutral);
+}
+
+.bar-metric-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bar-metric-cell .bar-track {
+  flex: 1 1 auto;
+  min-width: 48px;
+  height: 7px;
+  border-radius: 4px;
+}
+
+.bar-metric-val {
+  flex: 0 0 auto;
+  min-width: 56px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.bar-metric-val.is-clamped {
+  color: var(--st-relay);
+  font-weight: 600;
+}
+
+progress.bar-progress.bar-fill-tcp::-webkit-progress-value {
+  background: var(--data-tcp);
+}
+
+progress.bar-progress.bar-fill-tcp::-moz-progress-bar {
+  background: var(--data-tcp);
+}
+
+progress.bar-progress.bar-fill-http::-webkit-progress-value {
+  background: var(--data-http);
+}
+
+progress.bar-progress.bar-fill-http::-moz-progress-bar {
+  background: var(--data-http);
+}
+
+progress.bar-progress.bar-fill-tcp.is-clamped::-webkit-progress-value,
+progress.bar-progress.bar-fill-http.is-clamped::-webkit-progress-value {
+  background: var(--st-relay);
+}
+
+progress.bar-progress.bar-fill-tcp.is-clamped::-moz-progress-bar,
+progress.bar-progress.bar-fill-http.is-clamped::-moz-progress-bar {
+  background: var(--st-relay);
+}
+
+.bar-state-pill {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.bar-state-pill.is-err {
+  color: var(--st-err);
+  background: var(--st-err-soft);
+}
+
+.bar-state-pill.is-unk {
+  color: var(--text-muted);
+  background: var(--st-unknown-bg);
+}
+
+.bar-item.has-no-latency .bar-track {
+  opacity: 0.45;
+}
+
+@media (min-width: 960px) {
+  .bento-bottom-grid.is-ab-empty {
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* P1-08: Topology Mode Switcher & Clickable Edges */
+.topo-mode-seg {
+  margin-right: 4px;
+}
+
+.topo-edge.is-clickable {
+  cursor: pointer;
+}
+
+.topo-edge.is-clickable:hover path:not([stroke="transparent"]) {
+  stroke-width: 2.35;
+}
+
+/* P1-09: macOS 2-Column Settings Shell + Instant Live Search */
+.settings-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-search-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-muted);
+  width: min(340px, 100%);
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.settings-search-box:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+.settings-search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.settings-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-cat-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.settings-cat-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-cat-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.settings-cat-btn:hover {
+  background: var(--hover-neutral);
+  color: var(--text);
+}
+
+.settings-cat-btn.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.set-search-hidden {
+  display: none !important;
+}
+
+.settings-search-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+
+@media (min-width: 960px) {
+  .settings-view-head {
+    max-width: 1080px;
+  }
+
+  .settings-shell {
+    display: grid;
+    grid-template-columns: 196px minmax(0, 860px);
+    gap: 24px;
+    align-items: start;
+  }
+
+  .settings-cat-nav {
+    position: sticky;
+    top: 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding: 8px;
+    border-radius: var(--r-panel);
+    border: 1px solid var(--border);
+    background: var(--panel);
+    overflow: visible;
+  }
+
+  .settings-cat-btn {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .settings-wrap.ios-settings-wrap {
+    max-width: 860px;
+    margin: 0;
+  }
+}
+
+/* P1-02 & P1-11: Widescreen Content Cap, Bounded Device Card Widths & 4-Col Infra */
+@media (min-width: 960px) {
+  .view-pane {
+    max-width: var(--content-max-w, 1640px);
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #devicesHost,
+  #pinnedHost {
+    container-type: inline-size;
+  }
+
+  /* Large Icons (lg): strictly bounded 320–420px card width across 1366..3840px */
+  body[data-card-size="lg"] #devicesHost .card-grid,
+  body[data-card-size="lg"] #pinnedHost .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 410px));
+  }
+
+  @container (min-width: 980px) {
+    body[data-card-size="lg"] #devicesHost .card-grid,
+    body[data-card-size="lg"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(3, minmax(0, 410px));
+    }
+  }
+
+  @container (min-width: 1320px) {
+    body[data-card-size="lg"] #devicesHost .card-grid,
+    body[data-card-size="lg"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(4, minmax(0, 410px));
+    }
+  }
+
+  /* Medium Icons (md default): strictly bounded 250–340px card width across 1366..3840px */
+  body[data-card-size="md"] #devicesHost .card-grid,
+  body[data-card-size="md"] #pinnedHost .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 336px));
+  }
+
+  @container (max-width: 739px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(2, minmax(0, 336px));
+    }
+  }
+
+  @container (min-width: 1020px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(4, minmax(0, 336px));
+    }
+  }
+
+  @container (min-width: 1340px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(5, minmax(0, 336px));
+    }
+  }
+
+  @container (min-width: 1520px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(6, minmax(0, 336px));
+      gap: 10px;
+    }
+  }
+
+  /* Small Icons (sm): strictly bounded 190–260px card width across 1366..3840px */
+  body[data-card-size="sm"] #devicesHost .card-grid,
+  body[data-card-size="sm"] #pinnedHost .card-grid {
+    grid-template-columns: repeat(4, minmax(0, 252px));
+  }
+
+  @container (min-width: 1020px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(5, minmax(0, 252px));
+    }
+  }
+
+  @container (min-width: 1220px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(6, minmax(0, 252px));
+    }
+  }
+
+  @container (min-width: 1460px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(7, minmax(0, 252px));
+    }
+  }
+
+  /* 4-column Infra Grid on wide screens (ready for 4 hosts: OECT, OpenWrt, DS220+, VPS) */
+  .infra-grid.infra-cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1380px) {
+  .infra-grid.infra-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* P1-10: Light Motion Capability Matrix (preserves tactile click/modal/drawer, disables chart & bar transitions) */
+body[data-motion="light"] .infra-fill,
+body[data-motion="light"] .bar-progress,
+body[data-motion="light"] .u-card:hover {
+  transition: none !important;
+  transform: none !important;
 }

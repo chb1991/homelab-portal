@@ -2842,5 +2842,52 @@ await test("v3.1.5: P0 status unification, clock-skew-proof freshness, 24h infra
   assert.ok(extractFn(APP_JS, "suspendBackgroundTasks").includes("infraModule.clearFollowup()"), "Background suspend cancels pending infra followup timer");
 });
 
+await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/width, presence stable sort, tabular latency, nav open-mode, logical topology, macOS settings & 4-tier motion", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+
+  // P1-01: Unified semantic & data tokens + zero inline styles in HTML
+  assert.ok(CSS.includes("--data-tcp: #3B82F6;") && CSS.includes("--data-http: #10B981;") && CSS.includes("--content-max-w: 1640px;"), "Light P1-01 data & layout tokens present");
+  assert.ok(CSS.includes("--data-tcp: #60A5FA;") && CSS.includes("--data-http: #34D399;"), "Dark P1-01 data tokens present");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html after P1 upgrades");
+
+  // P1-02 & P1-11: Bounded ultrawide container & device card width tiers + 4-col infra grid
+  assert.ok(CSS.includes("max-width: var(--content-max-w, 1640px)") && CSS.includes("minmax(0, 410px)") && CSS.includes("minmax(0, 336px)") && CSS.includes("minmax(0, 252px)"), "Ultrawide content cap & lg/md/sm card width ceilings present");
+  assert.ok(infraJs.includes("Math.min(4, nodes.length || 1)") && CSS.includes(".infra-grid.infra-cols-4"), "4-column infra grid ready for 4 monitored hosts");
+
+  // P1-04: Internet sidebar independent folds, default-collapsed speedtest, persisted tsRoutes & width toggle
+  for (const mod of ["traffic", "targets", "health", "ipEgress", "serverIp", "clientIp", "tailscale", "speedtest"]) {
+    assert.ok(HTML.includes(`data-inet-mod="${mod}"`), `Internet fold module missing: ${mod}`);
+  }
+  assert.ok(HTML.includes('id="inetWidthToggleBtn"') && APP_JS.includes("homelab_inet_width_v1") && APP_JS.includes("homelab_inet_folds_v1"), "Internet width toggle & persisted fold store wired");
+  assert.ok(APP_JS.includes('window.__inetFoldsStore.save("tsRoutes"'), "Tailscale subnet routes fold state survives refresh");
+  assert.ok(HTML.includes('<details class="inet-fold" id="inetSpeedtestDetails" data-inet-mod="speedtest">'), "Speed Test starts collapsed by default");
+
+  // P1-05: Online terminals stable default sort + sort select + distinct unknown/unobserved visual
+  assert.ok(HTML.includes('id="presenceSortSelect"') && HTML.includes('value="stable"') && APP_JS.includes("homelab_presence_sort_v1"), "Presence sort selector defaults to stable order and persists");
+  assert.ok(CSS.includes(".presence-tile.is-unobs") && CSS.includes(".presence-dot.is-unobs") && APP_JS.includes("未观测"), "Unobserved MAC-only terminals have distinct visual & accessible labels");
+
+  // P1-06: Compact tabular latency comparison + P95 outlier clamping + balanced empty abnormal bottom grid
+  assert.ok(APP_JS.includes("bar-chart\" + (isMobBar ? \" is-mobile\" : \" is-tabular\")") && APP_JS.includes("bar-metric-cell") && APP_JS.includes("bar-state-pill"), "Tabular latency comparison & explicit error/unprobed pills implemented");
+  assert.ok(APP_JS.includes("hasOutlier") && APP_JS.includes("scaleCap") && CSS.includes(".bar-metric-val.is-clamped"), "Outlier clamping and visible scale cap present");
+  assert.ok(CSS.includes(".bento-bottom-grid.is-ab-empty"), "Balanced compact bottom grid when no abnormal devices");
+
+  // P1-07: Navigation open-mode setting (new_tab / same_tab)
+  assert.ok(HTML.includes('id="navMenuOpenModeBtn"') && APP_JS.includes("homelab_nav_open_mode_v1") && APP_JS.includes("applyBookmarkAnchorTarget"), "Navigation open mode toggle persisted & applied across cards/list/pinned");
+
+  // P1-08: Switchable Access / Logical topology + clickable edge detail + Fit vs 100% Reset
+  assert.ok(HTML.includes('id="topoModeSeg"') && HTML.includes('data-topo-mode="logical"'), "Topology access/logical switcher present");
+  assert.ok(topoJs.includes("逻辑拓扑 · 基于站点网段与路由推演") && topoJs.includes("openEdgeDetail") && topoJs.includes("resetTopo100"), "Logical topology, clickable edges & 100% reset implemented");
+
+  // P1-09: macOS 2-column Settings nav + instant search + deep link hook
+  assert.ok(HTML.includes('id="settingsCatNav"') && HTML.includes('id="settingsSearchInput"') && CSS.includes(".settings-shell"), "Settings 2-column category nav and instant search present");
+  assert.ok(APP_JS.includes("window.__selectSettingsCategory") && infraJs.includes("__selectSettingsCategory"), "Infra manage button deep-links cleanly into System settings category");
+
+  // P1-10: Fresh-install defaults PC=standard / Mobile=light & light capability CSS
+  const motionFn = extractFn(APP_JS, "resolveInitialMotionLevel");
+  assert.ok(motionFn.includes('window.innerWidth < 960 ? "light" : "standard"'), "Fresh install defaults: mobile=light, desktop=standard");
+  assert.ok(CSS.includes('body[data-motion="light"] .infra-fill'), "Light motion disables non-essential progress/hover transforms");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -900,7 +900,9 @@
       if (badge) {
         const sum = (payload && payload.summary) || {};
         const total = Number(sum.total || nodes.length || 0);
-        const reachable = Number(sum.reachable || 0);
+        const reachable = sum.reachable != null
+          ? Number(sum.reachable)
+          : (Number(sum.ok || 0) + Number(sum.warn || 0));
         const warn = Number(sum.warn || 0);
         const checking = Number(sum.checking || 0);
         let bTone = "unk";
@@ -946,7 +948,7 @@
 
       if (collapsed) return;
 
-      const gridCols = Math.max(1, Math.min(3, nodes.length || 1));
+      const gridCols = Math.max(1, Math.min(4, nodes.length || 1));
       const nextGridCls = `infra-grid infra-cols-${gridCols}`;
       if (host.className !== nextGridCls) host.className = nextGridCls;
 
@@ -1803,6 +1805,9 @@
       if (mgrBtn) {
         mgrBtn.addEventListener("click", () => {
           ctx.switchTab("settings");
+          if (typeof global.__selectSettingsCategory === "function") {
+            global.__selectSettingsCategory("system");
+          }
           const disc = document.getElementById("settingsInfraDisclosure");
           if (disc) {
             disc.open = true;

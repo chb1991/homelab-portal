@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.1.5" />
+  <link rel="stylesheet" href="app.css?v=3.2.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -127,6 +127,9 @@
             <button type="button" class="icon-btn" id="inetRefreshBtn" title="刷新互联网状态" aria-label="刷新互联网状态">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
             </button>
+            <button type="button" class="icon-btn inet-desk-width-btn" id="inetWidthToggleBtn" title="切换侧栏紧凑 / 宽适宽度" aria-label="切换 Internet 面板宽度">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            </button>
             <button type="button" class="icon-btn inet-desk-collapse-btn" id="inetCollapseDeskBtn" title="收起左侧 Internet 面板（[）" aria-label="收起左侧 Internet 面板">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/><polyline points="15 9 12 12 15 15"/></svg>
             </button>
@@ -141,62 +144,82 @@
           <div class="inet-sec">
             <div class="inet-site-seg" id="inetSiteSeg" role="tablist" aria-label="切换监测站点" hidden></div>
             <div class="inet-isp-head" id="inetIspHead"></div>
-            <div class="inet-rates">
-              <div class="inet-rate-col">
-                <div class="inet-rate-lbl"><span class="rate-dot down"></span>下载</div>
-                <div class="inet-rate-val down mono" id="inetDownVal">—</div>
+            <details class="inet-fold" data-inet-mod="traffic" open>
+              <summary class="inet-fold-head">
+                <span class="inet-fold-title">实时流量</span>
+                <span class="ipe-chevron" aria-hidden="true">▾</span>
+              </summary>
+              <div class="inet-fold-body">
+                <div class="inet-rates">
+                  <div class="inet-rate-col">
+                    <div class="inet-rate-lbl"><span class="rate-dot down"></span>下载</div>
+                    <div class="inet-rate-val down mono" id="inetDownVal">—</div>
+                  </div>
+                  <div class="inet-rate-col">
+                    <div class="inet-rate-lbl"><span class="rate-dot up"></span>上传</div>
+                    <div class="inet-rate-val up mono" id="inetUpVal">—</div>
+                  </div>
+                </div>
+                <div class="inet-traffic-chart" id="inetTrafficChart"></div>
+                <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
               </div>
-              <div class="inet-rate-col">
-                <div class="inet-rate-lbl"><span class="rate-dot up"></span>上传</div>
-                <div class="inet-rate-val up mono" id="inetUpVal">—</div>
-              </div>
-            </div>
-            <div class="inet-traffic-chart" id="inetTrafficChart"></div>
-            <div class="inet-source-note" id="inetTrafficSource">正在采集节点网卡速率...</div>
+            </details>
           </div>
 
-          <!-- 2. Unified Network Quality Card (Targets Latency + Internet Health Timeline) -->
+          <!-- 2. Unified Network Quality Card (Independently Collapsible Targets + Internet Health) -->
           <div class="inet-sec inet-quality-sec" id="inetQualitySec">
-            <div class="inet-sec-head">
-              <span>网络质量</span>
-              <span class="inet-head-right">
-                <span class="inet-proto-tag mono">TCP</span>
-                <button type="button" class="ipe-icon-btn inet-edit-targets-ico" id="inetEditTargetsBtn" title="自定义检测目标" aria-label="自定义检测目标">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                </button>
-              </span>
-            </div>
-            <div class="inet-targets-wrap pos-rel">
-              <div class="inet-targets" id="inetTargetsList"></div>
-              <div class="chart-tooltip" id="inetTargetTip" hidden></div>
-            </div>
+            <details class="inet-fold" data-inet-mod="targets" open>
+              <summary class="inet-fold-head inet-sec-head">
+                <span>网络质量</span>
+                <span class="inet-head-right">
+                  <span class="inet-proto-tag mono">TCP</span>
+                  <button type="button" class="ipe-icon-btn inet-edit-targets-ico" id="inetEditTargetsBtn" title="自定义检测目标" aria-label="自定义检测目标">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </button>
+                  <span class="ipe-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="inet-fold-body">
+                <div class="inet-targets-wrap pos-rel">
+                  <div class="inet-targets" id="inetTargetsList"></div>
+                  <div class="chart-tooltip" id="inetTargetTip" hidden></div>
+                </div>
+              </div>
+            </details>
             <div class="inet-quality-sep" aria-hidden="true"></div>
-            <div class="inet-health-subhead">
-              <span class="inet-health-sublabel">Internet Health</span>
-              <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
-            </div>
-            <div class="inet-health-wrap pos-rel">
-              <div class="inet-health-bar" id="inetHealthBar"></div>
-              <div class="chart-tooltip" id="inetHealthTip" hidden></div>
-            </div>
-            <div class="inet-health-foot">
-              <span id="inetHealthStart"></span>
-              <span id="inetHealthMeta">采集中</span>
-              <span>现在</span>
-            </div>
-            <div class="inet-health-legend" aria-label="健康度状态图例">
-              <span class="hl-item"><i class="hl-sw ok"></i>正常</span>
-              <span class="hl-item"><i class="hl-sw minor"></i>波动</span>
-              <span class="hl-item"><i class="hl-sw degraded"></i>降级</span>
-              <span class="hl-item"><i class="hl-sw down"></i>异常</span>
-              <span class="hl-item"><i class="hl-sw sparse"></i>采样不足</span>
-              <span class="hl-item"><i class="hl-sw nodata"></i>未采样</span>
-            </div>
+            <details class="inet-fold" data-inet-mod="health" open>
+              <summary class="inet-fold-head inet-health-subhead">
+                <span class="inet-health-sublabel">Internet Health</span>
+                <span class="inet-head-right">
+                  <span class="mono inet-sec-meta" id="inetAvailPct">—</span>
+                  <span class="ipe-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="inet-fold-body">
+                <div class="inet-health-wrap pos-rel">
+                  <div class="inet-health-bar" id="inetHealthBar"></div>
+                  <div class="chart-tooltip" id="inetHealthTip" hidden></div>
+                </div>
+                <div class="inet-health-foot">
+                  <span id="inetHealthStart"></span>
+                  <span id="inetHealthMeta">采集中</span>
+                  <span>现在</span>
+                </div>
+                <div class="inet-health-legend" aria-label="健康度状态图例">
+                  <span class="hl-item"><i class="hl-sw ok"></i>正常</span>
+                  <span class="hl-item"><i class="hl-sw minor"></i>波动</span>
+                  <span class="hl-item"><i class="hl-sw degraded"></i>降级</span>
+                  <span class="hl-item"><i class="hl-sw down"></i>异常</span>
+                  <span class="hl-item"><i class="hl-sw sparse"></i>采样不足</span>
+                  <span class="hl-item"><i class="hl-sw nodata"></i>未采样</span>
+                </div>
+              </div>
+            </details>
           </div>
 
-          <!-- 4b. Unified IP / 出口 Module (Local Network + Proxy Egress) -->
+          <!-- 4b. Unified IP / 出口 Module (Independently Collapsible Server & Client Egress) -->
           <div class="inet-sec ipe-sec" id="inetIpEgressSec">
-            <details class="ipe-details" id="ipEgressDetails" open>
+            <details class="ipe-details" id="ipEgressDetails" data-inet-mod="ipEgress" open>
               <summary class="ipe-header">
                 <span class="ipe-title">IP / 出口</span>
                 <span class="ipe-header-actions">
@@ -210,62 +233,80 @@
                 </span>
               </summary>
               <div class="ipe-body">
-                <div class="ipe-group">
-                  <div class="ipe-group-head">
+                <details class="ipe-group inet-subfold" data-inet-mod="serverIp" open>
+                  <summary class="ipe-group-head">
                     <span class="ipe-group-title">服务器出口</span>
-                    <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
-                  </div>
-                  <div class="kv-table ipe-kv" id="inetIpKv"></div>
-                </div>
-                <div class="ipe-divider" id="ipEgressDivider" hidden></div>
-                <div class="ipe-group" id="ipEgressProxyGroup" hidden>
-                  <div class="ipe-group-head">
-                    <span class="ipe-group-title" id="ipEgressProxyTitle">客户端出口</span>
-                    <span class="ipe-proxy-badge" id="ipEgressProxyBadge">
-                      <span class="dot dot-ts" id="proxyStatusDot"></span>
-                      <span id="proxyStatusTag">客户端实测</span>
+                    <span class="inet-head-right">
+                      <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
+                      <span class="ipe-chevron" aria-hidden="true">▾</span>
                     </span>
-                  </div>
+                  </summary>
+                  <div class="kv-table ipe-kv" id="inetIpKv"></div>
+                </details>
+                <div class="ipe-divider" id="ipEgressDivider" hidden></div>
+                <details class="ipe-group inet-subfold" id="ipEgressProxyGroup" data-inet-mod="clientIp" open hidden>
+                  <summary class="ipe-group-head">
+                    <span class="ipe-group-title" id="ipEgressProxyTitle">客户端出口</span>
+                    <span class="inet-head-right">
+                      <span class="ipe-proxy-badge" id="ipEgressProxyBadge">
+                        <span class="dot dot-ts" id="proxyStatusDot"></span>
+                        <span id="proxyStatusTag">客户端实测</span>
+                      </span>
+                      <span class="ipe-chevron" aria-hidden="true">▾</span>
+                    </span>
+                  </summary>
                   <div id="inetProxyBody"></div>
-                </div>
+                </details>
               </div>
             </details>
           </div>
 
-          <!-- 5. Tailscale Status (Inline Header State + Collapsible Routes) -->
+          <!-- 5. Tailscale Status (Collapsible Section + Persisted Collapsible Routes) -->
           <div class="inet-sec">
-            <div class="inet-sec-head">
-              <span class="inet-sec-brand">
-                <img class="inet-sec-logo logo-light" src="brands/tailscale.svg" alt="" width="14" height="14" aria-hidden="true" />
-                <img class="inet-sec-logo logo-dark" src="brands/tailscale-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
-                <span>Tailscale</span>
-              </span>
-              <span class="inet-head-right">
-                <span id="inetTsHeadStatus"></span>
-                <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">↗</a>
-                <span id="inetTsChecked" hidden>—</span>
-              </span>
-            </div>
-            <div class="kv-table" id="inetTsKv"></div>
-            <div id="inetTsRoutesWrap"></div>
+            <details class="inet-fold" data-inet-mod="tailscale" open>
+              <summary class="inet-fold-head inet-sec-head">
+                <span class="inet-sec-brand">
+                  <img class="inet-sec-logo logo-light" src="brands/tailscale.svg" alt="" width="14" height="14" aria-hidden="true" />
+                  <img class="inet-sec-logo logo-dark" src="brands/tailscale-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
+                  <span>Tailscale</span>
+                </span>
+                <span class="inet-head-right">
+                  <span id="inetTsHeadStatus"></span>
+                  <a class="inet-link-btn" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer" title="打开 Tailscale 管理后台">↗</a>
+                  <span id="inetTsChecked" hidden>—</span>
+                  <span class="ipe-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="inet-fold-body">
+                <div class="kv-table" id="inetTsKv"></div>
+                <div id="inetTsRoutesWrap"></div>
+              </div>
+            </details>
           </div>
 
-          <!-- 6. Speed Test (Flat UniFi Compact Section) -->
+          <!-- 6. Speed Test (Default Collapsed on Fresh Load to Keep Sidebar Focused) -->
           <div class="inet-sec inet-sec-last">
-            <div class="inet-sec-head">
-              <span class="inet-sec-brand">
-                <img class="inet-sec-logo logo-light" src="brands/speedtest.svg" alt="" width="14" height="14" aria-hidden="true" />
-                <img class="inet-sec-logo logo-dark" src="brands/speedtest-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
-                <span>Speed Test</span>
-              </span>
-              <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
-            </div>
-            <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
-              <progress class="inet-speed-bar inet-speed-fill-prog" id="inetSpeedFill" max="100" value="0"></progress>
-              <div class="inet-source-note mono" id="inetSpeedLiveText">测速中...</div>
-            </div>
-            <div class="inet-speed-res" id="inetSpeedRes"></div>
-            <div class="inet-speed-hist" id="inetSpeedHist" hidden></div>
+            <details class="inet-fold" id="inetSpeedtestDetails" data-inet-mod="speedtest">
+              <summary class="inet-fold-head inet-sec-head">
+                <span class="inet-sec-brand">
+                  <img class="inet-sec-logo logo-light" src="brands/speedtest.svg" alt="" width="14" height="14" aria-hidden="true" />
+                  <img class="inet-sec-logo logo-dark" src="brands/speedtest-dark.svg" alt="" width="14" height="14" aria-hidden="true" />
+                  <span>Speed Test</span>
+                </span>
+                <span class="inet-head-right">
+                  <button type="button" class="btn btn-secondary inet-speed-btn" id="inetRunSpeedBtn">Run Now</button>
+                  <span class="ipe-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="inet-fold-body">
+                <div class="inet-speed-progress" id="inetSpeedProgress" hidden>
+                  <progress class="inet-speed-bar inet-speed-fill-prog" id="inetSpeedFill" max="100" value="0"></progress>
+                  <div class="inet-source-note mono" id="inetSpeedLiveText">测速中...</div>
+                </div>
+                <div class="inet-speed-res" id="inetSpeedRes"></div>
+                <div class="inet-speed-hist" id="inetSpeedHist" hidden></div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -460,6 +501,12 @@
               <span class="presence-count tabular" id="presenceCountBadge" title="当前局域网在线终端统计">—</span>
             </div>
             <div class="presence-head-actions">
+              <select class="presence-sort-select" id="presenceSortSelect" title="在线终端排序方式" aria-label="在线终端排序方式">
+                <option value="stable">固定顺序</option>
+                <option value="online">在线优先</option>
+                <option value="name">按名称</option>
+                <option value="category">按类型</option>
+              </select>
               <button type="button" class="icon-btn presence-ico-btn" id="presenceRefreshBtn" title="刷新终端状态" aria-label="刷新终端状态">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
               </button>
@@ -630,6 +677,7 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/></svg>
               </button>
               <div class="nav-more-menu" id="navMoreMenu" role="menu" hidden>
+                <button type="button" class="nav-menu-item" id="navMenuOpenModeBtn" role="menuitem">打开方式：新标签页</button>
                 <button type="button" class="nav-menu-item" id="navMenuSortBtn" role="menuitem">调整网址顺序</button>
                 <button type="button" class="nav-menu-item" id="navMenuGroupsBtn" role="menuitem">管理导航分组</button>
                 <button type="button" class="nav-menu-item" id="navMenuExpandAllBtn" role="menuitem">全部展开分组</button>
@@ -683,6 +731,10 @@
           <div class="net-diag-topo-col">
             <div class="topo-stage" id="topoStage">
               <div class="topo-toolbar">
+                <div class="ov-mini-seg topo-mode-seg" id="topoModeSeg" role="tablist" aria-label="拓扑视图模式">
+                  <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
+                  <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
+                </div>
                 <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
                 <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
                 <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
@@ -697,8 +749,8 @@
               <div class="topo-zoom-ctrls">
                 <button type="button" id="topoZoomOut" title="缩小">−</button>
                 <button type="button" id="topoZoomIn" title="放大">+</button>
-                <button type="button" id="topoFitBtn" title="适应画布">适应</button>
-                <button type="button" id="topoZoomReset" title="一键居中">居中</button>
+                <button type="button" id="topoFitBtn" title="自适应画布">适应</button>
+                <button type="button" id="topoZoomReset" title="重置 100% 并居中">100%</button>
                 <button type="button" id="topoFsBtn" title="全屏查看拓扑">全屏</button>
               </div>
             </div>
@@ -771,17 +823,35 @@
         </details>
       </section>
 
-      <!-- ==================== TAB 3: SETTINGS (iOS NATIVE GROUPED LIST) ==================== -->
+      <!-- ==================== TAB 4: SETTINGS (macOS 2-COL DESKTOP / iOS GROUPED MOBILE + SEARCH) ==================== -->
       <section class="view-pane" id="view-settings" aria-label="设置">
-        <div class="view-head view-head-tight">
+        <div class="view-head view-head-tight settings-view-head">
           <div>
             <h1 class="view-title">设置</h1>
           </div>
+          <div class="settings-search-box">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="settingsSearchInput" enterkeyhint="search" placeholder="搜索设置项（主题、口令、SSH、备份、动画...）" autocomplete="off" aria-label="搜索设置项" />
+            <button type="button" class="nav-search-clear" id="settingsSearchClearBtn" title="清除搜索" aria-label="清除搜索" hidden>×</button>
+          </div>
         </div>
 
-        <div class="settings-wrap ios-settings-wrap">
+        <div class="settings-shell" id="settingsShell">
+          <nav class="settings-cat-nav" id="settingsCatNav" aria-label="设置分类导航">
+            <button type="button" class="settings-cat-btn active" data-settings-cat="all">全部设置</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="network">设备与网络</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="appearance">外观与体验</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="system">系统管理</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="pwa">PWA 与应用</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="sync">配置同步</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="backup">备份与恢复</button>
+            <button type="button" class="settings-cat-btn" data-settings-cat="about">关于与更新</button>
+          </nav>
+
+        <div class="settings-wrap ios-settings-wrap" id="settingsContentPane">
+          <div class="settings-search-empty" id="settingsSearchEmpty" hidden>未找到匹配的设置项，请尝试其他关键词。</div>
           <!-- 1. 设备与网络 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="network">
             <div class="settings-heading">设备与网络</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row">
@@ -866,7 +936,7 @@
           </div>
 
           <!-- 2. 外观与体验 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="appearance">
             <div class="settings-heading">外观与体验</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row">
@@ -935,7 +1005,7 @@
           </div>
 
           <!-- 3. 系统管理 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="system">
             <div class="settings-heading">系统管理</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row">
@@ -1155,7 +1225,7 @@
           </div>
 
           <!-- 4. PWA 与应用 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="pwa">
             <div class="settings-heading">PWA 与应用</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row setting-row-stack">
@@ -1179,7 +1249,7 @@
           </div>
 
           <!-- 5. 配置同步 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="sync">
             <div class="settings-heading">配置同步</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row">
@@ -1211,7 +1281,7 @@
           </div>
 
           <!-- 6. 备份与恢复 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="backup">
             <div class="settings-heading">备份与恢复</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row setting-row-stack">
@@ -1228,7 +1298,7 @@
           </div>
 
           <!-- 7. 关于与更新 -->
-          <div class="settings-section ios-set-section">
+          <div class="settings-section ios-set-section" data-settings-cat="about">
             <div class="settings-heading">关于与更新</div>
             <div class="panel ios-set-group">
               <div class="setting-row ios-set-row">
@@ -1248,6 +1318,7 @@
               </div>
             </div>
           </div>
+        </div>
         </div>
       </section>
     </main>
@@ -1725,9 +1796,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.1.5" defer></script>
-  <script src="js/portal-topology.js?v=3.1.5" defer></script>
-  <script src="js/portal-infra.js?v=3.1.5" defer></script>
-  <script src="app.js?v=3.1.5" defer></script>
+  <script src="js/portal-drawer.js?v=3.2.0" defer></script>
+  <script src="js/portal-topology.js?v=3.2.0" defer></script>
+  <script src="js/portal-infra.js?v=3.2.0" defer></script>
+  <script src="app.js?v=3.2.0" defer></script>
 </body>
 </html>
