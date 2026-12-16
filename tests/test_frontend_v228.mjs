@@ -2655,16 +2655,16 @@ await test("v2.37.6 Batch 5: P-05A dead code removed, P-05B/C CSS dedupe & token
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(HTML), false, "Strict CSP: zero inline scripts in index.html");
 });
 
-/* ---------- 42. v3.0.0: Homelab Infrastructure Host Monitor Module ---------- */
-await test("v3.0.0: Infrastructure native JS module, strict CSP <progress>, layout/SW/manifest sync & TV opt-in", () => {
+/* ---------- 42. v3.0.0–v3.1.0: Homelab Infrastructure Host Monitor Module ---------- */
+await test("v3.0.0: Infrastructure native JS module, strict CSP GPU scaleX bars, layout/SW/manifest sync & TV opt-in", () => {
   const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
   new vm.Script(infraJs, { filename: "html/js/portal-infra.js" });
   assert.ok(infraJs.includes("root.createInfraModule ="), "portal-infra.js exports createInfraModule");
   assert.equal(infraJs.includes("innerHTML"), false, "portal-infra.js must never use innerHTML");
-  assert.equal(infraJs.includes(".style."), false, "portal-infra.js must not mutate inline styles (strict CSP via <progress>)");
-  assert.ok(infraJs.includes('document.createElement("progress")'), "portal-infra.js uses native <progress> bars");
+  assert.equal(infraJs.includes(".style."), false, "portal-infra.js must not mutate inline styles (strict CSP via scaleX classes)");
+  assert.ok(infraJs.includes('role", "progressbar"') && infraJs.includes("infra-p${pIdx}"), "portal-infra.js uses accessible GPU scaleX progress bars");
 
   const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
   const idxInfra = HTML.indexOf(`<script src="js/portal-infra.js?v=${CURRENT_VERSION}" defer></script>`);
@@ -2677,6 +2677,81 @@ await test("v3.0.0: Infrastructure native JS module, strict CSP <progress>, layo
   assert.ok(APP_JS.includes('{ id: "infra", label: "基础设施", visible: true }'), "Home layout includes infra module");
   assert.ok(tvJs.includes("fetchInfraForTv") && tvJs.includes("icfg.tvEnabled"), "TV footer infra strip stays strictly opt-in");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+});
+
+/* ---------- 43. v3.1.0: Infrastructure UI Redesign, In-Place Patching, Real-Timestamp SVG Trends & Thresholds ---------- */
+await test("v3.1.0: Infrastructure in-place patching, semantic metric tokens, detail SVG trends, mobile 1-col & reduced-motion", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
+  const tvCss = fs.readFileSync(path.join(REPO, "html", "tv", "tv.css"), "utf8");
+
+  // Color tokens for CPU / Memory / Storage / Upload / Download / Warning / Critical
+  assert.ok(CSS.includes("--infra-cpu: #10B981") && CSS.includes("--infra-mem: #0EA5E9") && CSS.includes("--infra-disk: #8B5CF6"), "Light infra semantic tokens present");
+  assert.ok(CSS.includes("--infra-cpu: #34D399") && CSS.includes("--infra-mem: #38BDF8") && CSS.includes("--infra-disk: #A78BFA"), "Dark infra semantic tokens present");
+  assert.ok(CSS.includes(".infra-fill.infra-p0") && CSS.includes(".infra-fill.infra-p100"), "Static strict-CSP GPU scaleX classes 0..100 present");
+  assert.ok(CSS.includes("prefers-reduced-motion: reduce") && CSS.includes('body[data-motion="off"] .infra-fill'), "Reduced motion disables infra bar transitions");
+
+  // In-place patching, detail trend modal, monotone cubic smoothing & environment-adaptive route-aware online status
+  assert.ok(infraJs.includes("cardRegistry") && infraJs.includes("patchCardHandle"), "Keyed in-place DOM patching preserves cards across refreshes");
+  assert.ok(infraJs.includes("buildMonotoneSegment") && APP_JS.includes("buildMonotoneCubicPath") && tvJs.includes("smoothSegEs5"), "All Web/Infra/TV charts use non-overshooting monotone cubic splines");
+  assert.ok(APP_JS.includes("getDeviceCardStatusInfo") && APP_JS.includes("TS直连 在线") && APP_JS.includes("TS中转 在线") && APP_JS.includes("TS远程 在线") && APP_JS.includes("局域网在线"), "Device cards render environment-adaptive route-aware online labels");
+  assert.ok(infraJs.includes("buildGapAwarePath") && infraJs.includes("/api/infrastructure/history"), "Gap-aware real-timestamp incremental SVG trend chart wired");
+  assert.ok(HTML.includes('id="infraDetailModal"') && HTML.includes('id="infraThresholdsBox"'), "Detail trend modal and configurable thresholds UI present");
+  assert.ok(tvJs.includes("tv-inf-cpu") && tvJs.includes("tv-inf-mem") && tvCss.includes(".tv-inf-cpu"), "TV footer infra telemetry uses dual-theme high-contrast semantic colors");
+
+  // Behavioral matrix for getDeviceCardStatusInfo across Local LAN / Outdoor 5G Direct / Outdoor DERP / Outdoor Idle / Remote Site B
+  const fnBlock = extractFn(APP_JS, "ipv4ToUint") + "\n"
+    + extractFn(APP_JS, "matchSubnetRouterForHost") + "\n"
+    + extractFn(APP_JS, "isTailscaleHostStr") + "\n"
+    + extractFn(APP_JS, "isPrivateLanHostStr") + "\n"
+    + extractFn(APP_JS, "detectPortalEntry") + "\n"
+    + extractFn(APP_JS, "getDeviceCardStatusInfo");
+  const evalRoute = (winHost, statusPayload, dev) => {
+    const sb = {
+      URL,
+      window: { location: { hostname: winHost, origin: `http://${winHost}:5005` } },
+      statusPayload,
+    };
+    vm.runInNewContext(`${fnBlock}\n__res = getDeviceCardStatusInfo(__dev, { tone: "ok", label: "正常" });`, Object.assign(sb, { __dev: dev }));
+    return sb.__res;
+  };
+  const baseRouters = [
+    { hostname: "oect", isSelf: true, state: "lan", routes: ["192.168.10.0/24"] },
+    { hostname: "owrt", isSelf: false, state: "ts_direct", relay: "", routes: ["192.168.30.0/24"] },
+    { hostname: "nas-b", isSelf: false, state: "ts_derp_relay", relay: "hkg", routes: ["192.168.20.0/24"] },
+  ];
+  const baseSites = {
+    "站点 A": { isLocal: true, state: "lan" },
+    "站点 B": { isLocal: false, state: "ts_derp_relay", relay: "hkg" },
+  };
+  const devLan = { site: "站点 A", url: "http://192.168.10.10:5000" };
+  const devOwrt = { site: "站点 A", url: "http://192.168.30.1" };
+  const devSiteB = { site: "站点 B", url: "http://192.168.20.10:5000" };
+
+  // 1) Home LAN (Site A)
+  const spHome = { entry: { accessType: "local" }, tailscale: { localSite: "站点 A", location: "站点 A", clientIp: "192.168.10.88", isTailscaleClient: false, siteLinks: baseSites, subnetRouters: baseRouters } };
+  assert.equal(evalRoute("192.168.10.5", spHome, devLan).label, "局域网在线", "Home LAN local dev");
+  assert.equal(evalRoute("192.168.10.5", spHome, devOwrt).label, "TS直连 在线", "Home LAN secondary TS direct router");
+  assert.equal(evalRoute("192.168.10.5", spHome, devSiteB).label, "TS中转 在线", "Home LAN remote DERP site");
+
+  // 2) Outdoor 5G / external Wi-Fi via Tailscale P2P Direct -> NEVER claims 局域网在线!
+  const spOutDirect = { entry: { accessType: "remote", clientIsTailscale: true }, tailscale: { localSite: "站点 A", location: "remote", isTailscaleClient: true, clientToServer: { state: "ts_direct", relay: "" }, siteLinks: baseSites, subnetRouters: baseRouters } };
+  assert.equal(evalRoute("192.168.10.5", spOutDirect, devLan).label, "TS直连 在线", "Outdoor direct to Portal LAN dev");
+  assert.equal(evalRoute("192.168.10.5", spOutDirect, devOwrt).label, "TS直连 在线", "Outdoor direct + direct hop");
+  assert.equal(evalRoute("192.168.10.5", spOutDirect, devSiteB).label, "TS中转 在线", "Outdoor direct + DERP hop => relayed");
+
+  // 3) Outdoor restrictive Wi-Fi via Tailscale DERP Relay -> all devices honestly show TS中转 在线
+  const spOutDerp = { entry: { accessType: "remote", clientIsTailscale: true }, tailscale: { localSite: "站点 A", location: "remote", isTailscaleClient: true, clientToServer: { state: "ts_derp_relay", relay: "sin" }, siteLinks: baseSites, subnetRouters: baseRouters } };
+  assert.equal(evalRoute("100.90.1.2", spOutDerp, devLan).label, "TS中转 在线", "Outdoor DERP to Portal LAN dev");
+
+  // 4) Outdoor Loon / idle peer (no direct/relay telemetry) -> honestly shows TS远程 在线
+  const spOutLoon = { entry: { accessType: "remote", clientIsTailscale: true }, tailscale: { localSite: "站点 A", location: "remote", isTailscaleClient: true, clientToServer: null, siteLinks: baseSites, subnetRouters: baseRouters } };
+  assert.equal(evalRoute("192.168.10.5", spOutLoon, devLan).label, "TS远程 在线", "Outdoor Loon/unknown peer never fakes LAN");
+
+  // 5) Physically at Remote Site B -> Site B devices become 局域网在线, Site A devices show cross-site TS status!
+  const spAtSiteB = { entry: { accessType: "remote", clientIsTailscale: true }, tailscale: { localSite: "站点 A", location: "站点 B", isTailscaleClient: true, siteLinks: baseSites, subnetRouters: baseRouters } };
+  assert.equal(evalRoute("192.168.10.5", spAtSiteB, devSiteB).label, "局域网在线", "At Site B, Site B dev is local LAN");
+  assert.equal(evalRoute("192.168.10.5", spAtSiteB, devLan).label, "TS中转 在线", "At Site B, Site A dev reflects Site B<->A TS link");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

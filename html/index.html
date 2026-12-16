@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.0.1" />
+  <link rel="stylesheet" href="app.css?v=3.1.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -425,16 +425,19 @@
           <div class="nav-pin-grid" id="homeNavPinnedHost"></div>
         </section>
 
-        <!-- Compact Infrastructure Host Monitor (OECT Local + Restricted SSH Nodes) -->
+        <!-- Compact Infrastructure Host Monitor (Local + Restricted SSH Nodes) -->
         <section class="infra-section" id="infraSection" data-module="infra" aria-label="基础设施" hidden>
           <div class="infra-head">
             <div class="infra-head-left">
               <span class="infra-title">基础设施</span>
-              <span class="infra-summary-badge tabular" id="infraSummaryBadge" title="基础设施节点运行统计">—</span>
+              <span class="infra-summary-badge tabular is-unk" id="infraSummaryBadge" title="基础设施节点运行统计">
+                <span class="infra-sum-dot" aria-hidden="true"></span>
+                <span id="infraSummaryText">—</span>
+              </span>
               <span class="infra-freshness tabular" id="infraFreshness" hidden></span>
             </div>
             <div class="infra-head-actions">
-              <button type="button" class="btn btn-ghost btn-xs infra-mode-btn" id="infraModeBtn" title="切换紧凑 / 详细指标" aria-pressed="false">详情</button>
+              <button type="button" class="btn btn-ghost btn-xs infra-mode-btn" id="infraModeBtn" title="切换紧凑 / 展开明细指标" aria-pressed="false">详情</button>
               <button type="button" class="icon-btn infra-ico-btn" id="infraRefreshBtn" title="刷新基础设施状态" aria-label="刷新基础设施状态">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
               </button>
@@ -978,6 +981,51 @@
                     </div>
                   </div>
                   <div class="infra-nodes-editor" id="infraNodesEditor"></div>
+                  <details class="extra-box mt-8" id="infraThresholdsBox">
+                    <summary>告警阈值与持续防抖设置（可选，按设备类型分级）</summary>
+                    <div class="field-grid infra-cfg-grid mt-6">
+                      <div class="field">
+                        <label for="infraThCpuWarn">CPU 警告 (%)</label>
+                        <input type="text" id="infraThCpuWarn" inputmode="numeric" value="80" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThCpuCrit">CPU 严重 (%)</label>
+                        <input type="text" id="infraThCpuCrit" inputmode="numeric" value="90" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThMemWarn">内存警告 (%)</label>
+                        <input type="text" id="infraThMemWarn" inputmode="numeric" value="80" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThMemCrit">内存严重 (%)</label>
+                        <input type="text" id="infraThMemCrit" inputmode="numeric" value="90" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThDiskWarn">存储警告 (%)</label>
+                        <input type="text" id="infraThDiskWarn" inputmode="numeric" value="80" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThDiskCrit">存储严重 (%)</label>
+                        <input type="text" id="infraThDiskCrit" inputmode="numeric" value="90" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThSustain">CPU/内存持续采样次数</label>
+                        <input type="text" id="infraThSustain" inputmode="numeric" value="2" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThTempServer">服务器温度 (°C 警/严)</label>
+                        <input type="text" id="infraThTempServer" placeholder="72/82" value="72/82" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThTempRouter">路由器温度 (°C 警/严)</label>
+                        <input type="text" id="infraThTempRouter" placeholder="78/88" value="78/88" autocomplete="off" />
+                      </div>
+                      <div class="field">
+                        <label for="infraThTempNas">NAS 温度 (°C 警/严)</label>
+                        <input type="text" id="infraThTempNas" placeholder="65/75" value="65/75" autocomplete="off" />
+                      </div>
+                    </div>
+                  </details>
                   <div class="setting-actions-row mt-8">
                     <button type="button" class="btn btn-secondary" id="addInfraSshNodeBtn">+ 添加 SSH 节点</button>
                     <button type="button" class="btn btn-secondary" id="addInfraLocalNodeBtn">+ 添加本机节点</button>
@@ -1581,6 +1629,71 @@
     </div>
   </div>
 
+  <!-- Infrastructure Node Detail & Real-Timestamp History Modal -->
+  <div class="modal-mask" id="infraDetailModal" role="dialog" aria-modal="true" aria-labelledby="infraDetailTitle">
+    <div class="modal-box modal-form-box infra-detail-modal-box">
+      <div class="modal-form-head infra-det-modal-head">
+        <div class="infra-det-title-group">
+          <div class="infra-det-title-row">
+            <h3 id="infraDetailTitle">节点运行详情</h3>
+            <span class="infra-card-badge tabular" id="infraDetailBadge">—</span>
+          </div>
+          <div class="infra-det-sub" id="infraDetailSub">—</div>
+        </div>
+        <div class="infra-det-head-right">
+          <div class="seg-group infra-range-seg" id="infraRangeSeg" role="tablist" aria-label="历史时间范围">
+            <button type="button" role="tab" data-infra-range="30m" aria-selected="false">30分钟</button>
+            <button type="button" role="tab" class="active" data-infra-range="1h" aria-selected="true">1小时</button>
+            <button type="button" role="tab" data-infra-range="24h" aria-selected="false">24小时</button>
+          </div>
+          <button type="button" class="icon-btn" id="infraDetailCloseBtn" aria-label="关闭详情" title="关闭（ESC）">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modal-form-body infra-det-modal-body">
+        <div class="infra-det-kpis" id="infraDetailKpis"></div>
+        <div class="infra-chart-card" id="infraResChartCard">
+          <div class="infra-chart-head">
+            <span class="infra-chart-title">资源使用率趋势</span>
+            <div class="infra-chart-legend">
+              <span class="infra-leg-item is-cpu"><i class="infra-leg-dot"></i>CPU</span>
+              <span class="infra-leg-item is-mem"><i class="infra-leg-dot"></i>内存</span>
+              <span class="infra-leg-item is-disk"><i class="infra-leg-dot"></i>存储</span>
+            </div>
+          </div>
+          <div class="infra-chart-host" id="infraResChartHost"></div>
+        </div>
+        <div class="infra-chart-card" id="infraTempChartCard" hidden>
+          <div class="infra-chart-head">
+            <span class="infra-chart-title">温度趋势 (°C)</span>
+            <span class="infra-chart-meta tabular" id="infraTempChartMeta"></span>
+          </div>
+          <div class="infra-chart-host" id="infraTempChartHost"></div>
+        </div>
+        <div class="infra-chart-card" id="infraNetChartCard" hidden>
+          <div class="infra-chart-head">
+            <span class="infra-chart-title">节点网络速率</span>
+            <div class="infra-chart-legend">
+              <span class="infra-leg-item is-up"><i class="infra-leg-dot"></i>上传</span>
+              <span class="infra-leg-item is-down"><i class="infra-leg-dot"></i>下载</span>
+            </div>
+          </div>
+          <div class="infra-chart-host" id="infraNetChartHost"></div>
+        </div>
+        <div class="infra-chart-card" id="infraAvailCard">
+          <div class="infra-chart-head">
+            <span class="infra-chart-title">在线状态与服务历史</span>
+            <span class="infra-chart-meta tabular" id="infraAvailMeta"></span>
+          </div>
+          <div class="infra-avail-bar" id="infraAvailBar"></div>
+          <div class="infra-det-svcs" id="infraDetailSvcs"></div>
+        </div>
+        <div class="infra-det-meta-grid" id="infraDetailMetaGrid"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Keyboard Shortcuts Reference Modal (P-03) -->
   <div class="modal-mask" id="shortcutsModal" role="dialog" aria-modal="true" aria-labelledby="shortcutsModalTitle">
     <div class="modal-box modal-box-sm shortcuts-modal-box">
@@ -1607,9 +1720,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.0.1" defer></script>
-  <script src="js/portal-topology.js?v=3.0.1" defer></script>
-  <script src="js/portal-infra.js?v=3.0.1" defer></script>
-  <script src="app.js?v=3.0.1" defer></script>
+  <script src="js/portal-drawer.js?v=3.1.0" defer></script>
+  <script src="js/portal-topology.js?v=3.1.0" defer></script>
+  <script src="js/portal-infra.js?v=3.1.0" defer></script>
+  <script src="app.js?v=3.1.0" defer></script>
 </body>
 </html>

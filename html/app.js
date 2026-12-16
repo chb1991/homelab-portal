@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.0.1";
+  const CLIENT_APP_VERSION = "3.1.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2643,26 +2643,228 @@
     return { tone: "err", label: "不可达" };
   }
 
+  function ipv4ToUint(ip) {
+    const parts = String(ip || "").trim().split(".");
+    if (parts.length !== 4) return null;
+    let out = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!/^\d+$/.test(parts[i])) return null;
+      const n = Number(parts[i]);
+      if (n < 0 || n > 255) return null;
+      out = ((out << 8) | n) >>> 0;
+    }
+    return out;
+  }
+
+  function matchSubnetRouterForHost(host, ts) {
+    const ipNum = ipv4ToUint(host);
+    if (ipNum === null || !ts || !Array.isArray(ts.subnetRouters)) return null;
+    let best = null;
+    let bestPrefix = -1;
+    for (const r of ts.subnetRouters) {
+      if (!r || !Array.isArray(r.routes)) continue;
+      for (const cidr of r.routes) {
+        const [netStr, pfxStr] = String(cidr || "").split("/");
+        const netNum = ipv4ToUint(netStr);
+        const pfx = parseInt(pfxStr, 10);
+        if (netNum === null || !Number.isFinite(pfx) || pfx < 0 || pfx > 32) continue;
+        const mask = pfx === 0 ? 0 : ((0xFFFFFFFF << (32 - pfx)) >>> 0);
+        if (((ipNum & mask) >>> 0) === ((netNum & mask) >>> 0) && pfx > bestPrefix) {
+          bestPrefix = pfx;
+          best = r;
+        }
+      }
+    }
+    return best;
+  }
+
+  function buildMonotoneCubicPath(coords, minY, maxY) {
+    const n = Array.isArray(coords) ? coords.length : 0;
+    if (n < 2) return "";
+    const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+    if (n === 2) {
+      const [x0, y0] = coords[0];
+      const [x1, y1] = coords[1];
+      const mx = (x0 + x1) * 0.5;
+      return `M ${x0.toFixed(1)} ${y0.toFixed(1)} C ${mx.toFixed(1)} ${y0.toFixed(1)}, ${mx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    const dx = [];
+    const dy = [];
+    const m = [];
+    for (let i = 0; i < n - 1; i++) {
+      dx.push(coords[i + 1][0] - coords[i][0]);
+      dy.push(coords[i + 1][1] - coords[i][1]);
+      m.push(dx[i] ? dy[i] / dx[i] : 0);
+    }
+    const t = new Array(n).fill(0);
+    t[0] = m[0];
+    t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      t[i] = (m[i - 1] * m[i] <= 0) ? 0 : ((m[i - 1] + m[i]) * 0.5);
+    }
+    for (let i = 0; i < n - 1; i++) {
+      if (m[i] === 0) {
+        t[i] = 0;
+        t[i + 1] = 0;
+        continue;
+      }
+      const a = t[i] / m[i];
+      const b = t[i + 1] / m[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const k = 3 / Math.sqrt(s);
+        t[i] = k * a * m[i];
+        t[i + 1] = k * b * m[i];
+      }
+    }
+    let d = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h = dx[i] / 3;
+      const cp1x = coords[i][0] + h;
+      const cp1y = clampY(coords[i][1] + t[i] * h);
+      const cp2x = coords[i + 1][0] - h;
+      const cp2y = clampY(coords[i + 1][1] - t[i + 1] * h);
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1][0].toFixed(1)} ${coords[i + 1][1].toFixed(1)}`;
+    }
+    return d;
+  }
+
   function getServerLinkStatus(dev) {
     if (!navigator.onLine || isStale || !statusPayload) return { tone: "unk", label: "未知" };
     const ts = statusPayload.tailscale || {};
+    let devHost = "";
+    try { devHost = new URL(dev.url).hostname; } catch {}
+    const matchedRouter = devHost ? matchSubnetRouterForHost(devHost, ts) : null;
+    if (matchedRouter && !matchedRouter.isSelf) {
+      return formatLink(matchedRouter);
+    }
     const sl = (ts.siteLinks || {})[dev.site];
     if (ts.localSite && dev.site === ts.localSite) {
-      // Distinguish Portal's own local subnet vs a secondary routed subnet (e.g. OpenWrt 192.168.10.x)
+      // Distinguish Portal's own local subnet vs a secondary routed subnet (e.g. OpenWrt)
       const cfgSite = (publicConfig && publicConfig.sites || []).find((s) => s.name === dev.site);
       const cidrs = (cfgSite && cfgSite.cidrs) || [];
-      if (cidrs.length > 1) {
-        try {
-          const host = new URL(dev.url).hostname;
-          const primaryPrefix = cidrs[0].split("/")[0].split(".").slice(0, 3).join(".");
-          if (primaryPrefix && !host.startsWith(primaryPrefix + ".")) {
-            return { tone: "unk", label: "本地站点路由" };
-          }
-        } catch {}
+      if (cidrs.length > 1 && devHost) {
+        const primaryPrefix = cidrs[0].split("/")[0].split(".").slice(0, 3).join(".");
+        if (primaryPrefix && !devHost.startsWith(primaryPrefix + ".")) {
+          return { tone: "unk", label: "本地站点路由" };
+        }
       }
       return { tone: "ok", label: "Portal 局域网" };
     }
     return formatLink(sl);
+  }
+
+  function getDeviceCardStatusInfo(dev, svc) {
+    if (!svc || svc.tone !== "ok" || svc.label !== "正常") {
+      const lbl = (svc && svc.label) || "未知";
+      return { tone: (svc && svc.tone) || "unk", label: lbl, routeCls: "", title: lbl };
+    }
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const entry = detectPortalEntry();
+    const isRemoteAccess = entry.accessType === "remote" || Boolean(ts.isTailscaleClient);
+    const clientLoc = String(ts.location || "");
+    const localSite = String(ts.localSite || "");
+    const clientKnownSite = Boolean(clientLoc && clientLoc !== "remote" && clientLoc !== "unknown");
+    const isOutdoorTs = isRemoteAccess && !clientKnownSite;
+
+    let devHost = "";
+    try { devHost = new URL(dev.url).hostname; } catch {}
+    const router = devHost ? matchSubnetRouterForHost(devHost, ts) : null;
+    const devIsNonSelfRouter = Boolean(router && !router.isSelf);
+    const devIsPortalLocalLan = Boolean((router && router.isSelf) || (!devIsNonSelfRouter && localSite && dev.site === localSite));
+
+    // Helper: pick honest label from a Tailscale link state
+    const tsBadgeFromState = (st, relay, fallbackLabel) => {
+      if (st === "ts_direct") return { tone: "ok", label: "TS直连 在线", routeCls: "route-ts-direct", title: "Tailscale P2P 直连在线" };
+      if (st === "ts_derp_relay" || st === "ts_peer_relay") {
+        const detail = relay ? `Tailscale 中转在线 (DERP ${relay})` : "Tailscale 中转在线";
+        return { tone: "ok", label: "TS中转 在线", routeCls: "route-ts-relay", title: detail };
+      }
+      if (st === "link_idle") return { tone: "ok", label: fallbackLabel || "TS在线", routeCls: "route-ts-direct", title: "Tailscale 路由在线（链路待机）" };
+      return null;
+    };
+
+    // 1. Client is outdoors on 5G / external Wi-Fi via Tailscale (or Loon) -> NEVER claim 局域网在线
+    if (isOutdoorTs) {
+      const c2s = ts.clientToServer || null;
+      const cState = c2s && c2s.state;
+      const cRelay = (c2s && c2s.relay) || "";
+      // Target hop beyond Portal (if device is on another site or secondary TS subnet router)
+      const hop = devIsNonSelfRouter
+        ? router
+        : (!devIsPortalLocalLan ? ((ts.siteLinks || {})[dev.site] || null) : null);
+      const hState = hop && hop.state;
+      const hRelay = (hop && hop.relay) || "";
+
+      // Any relayed hop makes the end-to-end path relayed (honest!)
+      if (cState === "ts_derp_relay" || cState === "ts_peer_relay") {
+        return tsBadgeFromState(cState, cRelay);
+      }
+      if (hState === "ts_derp_relay" || hState === "ts_peer_relay") {
+        return tsBadgeFromState(hState, hRelay);
+      }
+      if (devIsPortalLocalLan) {
+        const directRes = tsBadgeFromState(cState, cRelay, "TS远程 在线");
+        return directRes || { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "Tailscale 远程访问在线" };
+      }
+      if (cState === "ts_direct" && (hState === "ts_direct" || !hop)) {
+        return tsBadgeFromState("ts_direct", "");
+      }
+      return { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "Tailscale 跨网远程在线" };
+    }
+
+    // 2. Client is physically at a remote site (e.g. Site B) viewing Portal hosted at Site A
+    if (clientKnownSite && localSite && clientLoc !== localSite) {
+      if (dev.site === clientLoc) {
+        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: `${clientLoc} 当前局域网在线` };
+      }
+      // Cross-site back to Portal's site or another router
+      const siteHop = (ts.siteLinks || {})[clientLoc] || ts.clientToServer || null;
+      const targetHop = devIsNonSelfRouter ? router : siteHop;
+      if (siteHop && (siteHop.state === "ts_derp_relay" || siteHop.state === "ts_peer_relay")) {
+        return tsBadgeFromState(siteHop.state, siteHop.relay);
+      }
+      if (targetHop) {
+        const res = tsBadgeFromState(targetHop.state, targetHop.relay, "TS在线");
+        if (res) return res;
+      }
+      return { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "跨站点 Tailscale 在线" };
+    }
+
+    // 3. Client is at Portal's local site (normal home LAN)
+    if (entry.accessType === "local" || (clientKnownSite && clientLoc === localSite)) {
+      // If client is itself on a secondary subnet (e.g. 192.168.10.x) matching dev's /24 -> LAN
+      const cip = String(ts.clientIp || "");
+      const sameSubnet24 = (a, b) => {
+        const pa = ipv4ToUint(a);
+        const pb = ipv4ToUint(b);
+        return pa !== null && pb !== null && ((pa >>> 8) === (pb >>> 8));
+      };
+      if (cip && devHost && sameSubnet24(cip, devHost)) {
+        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "同网段局域网在线" };
+      }
+      if (devIsNonSelfRouter) {
+        const res = tsBadgeFromState(router.state, router.relay, "TS在线");
+        if (res) return res;
+      }
+      if (devIsPortalLocalLan) {
+        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" };
+      }
+      const sl = (ts.siteLinks || {})[dev.site] || null;
+      if (sl) {
+        if (sl.state === "lan") return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" };
+        const res = tsBadgeFromState(sl.state, sl.relay, "TS在线");
+        if (res) return res;
+      }
+      return { tone: "ok", label: "在线", routeCls: "", title: "服务在线" };
+    }
+
+    // 4. Non-LAN & non-Tailscale entry (e.g. future reverse proxy / custom public domain)
+    if (entry.accessType === "unknown" && !isPrivateLanHostStr(window.location.hostname || "")) {
+      return { tone: "ok", label: "远程在线", routeCls: "route-ts-direct", title: "远程入口在线" };
+    }
+
+    return { tone: "ok", label: "在线", routeCls: "", title: "服务在线" };
   }
 
   const clientProbeCache = new Map(); // `${netGen}|${url}` -> { state, checkedAt }
@@ -3808,18 +4010,16 @@
         const ns = "http://www.w3.org/2000/svg";
         const w = 64, h = 20;
         const tail = series.slice(-24);
-        const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+        const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0])) * 1.12;
         const xAt = (i) => 1 + (i / (tail.length - 1)) * (w - 2);
         const mkPathD = (k) => {
-          const pts = [];
+          const coords = [];
           for (let i = 0; i < tail.length; i++) {
             const v = tail[i][k];
             if (typeof v !== "number" || !Number.isFinite(v)) continue;
-            const x = xAt(i);
-            const y = (h - 2) - (Math.max(0, v) / maxV) * (h - 4);
-            pts.push(`${pts.length === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
+            coords.push([xAt(i), (h - 2) - (Math.max(0, v) / maxV) * (h - 4)]);
           }
-          return pts.length >= 2 ? pts.join(" ") : "";
+          return buildMonotoneCubicPath(coords, 1.5, h - 1.5);
         };
         let svg = sparkEl.querySelector("svg[data-home-spark='1']");
         if (!svg) {
@@ -3833,13 +4033,17 @@
           pUp.setAttribute("data-role", "up");
           pUp.setAttribute("fill", "none");
           pUp.setAttribute("stroke", "var(--inet-up)");
-          pUp.setAttribute("stroke-width", "1.1");
-          pUp.setAttribute("stroke-opacity", "0.75");
+          pUp.setAttribute("stroke-width", "1.15");
+          pUp.setAttribute("stroke-linecap", "round");
+          pUp.setAttribute("stroke-linejoin", "round");
+          pUp.setAttribute("stroke-opacity", "0.78");
           const pDn = document.createElementNS(ns, "path");
           pDn.setAttribute("data-role", "dn");
           pDn.setAttribute("fill", "none");
           pDn.setAttribute("stroke", "var(--inet-down)");
-          pDn.setAttribute("stroke-width", "1.35");
+          pDn.setAttribute("stroke-width", "1.4");
+          pDn.setAttribute("stroke-linecap", "round");
+          pDn.setAttribute("stroke-linejoin", "round");
           svg.append(pUp, pDn);
           sparkEl.appendChild(svg);
         }
@@ -4072,20 +4276,20 @@
         const dev = byId.get(card.dataset.devId);
         if (!dev) continue;
         const svc = getServiceStatus(dev);
-        const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
+        const cardSt = getDeviceCardStatusInfo(dev, svc);
         const stEl = card.querySelector("[data-role='dev-card-status']");
         if (stEl) {
-          const nextCls = `st-inline ${svc.tone}`;
+          const nextCls = `st-inline ${cardSt.tone}${cardSt.routeCls ? ` ${cardSt.routeCls}` : ""}`;
           if (stEl.className !== nextCls) stEl.className = nextCls;
           const dotEl = stEl.querySelector(".dot");
           if (dotEl) {
-            const dotCls = `dot dot-${svc.tone}`;
+            const dotCls = `dot dot-${cardSt.tone}`;
             if (dotEl.className !== dotCls) dotEl.className = dotCls;
           }
           const txtEl = stEl.querySelector("span:last-child");
-          if (txtEl && txtEl.textContent !== cardStatusLabel) txtEl.textContent = cardStatusLabel;
-          stEl.title = cardStatusLabel;
-          stEl.setAttribute("aria-label", `服务状态：${cardStatusLabel}`);
+          if (txtEl && txtEl.textContent !== cardSt.label) txtEl.textContent = cardSt.label;
+          stEl.title = cardSt.title;
+          stEl.setAttribute("aria-label", `服务状态：${cardSt.title}`);
         }
         const prevTone = prevDeviceToneMap.get(dev.id);
         if ((prevTone === "err" || prevTone === "relay") && svc.tone === "ok" && motionLevel !== "off") {
@@ -4882,11 +5086,12 @@
     meta.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
     meta.title = meta.textContent;
 
-    const cardStatusLabel = (svc.tone === "ok" && svc.label === "正常") ? "在线" : svc.label;
-    const status = makeStatusInline(svc.tone, cardStatusLabel);
+    const cardSt = getDeviceCardStatusInfo(dev, svc);
+    const status = makeStatusInline(cardSt.tone, cardSt.label);
+    if (cardSt.routeCls) status.classList.add(cardSt.routeCls);
     status.dataset.role = "dev-card-status";
-    status.title = cardStatusLabel;
-    status.setAttribute("aria-label", `服务状态：${cardStatusLabel}`);
+    status.title = cardSt.title;
+    status.setAttribute("aria-label", `服务状态：${cardSt.title}`);
 
     const prevTone = prevDeviceToneMap.get(dev.id);
     if ((prevTone === "err" || prevTone === "relay") && svc.tone === "ok" && motionLevel !== "off") {
@@ -5352,6 +5557,8 @@
         handleConfigSaveConflict,
         reloadSettingsView: () => loadSettingsView(),
         switchTab,
+        openTrueModal,
+        closeTrueModal,
         showToast
       })
     : null;
@@ -8875,6 +9082,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.1.0", "基础设施监控 UI 与历史趋势升级 + 全站折线平滑 + 路由感知在线状态：① 基础设施模块重构为 Apple / Linear / DSM 卡片布局，三段横向资源条（CPU 绿 / 内存 蓝 / 存储·Overlay 紫 + GPU scaleX 320ms 零内联平滑过渡 + 等宽右对齐百分比），新增后台可配置阈值（80%/90% 与服务器/路由器/NAS 独立温度分级、CPU/内存连续防抖）与点击卡片弹出的真实时间戳趋势弹窗（30m/1h/24h）；② 全站流量图与趋势图（Internet 侧栏流量图、手机摘要微折线、基础设施趋势图、TV 5 分钟流量图）全面升级为 Fritsch–Carlson 单调三次样条平滑曲线（丝滑无尖角、严格不超调、断采自动断线、TV 保持零动画）；③ 设备卡片在线状态结合 Tailscale 子网路由与站点链路动态升级为「局域网在线」「TS直连 在线」「TS中转 在线」，直观区分访问路径。"],
         ["v3.0.1", "设置页布局精修：将「Homelab Portal 服务端版本 / 检查更新 / 更新日志 / Tailscale / GitHub」独立为「关于与更新」分组并移至设置页面最下方，使系统配置项更集中顺手。"],
         ["v3.0.0", "Homelab Portal 3.0 · 基础设施运行中心：正式步入 3.0 三端一体化里程碑，在不新增一级导航、不打扰首页核心设备快捷访问的前提下，在首页核心设备与在线终端之间新增独立「基础设施」模块，由 Portal 本机统一低功耗采集并共享缓存，手机 / PC / TV 三端共用一套 `/api/infrastructure` 数据：① 后端新增纯标准库 `portal/infrastructure.py`：本机直采零子进程读取 `/proc/stat`（单调差值零阻塞）、`/proc/meminfo`、`/proc/uptime`、`/proc/loadavg`、`/sys/class/thermal`、磁盘容量与 Portal 进程内存；远端 Linux/OpenWrt/VPS 节点通过沙箱数据目录 `data/infra_ssh/` 专用受限只读 SSH 私钥 + 固定主机指纹（`StrictHostKeyChecking=yes`、`shell=False`、`-T`、`-F /dev/null`）安全执行强制单命令脚本，严禁泄露私钥、自动退避与非阻塞 SWR 缓存；② PC 端自适应 2/3/4 列紧凑 Bento 卡片（原生 `<progress>` 零内联样式严守 CSP，统一 CPU/内存/存储细进度条 + 差异化温度/Tailscale/PassWall/Xray 状态胶囊），手机端极简微卡片并支持紧凑/详情/折叠三态；③ 设置页「系统管理 → 基础设施监控」支持多节点增删改、只读 SSH 环境检测、单节点「测试连接」与乐观锁保存，同时支持可选的 TV 端底部状态条展示（默认关闭、严守纯 ES5 与 Chromium 56 定高安全）。"],
         ["v2.37.7", "修复小米电视 4（Android 6.0 / WebView 56.0.2924.87）上 TV 端黑色设备实物图发白发灰如覆蒙板且暗部交界出现蓝紫噪点的实机显示缺陷：根因为现代 Chromium 导出的 html/tv/devices/*.webp 均嵌入了 456 字节 ICC v4.3 参数曲线（para type 4）配置，Chromium 56 内置的旧版 qcms 色彩引擎在 sRGB 分段阈值（~0.04045）附近存在解析错误，导致亮度 16–60 的暗黑机身异常跳变为浅银灰；现已将 TV 专属 6 张设备图全面切换为无任何色彩配置块（仅保留 IHDR/IDAT/IEND）的轻量高清晰标准 PNG（html/tv/devices/*.png，总计 199 KiB、保持 1.6 MiB 低解码内存），同步更新 tv.js 资源解析与防回退校验。免重装 APK，零影响手机端与 PC 端。"],
@@ -9268,6 +9476,7 @@
           if (cid === "mobActionSheet") { closeMobSheet(); return; }
           if (cid === "deviceModal") { requestCloseDeviceModal(); return; }
           if (cid === "bookmarkModal") { requestCloseBookmarkModal(); return; }
+          if (cid === "infraDetailModal" && infraModule) { infraModule.closeNodeDetailModal(); return; }
           if (cid === "confirmModal") { confirmCallback = null; closeTrueModal(topModal.container); return; }
           closeTrueModal(topModal.container);
           return;
@@ -9793,12 +10002,17 @@
     const rawList = Array.isArray(series) ? series : [];
     const list = rawList.filter((p) => p && (typeof p.downMbps === "number" || typeof p.upMbps === "number"));
     if (list.length >= 2) {
-      const maxV = Math.max(0.25, ...list.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
-      const padL = 2;
-      const padR = 4;
+      const rawMax = Math.max(0.25, ...list.flatMap((p) => [p.downMbps || 0, p.upMbps || 0]));
+      const maxV = rawMax * 1.18;
+      const padL = 3;
+      const padR = 5;
+      const padT = 7;
+      const padB = 5;
+      const baseY = vh - padB;
       const spanX = Math.max(40, vw - padL - padR);
+      const plotH = Math.max(18, baseY - padT);
       const xOf = (i) => padL + (i / (list.length - 1)) * spanX;
-      const yOf = (v) => (vh - 4) - (Math.max(0, v || 0) / maxV) * (vh - 10);
+      const yOf = (v) => baseY - (Math.max(0, v || 0) / maxV) * plotH;
       const buildContinuousPath = (k) => {
         const pts = [];
         for (let i = 0; i < list.length; i++) {
@@ -9810,9 +10024,11 @@
         if (pts.length < 2) {
           return { lineD: "", areaD: "", lastPt: pts.length ? pts[pts.length - 1] : null };
         }
-        const lineD = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)} ` + pts.slice(1).map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ");
-        const areaD = `M ${pts[0][0].toFixed(1)} ${vh - 2} ` + pts.map((c) => `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ") + ` L ${pts[pts.length - 1][0].toFixed(1)} ${vh - 2} Z`;
-        return { lineD, areaD, lastPt: pts[pts.length - 1] };
+        const lineD = buildMonotoneCubicPath(pts, padT, baseY);
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const areaD = `${lineD} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
+        return { lineD, areaD, lastPt: last };
       };
       const upP = buildContinuousPath("upMbps");
       const dnP = buildContinuousPath("downMbps");
@@ -9835,8 +10051,13 @@
           lg.append(s1, s2);
           return lg;
         };
-        defs.append(mkGrad("inetGradUp", "var(--inet-up)", "0.15"), mkGrad("inetGradDn", "var(--inet-down)", "0.17"));
+        defs.append(mkGrad("inetGradUp", "var(--inet-up)", "0.14"), mkGrad("inetGradDn", "var(--inet-down)", "0.18"));
         svg.appendChild(defs);
+        const baseLine = document.createElementNS(ns, "line");
+        baseLine.setAttribute("data-role", "baseline");
+        baseLine.setAttribute("stroke", "var(--border-subtle)");
+        baseLine.setAttribute("stroke-width", "1");
+        svg.appendChild(baseLine);
         const grp = document.createElementNS(ns, "g");
         grp.setAttribute("data-role", "series-group");
         grp.setAttribute("class", "inet-series-slide");
@@ -9845,19 +10066,26 @@
         const aDn = document.createElementNS(ns, "path");
         aDn.setAttribute("data-role", "dn-area"); aDn.setAttribute("fill", "url(#inetGradDn)");
         const pUp = document.createElementNS(ns, "path");
-        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.35");
+        pUp.setAttribute("data-role", "up-line"); pUp.setAttribute("fill", "none"); pUp.setAttribute("stroke", "var(--inet-up)"); pUp.setAttribute("stroke-width", "1.5"); pUp.setAttribute("stroke-linecap", "round"); pUp.setAttribute("stroke-linejoin", "round");
         const pDn = document.createElementNS(ns, "path");
-        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.5");
+        pDn.setAttribute("data-role", "dn-line"); pDn.setAttribute("fill", "none"); pDn.setAttribute("stroke", "var(--inet-down)"); pDn.setAttribute("stroke-width", "1.75"); pDn.setAttribute("stroke-linecap", "round"); pDn.setAttribute("stroke-linejoin", "round");
         const dUp = document.createElementNS(ns, "circle");
         dUp.setAttribute("data-role", "up-dot"); dUp.setAttribute("r", "2.4"); dUp.setAttribute("fill", "var(--inet-up)");
         const dDn = document.createElementNS(ns, "circle");
-        dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.7"); dDn.setAttribute("fill", "var(--inet-down)");
+        dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.8"); dDn.setAttribute("fill", "var(--inet-down)");
         grp.append(aUp, aDn, pUp, pDn, dUp, dDn);
         svg.appendChild(grp);
         chartHost.appendChild(svg);
       }
       svg.setAttribute("height", String(vh));
       svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+      const bl = svg.querySelector("[data-role='baseline']");
+      if (bl) {
+        bl.setAttribute("x1", String(padL));
+        bl.setAttribute("y1", baseY.toFixed(1));
+        bl.setAttribute("x2", String(vw - padR));
+        bl.setAttribute("y2", baseY.toFixed(1));
+      }
       svg.querySelector("[data-role='up-area']").setAttribute("d", upP.areaD);
       svg.querySelector("[data-role='dn-area']").setAttribute("d", dnP.areaD);
       svg.querySelector("[data-role='up-line']").setAttribute("d", upP.lineD);

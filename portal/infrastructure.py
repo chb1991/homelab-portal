@@ -7,6 +7,7 @@ Homelab Portal Infrastructure Monitor (Python 3 stdlib only):
 - Strict separation of secrets: private key paths are backend-pinned and never exposed in /api/config or exports
 """
 
+import collections
 import concurrent.futures
 import copy
 import ipaddress
@@ -31,17 +32,38 @@ DEFAULT_LOCAL_INTERVAL_SEC = 30
 DEFAULT_SSH_INTERVAL_SEC = 60
 MIN_INTERVAL_SEC = 15
 MAX_INTERVAL_SEC = 600
+RECENT_HISTORY_MAXLEN = 360   # Fine samples (~3-6h at 30-60s)
+ROLLUP_HISTORY_MAXLEN = 288   # 5-min buckets (24h coverage, ~24KiB/node)
+ROLLUP_BUCKET_SEC = 300
 
 SSH_USER_RE = re.compile(r"^[a-z_][a-z0-9._-]{0,31}$")
 SSH_HOST_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 DISK_PATH_RE = re.compile(r"^/(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)?$")
 ALLOWED_SOURCES = ("local", "ssh")
 ALLOWED_SERVICE_STATES = {"running", "degraded", "stopped", "inactive", "unknown"}
+ALLOWED_DISK_HEALTH = {"healthy", "ok", "normal", "warning", "degraded", "failed", "unknown"}
+
+DEFAULT_THRESHOLDS = {
+    "cpuWarn": 80,
+    "cpuCrit": 90,
+    "memWarn": 80,
+    "memCrit": 90,
+    "diskWarn": 80,
+    "diskCrit": 90,
+    "tempWarnServer": 72,
+    "tempCritServer": 82,
+    "tempWarnRouter": 78,
+    "tempCritRouter": 88,
+    "tempWarnNas": 65,
+    "tempCritNas": 75,
+    "sustainedSamples": 2,
+}
 
 DEFAULT_INFRA_CONFIG = {
     "enabled": True,
     "poll_sec": DEFAULT_POLL_SEC,
     "tv_enabled": False,
+    "thresholds": dict(DEFAULT_THRESHOLDS),
     "nodes": [],
 }
 
@@ -195,6 +217,74 @@ def sanitize_infra_node(raw, idx=0, strict=False):
     return node
 
 
+def sanitize_thresholds(raw, existing=None, strict=False):
+    """Validate and normalize configurable resource & device-type temperature thresholds."""
+    base = dict(DEFAULT_THRESHOLDS)
+    if isinstance(existing, dict):
+        for k in DEFAULT_THRESHOLDS:
+            if k in existing and isinstance(existing[k], (int, float)) and not isinstance(existing[k], bool):
+                base[k] = int(existing[k])
+    if not isinstance(raw, dict):
+        if strict and raw is not None:
+            raise ValueError("infrastructure.thresholds must be an object")
+        return base
+
+    bounds = {
+        "cpuWarn": (30, 95),
+        "cpuCrit": (40, 99),
+        "memWarn": (30, 95),
+        "memCrit": (40, 99),
+        "diskWarn": (30, 95),
+        "diskCrit": (40, 99),
+        "tempWarnServer": (40, 100),
+        "tempCritServer": (50, 115),
+        "tempWarnRouter": (40, 105),
+        "tempCritRouter": (50, 120),
+        "tempWarnNas": (35, 90),
+        "tempCritNas": (45, 105),
+        "sustainedSamples": (1, 5),
+    }
+    out = dict(base)
+    for k, (lo, hi) in bounds.items():
+        if k in raw:
+            if strict:
+                out[k] = _strict_int_range(raw[k], f"infrastructure.thresholds.{k}", lo, hi, base[k])
+            else:
+                try:
+                    out[k] = _strict_int_range(raw[k], k, lo, hi, base[k])
+                except ValueError:
+                    pass
+    for wk, ck in (
+        ("cpuWarn", "cpuCrit"),
+        ("memWarn", "memCrit"),
+        ("diskWarn", "diskCrit"),
+        ("tempWarnServer", "tempCritServer"),
+        ("tempWarnRouter", "tempCritRouter"),
+        ("tempWarnNas", "tempCritNas"),
+    ):
+        if out[ck] <= out[wk]:
+            if strict:
+                raise ValueError(f"infrastructure.thresholds.{ck} must be greater than {wk}")
+            out[ck] = min(bounds[ck][1], out[wk] + 5)
+    return out
+
+
+def infer_node_kind(node, metrics=None):
+    """Infer device class ('router' | 'nas' | 'vps' | 'server') dynamically for temperature thresholds & UI."""
+    role = str((node or {}).get("role") or "").lower()
+    name = str((node or {}).get("name") or "").lower()
+    plat = str((metrics or {}).get("platform") or "").lower()
+    disk_path = str((metrics or {}).get("diskPath") or (node or {}).get("disk_path") or "").lower()
+    blob = f"{role} {name} {plat}"
+    if "openwrt" in blob or "router" in blob or "gateway" in blob or "路由" in blob or "网关" in blob or disk_path == "/overlay":
+        return "router"
+    if "nas" in blob or "synology" in blob or "dsm" in blob or "群晖" in blob or "存储" in blob:
+        return "nas"
+    if "vps" in blob or "cloud" in blob or "云" in blob or "代理" in blob:
+        return "vps"
+    return "server"
+
+
 def validate_infrastructure_config(raw_cfg, existing_cfg=None, strict=True):
     """Validate and normalize infrastructure config block (pure, side-effect-free)."""
     if not isinstance(raw_cfg, dict):
@@ -204,6 +294,7 @@ def validate_infrastructure_config(raw_cfg, existing_cfg=None, strict=True):
         "enabled": bool(base.get("enabled", True)),
         "poll_sec": int(base.get("poll_sec", DEFAULT_POLL_SEC) or DEFAULT_POLL_SEC),
         "tv_enabled": bool(base.get("tv_enabled", False)),
+        "thresholds": sanitize_thresholds(base.get("thresholds"), strict=False),
         "nodes": list(base.get("nodes") or []),
     }
     if "enabled" in raw_cfg:
@@ -213,6 +304,8 @@ def validate_infrastructure_config(raw_cfg, existing_cfg=None, strict=True):
     if "pollSec" in raw_cfg or "poll_sec" in raw_cfg:
         raw_poll = raw_cfg.get("pollSec", raw_cfg.get("poll_sec", DEFAULT_POLL_SEC))
         out["poll_sec"] = _strict_int_range(raw_poll, "infrastructure.pollSec", MIN_INTERVAL_SEC, MAX_INTERVAL_SEC, DEFAULT_POLL_SEC)
+    if "thresholds" in raw_cfg:
+        out["thresholds"] = sanitize_thresholds(raw_cfg.get("thresholds"), existing=out["thresholds"], strict=strict)
     if "nodes" in raw_cfg:
         raw_nodes = raw_cfg["nodes"]
         if not isinstance(raw_nodes, list):
@@ -278,10 +371,16 @@ def parse_metrics_kv(raw_text):
         ("service_tailscale", "tailscale"),
         ("service_passwall", "passwall"),
         ("service_xray", "xray"),
+        ("service_docker", "docker"),
     ):
         sv = (kv.get(svc_key) or "").strip().lower()
         if sv in ALLOWED_SERVICE_STATES:
             services[label_key] = sv
+
+    raw_dh = (kv.get("disk_health") or "").strip().lower()
+    disk_health = raw_dh if raw_dh in ALLOWED_DISK_HEALTH else ""
+    net_rx_kbps = _f("net_rx_kbps", 0.0, 100000000.0)
+    net_tx_kbps = _f("net_tx_kbps", 0.0, 100000000.0)
 
     cpu_pct = _f("cpu_usage_pct", 0.0, 100.0)
     mem_total = _i("memory_total_kib", 1)
@@ -322,33 +421,77 @@ def parse_metrics_kv(raw_text):
         "load1m": _f("load_1m", 0.0, 1000.0),
         "load5m": _f("load_5m", 0.0, 1000.0),
         "load15m": _f("load_15m", 0.0, 1000.0),
+        "diskHealth": disk_health,
+        "netRxKbps": round(net_rx_kbps, 1) if net_rx_kbps is not None else None,
+        "netTxKbps": round(net_tx_kbps, 1) if net_tx_kbps is not None else None,
         "services": services,
         "collectorStatus": sanitize_text(kv.get("collector_status"), 24) or "ok",
     }
 
 
-def _classify_health(metrics):
-    """Derive unified status ('ok' | 'warn') and reasons from a fresh valid metrics payload."""
+def _temp_thresholds_for_kind(kind, thresholds):
+    th = thresholds or DEFAULT_THRESHOLDS
+    if kind == "router":
+        return float(th.get("tempWarnRouter", 78)), float(th.get("tempCritRouter", 88))
+    if kind == "nas":
+        return float(th.get("tempWarnNas", 65)), float(th.get("tempCritNas", 75))
+    return float(th.get("tempWarnServer", 72)), float(th.get("tempCritServer", 82))
+
+
+def _classify_health(metrics, thresholds=None, node_kind="server", sustain_state=None):
+    """Derive unified status ('ok' | 'warn') and reasons using configurable & sustained thresholds."""
     if not metrics:
-        return "unreachable", []
+        return "unreachable", [], {"cpu": 0, "mem": 0}
+    th = thresholds or DEFAULT_THRESHOLDS
+    sustained_req = max(1, int(th.get("sustainedSamples", 2) or 2))
+    prev_s = sustain_state if isinstance(sustain_state, dict) else {}
     warns = []
+
     cpu = metrics.get("cpuPct")
     mem = metrics.get("memPct")
     disk = metrics.get("diskPct")
     temp = metrics.get("tempC")
-    if cpu is not None and cpu >= 85.0:
+
+    cpu_warn = float(th.get("cpuWarn", 80))
+    cpu_crit = float(th.get("cpuCrit", 90))
+    mem_warn = float(th.get("memWarn", 80))
+    mem_crit = float(th.get("memCrit", 90))
+    disk_warn = float(th.get("diskWarn", 80))
+    disk_crit = float(th.get("diskCrit", 90))
+    temp_warn, temp_crit = _temp_thresholds_for_kind(node_kind, th)
+
+    cpu_streak = (int(prev_s.get("cpu", 0)) + 1) if (cpu is not None and cpu >= cpu_warn) else 0
+    mem_streak = (int(prev_s.get("mem", 0)) + 1) if (mem is not None and mem >= mem_warn) else 0
+
+    if cpu is not None and cpu >= cpu_crit and cpu_streak >= sustained_req:
+        warns.append("cpu_crit")
+    elif cpu is not None and cpu >= cpu_warn and cpu_streak >= sustained_req:
         warns.append("cpu_high")
-    if mem is not None and mem >= 88.0:
+
+    if mem is not None and mem >= mem_crit and mem_streak >= sustained_req:
+        warns.append("mem_crit")
+    elif mem is not None and mem >= mem_warn and mem_streak >= sustained_req:
         warns.append("mem_high")
-    if disk is not None and disk >= 88.0:
+
+    if disk is not None and disk >= disk_crit:
+        warns.append("disk_crit")
+    elif disk is not None and disk >= disk_warn:
         warns.append("disk_high")
-    if temp is not None and temp >= 78.0:
+
+    if temp is not None and temp >= temp_crit:
+        warns.append("temp_crit")
+    elif temp is not None and temp >= temp_warn:
         warns.append("temp_high")
+
+    dh = str(metrics.get("diskHealth") or "").lower()
+    if dh in ("warning", "degraded", "failed"):
+        warns.append(f"disk_health_{dh}")
+
     svcs = metrics.get("services") or {}
     for sname, sstate in svcs.items():
         if sstate in ("degraded", "stopped", "inactive"):
             warns.append(f"svc_{sname}_{sstate}")
-    return ("warn" if warns else "ok"), warns
+    return ("warn" if warns else "ok"), warns, {"cpu": cpu_streak, "mem": mem_streak}
 
 
 def _classify_ssh_error(returncode, stderr_text):
@@ -407,13 +550,19 @@ class InfrastructureMonitor:
         self._local_reader = local_reader
         self._ssh_runner = ssh_runner
         self._lock = threading.Lock()
-        self._node_cache = {}   # node_id -> { metrics, status, error, errorDetail, warns, updatedAt, mono, failStreak, nextDueMono, rttMs }
+        self._node_cache = {}      # node_id -> cached snapshot dict
+        self._sustain_state = {}   # node_id -> {"cpu": int, "mem": int}
+        self._history_recent = {}  # node_id -> deque of fine real-timestamp samples
+        self._history_rollup = {}  # node_id -> deque of 5-min bucket samples (24h)
         self._prev_cpu_sample = None  # (total, idle) for zero-blocking local CPU delta
+        self._prev_net_sample = None  # (mono, iface, rx_bytes, tx_bytes) for local /proc/net/dev
+        self._local_ip_cache = ("", 0.0)
         self._refreshing = False
         self._generation = 0
         self.enabled = True
         self.poll_sec = DEFAULT_POLL_SEC
         self.tv_enabled = False
+        self.thresholds = dict(DEFAULT_THRESHOLDS)
         self.local_site = ""
         self.configured_nodes = []
         self.update_config(config)
@@ -485,6 +634,7 @@ class InfrastructureMonitor:
             self.enabled = bool(norm["enabled"])
             self.poll_sec = int(norm["poll_sec"])
             self.tv_enabled = bool(norm["tv_enabled"])
+            self.thresholds = sanitize_thresholds(norm.get("thresholds"), strict=False)
             self.local_site = local_site
             self.configured_nodes = list(norm["nodes"])
             self._generation += 1
@@ -492,6 +642,30 @@ class InfrastructureMonitor:
             for old_id in list(self._node_cache.keys()):
                 if old_id not in active_ids:
                     self._node_cache.pop(old_id, None)
+                    self._sustain_state.pop(old_id, None)
+                    self._history_recent.pop(old_id, None)
+                    self._history_rollup.pop(old_id, None)
+
+    def _detect_local_lan_ip(self):
+        now_m = time.monotonic()
+        cached_ip, ts_m = self._local_ip_cache
+        if ts_m and (now_m - ts_m) < 300.0:
+            return cached_ip
+        ip_found = ""
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.connect(("10.255.255.255", 1))
+                cand = s.getsockname()[0]
+                addr = ipaddress.ip_address(cand)
+                if addr.is_private and not addr.is_loopback and not addr.is_link_local:
+                    ip_found = cand
+            finally:
+                s.close()
+        except OSError:
+            ip_found = ""
+        self._local_ip_cache = (ip_found, now_m)
+        return ip_found
 
     def public_settings(self):
         with self._lock:
@@ -517,6 +691,7 @@ class InfrastructureMonitor:
                 "enabled": self.enabled,
                 "pollSec": self.poll_sec,
                 "tvEnabled": self.tv_enabled,
+                "thresholds": dict(self.thresholds),
                 "usingDefaultLocal": len(self.configured_nodes) == 0,
                 "nodes": nodes_pub,
             }
@@ -708,6 +883,46 @@ class InfrastructureMonitor:
             except Exception:
                 pass
 
+        # Local NIC throughput from /proc/net/dev (monotonic delta, zero subprocess, never fabricated)
+        net_rx_kbps = net_tx_kbps = None
+        if os.path.isfile("/proc/net/dev"):
+            try:
+                best_iface = None
+                best_bytes = -1
+                best_pair = None
+                with open("/proc/net/dev", "r", encoding="utf-8") as f:
+                    for line in f.readlines()[2:]:
+                        if ":" not in line:
+                            continue
+                        iface, rest = line.split(":", 1)
+                        iface = iface.strip()
+                        if not iface or iface == "lo" or iface.startswith(("veth", "docker", "br-", "virbr", "tailscale", "tun", "wg")):
+                            continue
+                        cols = rest.split()
+                        if len(cols) < 10:
+                            continue
+                        rxb = int(cols[0])
+                        txb = int(cols[8])
+                        tot = rxb + txb
+                        if tot > best_bytes:
+                            best_bytes = tot
+                            best_iface = iface
+                            best_pair = (rxb, txb)
+                if best_iface and best_pair:
+                    now_m = time.monotonic()
+                    with self._lock:
+                        prev_net = self._prev_net_sample
+                        self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1])
+                    if prev_net and prev_net[1] == best_iface:
+                        dt = now_m - prev_net[0]
+                        drx = best_pair[0] - prev_net[2]
+                        dtx = best_pair[1] - prev_net[3]
+                        if 0.5 <= dt <= 600.0 and drx >= 0 and dtx >= 0:
+                            net_rx_kbps = round((drx * 8.0) / (dt * 1000.0), 1)
+                            net_tx_kbps = round((dtx * 8.0) / (dt * 1000.0), 1)
+            except Exception:
+                pass
+
         metrics = {
             "schemaVersion": 1,
             "hostname": hostname,
@@ -730,10 +945,13 @@ class InfrastructureMonitor:
             "load5m": load5,
             "load15m": load15,
             "portalRssMib": portal_rss_mib,
+            "diskHealth": "",
+            "netRxKbps": net_rx_kbps,
+            "netTxKbps": net_tx_kbps,
             "services": services,
             "collectorStatus": "ok",
         }
-        status, warns = _classify_health(metrics)
+        status, warns, _ = _classify_health(metrics, thresholds=self.thresholds, node_kind=infer_node_kind(node, metrics))
         return {
             "ok": True,
             "status": status,
@@ -859,7 +1077,7 @@ class InfrastructureMonitor:
                 "metrics": None,
                 "rttMs": rtt_ms,
             }
-        status, warns = _classify_health(metrics)
+        status, warns, _ = _classify_health(metrics, thresholds=self.thresholds, node_kind=infer_node_kind(node, metrics))
         return {
             "ok": True,
             "status": status,
@@ -875,15 +1093,74 @@ class InfrastructureMonitor:
             return self._collect_local(node)
         return self._collect_ssh(node)
 
+    def _record_history_locked(self, nid, now_iso, ok, status, metrics):
+        ts_ms = int(time.time() * 1000)
+        m = metrics if isinstance(metrics, dict) else {}
+        pt = {
+            "ts": now_iso,
+            "tsMs": ts_ms,
+            "ok": bool(ok),
+            "status": status,
+            "cpuPct": m.get("cpuPct") if ok else None,
+            "memPct": m.get("memPct") if ok else None,
+            "diskPct": m.get("diskPct") if ok else None,
+            "tempC": m.get("tempC") if ok else None,
+            "netRxKbps": m.get("netRxKbps") if ok else None,
+            "netTxKbps": m.get("netTxKbps") if ok else None,
+            "services": dict(m.get("services") or {}) if ok else {},
+        }
+        rec = self._history_recent.get(nid)
+        if rec is None:
+            rec = collections.deque(maxlen=RECENT_HISTORY_MAXLEN)
+            self._history_recent[nid] = rec
+        rec.append(pt)
+
+        # 5-minute rollup bucket for 24h view without extra storage overhead
+        bucket_id = int(ts_ms // (ROLLUP_BUCKET_SEC * 1000))
+        roll = self._history_rollup.get(nid)
+        if roll is None:
+            roll = collections.deque(maxlen=ROLLUP_HISTORY_MAXLEN)
+            self._history_rollup[nid] = roll
+        if roll and roll[-1].get("_bucket") == bucket_id:
+            cur = roll[-1]
+            cur["ts"] = now_iso
+            cur["tsMs"] = ts_ms
+            if not ok:
+                cur["ok"] = False
+                cur["status"] = status
+            else:
+                if cur.get("status") == "ok" and status == "warn":
+                    cur["status"] = "warn"
+                for k in ("cpuPct", "memPct", "diskPct", "tempC", "netRxKbps", "netTxKbps"):
+                    v = pt.get(k)
+                    if v is not None:
+                        prev_v = cur.get(k)
+                        cur[k] = round(max(prev_v, v), 1) if prev_v is not None else v
+                if pt["services"]:
+                    cur["services"] = pt["services"]
+        else:
+            b_pt = dict(pt)
+            b_pt["_bucket"] = bucket_id
+            roll.append(b_pt)
+
     def _apply_node_result_locked(self, node, res, now_mono, now_iso):
         nid = node["id"]
         prev = self._node_cache.get(nid) or {}
         iv = int(node.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
         if res.get("ok") and res.get("metrics"):
+            kind = infer_node_kind(node, res["metrics"])
+            prev_s = self._sustain_state.get(nid) or {"cpu": 0, "mem": 0}
+            status, warns, next_s = _classify_health(
+                res["metrics"],
+                thresholds=self.thresholds,
+                node_kind=kind,
+                sustain_state=prev_s,
+            )
+            self._sustain_state[nid] = next_s
             self._node_cache[nid] = {
                 "metrics": res["metrics"],
-                "status": res["status"],
-                "warns": list(res.get("warns") or []),
+                "status": status,
+                "warns": warns,
                 "error": "",
                 "errorDetail": "",
                 "updatedAt": now_iso,
@@ -894,12 +1171,15 @@ class InfrastructureMonitor:
                 "nextDueMono": now_mono + iv,
                 "rttMs": res.get("rttMs"),
             }
+            self._record_history_locked(nid, now_iso, True, status, res["metrics"])
         else:
+            self._sustain_state[nid] = {"cpu": 0, "mem": 0}
             streak = int(prev.get("failStreak", 0)) + 1
             backoff = min(300, max(iv, 60 * (2 ** min(streak - 1, 2))))
+            fail_status = res.get("status") or "unreachable"
             self._node_cache[nid] = {
                 "metrics": prev.get("metrics"),  # preserve last known good metrics for honest stale display
-                "status": res.get("status") or "unreachable",
+                "status": fail_status,
                 "warns": [],
                 "error": res.get("error") or "collect_failed",
                 "errorDetail": res.get("errorDetail") or "采集失败",
@@ -911,6 +1191,7 @@ class InfrastructureMonitor:
                 "nextDueMono": now_mono + backoff,
                 "rttMs": res.get("rttMs"),
             }
+            self._record_history_locked(nid, now_iso, False, fail_status, None)
 
     def _run_refresh_bg(self, nodes_to_poll, gen):
         try:
@@ -1020,12 +1301,15 @@ class InfrastructureMonitor:
                     if updated_at and updated_at > latest_updated:
                         latest_updated = updated_at
 
+                node_kind = infer_node_kind(n, metrics)
+                rec_len = len(self._history_recent.get(n["id"]) or ())
                 item = {
                     "id": n["id"],
                     "name": n["name"],
                     "role": n["role"],
                     "site": n.get("site", ""),
                     "source": n["source"],
+                    "nodeKind": node_kind,
                     "deviceId": n.get("device_id", ""),
                     "intervalSec": iv,
                     "status": status,
@@ -1037,18 +1321,24 @@ class InfrastructureMonitor:
                     "updatedAt": updated_at,
                     "rttMs": rtt_ms,
                     "failStreak": fail_streak,
+                    "historyCount": rec_len,
                     "metrics": metrics,
                 }
                 if n["source"] == "ssh":
                     item["host"] = n.get("host", "")
                     item["port"] = int(n.get("port", 22))
+                    item["displayIp"] = n.get("host", "")
+                else:
+                    item["displayIp"] = self._detect_local_lan_ip()
                 out_nodes.append(item)
+            thresholds_copy = dict(self.thresholds)
 
         return {
             "ok": True,
             "enabled": enabled,
             "tvEnabled": tv_enabled,
             "pollSec": poll_sec,
+            "thresholds": thresholds_copy,
             "refreshing": refreshing,
             "updatedAt": latest_updated,
             "respondedAt": _now_iso(),
@@ -1062,6 +1352,53 @@ class InfrastructureMonitor:
                 "checking": chk_cnt,
             },
             "nodes": out_nodes,
+        }
+
+    def get_node_history(self, node_id, range_key="1h"):
+        """Return bounded real-timestamp historical samples from in-memory ring buffers (zero extra polling)."""
+        nid = str(node_id or "").strip()
+        if not nid or not ID_RE.match(nid):
+            raise ValueError("invalid infrastructure node id")
+        rk = str(range_key or "1h").strip().lower()
+        window_map = {"30m": 1800, "1h": 3600, "24h": 86400}
+        if rk not in window_map:
+            rk = "1h"
+        win_sec = window_map[rk]
+        now_ms = int(time.time() * 1000)
+        cutoff_ms = now_ms - win_sec * 1000
+
+        with self._lock:
+            nodes = self._effective_nodes_locked()
+            node = next((n for n in nodes if n["id"] == nid), None)
+            if node is None:
+                return None
+            ent = self._node_cache.get(nid) or {}
+            metrics = copy.deepcopy(ent.get("metrics")) if ent.get("metrics") else None
+            src_deque = self._history_rollup.get(nid) if rk == "24h" else self._history_recent.get(nid)
+            raw_pts = list(src_deque) if src_deque else []
+            # If 24h rollup has fewer than 2 points, fall back to recent fine points within 24h
+            if rk == "24h" and len(raw_pts) < 2 and self._history_recent.get(nid):
+                raw_pts = list(self._history_recent[nid])
+            points = []
+            for p in raw_pts:
+                if int(p.get("tsMs", 0)) >= cutoff_ms:
+                    clean_p = {k: v for k, v in p.items() if k != "_bucket"}
+                    points.append(clean_p)
+            thresholds_copy = dict(self.thresholds)
+            iv = int(node.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
+            kind = infer_node_kind(node, metrics)
+
+        return {
+            "ok": True,
+            "nodeId": nid,
+            "name": node["name"],
+            "nodeKind": kind,
+            "range": rk,
+            "windowSec": win_sec,
+            "intervalSec": iv,
+            "nowMs": now_ms,
+            "thresholds": thresholds_copy,
+            "points": points,
         }
 
     def test_node(self, raw_node):

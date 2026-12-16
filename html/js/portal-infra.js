@@ -1,151 +1,276 @@
 /* ==========================================================================
-   Homelab Portal · Infrastructure Host Monitor Module (v3.0.0)
-   Zero build step · Strict CSP ('self', zero inline styles) · Native <progress>
-   Centralized OECT local + restricted read-only SSH collector consumer
+   Homelab Portal · Infrastructure Host Monitor Module (v3.1.0)
+   Apple / Linear / Vercel / DSM Precision UI · Zero inline styles · Strict CSP
+   Keyed in-place DOM patching · GPU scaleX bars · Real-timestamp incremental SVG
    ========================================================================== */
-(function (global) {
+(function initHomelabInfraModule(global) {
   "use strict";
 
-  const root = global.HomelabModules = global.HomelabModules || {};
-
+  const root = global.HomelabModules || (global.HomelabModules = {});
   const INFRA_COLLAPSED_KEY = "homelab_infra_collapsed_v1";
   const INFRA_DETAILED_KEY = "homelab_infra_detailed_v1";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const DEFAULT_TH = {
+    cpuWarn: 80, cpuCrit: 90,
+    memWarn: 80, memCrit: 90,
+    diskWarn: 80, diskCrit: 90,
+    tempWarnServer: 72, tempCritServer: 82,
+    tempWarnRouter: 78, tempCritRouter: 88,
+    tempWarnNas: 65, tempCritNas: 75,
+    sustainedSamples: 2,
+  };
 
   function fmtBytesFromKib(kib) {
-    if (kib === null || kib === undefined || !Number.isFinite(Number(kib))) return "—";
-    const mib = Number(kib) / 1024;
-    if (mib >= 1024) return `${(mib / 1024).toFixed(mib >= 10240 ? 1 : 2)} GiB`;
-    return `${Math.round(mib)} MiB`;
+    if (kib === null || kib === undefined || !Number.isFinite(Number(kib))) return "";
+    const v = Number(kib);
+    if (v >= 1024 * 1024 * 1024) return `${(v / (1024 * 1024 * 1024)).toFixed(2)} TiB`;
+    if (v >= 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(v >= 10 * 1024 * 1024 ? 1 : 2)} GiB`;
+    if (v >= 1024) return `${Math.round(v / 1024)} MiB`;
+    return `${Math.round(v)} KiB`;
+  }
+
+  function fmtNetRate(kbps) {
+    if (kbps === null || kbps === undefined || !Number.isFinite(Number(kbps))) return "—";
+    const v = Number(kbps);
+    if (v >= 1000000) return `${(v / 1000000).toFixed(2)} Gbps`;
+    if (v >= 1000) return `${(v / 1000).toFixed(v >= 100000 ? 0 : 1)} Mbps`;
+    return `${Math.round(v)} Kbps`;
   }
 
   function fmtUptimeShort(sec) {
-    if (sec === null || sec === undefined || !Number.isFinite(Number(sec)) || Number(sec) < 0) return "";
-    const s = Math.floor(Number(sec));
-    const days = Math.floor(s / 86400);
-    const hrs = Math.floor((s % 86400) / 3600);
-    const mins = Math.floor((s % 3600) / 60);
-    if (days >= 1) return `${days}天`;
-    if (hrs >= 1) return `${hrs}小时`;
-    return `${Math.max(1, mins)}分钟`;
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "";
+    const s = Math.max(0, Math.floor(Number(sec)));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d >= 1) return `${d}天`;
+    if (h >= 1) return `${h}小时`;
+    return `${Math.max(1, m)}分`;
   }
 
   function fmtUptimeFull(sec) {
-    if (sec === null || sec === undefined || !Number.isFinite(Number(sec)) || Number(sec) < 0) return "—";
-    const s = Math.floor(Number(sec));
-    const days = Math.floor(s / 86400);
-    const hrs = Math.floor((s % 86400) / 3600);
-    const mins = Math.floor((s % 3600) / 60);
-    if (days >= 1) return `${days}天 ${hrs}小时`;
-    if (hrs >= 1) return `${hrs}小时 ${mins}分钟`;
-    return `${Math.max(1, mins)}分钟`;
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "—";
+    const s = Math.max(0, Math.floor(Number(sec)));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d >= 1) return `${d}天 ${h}小时`;
+    if (h >= 1) return `${h}小时 ${m}分`;
+    return `${Math.max(1, m)}分钟`;
   }
 
-  function fmtAgeLabel(ageSec) {
-    if (ageSec === null || ageSec === undefined || !Number.isFinite(Number(ageSec))) return "";
-    const s = Math.max(0, Math.round(Number(ageSec)));
+  function fmtClockHm(isoOrMs) {
+    if (!isoOrMs) return "";
+    try {
+      const dt = typeof isoOrMs === "number" ? new Date(isoOrMs) : new Date(isoOrMs);
+      if (Number.isNaN(dt.getTime())) return "";
+      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function fmtAgeLabel(sec) {
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "";
+    const s = Math.max(0, Math.floor(Number(sec)));
     if (s < 60) return `${s}秒前`;
     const m = Math.floor(s / 60);
     if (m < 60) return `${m}分钟前`;
     return `${Math.floor(m / 60)}小时前`;
   }
 
-  function fmtClockHm(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  function fmtPctText(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return "—";
+    const n = Number(val);
+    if (n >= 100 || Number.isInteger(n)) return `${Math.round(n)}%`;
+    return `${n.toFixed(1)}%`;
+  }
+
+  function pctToClassIdx(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return 0;
+    return Math.max(0, Math.min(100, Math.round(Number(val))));
   }
 
   function metricTone(val, warnAt, errAt) {
     if (val === null || val === undefined || !Number.isFinite(Number(val))) return "unk";
     const n = Number(val);
-    if (n >= errAt) return "err";
+    if (n >= errAt) return "crit";
     if (n >= warnAt) return "warn";
-    return "ok";
+    return "normal";
+  }
+
+  function tempThresholdsForNode(node, th) {
+    const t = th || DEFAULT_TH;
+    const kind = String((node && node.nodeKind) || "server").toLowerCase();
+    if (kind === "router") return [Number(t.tempWarnRouter || 78), Number(t.tempCritRouter || 88)];
+    if (kind === "nas") return [Number(t.tempWarnNas || 65), Number(t.tempCritNas || 75)];
+    return [Number(t.tempWarnServer || 72), Number(t.tempCritServer || 82)];
   }
 
   function nodeToneInfo(node) {
     const st = String((node && node.status) || "checking");
-    if (st === "ok") return { tone: "ok", label: "正常", dot: "is-ok" };
+    if (st === "ok") return { tone: "ok", label: "在线", dot: "is-ok" };
     if (st === "warn") return { tone: "warn", label: "关注", dot: "is-warn" };
     if (st === "checking") return { tone: "unk", label: "检测中", dot: "is-unk" };
     if (st === "auth_error" || st === "config_error" || st === "unsupported") {
       return { tone: "warn", label: "监控不可用", dot: "is-warn" };
     }
     if (st === "timeout") return { tone: "err", label: "连接超时", dot: "is-err" };
-    return { tone: "err", label: "不可达", dot: "is-err" };
+    return { tone: "err", label: "离线", dot: "is-err" };
   }
 
   function svcChipText(key, state) {
-    const names = { tailscale: "TS", passwall: "PassWall", xray: "Xray" };
-    const shortNames = { tailscale: "TS", passwall: "PW", xray: "Xray" };
+    const names = { tailscale: "TS", passwall: "PassWall", xray: "Xray", docker: "Docker" };
     const nm = names[key] || key;
-    const snm = shortNames[key] || nm;
-    if (state === "running") return { text: `${nm} 正常`, shortText: `${snm} 正常`, tone: "ok" };
-    if (state === "degraded") return { text: `${nm} 异常`, shortText: `${snm} 异常`, tone: "warn" };
-    if (state === "stopped" || state === "inactive") return { text: `${nm} 已停`, shortText: `${snm} 停`, tone: "err" };
-    return { text: `${nm} 未知`, shortText: `${snm} 未知`, tone: "unk" };
+    if (state === "running") return { text: `${nm} 正常`, tone: "ok" };
+    if (state === "degraded") return { text: `${nm} 异常`, tone: "warn" };
+    if (state === "stopped" || state === "inactive") return { text: `${nm} 已停`, tone: "err" };
+    return { text: `${nm} 未知`, tone: "unk" };
   }
 
-  function makeNodeIconSvg(node) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "15");
-    svg.setAttribute("height", "15");
-    svg.setAttribute("viewBox", "0 0 24 24");
+  function diskHealthChip(raw) {
+    const v = String(raw || "").toLowerCase();
+    if (!v || v === "unknown") return null;
+    if (v === "healthy" || v === "ok" || v === "normal") return { text: "硬盘正常", tone: "ok" };
+    if (v === "warning" || v === "degraded") return { text: "硬盘警告", tone: "warn" };
+    if (v === "failed") return { text: "硬盘异常", tone: "err" };
+    return null;
+  }
+
+  function mkSvg(w, h, vb) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    svg.setAttribute("viewBox", vb || "0 0 24 24");
     svg.setAttribute("fill", "none");
     svg.setAttribute("stroke", "currentColor");
     svg.setAttribute("stroke-width", "1.9");
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("aria-hidden", "true");
+    return svg;
+  }
 
-    const roleText = `${(node && node.role) || ""} ${(node && node.name) || ""} ${(node && node.metrics && node.metrics.platform) || ""}`.toLowerCase();
-    const mk = (tag, attrs) => {
-      const el = document.createElementNS(ns, tag);
+  function mkSvgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
       for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-      return el;
-    };
-    if (/openwrt|router|gateway|路由|网关|owrt/.test(roleText)) {
+    }
+    return el;
+  }
+
+  function makeNodeIconSvg(node) {
+    const svg = mkSvg(18, 18);
+    const kind = String((node && node.nodeKind) || "").toLowerCase();
+    const blob = `${kind} ${(node && node.role) || ""} ${(node && node.name) || ""} ${(node && node.metrics && node.metrics.platform) || ""}`.toLowerCase();
+    if (kind === "router" || /openwrt|router|gateway|路由|网关|owrt/.test(blob)) {
       svg.append(
-        mk("rect", { x: 2, y: 13, width: 20, height: 7, rx: 2 }),
-        mk("path", { d: "M6 13V7M18 13V7M12 13V5" }),
-        mk("circle", { cx: 6, cy: 16.5, r: 0.9, fill: "currentColor" }),
-        mk("circle", { cx: 10, cy: 16.5, r: 0.9, fill: "currentColor" })
+        mkSvgEl("rect", { x: 2, y: 13, width: 20, height: 7, rx: 2 }),
+        mkSvgEl("path", { d: "M6 13V7M18 13V7M12 13V5" }),
+        mkSvgEl("circle", { cx: 6, cy: 16.5, r: 0.9, fill: "currentColor" }),
+        mkSvgEl("circle", { cx: 10, cy: 16.5, r: 0.9, fill: "currentColor" })
       );
-    } else if (/vps|cloud|云|代理|xray/.test(roleText)) {
+    } else if (kind === "nas" || /nas|synology|dsm|群晖|存储/.test(blob)) {
       svg.append(
-        mk("path", { d: "M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17.2 8.5 4 4 0 0 1 17.5 19z" })
+        mkSvgEl("rect", { x: 4, y: 3, width: 16, height: 18, rx: 2.2 }),
+        mkSvgEl("line", { x1: 9.5, y1: 7, x2: 9.5, y2: 14.5 }),
+        mkSvgEl("line", { x1: 14.5, y1: 7, x2: 14.5, y2: 14.5 }),
+        mkSvgEl("circle", { cx: 8, cy: 18, r: 0.8, fill: "currentColor" }),
+        mkSvgEl("circle", { cx: 12, cy: 18, r: 0.8, fill: "currentColor" })
+      );
+    } else if (kind === "vps" || /vps|cloud|云|代理|xray/.test(blob)) {
+      svg.append(
+        mkSvgEl("path", { d: "M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17.2 8.5 4 4 0 0 1 17.5 19z" })
       );
     } else {
       svg.append(
-        mk("rect", { x: 2, y: 3, width: 20, height: 7, rx: 1.6 }),
-        mk("rect", { x: 2, y: 14, width: 20, height: 7, rx: 1.6 }),
-        mk("line", { x1: 6, y1: 6.5, x2: 6.01, y2: 6.5 }),
-        mk("line", { x1: 6, y1: 17.5, x2: 6.01, y2: 17.5 })
+        mkSvgEl("rect", { x: 2, y: 3, width: 20, height: 7, rx: 1.8 }),
+        mkSvgEl("rect", { x: 2, y: 14, width: 20, height: 7, rx: 1.8 }),
+        mkSvgEl("line", { x1: 6, y1: 6.5, x2: 6.01, y2: 6.5 }),
+        mkSvgEl("line", { x1: 6, y1: 17.5, x2: 6.01, y2: 17.5 })
       );
     }
     return svg;
+  }
+
+  function makeMetricIconSvg(metricKey) {
+    const svg = mkSvg(13, 13);
+    if (metricKey === "cpu") {
+      svg.append(
+        mkSvgEl("rect", { x: 5, y: 5, width: 14, height: 14, rx: 2 }),
+        mkSvgEl("rect", { x: 9, y: 9, width: 6, height: 6, rx: 0.8 }),
+        mkSvgEl("path", { d: "M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" })
+      );
+    } else if (metricKey === "mem") {
+      svg.append(
+        mkSvgEl("rect", { x: 2, y: 7, width: 20, height: 10, rx: 1.8 }),
+        mkSvgEl("path", { d: "M6 17v3M10 17v3M14 17v3M18 17v3M7 11h2M11 11h2M15 11h2" })
+      );
+    } else if (metricKey === "temp") {
+      svg.append(
+        mkSvgEl("path", { d: "M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" })
+      );
+    } else {
+      svg.append(
+        mkSvgEl("ellipse", { cx: 12, cy: 5, rx: 8, ry: 3 }),
+        mkSvgEl("path", { d: "M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" }),
+        mkSvgEl("path", { d: "M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" })
+      );
+    }
+    return svg;
+  }
+
+  function buildSubMetaText(node) {
+    const nameLow = String(node.name || "").toLowerCase();
+    const parts = [];
+    if (node.site && !nameLow.includes(String(node.site).toLowerCase())) parts.push(node.site);
+    if (node.role && !nameLow.includes(String(node.role).toLowerCase())) parts.push(node.role);
+    if (!parts.length && node.role) parts.push(node.role);
+    return parts.join(" · ");
+  }
+
+  function parsePairText(raw, defWarn, defCrit) {
+    const toks = String(raw || "").trim().split(/[\/,，\s]+/).map((s) => parseInt(s, 10)).filter((n) => Number.isFinite(n));
+    if (toks.length >= 2 && toks[1] > toks[0]) return [toks[0], toks[1]];
+    return [defWarn, defCrit];
   }
 
   root.createInfraModule = function createInfraModule(ctx) {
     let payload = null;
     let collapsed = localStorage.getItem(INFRA_COLLAPSED_KEY) === "1";
     let detailed = localStorage.getItem(INFRA_DETAILED_KEY) === "1";
-    let lastAutoAt = 0;
     let followupTimer = null;
     let followupCount = 0;
-    let settingsBaseRev = null;
+    let lastAutoAt = 0;
     let draftNodes = [];
+    let settingsBaseRev = null;
     let eventsBound = false;
+
+    // Keyed in-place card registry (avoids DOM destroy/recreate flicker & enables smooth CSS scaleX bars)
+    const cardRegistry = new Map();
+    let mountedOrderKey = "";
+    let lastSummarySig = "";
+
+    // Detail & History Trends Modal state
+    let detailNodeId = "";
+    let detailRange = "1h";
+    let detailHistory = null;
+    let detailReqSeq = 0;
+    const chartHosts = new Map();
+
+    function getThresholds() {
+      const fromSnap = payload && payload.thresholds;
+      if (fromSnap && typeof fromSnap === "object") return { ...DEFAULT_TH, ...fromSnap };
+      const pc = ctx.getPublicConfig();
+      const fromCfg = pc && pc.infrastructure && pc.infrastructure.thresholds;
+      return fromCfg && typeof fromCfg === "object" ? { ...DEFAULT_TH, ...fromCfg } : { ...DEFAULT_TH };
+    }
 
     function isEnabledByConfig() {
       const pc = ctx.getPublicConfig();
-      const ic = pc && pc.infrastructure;
-      if (!ic) return true;
-      if (!ic.enabled) return false;
-      const nodes = Array.isArray(ic.nodes) ? ic.nodes : [];
-      return nodes.some((n) => n && n.enabled !== false);
+      if (!pc || !pc.infrastructure) return true;
+      return pc.infrastructure.enabled !== false;
     }
 
     function isModuleVisibleByLayout() {
@@ -228,6 +353,10 @@
         lastAutoAt = Date.now();
         payload = data;
         renderSection();
+        if (detailNodeId) {
+          renderDetailModalSnapshot();
+          fetchNodeHistory(detailNodeId, detailRange, true);
+        }
         if (data.refreshing && (force || manual || !ctx.isRemoteLowPowerMode()) && followupCount < 3) {
           followupCount += 1;
           scheduleFollowup();
@@ -272,42 +401,57 @@
       }, { maxBackoffMs: Math.max(120000, ms * 2) });
     }
 
-    function buildMetricRow(labelText, shortLabel, pctVal, warnAt, errAt, subTitle) {
+    // -------------------- Keyed Card Creation & In-Place Patching --------------------
+    function createMetricRowHandle(metricKey, defaultLabel) {
       const row = document.createElement("div");
-      row.className = "infra-m-row";
+      row.className = `infra-m-row is-${metricKey}`;
 
-      const head = document.createElement("div");
-      head.className = "infra-m-head";
+      const lblWrap = document.createElement("div");
+      lblWrap.className = "infra-m-lbl-wrap";
+      const ico = document.createElement("span");
+      ico.className = `infra-m-ico is-${metricKey}`;
+      ico.appendChild(makeMetricIconSvg(metricKey));
       const lbl = document.createElement("span");
       lbl.className = "infra-m-lbl";
-      const lblFull = document.createElement("span");
-      lblFull.className = "infra-lbl-full";
-      lblFull.textContent = labelText;
-      const lblMob = document.createElement("span");
-      lblMob.className = "infra-lbl-mob";
-      lblMob.textContent = shortLabel;
-      lbl.append(lblFull, lblMob);
-      if (subTitle) lbl.title = subTitle;
+      lbl.textContent = defaultLabel;
+      lblWrap.append(ico, lbl);
 
-      const tone = metricTone(pctVal, warnAt, errAt);
+      const track = document.createElement("div");
+      track.className = "infra-track";
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      track.setAttribute("aria-valuenow", "0");
+      track.setAttribute("aria-label", defaultLabel);
+      const fill = document.createElement("span");
+      fill.className = `infra-fill is-${metricKey} infra-p0`;
+      track.appendChild(fill);
+
       const valEl = document.createElement("span");
-      valEl.className = `infra-m-val tabular is-${tone}`;
-      valEl.textContent = (pctVal !== null && pctVal !== undefined && Number.isFinite(Number(pctVal)))
-        ? `${Number(pctVal).toFixed(Number(pctVal) >= 100 || Number.isInteger(Number(pctVal)) ? 0 : 1)}%`
-        : "—";
+      valEl.className = "infra-m-val tabular";
+      valEl.textContent = "—";
 
-      head.append(lbl, valEl);
-      row.appendChild(head);
+      row.append(lblWrap, track, valEl);
+      return { row, lblWrap, lbl, track, fill, valEl, metricKey };
+    }
 
-      const bar = document.createElement("progress");
-      bar.className = `infra-bar is-${tone}`;
-      bar.max = 100;
-      bar.value = (pctVal !== null && pctVal !== undefined && Number.isFinite(Number(pctVal)))
-        ? Math.max(0, Math.min(100, Number(pctVal)))
-        : 0;
-      bar.setAttribute("aria-label", `${labelText} ${valEl.textContent}`);
-      row.appendChild(bar);
-      return row;
+    function patchMetricRow(h, labelText, pctVal, warnAt, critAt, titleText) {
+      if (h.lbl.textContent !== labelText) h.lbl.textContent = labelText;
+      if (h.row.title !== (titleText || "")) h.row.title = titleText || "";
+
+      const tone = metricTone(pctVal, warnAt, critAt);
+      const pIdx = pctToClassIdx(pctVal);
+      const txt = fmtPctText(pctVal);
+
+      if (h.valEl.textContent !== txt) h.valEl.textContent = txt;
+      const valCls = `infra-m-val tabular is-${tone}`;
+      if (h.valEl.className !== valCls) h.valEl.className = valCls;
+
+      const fillCls = `infra-fill is-${h.metricKey} is-${tone} infra-p${pIdx}`;
+      if (h.fill.className !== fillCls) h.fill.className = fillCls;
+
+      h.track.setAttribute("aria-valuenow", String(pIdx));
+      h.track.setAttribute("aria-label", `${labelText} ${txt}`);
     }
 
     function buildDetailKv(k, v) {
@@ -323,170 +467,313 @@
       return r;
     }
 
-    function renderNodeCard(node) {
-      const ti = nodeToneInfo(node);
-      const m = node.metrics || null;
+    function createCardHandle(node) {
       const card = document.createElement("article");
-      card.className = `infra-card is-${ti.tone}${node.stale ? " is-stale" : ""}`;
+      card.className = "infra-card";
       card.dataset.nodeId = node.id;
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
 
       // 1. Header
       const head = document.createElement("div");
       head.className = "infra-card-head";
 
-      const titleWrap = document.createElement("div");
-      titleWrap.className = "infra-card-id";
+      const idWrap = document.createElement("div");
+      idWrap.className = "infra-card-id";
       const icoWrap = document.createElement("span");
-      icoWrap.className = `infra-card-ico is-${ti.tone}`;
+      icoWrap.className = "infra-card-ico";
       icoWrap.appendChild(makeNodeIconSvg(node));
 
       const nameBox = document.createElement("div");
       nameBox.className = "infra-card-names";
-      const nameRow = document.createElement("div");
-      nameRow.className = "infra-card-name-row";
-      const nameEl = document.createElement("span");
+      const nameEl = document.createElement("div");
       nameEl.className = "infra-card-name";
-      nameEl.textContent = node.name || node.id;
+      const statusRow = document.createElement("div");
+      statusRow.className = "infra-card-status-row";
       const dot = document.createElement("span");
-      dot.className = `infra-dot ${ti.dot}`;
-      dot.title = ti.label;
-      nameRow.append(nameEl, dot);
+      dot.className = "infra-dot";
+      const stTxt = document.createElement("span");
+      stTxt.className = "infra-st-label";
+      const subTxt = document.createElement("span");
+      subTxt.className = "infra-card-sub";
+      statusRow.append(dot, stTxt, subTxt);
 
-      const subEl = document.createElement("div");
-      subEl.className = "infra-card-sub";
-      const subParts = [];
-      if (node.site) subParts.push(node.site);
-      if (node.role) subParts.push(node.role);
-      subEl.textContent = subParts.join(" · ") || (node.source === "local" ? "本机" : "SSH");
+      const ipEl = document.createElement("div");
+      ipEl.className = "infra-card-ip tabular";
+      ipEl.hidden = true;
 
-      nameBox.append(nameRow, subEl);
-      titleWrap.append(icoWrap, nameBox);
+      nameBox.append(nameEl, statusRow, ipEl);
+      idWrap.append(icoWrap, nameBox);
 
+      const headRight = document.createElement("div");
+      headRight.className = "infra-card-head-right";
       const badge = document.createElement("span");
-      badge.className = `infra-card-badge tabular is-${ti.tone}`;
-      if (node.status === "checking") {
-        badge.textContent = "检测中";
-      } else if (node.stale && node.ageSec != null) {
-        badge.textContent = `缓存 · ${fmtAgeLabel(node.ageSec)}`;
-      } else if (node.status === "ok" || node.status === "warn") {
-        const up = m && m.uptimeSec != null ? fmtUptimeShort(m.uptimeSec) : "";
-        badge.textContent = up ? `运行 ${up}` : ti.label;
-      } else {
-        badge.textContent = ti.label;
-      }
+      badge.className = "infra-card-badge tabular";
+      headRight.appendChild(badge);
 
-      head.append(titleWrap, badge);
+      head.append(idWrap, headRight);
       card.appendChild(head);
 
-      // 2. Unified 3 metric bars (CPU / RAM / Storage)
+      // 2. Resource Metrics (3 horizontal rows with smooth GPU scaleX bars)
       const metricsBox = document.createElement("div");
       metricsBox.className = "infra-metrics";
-      const diskPath = (m && m.diskPath) || "/";
-      const diskLbl = diskPath === "/overlay" ? "存储 /overlay" : "存储";
-      const diskShort = diskPath === "/overlay" ? "ROM" : "存储";
-      metricsBox.append(
-        buildMetricRow("CPU", "CPU", m ? m.cpuPct : null, 80, 92, "CPU 使用率"),
-        buildMetricRow("内存", "RAM", m ? m.memPct : null, 85, 93, "内存使用率"),
-        buildMetricRow(diskLbl, diskShort, m ? m.diskPct : null, 85, 93, `挂载点：${diskPath}`)
-      );
+      const cpuH = createMetricRowHandle("cpu", "CPU");
+      const memH = createMetricRowHandle("mem", "内存");
+      const diskH = createMetricRowHandle("disk", "存储");
+      metricsBox.append(cpuH.row, memH.row, diskH.row);
       card.appendChild(metricsBox);
 
-      // 3. Differentiated compact footer strip (Temp / Services / Uptime / Honest error)
+      // 3. Footer capabilities strip
       const foot = document.createElement("div");
       foot.className = "infra-card-foot";
-      const chips = [];
-      if (m && m.tempC !== null && m.tempC !== undefined) {
-        const tTone = metricTone(m.tempC, 72, 82);
-        chips.push({ text: `${Number(m.tempC).toFixed(1)}°C`, tone: tTone === "ok" ? "neutral" : tTone });
-      }
-      const svcs = (m && m.services) || {};
-      for (const sk of ["tailscale", "passwall", "xray"]) {
-        if (svcs[sk]) chips.push(svcChipText(sk, svcs[sk]));
-      }
-      if (!chips.length && m && m.load1m !== null && m.load1m !== undefined) {
-        chips.push({ text: `负载 ${Number(m.load1m).toFixed(2)}`, tone: "neutral" });
-      }
-      if (m && m.uptimeSec != null && chips.length < 2) {
-        chips.push({ text: fmtUptimeShort(m.uptimeSec), tone: "neutral", mobOnly: true });
-      }
-
-      if (chips.length) {
-        for (const ch of chips.slice(0, 3)) {
-          const sp = document.createElement("span");
-          sp.className = `infra-chip is-${ch.tone}${ch.mobOnly ? " infra-mob-only" : ""}`;
-          if (ch.shortText && ch.shortText !== ch.text) {
-            const fullEl = document.createElement("span");
-            fullEl.className = "infra-lbl-full";
-            fullEl.textContent = ch.text;
-            const mobEl = document.createElement("span");
-            mobEl.className = "infra-lbl-mob";
-            mobEl.textContent = ch.shortText;
-            sp.title = ch.text;
-            sp.append(fullEl, mobEl);
-          } else {
-            sp.textContent = ch.text;
-          }
-          foot.appendChild(sp);
-        }
-      } else if (node.errorDetail) {
-        const errSp = document.createElement("span");
-        errSp.className = "infra-err-note";
-        errSp.textContent = node.errorDetail;
-        errSp.title = node.errorDetail;
-        foot.appendChild(errSp);
-      } else {
-        const sp = document.createElement("span");
-        sp.className = "infra-chip is-unk";
-        sp.textContent = node.status === "checking" ? "正在采集指标..." : "暂无数据";
-        foot.appendChild(sp);
-      }
       card.appendChild(foot);
 
-      // Inline honest error bar if showing stale cached metrics while latest poll failed
-      if (node.errorDetail && chips.length) {
-        const errBar = document.createElement("div");
-        errBar.className = "infra-err-inline";
-        errBar.textContent = node.errorDetail;
-        errBar.title = node.errorDetail;
-        card.appendChild(errBar);
+      // 4. Inline error notice (shown only when stale cache + error)
+      const errBar = document.createElement("div");
+      errBar.className = "infra-err-inline";
+      errBar.hidden = true;
+      card.appendChild(errBar);
+
+      // 5. Optional inline expanded detail block (when module header "详情" is active)
+      const detBox = document.createElement("div");
+      detBox.className = "infra-detail-box";
+      detBox.hidden = true;
+      card.appendChild(detBox);
+
+      card.addEventListener("click", () => openNodeDetailModal(card.dataset.nodeId));
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openNodeDetailModal(card.dataset.nodeId);
+        }
+      });
+
+      return {
+        el: card,
+        icoWrap,
+        iconKind: String(node.nodeKind || ""),
+        nameEl,
+        dot,
+        stTxt,
+        subTxt,
+        ipEl,
+        badge,
+        cpuH,
+        memH,
+        diskH,
+        foot,
+        errBar,
+        detBox,
+        lastSig: "",
+        lastFootSig: "",
+        lastDetSig: "",
+      };
+    }
+
+    function computeNodeSig(node, th) {
+      const m = node.metrics || {};
+      const svcs = m.services || {};
+      const ageMin = node.ageSec != null ? Math.floor(node.ageSec / 30) : -1;
+      return [
+        node.name, node.role, node.site, node.nodeKind, node.displayIp,
+        node.status, node.stale ? 1 : 0, ageMin, node.errorDetail, node.rttMs,
+        m.cpuPct, m.memPct, m.memTotalKib, m.memAvailKib,
+        m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib,
+        m.tempC, m.uptimeSec, m.load1m, m.load5m, m.load15m,
+        m.portalRssMib, m.diskHealth, m.architecture, m.kernel,
+        svcs.tailscale, svcs.passwall, svcs.xray, svcs.docker,
+        detailed ? 1 : 0,
+        th.cpuWarn, th.cpuCrit, th.memWarn, th.memCrit, th.diskWarn, th.diskCrit,
+        th.tempWarnServer, th.tempCritServer, th.tempWarnRouter, th.tempCritRouter, th.tempWarnNas, th.tempCritNas
+      ].join("|");
+    }
+
+    function patchCardHandle(h, node, th) {
+      const sig = computeNodeSig(node, th);
+      if (h.lastSig === sig) return;
+      h.lastSig = sig;
+
+      const ti = nodeToneInfo(node);
+      const m = node.metrics || null;
+
+      const cardCls = `infra-card is-${ti.tone}${node.stale ? " is-stale" : ""}`;
+      if (h.el.className !== cardCls) h.el.className = cardCls;
+      h.el.setAttribute("aria-label", `${node.name || node.id} · ${ti.label} · 点击查看历史趋势与运行详情`);
+
+      const curKind = String(node.nodeKind || "");
+      if (h.iconKind !== curKind) {
+        h.iconKind = curKind;
+        h.icoWrap.textContent = "";
+        h.icoWrap.appendChild(makeNodeIconSvg(node));
+      }
+      const icoCls = `infra-card-ico is-${ti.tone}`;
+      if (h.icoWrap.className !== icoCls) h.icoWrap.className = icoCls;
+
+      const nameStr = node.name || node.id;
+      if (h.nameEl.textContent !== nameStr) h.nameEl.textContent = nameStr;
+      h.nameEl.title = nameStr;
+
+      const dotCls = `infra-dot ${ti.dot}`;
+      if (h.dot.className !== dotCls) h.dot.className = dotCls;
+      const stCls = `infra-st-label is-${ti.tone}`;
+      if (h.stTxt.className !== stCls) h.stTxt.className = stCls;
+      if (h.stTxt.textContent !== ti.label) h.stTxt.textContent = ti.label;
+
+      const subStr = buildSubMetaText(node);
+      const subFull = subStr ? ` · ${subStr}` : "";
+      if (h.subTxt.textContent !== subFull) h.subTxt.textContent = subFull;
+
+      const ipStr = String(node.displayIp || "").trim();
+      if (ipStr) {
+        if (h.ipEl.textContent !== ipStr) h.ipEl.textContent = ipStr;
+        h.ipEl.hidden = false;
+      } else {
+        h.ipEl.hidden = true;
       }
 
-      // 4. Optional detailed drawer rows (shown only when user enables 详情 mode)
+      let badgeTxt = ti.label;
+      let badgeTone = ti.tone;
+      if (node.status === "checking") {
+        badgeTxt = "检测中";
+        badgeTone = "unk";
+      } else if (node.stale && node.ageSec != null) {
+        badgeTxt = `缓存 · ${fmtAgeLabel(node.ageSec)}`;
+        badgeTone = "warn";
+      } else if (node.status === "ok" || node.status === "warn") {
+        const up = m && m.uptimeSec != null ? fmtUptimeShort(m.uptimeSec) : "";
+        badgeTxt = up ? `运行 ${up}` : ti.label;
+        badgeTone = node.status === "warn" ? "warn" : "neutral";
+      }
+      const badgeCls = `infra-card-badge tabular is-${badgeTone}`;
+      if (h.badge.className !== badgeCls) h.badge.className = badgeCls;
+      if (h.badge.textContent !== badgeTxt) h.badge.textContent = badgeTxt;
+
+      // 2. Resource bars (CPU green / Mem blue / Disk purple; warn/crit override)
+      const memUsedKib = (m && m.memTotalKib != null && m.memAvailKib != null)
+        ? Math.max(0, m.memTotalKib - m.memAvailKib) : null;
+      const memTitle = (memUsedKib != null && m.memTotalKib != null)
+        ? `内存：${fmtBytesFromKib(memUsedKib)} / ${fmtBytesFromKib(m.memTotalKib)}`
+        : "内存使用率";
+
+      const diskPath = (m && m.diskPath) || "/";
+      const diskLabel = diskPath === "/overlay" ? "Overlay" : "存储";
+      const diskCap = (m && m.diskTotalKib != null && m.diskUsedKib != null)
+        ? ` · ${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}` : "";
+      const diskTitle = `挂载点 ${diskPath}${diskCap}`;
+
+      patchMetricRow(h.cpuH, "CPU", m ? m.cpuPct : null, th.cpuWarn, th.cpuCrit, "CPU 使用率");
+      patchMetricRow(h.memH, "内存", m ? m.memPct : null, th.memWarn, th.memCrit, memTitle);
+      patchMetricRow(h.diskH, diskLabel, m ? m.diskPct : null, th.diskWarn, th.diskCrit, diskTitle);
+
+      // 3. Dynamic Footer Strip (zero N/A placeholders)
+      const chips = [];
+      if (m && m.tempC !== null && m.tempC !== undefined) {
+        const [tw, tc] = tempThresholdsForNode(node, th);
+        const tTone = metricTone(m.tempC, tw, tc);
+        chips.push({ kind: "temp", text: `温度 ${Number(m.tempC).toFixed(1)}°C`, tone: tTone === "normal" ? "neutral" : tTone });
+      }
+      const svcs = (m && m.services) || {};
+      for (const sk of ["tailscale", "passwall", "xray", "docker"]) {
+        if (svcs[sk]) chips.push({ kind: "svc", ...svcChipText(sk, svcs[sk]) });
+      }
+      const dh = m && diskHealthChip(m.diskHealth);
+      if (dh) chips.push({ kind: "disk", ...dh });
+      if (!chips.length && m && m.load1m !== null && m.load1m !== undefined) {
+        chips.push({ kind: "load", text: `负载 ${Number(m.load1m).toFixed(2)}`, tone: "neutral" });
+      }
+
+      const footSig = chips.map((c) => `${c.kind}:${c.tone}:${c.text}`).join(";") + "|" + (node.errorDetail || "") + "|" + node.status;
+      if (h.lastFootSig !== footSig) {
+        h.lastFootSig = footSig;
+        h.foot.textContent = "";
+        if (chips.length) {
+          for (const ch of chips.slice(0, 4)) {
+            const sp = document.createElement("span");
+            sp.className = `infra-chip is-${ch.tone}`;
+            if (ch.kind === "temp") {
+              const tiSvg = makeMetricIconSvg("temp");
+              tiSvg.classList.add("infra-chip-ico");
+              sp.appendChild(tiSvg);
+            } else if (ch.kind === "svc" || ch.kind === "disk") {
+              const d = document.createElement("span");
+              d.className = `infra-chip-dot is-${ch.tone}`;
+              sp.appendChild(d);
+            }
+            const tSpan = document.createElement("span");
+            tSpan.textContent = ch.text;
+            sp.appendChild(tSpan);
+            h.foot.appendChild(sp);
+          }
+        } else if (node.errorDetail) {
+          const errSp = document.createElement("span");
+          errSp.className = "infra-err-note";
+          errSp.textContent = node.errorDetail;
+          errSp.title = node.errorDetail;
+          h.foot.appendChild(errSp);
+        } else {
+          const sp = document.createElement("span");
+          sp.className = "infra-chip is-unk";
+          sp.textContent = node.status === "checking" ? "正在采集指标..." : "暂无数据";
+          h.foot.appendChild(sp);
+        }
+      }
+
+      // 4. Stale / error inline strip
+      if (node.errorDetail && chips.length) {
+        h.errBar.hidden = false;
+        if (h.errBar.textContent !== node.errorDetail) {
+          h.errBar.textContent = node.errorDetail;
+          h.errBar.title = node.errorDetail;
+        }
+      } else {
+        h.errBar.hidden = true;
+      }
+
+      // 5. Optional inline expanded detail block
       if (detailed && m) {
-        const det = document.createElement("div");
-        det.className = "infra-detail-box";
-        if (m.memTotalKib != null && m.memAvailKib != null) {
-          const usedKib = Math.max(0, m.memTotalKib - m.memAvailKib);
-          det.appendChild(buildDetailKv("内存用量", `${fmtBytesFromKib(usedKib)} / ${fmtBytesFromKib(m.memTotalKib)}`));
+        const detRows = [];
+        if (memUsedKib != null && m.memTotalKib != null) {
+          detRows.push(["内存用量", `${fmtBytesFromKib(memUsedKib)} / ${fmtBytesFromKib(m.memTotalKib)}`]);
         }
         if (m.diskTotalKib != null && m.diskUsedKib != null) {
-          det.appendChild(buildDetailKv(`存储 (${diskPath})`, `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}`));
+          detRows.push([`存储 (${diskPath})`, `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}`]);
+        }
+        if (m.netRxKbps != null || m.netTxKbps != null) {
+          detRows.push(["节点网速", `↑ ${fmtNetRate(m.netTxKbps)} · ↓ ${fmtNetRate(m.netRxKbps)}`]);
         }
         if (m.load1m != null) {
-          det.appendChild(buildDetailKv("系统负载", `${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`));
+          detRows.push(["系统负载", `${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`]);
         }
         if (m.uptimeSec != null) {
-          det.appendChild(buildDetailKv("运行时间", fmtUptimeFull(m.uptimeSec)));
+          detRows.push(["运行时间", fmtUptimeFull(m.uptimeSec)]);
         }
         if (m.portalRssMib != null) {
-          det.appendChild(buildDetailKv("Portal 内存", `${m.portalRssMib} MiB`));
+          detRows.push(["Portal 内存", `${m.portalRssMib} MiB`]);
         }
         if (m.architecture || m.kernel) {
-          det.appendChild(buildDetailKv("系统内核", [m.architecture, m.kernel].filter(Boolean).join(" · ")));
+          detRows.push(["系统内核", [m.architecture, m.kernel].filter(Boolean).join(" · ")]);
         }
         const updHm = fmtClockHm(node.updatedAt);
         const metaTxt = [updHm ? `更新 ${updHm}` : "", node.rttMs != null ? `${node.rttMs}ms` : ""].filter(Boolean).join(" · ");
-        if (metaTxt) det.appendChild(buildDetailKv("采集信息", metaTxt));
-        card.appendChild(det);
-      }
+        if (metaTxt) detRows.push(["采集信息", metaTxt]);
 
-      return card;
+        const detSig = detRows.map((r) => `${r[0]}=${r[1]}`).join("|");
+        h.detBox.hidden = false;
+        if (h.lastDetSig !== detSig) {
+          h.lastDetSig = detSig;
+          h.detBox.textContent = "";
+          for (const [k, v] of detRows) h.detBox.appendChild(buildDetailKv(k, v));
+        }
+      } else {
+        h.detBox.hidden = true;
+      }
     }
 
     function renderSection() {
       const sec = document.getElementById("infraSection");
       const host = document.getElementById("infraHost");
       const badge = document.getElementById("infraSummaryBadge");
+      const badgeTxtEl = document.getElementById("infraSummaryText");
       const fresh = document.getElementById("infraFreshness");
       if (!sec || !host) return;
 
@@ -509,67 +796,571 @@
       const body = document.getElementById("infraBody");
       if (body) body.hidden = collapsed;
 
-      // Summary badge
+      // Summary pill (stays visible even when collapsed!)
       if (badge) {
         const sum = (payload && payload.summary) || {};
         const total = Number(sum.total || nodes.length || 0);
         const reachable = Number(sum.reachable || 0);
         const warn = Number(sum.warn || 0);
         const checking = Number(sum.checking || 0);
-        badge.className = "infra-summary-badge tabular";
+        let bTone = "unk";
+        let bTxt = "检测中";
         if (!payload || (total > 0 && checking === total)) {
-          badge.textContent = "检测中";
-          badge.classList.add("is-unk");
+          bTone = "unk";
+          bTxt = "检测中";
         } else if (total === 0) {
-          badge.textContent = "未配置节点";
-          badge.classList.add("is-unk");
+          bTone = "unk";
+          bTxt = "未配置节点";
         } else if (reachable === total && warn === 0) {
-          badge.textContent = `${reachable}/${total} 正常`;
-          badge.classList.add("is-ok");
+          bTone = "ok";
+          bTxt = `${reachable}/${total} 正常`;
         } else if (reachable === total && warn > 0) {
-          badge.textContent = `${reachable}/${total} · ${warn} 项关注`;
-          badge.classList.add("is-warn");
+          bTone = "warn";
+          bTxt = `${reachable}/${total} · ${warn} 项关注`;
         } else {
-          badge.textContent = `${reachable}/${total} 可达`;
-          badge.classList.add("is-err");
+          bTone = "err";
+          bTxt = `${reachable}/${total} 异常`;
+        }
+        const sumSig = `${bTone}:${bTxt}`;
+        if (lastSummarySig !== sumSig) {
+          lastSummarySig = sumSig;
+          badge.className = `infra-summary-badge tabular is-${bTone}`;
+          if (badgeTxtEl) badgeTxtEl.textContent = bTxt;
+          else badge.textContent = bTxt;
         }
       }
 
       if (fresh) {
         const hm = payload && payload.updatedAt ? fmtClockHm(payload.updatedAt) : "";
-        if (ctx.isRemoteLowPowerMode() && hm) {
-          fresh.textContent = `缓存 · ${hm}`;
-          fresh.hidden = false;
-        } else if (hm) {
-          fresh.textContent = `${hm} 更新`;
-          fresh.hidden = false;
-        } else {
-          fresh.textContent = "";
-          fresh.hidden = true;
-        }
+        const nextFresh = (ctx.isRemoteLowPowerMode() && hm) ? `缓存 · ${hm}` : (hm ? `${hm} 更新` : "");
+        if (fresh.textContent !== nextFresh) fresh.textContent = nextFresh;
+        fresh.hidden = !nextFresh;
       }
 
       if (collapsed) return;
 
-      host.textContent = "";
-      host.className = `infra-grid infra-cols-${Math.max(1, Math.min(4, nodes.length || 1))}`;
+      const gridCols = Math.max(1, Math.min(3, nodes.length || 1));
+      const nextGridCls = `infra-grid infra-cols-${gridCols}`;
+      if (host.className !== nextGridCls) host.className = nextGridCls;
 
       if (!nodes.length) {
-        const empty = document.createElement("div");
-        empty.className = "infra-empty";
-        empty.textContent = payload ? "暂无启用的基础设施节点，可点击右上角「管理」添加。" : "正在加载基础设施运行状态...";
-        host.appendChild(empty);
+        if (mountedOrderKey !== "__empty__") {
+          mountedOrderKey = "__empty__";
+          cardRegistry.clear();
+          host.textContent = "";
+          const empty = document.createElement("div");
+          empty.className = "infra-empty";
+          empty.textContent = payload ? "暂无启用的基础设施节点，可点击右上角「管理」添加。" : "正在加载基础设施运行状态...";
+          host.appendChild(empty);
+        }
         return;
       }
 
-      const frag = document.createDocumentFragment();
-      for (const node of nodes) {
-        frag.appendChild(renderNodeCard(node));
+      const th = getThresholds();
+      const orderKey = nodes.map((n) => n.id).join(",");
+      if (mountedOrderKey !== orderKey) {
+        // Rebuild container order while reusing existing handles when IDs still exist
+        const keepIds = new Set(nodes.map((n) => n.id));
+        for (const oldId of Array.from(cardRegistry.keys())) {
+          if (!keepIds.has(oldId)) cardRegistry.delete(oldId);
+        }
+        const frag = document.createDocumentFragment();
+        for (const node of nodes) {
+          let h = cardRegistry.get(node.id);
+          if (!h) {
+            h = createCardHandle(node);
+            cardRegistry.set(node.id, h);
+          }
+          patchCardHandle(h, node, th);
+          frag.appendChild(h.el);
+        }
+        host.textContent = "";
+        host.appendChild(frag);
+        mountedOrderKey = orderKey;
+      } else {
+        // Pure in-place patch: zero DOM add/remove, smooth GPU scaleX transitions!
+        for (const node of nodes) {
+          const h = cardRegistry.get(node.id);
+          if (h) patchCardHandle(h, node, th);
+        }
       }
-      host.appendChild(frag);
     }
 
-    // -------------------- Settings UI (Infrastructure Config & Live Node Test) --------------------
+    // -------------------- Node Detail & Incremental Real-Timestamp SVG Charts --------------------
+    function getOrCreateSvgChart(hostId, seriesDefs) {
+      let ch = chartHosts.get(hostId);
+      const host = document.getElementById(hostId);
+      if (!host) return null;
+      if (ch && ch.host === host && ch.svg.parentElement === host) return ch;
+
+      host.textContent = "";
+      const W = 560;
+      const H = 136;
+      const padL = 52;
+      const padR = 12;
+      const padT = 10;
+      const padB = 22;
+
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.setAttribute("class", "infra-svg-chart");
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      svg.setAttribute("aria-hidden", "true");
+
+      const gridG = mkSvgEl("g", { class: "infra-svg-grid" });
+      const yLines = [];
+      const yLabels = [];
+      for (let i = 0; i < 3; i++) {
+        const y = padT + ((H - padT - padB) * i) / 2;
+        const ln = mkSvgEl("line", { x1: padL, y1: y.toFixed(1), x2: W - padR, y2: y.toFixed(1), class: "infra-svg-hline" });
+        const tx = mkSvgEl("text", { x: padL - 6, y: (y + 3.5).toFixed(1), "text-anchor": "end", class: "infra-svg-ylabel" });
+        gridG.append(ln, tx);
+        yLines.push(ln);
+        yLabels.push(tx);
+      }
+
+      const xLabels = [];
+      for (let i = 0; i < 3; i++) {
+        const x = padL + ((W - padL - padR) * i) / 2;
+        const anchor = i === 0 ? "start" : (i === 2 ? "end" : "middle");
+        const tx = mkSvgEl("text", { x: x.toFixed(1), y: H - 5, "text-anchor": anchor, class: "infra-svg-xlabel" });
+        gridG.appendChild(tx);
+        xLabels.push(tx);
+      }
+      svg.appendChild(gridG);
+
+      const paths = {};
+      const seriesG = mkSvgEl("g", { class: "infra-svg-series" });
+      for (const sd of seriesDefs) {
+        const p = mkSvgEl("path", { class: `infra-svg-line ${sd.cls}`, fill: "none" });
+        seriesG.appendChild(p);
+        paths[sd.key] = p;
+      }
+      svg.appendChild(seriesG);
+
+      const emptyEl = document.createElement("div");
+      emptyEl.className = "infra-chart-empty";
+      emptyEl.hidden = true;
+
+      host.append(svg, emptyEl);
+      ch = { host, svg, emptyEl, yLabels, xLabels, paths, W, H, padL, padR, padT, padB };
+      chartHosts.set(hostId, ch);
+      return ch;
+    }
+
+    function buildMonotoneSegment(coords, minY, maxY) {
+      const n = coords.length;
+      if (n < 2) return "";
+      const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+      if (n === 2) {
+        const [x0, y0] = coords[0];
+        const [x1, y1] = coords[1];
+        const mx = (x0 + x1) * 0.5;
+        return `M${x0.toFixed(1)},${y0.toFixed(1)} C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+      }
+      const dx = [];
+      const dy = [];
+      const m = [];
+      for (let i = 0; i < n - 1; i++) {
+        dx.push(coords[i + 1][0] - coords[i][0]);
+        dy.push(coords[i + 1][1] - coords[i][1]);
+        m.push(dx[i] ? dy[i] / dx[i] : 0);
+      }
+      const t = new Array(n).fill(0);
+      t[0] = m[0];
+      t[n - 1] = m[n - 2];
+      for (let i = 1; i < n - 1; i++) {
+        t[i] = (m[i - 1] * m[i] <= 0) ? 0 : ((m[i - 1] + m[i]) * 0.5);
+      }
+      for (let i = 0; i < n - 1; i++) {
+        if (m[i] === 0) {
+          t[i] = 0;
+          t[i + 1] = 0;
+          continue;
+        }
+        const a = t[i] / m[i];
+        const b = t[i + 1] / m[i];
+        const s = a * a + b * b;
+        if (s > 9) {
+          const k = 3 / Math.sqrt(s);
+          t[i] = k * a * m[i];
+          t[i + 1] = k * b * m[i];
+        }
+      }
+      let d = `M${coords[0][0].toFixed(1)},${coords[0][1].toFixed(1)}`;
+      for (let i = 0; i < n - 1; i++) {
+        const h = dx[i] / 3;
+        const cp1x = coords[i][0] + h;
+        const cp1y = clampY(coords[i][1] + t[i] * h);
+        const cp2x = coords[i + 1][0] - h;
+        const cp2y = clampY(coords[i + 1][1] - t[i + 1] * h);
+        d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${coords[i + 1][0].toFixed(1)},${coords[i + 1][1].toFixed(1)}`;
+      }
+      return d;
+    }
+
+    function buildGapAwarePath(points, key, minTs, maxTs, minY, maxY, ch, gapMs) {
+      const spanX = Math.max(1, maxTs - minTs);
+      const spanY = Math.max(1, maxY - minY);
+      const plotW = ch.W - ch.padL - ch.padR;
+      const plotH = ch.H - ch.padT - ch.padB;
+      const topY = ch.padT;
+      const botY = ch.padT + plotH;
+      const segments = [];
+      let curSeg = [];
+      let prevTs = null;
+      let validCount = 0;
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        const v = pt && pt.ok ? pt[key] : null;
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) {
+          if (curSeg.length >= 2) segments.push(curSeg);
+          curSeg = [];
+          prevTs = null;
+          continue;
+        }
+        const ts = Number(pt.tsMs);
+        if (prevTs !== null && (ts - prevTs) > gapMs) {
+          if (curSeg.length >= 2) segments.push(curSeg);
+          curSeg = [];
+        }
+        const x = ch.padL + ((ts - minTs) / spanX) * plotW;
+        const clamped = Math.max(minY, Math.min(maxY, Number(v)));
+        const y = ch.padT + (1 - (clamped - minY) / spanY) * plotH;
+        curSeg.push([x, y]);
+        prevTs = ts;
+        validCount += 1;
+      }
+      if (curSeg.length >= 2) segments.push(curSeg);
+      const d = segments.map((seg) => buildMonotoneSegment(seg, topY, botY)).filter(Boolean).join(" ");
+      return { d, validCount };
+    }
+
+    function updateSvgChart(hostId, seriesDefs, points, opts) {
+      const ch = getOrCreateSvgChart(hostId, seriesDefs);
+      if (!ch) return false;
+      const pts = Array.isArray(points) ? points : [];
+      const validPts = pts.filter((p) => p && p.ok && seriesDefs.some((s) => p[s.key] != null));
+      if (validPts.length < 2) {
+        ch.svg.classList.add("is-empty");
+        ch.emptyEl.hidden = false;
+        ch.emptyEl.textContent = validPts.length === 1
+          ? "已采集 1 个实时样本，等待下一次常规采样后自动生成趋势曲线"
+          : "当前时间窗口内暂无足够真实历史样本";
+        for (const sd of seriesDefs) ch.paths[sd.key].setAttribute("d", "");
+        return validPts.length > 0;
+      }
+
+      ch.svg.classList.remove("is-empty");
+      ch.emptyEl.hidden = true;
+
+      const minTs = Number(pts[0].tsMs);
+      const maxTs = Math.max(minTs + 1000, Number(pts[pts.length - 1].tsMs));
+      const midTs = Math.round((minTs + maxTs) / 2);
+
+      let minY = opts.minY != null ? opts.minY : Infinity;
+      let maxY = opts.maxY != null ? opts.maxY : -Infinity;
+      if (opts.autoY) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const p of validPts) {
+          for (const sd of seriesDefs) {
+            const v = p[sd.key];
+            if (v != null && Number.isFinite(Number(v))) {
+              if (Number(v) < lo) lo = Number(v);
+              if (Number(v) > hi) hi = Number(v);
+            }
+          }
+        }
+        if (opts.zeroFloor) {
+          minY = 0;
+          maxY = Math.max(opts.minCeiling || 10, hi * 1.18);
+        } else {
+          const pad = Math.max(3, (hi - lo) * 0.25);
+          minY = Math.max(0, Math.floor((lo - pad) / 5) * 5);
+          maxY = Math.ceil((hi + pad) / 5) * 5;
+          if (maxY <= minY) maxY = minY + 10;
+        }
+      }
+
+      const fmtY = opts.fmtY || ((v) => `${Math.round(v)}`);
+      ch.yLabels[0].textContent = fmtY(maxY);
+      ch.yLabels[1].textContent = fmtY((maxY + minY) / 2);
+      ch.yLabels[2].textContent = fmtY(minY);
+      ch.xLabels[0].textContent = fmtClockHm(minTs);
+      ch.xLabels[1].textContent = fmtClockHm(midTs);
+      ch.xLabels[2].textContent = fmtClockHm(maxTs);
+
+      const gapMs = Math.max(180000, (opts.intervalSec || 60) * 3500);
+      for (const sd of seriesDefs) {
+        const res = buildGapAwarePath(pts, sd.key, minTs, maxTs, minY, maxY, ch, gapMs);
+        ch.paths[sd.key].setAttribute("d", res.d);
+      }
+      return true;
+    }
+
+    function renderDetailModalSnapshot() {
+      if (!detailNodeId) return;
+      const nodes = (payload && Array.isArray(payload.nodes)) ? payload.nodes : [];
+      const node = nodes.find((n) => n.id === detailNodeId);
+      if (!node) return;
+      const m = node.metrics || null;
+      const ti = nodeToneInfo(node);
+      const th = getThresholds();
+
+      const titleEl = document.getElementById("infraDetailTitle");
+      const badgeEl = document.getElementById("infraDetailBadge");
+      const subEl = document.getElementById("infraDetailSub");
+      const kpisEl = document.getElementById("infraDetailKpis");
+      const metaEl = document.getElementById("infraDetailMetaGrid");
+      const svcsEl = document.getElementById("infraDetailSvcs");
+
+      if (titleEl) titleEl.textContent = node.name || node.id;
+      if (badgeEl) {
+        badgeEl.className = `infra-card-badge tabular is-${ti.tone}`;
+        badgeEl.textContent = node.stale && node.ageSec != null ? `缓存 · ${fmtAgeLabel(node.ageSec)}` : ti.label;
+      }
+      if (subEl) {
+        const parts = [node.site, node.role, node.displayIp, m && m.uptimeSec != null ? `已运行 ${fmtUptimeFull(m.uptimeSec)}` : ""].filter(Boolean);
+        subEl.textContent = parts.join(" · ") || "基础设施节点";
+      }
+
+      if (kpisEl) {
+        kpisEl.textContent = "";
+        const memUsedKib = (m && m.memTotalKib != null && m.memAvailKib != null)
+          ? Math.max(0, m.memTotalKib - m.memAvailKib) : null;
+        const diskPath = (m && m.diskPath) || "/";
+        const items = [
+          {
+            k: "CPU",
+            v: fmtPctText(m ? m.cpuPct : null),
+            sub: m && m.load1m != null ? `负载 ${m.load1m}` : "",
+            cls: `is-cpu is-${metricTone(m ? m.cpuPct : null, th.cpuWarn, th.cpuCrit)}`
+          },
+          {
+            k: "内存",
+            v: fmtPctText(m ? m.memPct : null),
+            sub: (memUsedKib != null && m.memTotalKib != null) ? `${fmtBytesFromKib(memUsedKib)} / ${fmtBytesFromKib(m.memTotalKib)}` : "",
+            cls: `is-mem is-${metricTone(m ? m.memPct : null, th.memWarn, th.memCrit)}`
+          },
+          {
+            k: diskPath === "/overlay" ? "Overlay" : "存储",
+            v: fmtPctText(m ? m.diskPct : null),
+            sub: (m && m.diskTotalKib != null && m.diskUsedKib != null) ? `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}` : diskPath,
+            cls: `is-disk is-${metricTone(m ? m.diskPct : null, th.diskWarn, th.diskCrit)}`
+          },
+        ];
+        if (m && m.tempC != null) {
+          const [tw, tc] = tempThresholdsForNode(node, th);
+          items.push({
+            k: "温度",
+            v: `${Number(m.tempC).toFixed(1)}°C`,
+            sub: `阈值 ${tw}/${tc}°C`,
+            cls: `is-temp is-${metricTone(m.tempC, tw, tc)}`
+          });
+        }
+        for (const it of items) {
+          const box = document.createElement("div");
+          box.className = `infra-det-kpi ${it.cls}`;
+          const kEl = document.createElement("div");
+          kEl.className = "infra-det-kpi-k";
+          kEl.textContent = it.k;
+          const vEl = document.createElement("div");
+          vEl.className = "infra-det-kpi-v tabular";
+          vEl.textContent = it.v;
+          box.append(kEl, vEl);
+          if (it.sub) {
+            const sEl = document.createElement("div");
+            sEl.className = "infra-det-kpi-sub tabular";
+            sEl.textContent = it.sub;
+            box.appendChild(sEl);
+          }
+          kpisEl.appendChild(box);
+        }
+      }
+
+      if (svcsEl) {
+        svcsEl.textContent = "";
+        const svcs = (m && m.services) || {};
+        for (const sk of ["tailscale", "passwall", "xray", "docker"]) {
+          if (!svcs[sk]) continue;
+          const ch = svcChipText(sk, svcs[sk]);
+          const sp = document.createElement("span");
+          sp.className = `infra-chip is-${ch.tone}`;
+          const d = document.createElement("span");
+          d.className = `infra-chip-dot is-${ch.tone}`;
+          const t = document.createElement("span");
+          t.textContent = ch.text;
+          sp.append(d, t);
+          svcsEl.appendChild(sp);
+        }
+        const dh = m && diskHealthChip(m.diskHealth);
+        if (dh) {
+          const sp = document.createElement("span");
+          sp.className = `infra-chip is-${dh.tone}`;
+          const d = document.createElement("span");
+          d.className = `infra-chip-dot is-${dh.tone}`;
+          const t = document.createElement("span");
+          t.textContent = dh.text;
+          sp.append(d, t);
+          svcsEl.appendChild(sp);
+        }
+        svcsEl.hidden = svcsEl.childElementCount === 0;
+      }
+
+      if (metaEl) {
+        metaEl.textContent = "";
+        const rows = [];
+        if (m && m.load1m != null) rows.push(["系统负载 (1/5/15m)", `${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`]);
+        if (m && m.uptimeSec != null) rows.push(["持续运行", fmtUptimeFull(m.uptimeSec)]);
+        if (m && m.diskPath) rows.push(["挂载路径", m.diskPath]);
+        if (m && (m.architecture || m.kernel)) rows.push(["架构 / 内核", [m.architecture, m.kernel].filter(Boolean).join(" · ")]);
+        if (m && m.portalRssMib != null) rows.push(["Portal 内存占用", `${m.portalRssMib} MiB`]);
+        if (node.updatedAt) rows.push(["最后采样", `${fmtClockHm(node.updatedAt)}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}`]);
+        if (node.errorDetail) rows.push(["最近异常", node.errorDetail]);
+        for (const [k, v] of rows) metaEl.appendChild(buildDetailKv(k, v));
+      }
+    }
+
+    function renderDetailCharts() {
+      const h = detailHistory;
+      const pts = (h && Array.isArray(h.points)) ? h.points : [];
+      const iv = (h && h.intervalSec) || 60;
+
+      updateSvgChart(
+        "infraResChartHost",
+        [
+          { key: "cpuPct", cls: "is-cpu" },
+          { key: "memPct", cls: "is-mem" },
+          { key: "diskPct", cls: "is-disk" },
+        ],
+        pts,
+        { minY: 0, maxY: 100, intervalSec: iv, fmtY: (v) => `${Math.round(v)}%` }
+      );
+
+      // Temp chart: show ONLY when real temp samples exist
+      const hasTemp = pts.some((p) => p && p.ok && p.tempC != null);
+      const tempCard = document.getElementById("infraTempChartCard");
+      const tempMeta = document.getElementById("infraTempChartMeta");
+      if (tempCard) {
+        tempCard.hidden = !hasTemp;
+        if (hasTemp) {
+          const tVals = pts.filter((p) => p && p.ok && p.tempC != null).map((p) => Number(p.tempC));
+          if (tempMeta && tVals.length) {
+            tempMeta.textContent = `最低 ${Math.min(...tVals).toFixed(1)}°C · 最高 ${Math.max(...tVals).toFixed(1)}°C`;
+          }
+          updateSvgChart(
+            "infraTempChartHost",
+            [{ key: "tempC", cls: "is-temp" }],
+            pts,
+            { autoY: true, intervalSec: iv, fmtY: (v) => `${Math.round(v)}°` }
+          );
+        }
+      }
+
+      // Network chart: show ONLY when real netRxKbps/netTxKbps samples exist
+      const hasNet = pts.some((p) => p && p.ok && (p.netRxKbps != null || p.netTxKbps != null));
+      const netCard = document.getElementById("infraNetChartCard");
+      if (netCard) {
+        netCard.hidden = !hasNet;
+        if (hasNet) {
+          updateSvgChart(
+            "infraNetChartHost",
+            [
+              { key: "netTxKbps", cls: "is-up" },
+              { key: "netRxKbps", cls: "is-down" },
+            ],
+            pts,
+            { autoY: true, zeroFloor: true, minCeiling: 100, intervalSec: iv, fmtY: (v) => fmtNetRate(v) }
+          );
+        }
+      }
+
+      // Online availability timeline strip
+      const bar = document.getElementById("infraAvailBar");
+      const availMeta = document.getElementById("infraAvailMeta");
+      if (bar) {
+        bar.textContent = "";
+        const slots = 36;
+        const okCnt = pts.filter((p) => p && p.ok).length;
+        if (availMeta) {
+          availMeta.textContent = pts.length
+            ? `共 ${pts.length} 次采样 · 可达率 ${Math.round((okCnt / pts.length) * 100)}%`
+            : "暂无采样记录";
+        }
+        const nowMs = (h && h.nowMs) || Date.now();
+        const winMs = ((h && h.windowSec) || 3600) * 1000;
+        const startMs = nowMs - winMs;
+        const bucketMs = winMs / slots;
+        for (let i = 0; i < slots; i++) {
+          const b0 = startMs + i * bucketMs;
+          const b1 = b0 + bucketMs;
+          let st = "nodata";
+          let count = 0;
+          for (let j = 0; j < pts.length; j++) {
+            const p = pts[j];
+            if (p.tsMs >= b0 && p.tsMs < (i === slots - 1 ? b1 + 1000 : b1)) {
+              count += 1;
+              if (!p.ok) st = "err";
+              else if (p.status === "warn" && st !== "err") st = "warn";
+              else if (st === "nodata") st = "ok";
+            }
+          }
+          const cell = document.createElement("span");
+          cell.className = `infra-avail-slot is-${st}`;
+          cell.title = `${fmtClockHm(b0)}–${fmtClockHm(b1)} · ${count ? (st === "ok" ? "正常" : st === "warn" ? "关注" : "异常") : "无采样"}`;
+          bar.appendChild(cell);
+        }
+      }
+    }
+
+    async function fetchNodeHistory(nodeId, rangeKey, silent = false) {
+      if (!nodeId) return;
+      detailReqSeq += 1;
+      const mySeq = detailReqSeq;
+      try {
+        const url = `/api/infrastructure/history?id=${encodeURIComponent(nodeId)}&range=${encodeURIComponent(rangeKey)}`;
+        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 6000, "infra-history", true);
+        if (mySeq !== detailReqSeq || detailNodeId !== nodeId) return;
+        if (res.ok && data && data.ok) {
+          detailHistory = data;
+          renderDetailCharts();
+        }
+      } catch {
+        if (!silent) ctx.showToast("读取历史趋势数据失败");
+      }
+    }
+
+    function openNodeDetailModal(nodeId) {
+      const modal = document.getElementById("infraDetailModal");
+      if (!modal || !nodeId) return;
+      detailNodeId = nodeId;
+      detailHistory = null;
+      const seg = document.getElementById("infraRangeSeg");
+      if (seg) {
+        seg.querySelectorAll("button[data-infra-range]").forEach((b) => {
+          const active = b.dataset.infraRange === detailRange;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+      }
+      renderDetailModalSnapshot();
+      renderDetailCharts();
+      if (typeof ctx.openTrueModal === "function") ctx.openTrueModal(modal);
+      else modal.classList.add("open");
+      fetchNodeHistory(nodeId, detailRange, true);
+    }
+
+    function closeNodeDetailModal() {
+      const modal = document.getElementById("infraDetailModal");
+      detailNodeId = "";
+      detailHistory = null;
+      if (!modal) return;
+      if (typeof ctx.closeTrueModal === "function") ctx.closeTrueModal(modal);
+      else modal.classList.remove("open");
+    }
+
+    // -------------------- Settings UI (Nodes, Thresholds & Live Test) --------------------
     function renderSshEnvBox(ic) {
       const box = document.getElementById("infraSshEnvBox");
       if (!box) return;
@@ -610,6 +1401,29 @@
       });
       draftNodes = out;
       return out;
+    }
+
+    function readThresholdsFromDom() {
+      const iv = (id, def) => {
+        const el = document.getElementById(id);
+        const n = parseInt((el && el.value) || "", 10);
+        return Number.isFinite(n) ? n : def;
+      };
+      const [tsW, tsC] = parsePairText(document.getElementById("infraThTempServer")?.value, 72, 82);
+      const [trW, trC] = parsePairText(document.getElementById("infraThTempRouter")?.value, 78, 88);
+      const [tnW, tnC] = parsePairText(document.getElementById("infraThTempNas")?.value, 65, 75);
+      return {
+        cpuWarn: iv("infraThCpuWarn", 80),
+        cpuCrit: iv("infraThCpuCrit", 90),
+        memWarn: iv("infraThMemWarn", 80),
+        memCrit: iv("infraThMemCrit", 90),
+        diskWarn: iv("infraThDiskWarn", 80),
+        diskCrit: iv("infraThDiskCrit", 90),
+        sustainedSamples: iv("infraThSustain", 2),
+        tempWarnServer: tsW, tempCritServer: tsC,
+        tempWarnRouter: trW, tempCritRouter: trC,
+        tempWarnNas: tnW, tempCritNas: tnC,
+      };
     }
 
     function renderSettingsNodes() {
@@ -673,7 +1487,7 @@
         grid1.className = "field-grid infra-cfg-grid";
         grid1.append(
           mkField("显示名称", "name", node.name || "", "例如：家庭服务器 / 旁路由 / VPS"),
-          mkField("角色说明", "role", node.role || "", "例如：服务器 / OpenWrt / VPS"),
+          mkField("角色说明", "role", node.role || "", "例如：服务器 / OpenWrt / NAS / VPS"),
           mkField("所属站点", "site", node.site || "", "例如：主站点 / 云端"),
           mkField("采集周期（秒）", "intervalSec", node.intervalSec || (node.source === "local" ? 30 : 60), "60")
         );
@@ -742,6 +1556,7 @@
               if (svcs.tailscale) parts.push(`TS:${svcs.tailscale}`);
               if (svcs.passwall) parts.push(`PW:${svcs.passwall}`);
               if (svcs.xray) parts.push(`Xray:${svcs.xray}`);
+              if (svcs.docker) parts.push(`Docker:${svcs.docker}`);
               testOut.className = "infra-cfg-test-res is-ok";
               testOut.textContent = `测试通过 (${data.rttMs || 0}ms) · ${parts.join(" · ")}`;
             } else {
@@ -764,13 +1579,24 @@
     function loadSettingsUi() {
       const pc = ctx.getPublicConfig();
       const ic = (pc && pc.infrastructure) || {};
+      const th = { ...DEFAULT_TH, ...(ic.thresholds || {}) };
       settingsBaseRev = (pc && typeof pc.configRevision === "number") ? pc.configRevision : null;
+      const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
       const en = document.getElementById("infraEnabledCheck");
       const tvEn = document.getElementById("infraTvEnabledCheck");
-      const pollIn = document.getElementById("infraPollSecInput");
       if (en) en.checked = ic.enabled !== false;
       if (tvEn) tvEn.checked = Boolean(ic.tvEnabled);
-      if (pollIn) pollIn.value = String(ic.pollSec || 60);
+      setV("infraPollSecInput", ic.pollSec || 60);
+      setV("infraThCpuWarn", th.cpuWarn);
+      setV("infraThCpuCrit", th.cpuCrit);
+      setV("infraThMemWarn", th.memWarn);
+      setV("infraThMemCrit", th.memCrit);
+      setV("infraThDiskWarn", th.diskWarn);
+      setV("infraThDiskCrit", th.diskCrit);
+      setV("infraThSustain", th.sustainedSamples);
+      setV("infraThTempServer", `${th.tempWarnServer}/${th.tempCritServer}`);
+      setV("infraThTempRouter", `${th.tempWarnRouter}/${th.tempCritRouter}`);
+      setV("infraThTempNas", `${th.tempWarnNas}/${th.tempCritNas}`);
       renderSshEnvBox(ic);
       draftNodes = Array.isArray(ic.nodes) ? ic.nodes.map((n) => ({ ...n })) : [];
       renderSettingsNodes();
@@ -782,6 +1608,7 @@
       const tvEn = document.getElementById("infraTvEnabledCheck");
       const pollIn = document.getElementById("infraPollSecInput");
       const nodes = readDraftNodesFromDom();
+      const thresholds = readThresholdsFromDom();
       const pollSec = parseInt((pollIn && pollIn.value) || "60", 10);
       const pc = ctx.getPublicConfig();
       const baseRev = settingsBaseRev != null ? settingsBaseRev : (pc && typeof pc.configRevision === "number" ? pc.configRevision : null);
@@ -790,6 +1617,7 @@
           enabled: en ? Boolean(en.checked) : true,
           tvEnabled: tvEn ? Boolean(tvEn.checked) : false,
           pollSec: Number.isFinite(pollSec) ? Math.max(15, Math.min(600, pollSec)) : 60,
+          thresholds,
           nodes,
         }
       };
@@ -819,6 +1647,13 @@
       }
     }
 
+    function cleanup() {
+      clearTimeout(followupTimer);
+      followupTimer = null;
+      if (ctx.refreshScheduler) ctx.refreshScheduler.stop("infra");
+      chartHosts.clear();
+    }
+
     function bindEvents() {
       if (eventsBound) return;
       eventsBound = true;
@@ -839,6 +1674,33 @@
           }
         });
       }
+
+      // Detail modal close & range switch
+      const closeBtn = document.getElementById("infraDetailCloseBtn");
+      if (closeBtn) closeBtn.addEventListener("click", () => closeNodeDetailModal());
+      const detModal = document.getElementById("infraDetailModal");
+      if (detModal) {
+        detModal.addEventListener("click", (e) => {
+          if (e.target === detModal) closeNodeDetailModal();
+        });
+      }
+      const rangeSeg = document.getElementById("infraRangeSeg");
+      if (rangeSeg) {
+        rangeSeg.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-infra-range]");
+          if (!b) return;
+          const next = b.dataset.infraRange;
+          if (!next || next === detailRange) return;
+          detailRange = next;
+          rangeSeg.querySelectorAll("button[data-infra-range]").forEach((btn) => {
+            const act = btn.dataset.infraRange === detailRange;
+            btn.classList.toggle("active", act);
+            btn.setAttribute("aria-selected", act ? "true" : "false");
+          });
+          if (detailNodeId) fetchNodeHistory(detailNodeId, detailRange, false);
+        });
+      }
+
       const addSsh = document.getElementById("addInfraSshNodeBtn");
       if (addSsh) {
         addSsh.addEventListener("click", () => {
@@ -883,6 +1745,8 @@
       }
       const saveBtn = document.getElementById("saveInfraConfigBtn");
       if (saveBtn) saveBtn.addEventListener("click", () => saveSettings());
+      global.addEventListener("pagehide", cleanup);
+
       applyCollapsed(collapsed, false);
       applyDetailed(detailed, false);
     }
@@ -893,10 +1757,13 @@
       renderSection,
       reconcilePolling,
       loadSettingsUi,
+      openNodeDetailModal,
+      closeNodeDetailModal,
+      cleanup,
       isCollapsed: () => collapsed,
       isEnabled: isEnabledByConfig,
       getPayload: () => payload,
-      _helpers: { fmtBytesFromKib, fmtUptimeShort, fmtUptimeFull, metricTone, nodeToneInfo }
+      _helpers: { fmtBytesFromKib, fmtUptimeShort, fmtUptimeFull, fmtNetRate, metricTone, nodeToneInfo, pctToClassIdx }
     };
   };
 })(typeof window !== "undefined" ? window : globalThis);

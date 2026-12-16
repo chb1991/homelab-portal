@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "3.0.1";
+  var TV_ASSET_VERSION   = "3.1.0";
   var STORAGE_THEME      = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY    = "homelab_tv_density_v1";
@@ -1241,6 +1241,8 @@
       upPath.setAttribute("class", "tv-svg-up");
       upPath.setAttribute("data-role", "up");
       upPath.setAttribute("fill", "none");
+      upPath.setAttribute("stroke-linecap", "round");
+      upPath.setAttribute("stroke-linejoin", "round");
       upPath.setAttribute("stroke-width", String(strokeW));
       svg.appendChild(upPath);
 
@@ -1248,6 +1250,8 @@
       dnPath.setAttribute("class", "tv-svg-dn");
       dnPath.setAttribute("data-role", "dn");
       dnPath.setAttribute("fill", "none");
+      dnPath.setAttribute("stroke-linecap", "round");
+      dnPath.setAttribute("stroke-linejoin", "round");
       dnPath.setAttribute("stroke-width", String((strokeW + 0.4).toFixed(1)));
       svg.appendChild(dnPath);
 
@@ -1265,8 +1269,57 @@
     var tMax = arr[arr.length - 1].tsMs;
     var span = Math.max(1000, tMax - tMin);
 
+    function smoothSegEs5(seg, minY, maxY) {
+      var n = seg.length;
+      if (n < 2) return "";
+      function clampY(y) { return y < minY ? minY : (y > maxY ? maxY : y); }
+      if (n === 2) {
+        var mx = (seg[0][0] + seg[1][0]) * 0.5;
+        return "M" + seg[0][0].toFixed(1) + "," + seg[0][1].toFixed(1)
+          + " C" + mx.toFixed(1) + "," + seg[0][1].toFixed(1)
+          + " " + mx.toFixed(1) + "," + seg[1][1].toFixed(1)
+          + " " + seg[1][0].toFixed(1) + "," + seg[1][1].toFixed(1);
+      }
+      var dx = [], dy = [], m = [], t = [], idx;
+      for (idx = 0; idx < n - 1; idx++) {
+        dx.push(seg[idx + 1][0] - seg[idx][0]);
+        dy.push(seg[idx + 1][1] - seg[idx][1]);
+        m.push(dx[idx] ? dy[idx] / dx[idx] : 0);
+      }
+      for (idx = 0; idx < n; idx++) t.push(0);
+      t[0] = m[0];
+      t[n - 1] = m[n - 2];
+      for (idx = 1; idx < n - 1; idx++) {
+        t[idx] = (m[idx - 1] * m[idx] <= 0) ? 0 : ((m[idx - 1] + m[idx]) * 0.5);
+      }
+      for (idx = 0; idx < n - 1; idx++) {
+        if (m[idx] === 0) { t[idx] = 0; t[idx + 1] = 0; continue; }
+        var a = t[idx] / m[idx];
+        var b = t[idx + 1] / m[idx];
+        var sq = a * a + b * b;
+        if (sq > 9) {
+          var sc = 3 / Math.sqrt(sq);
+          t[idx] = sc * a * m[idx];
+          t[idx + 1] = sc * b * m[idx];
+        }
+      }
+      var out = "M" + seg[0][0].toFixed(1) + "," + seg[0][1].toFixed(1);
+      for (idx = 0; idx < n - 1; idx++) {
+        var h = dx[idx] / 3;
+        var c1x = seg[idx][0] + h;
+        var c1y = clampY(seg[idx][1] + t[idx] * h);
+        var c2x = seg[idx + 1][0] - h;
+        var c2y = clampY(seg[idx + 1][1] - t[idx + 1] * h);
+        out += " C" + c1x.toFixed(1) + "," + c1y.toFixed(1)
+          + " " + c2x.toFixed(1) + "," + c2y.toFixed(1)
+          + " " + seg[idx + 1][0].toFixed(1) + "," + seg[idx + 1][1].toFixed(1);
+      }
+      return out;
+    }
+
     function makePath(field) {
-      var dStr = "";
+      var segs = [];
+      var cur = [];
       var prevTs = -1;
       for (var k = 0; k < arr.length; k++) {
         var pt = arr[k];
@@ -1274,12 +1327,21 @@
         var x = padL + ((pt.tsMs - tMin) / span) * plotW;
         var y = (padT + plotH) - (v / ceilV) * plotH;
         if (y < padT) y = padT;
-        // Break line cleanly across genuine data gaps (> 55s) without inventing zeros
-        var cmd = (prevTs < 0 || (pt.tsMs - prevTs) > TRAFFIC_GAP_BREAK_MS) ? "M" : "L";
-        dStr += cmd + x.toFixed(1) + "," + y.toFixed(1) + " ";
+        // Break curve cleanly across genuine data gaps (> 55s) without inventing zeros
+        if (prevTs >= 0 && (pt.tsMs - prevTs) > TRAFFIC_GAP_BREAK_MS) {
+          if (cur.length >= 2) segs.push(cur);
+          cur = [];
+        }
+        cur.push([x, y]);
         prevTs = pt.tsMs;
       }
-      return dStr;
+      if (cur.length >= 2) segs.push(cur);
+      var parts = [];
+      for (var s = 0; s < segs.length; s++) {
+        var sd = smoothSegEs5(segs[s], padT, padT + plotH);
+        if (sd) parts.push(sd);
+      }
+      return parts.join(" ");
     }
 
     var ymaxTxt = formatAxisRate(ceilV);
@@ -1768,6 +1830,7 @@
       for (var k = 0; k < state.devices.length; k++) {
         if (state.devices[k].site === sn) sDevs.push(state.devices[k]);
       }
+      if (!sDevs.length && state.devices.length > 0) continue;
       var shc = getHealthCounts(sDevs);
       var sTone = !state.status ? "unk" : (stale ? "warn" : (shc.abnormal > 0 ? "err" : (shc.denom > 0 ? "ok" : "unk")));
       var sText;
@@ -1796,33 +1859,58 @@
     // Optional compact Infrastructure telemetry in footer (strictly opt-in via config.infrastructure.tvEnabled)
     var icfg = state.config && state.config.infrastructure;
     if (icfg && icfg.enabled && icfg.tvEnabled && state.infra && state.infra.nodes && state.infra.nodes.length) {
+      var infraNodes = state.infra.nodes;
       var shownInfra = 0;
-      for (i = 0; i < state.infra.nodes.length && shownInfra < 3; i++) {
-        var nd = state.infra.nodes[i];
-        if (!nd || !nd.metrics) continue;
-        var im = nd.metrics;
-        var bits = [];
-        if (typeof im.cpuPct === "number") bits.push(Math.round(im.cpuPct) + "%");
-        if (typeof im.tempC === "number") bits.push(Math.round(im.tempC) + "°C");
-        if (!bits.length && typeof im.memPct === "number") bits.push("RAM " + Math.round(im.memPct) + "%");
-        if (!bits.length) continue;
-        var nTone = nd.status === "ok" ? "ok" : (nd.status === "warn" ? "warn" : "err");
-        ordered.push({ kind: "infra", tone: nTone, text: (nd.name || nd.id) + " " + bits.join("·") });
+      for (i = 0; i < infraNodes.length && shownInfra < 3; i++) {
+        var nd = infraNodes[i];
+        if (!nd) continue;
+        var im = nd.metrics || null;
+        var nTone = nd.status === "ok" ? "ok" : (nd.status === "warn" ? "warn" : (nd.status === "checking" ? "unk" : "err"));
+        var parts = [];
+        if (im) {
+          if (typeof im.cpuPct === "number") parts.push({ cls: "tv-inf-cpu", val: Math.round(im.cpuPct) + "%" });
+          if (typeof im.memPct === "number") parts.push({ cls: "tv-inf-mem", val: Math.round(im.memPct) + "%" });
+          if (typeof im.tempC === "number") parts.push({ cls: "tv-inf-tmp", val: Math.round(im.tempC) + "°C" });
+        } else {
+          var errTxt = nd.status === "timeout" ? "超时" : (nd.status === "checking" ? "检测中" : "离线");
+          parts.push({ cls: "tv-inf-err", val: errTxt });
+        }
+        if (!parts.length) continue;
+        var partStr = "";
+        for (var pIdx = 0; pIdx < parts.length; pIdx++) {
+          partStr += (pIdx > 0 ? "·" : "") + parts[pIdx].val;
+        }
+        ordered.push({
+          kind: "infra",
+          tone: nTone,
+          name: nd.name || nd.id,
+          parts: parts,
+          text: (nd.name || nd.id) + " " + partStr
+        });
         shownInfra += 1;
       }
     }
 
     var sig = "";
-    for (i = 0; i < ordered.length; i++) sig += ordered[i].tone + ":" + ordered[i].text + "|";
+    for (i = 0; i < ordered.length; i++) sig += ordered[i].kind + ":" + ordered[i].tone + ":" + ordered[i].text + "|";
     if (state.footerSig === sig) return;
     state.footerSig = sig;
     clearEl(box);
 
     for (i = 0; i < ordered.length; i++) {
       if (i > 0) box.appendChild(mkEl("span", "tv-foot-sep"));
-      var seg = mkEl("span", "tv-foot-item" + (ordered[i].kind === "ts" ? " tv-foot-muted" : ""));
-      seg.appendChild(mkEl("span", "tv-dot tv-dot-" + ordered[i].tone));
-      seg.appendChild(mkEl("span", "", ordered[i].text));
+      var it = ordered[i];
+      var seg = mkEl("span", "tv-foot-item" + (it.kind === "ts" ? " tv-foot-muted" : (it.kind === "infra" ? " tv-foot-infra" : "")));
+      seg.appendChild(mkEl("span", "tv-dot tv-dot-" + it.tone));
+      if (it.kind === "infra" && it.parts) {
+        seg.appendChild(mkEl("span", "tv-inf-name", it.name));
+        for (var j = 0; j < it.parts.length; j++) {
+          if (j > 0) seg.appendChild(mkEl("span", "tv-inf-dot", "·"));
+          seg.appendChild(mkEl("span", "tv-inf-val " + it.parts[j].cls, it.parts[j].val));
+        }
+      } else {
+        seg.appendChild(mkEl("span", "", it.text));
+      }
       box.appendChild(seg);
     }
   }

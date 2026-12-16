@@ -649,6 +649,20 @@ def make_handler(app: PortalApp):
                 self.send_json(200, snap)
                 return
 
+            if path == "/api/infrastructure/history":
+                qs = parse_qs(parsed.query)
+                node_id = (qs.get("id", [""])[0] or "").strip()
+                rng = (qs.get("range", ["1h"])[0] or "1h").strip()
+                try:
+                    hist = app.infrastructure.get_node_history(node_id, range_key=rng)
+                    if hist is None:
+                        self.send_json(404, {"ok": False, "error": "node_not_found"})
+                    else:
+                        self.send_json(200, hist)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")

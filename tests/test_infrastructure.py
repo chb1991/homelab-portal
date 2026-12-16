@@ -1,4 +1,4 @@
-"""Unit and HTTP API tests for Homelab Portal Infrastructure Monitor (v3.0.0)."""
+"""Unit and HTTP API tests for Homelab Portal Infrastructure Monitor (v3.1.0)."""
 
 import http.client
 import json
@@ -263,10 +263,77 @@ class TestInfrastructureMonitor(unittest.TestCase):
                 raw_exp = r5.read().decode("utf-8")
                 self.assertEqual(r5.status, 200)
                 self.assertNotIn("PRIVATE-SECRET-MATERIAL", raw_exp)
+
+                # GET /api/infrastructure/history returns real-timestamp ring samples & rejects bad IDs
+                conn.request("GET", "/api/infrastructure/history?id=owrt&range=1h")
+                r6 = conn.getresponse()
+                d6 = json.loads(r6.read().decode("utf-8"))
+                self.assertEqual(r6.status, 200)
+                self.assertTrue(d6["ok"])
+                self.assertEqual(d6["nodeId"], "owrt")
+                self.assertEqual(d6["range"], "1h")
+                self.assertGreaterEqual(len(d6["points"]), 1)
+                self.assertEqual(d6["points"][-1]["cpuPct"], 5.2)
+
+                conn.request("GET", "/api/infrastructure/history?id=nonexistent&range=30m")
+                self.assertEqual(conn.getresponse().status, 404)
+                conn.request("GET", "/api/infrastructure/history?id=bad!id&range=24h")
+                self.assertEqual(conn.getresponse().status, 400)
                 conn.close()
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_thresholds_sustained_debounce_and_device_kind_temp(self):
+        with self.assertRaises(ValueError):
+            validate_infrastructure_config({"thresholds": {"cpuWarn": 85, "cpuCrit": 80}}, strict=True)
+
+        cfg = validate_infrastructure_config({
+            "thresholds": {"cpuWarn": 80, "cpuCrit": 90, "tempWarnRouter": 78, "tempCritRouter": 88, "tempWarnNas": 65, "tempCritNas": 75, "sustainedSamples": 2},
+            "nodes": [
+                {"id": "rt", "name": "主路由", "role": "OpenWrt", "site": "A", "source": "ssh", "host": "192.0.2.10", "port": 22, "user": "root"},
+                {"id": "nas", "name": "存储中心", "role": "NAS", "site": "A", "source": "ssh", "host": "192.0.2.11", "port": 22, "user": "root"},
+            ],
+        }, strict=True)
+        self.assertEqual(cfg["thresholds"]["sustainedSamples"], 2)
+
+        def runner(node):
+            if node["id"] == "rt":
+                return (0, "cpu_usage_pct=84.0\nmemory_used_pct=40\ndisk_used_pct=15\ncpu_temperature_c=74.0\ndisk_path=/overlay\ncollector_status=ok\n", "")
+            return (0, "cpu_usage_pct=15\nmemory_used_pct=40\ndisk_used_pct=50\ncpu_temperature_c=68.0\ndisk_health=healthy\nservice_docker=running\ncollector_status=ok\n", "")
+
+        with tempfile.TemporaryDirectory() as td:
+            mon = InfrastructureMonitor({"infrastructure": cfg}, data_dir=td, ssh_runner=runner)
+
+            # 1st high CPU sample (84%) must NOT alert yet (sustainedSamples=2); Router 74C < 78C stays ok; NAS 68C >= 65C warns immediately
+            mon.get_snapshot(force=True)
+            for _ in range(40):
+                s1 = mon.get_snapshot(force=False, trigger_refresh=False)
+                if not s1["refreshing"] and s1["summary"]["checking"] == 0:
+                    break
+                time.sleep(0.05)
+            m1 = {n["id"]: n for n in s1["nodes"]}
+            self.assertEqual(m1["rt"]["status"], "ok")
+            self.assertEqual(m1["rt"]["nodeKind"], "router")
+            self.assertEqual(m1["nas"]["status"], "warn")
+            self.assertIn("temp_high", m1["nas"]["warns"])
+            self.assertEqual(m1["nas"]["metrics"]["diskHealth"], "healthy")
+            self.assertEqual(m1["nas"]["metrics"]["services"]["docker"], "running")
+
+            # 2nd consecutive high CPU sample triggers cpu_high warn cleanly
+            mon.get_snapshot(force=True)
+            for _ in range(40):
+                s2 = mon.get_snapshot(force=False, trigger_refresh=False)
+                if not s2["refreshing"]:
+                    break
+                time.sleep(0.05)
+            m2 = {n["id"]: n for n in s2["nodes"]}
+            self.assertEqual(m2["rt"]["status"], "warn")
+            self.assertIn("cpu_high", m2["rt"]["warns"])
+
+            h_rt = mon.get_node_history("rt", "30m")
+            self.assertEqual(len(h_rt["points"]), 2)
+            self.assertEqual(h_rt["points"][0]["cpuPct"], 84.0)
 
 
 if __name__ == "__main__":

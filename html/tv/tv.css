@@ -975,6 +975,38 @@ body.tv-has-banner .tv-chart-empty {
   color: #A5B1BF;
 }
 
+.tv-foot-infra {
+  font-weight: 600;
+}
+
+.tv-inf-name {
+  color: #F1F5F9;
+  margin-right: 6px;
+}
+
+.tv-inf-val {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-inf-cpu { color: #34D399; }
+.tv-inf-mem { color: #38BDF8; }
+.tv-inf-tmp { color: #CBD5E1; }
+.tv-inf-err { color: #F87171; }
+
+.tv-inf-dot {
+  color: #5B6B7E;
+  margin: 0 3px;
+}
+
+body.tv-theme-light .tv-inf-name { color: #0F172A; }
+body.tv-theme-light .tv-inf-cpu  { color: #059669; }
+body.tv-theme-light .tv-inf-mem  { color: #0284C7; }
+body.tv-theme-light .tv-inf-tmp  { color: #475569; }
+body.tv-theme-light .tv-inf-err  { color: #DC2626; }
+body.tv-theme-light .tv-inf-dot  { color: #94A3B8; }
+
 .tv-footer-right {
   -webkit-flex-shrink: 0;
   flex-shrink: 0;
