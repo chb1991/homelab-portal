@@ -401,7 +401,7 @@ body.overscan-wide .tv-footer  { bottom: 14px; left: 24px; right: 24px; }
 }
 
 .tv-isp-row {
-  margin-bottom: 10px;
+  margin-bottom: 7px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -424,7 +424,7 @@ body.overscan-wide .tv-footer  { bottom: 14px; left: 24px; right: 24px; }
 .tv-rate-pair {
   width: 100%;
   font-size: 0;
-  margin-bottom: 9px;
+  margin-bottom: 7px;
 }
 
 .tv-rate-box {
@@ -473,7 +473,7 @@ body.overscan-wide .tv-footer  { bottom: 14px; left: 24px; right: 24px; }
 /* Definite Height Static SVG Traffic Chart */
 .tv-chart-box {
   width: 100%;
-  height: 122px;
+  height: 96px;
   background-color: #0C1219;
   border-radius: 8px;
   overflow: hidden;
@@ -481,7 +481,7 @@ body.overscan-wide .tv-footer  { bottom: 14px; left: 24px; right: 24px; }
 }
 
 body.tv-has-banner .tv-chart-box {
-  height: 98px;
+  height: 74px;
 }
 
 .tv-chart-box svg {
@@ -493,10 +493,14 @@ body.tv-has-banner .tv-chart-box {
 .tv-chart-empty {
   width: 100%;
   height: 100%;
-  line-height: 122px;
+  line-height: 96px;
   text-align: center;
   font-size: 12px;
   color: #768698;
+}
+
+body.tv-has-banner .tv-chart-empty {
+  line-height: 74px;
 }
 
 .tv-chart-foot {
@@ -522,10 +526,35 @@ body.tv-has-banner .tv-chart-box {
   white-space: nowrap;
 }
 
+.tv-chart-peak {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8A99AA;
+}
+
+.tv-chart-peak-lbl {
+  white-space: nowrap;
+  padding-right: 8px;
+}
+
+.tv-chart-peak-val {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-weight: 600;
+  color: #CBD5E1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .tv-hairline {
   height: 1px;
   background-color: #202B36;
-  margin: 9px 0;
+  margin: 8px 0;
 }
 
 .tv-sub-label {
@@ -716,10 +745,11 @@ body.tv-has-banner .tv-chart-box {
   font-size: 13px;
 }
 
-/* High-contrast accent reserved strictly for genuine offline/abnormal fault (never spammed on stale) */
+/* High-contrast static accent reserved strictly for genuine offline/abnormal fault (never spammed on stale) */
 .tv-dev-card.tv-dev-abnormal {
-  border-left: 3px solid #F87171;
-  background-color: #1A171E;
+  border-color: #DC2626;
+  border-left: 3px solid #EF4444;
+  background-color: #21151B;
 }
 
 .tv-dev-card.tv-dev-standby .tv-dev-photo {
@@ -739,6 +769,10 @@ body.tv-has-banner .tv-chart-box {
   float: left;
   font-size: 11px;
   font-weight: 600;
+  max-width: 72%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tv-dev-status .tv-dot {
@@ -756,11 +790,31 @@ body.tv-has-banner .tv-chart-box {
 .tv-dev-status.is-err  { color: #F87171; }
 .tv-dev-status.is-unk  { color: #A5B1BF; }
 
+.tv-dev-status.is-fault-pill {
+  background-color: #B91C1C;
+  color: #FFFFFF;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-dev-status.is-fault-pill .tv-dot {
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  background-color: #FFFFFF;
+}
+
 .tv-dev-site {
   float: right;
   font-size: 11px;
   font-weight: 500;
   color: #768698;
+  max-width: 28%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tv-dev-photo-box {
@@ -1095,10 +1149,10 @@ body.tv-theme-light .tv-sw-rx    { background-color: #0284C7; }
 body.tv-theme-light .tv-sw-tx    { background-color: #7C3AED; }
 
 body.tv-theme-light .tv-svg-grid { stroke: #E2E8F0; }
-body.tv-theme-light .tv-svg-axis { fill: #64748B; }
-body.tv-theme-light .tv-svg-zero { fill: #94A3B8; }
-body.tv-theme-light .tv-svg-dn   { stroke: #0284C7; }
-body.tv-theme-light .tv-svg-up   { stroke: #7C3AED; }
+body.tv-theme-light .tv-svg-axis { fill: #526174; }
+body.tv-theme-light .tv-svg-zero { fill: #64748B; }
+body.tv-theme-light .tv-svg-dn   { stroke: #0284C7; stroke-width: 2.5px; }
+body.tv-theme-light .tv-svg-up   { stroke: #7C3AED; stroke-width: 2.1px; }
 
 body.tv-theme-light .tv-top-btn.tv-focused,
 body.tv-theme-light .tv-modal-focusable.tv-focused,
@@ -1146,8 +1200,10 @@ body.tv-theme-light .tv-health-pct   { color: #17212B; }
 body.tv-theme-light .tv-chart-box    { background-color: #F6F8FB; border: 1px solid #E6ECF2; }
 body.tv-theme-light .tv-chart-empty,
 body.tv-theme-light .tv-chart-foot,
+body.tv-theme-light .tv-chart-peak,
 body.tv-theme-light .tv-health-meta,
 body.tv-theme-light .tv-quality-hint { color: #64748B; }
+body.tv-theme-light .tv-chart-peak-val { color: #334155; }
 body.tv-theme-light .tv-hairline     { background-color: #E6ECF2; }
 
 body.tv-theme-light .tv-hslot        { background-color: #E2E8F0; }
@@ -1168,6 +1224,7 @@ body.tv-theme-light .tv-dev-card {
   border-color: #DCE3EA;
 }
 body.tv-theme-light .tv-dev-card.tv-dev-abnormal {
+  border-color: #DC2626;
   border-left: 3px solid #DC2626;
   background-color: #FEF2F2;
 }
@@ -1175,6 +1232,13 @@ body.tv-theme-light .tv-dev-status.is-ok   { color: #059669; }
 body.tv-theme-light .tv-dev-status.is-warn { color: #B45309; }
 body.tv-theme-light .tv-dev-status.is-err  { color: #DC2626; }
 body.tv-theme-light .tv-dev-status.is-unk  { color: #64748B; }
+body.tv-theme-light .tv-dev-status.is-fault-pill {
+  background-color: #DC2626;
+  color: #FFFFFF;
+}
+body.tv-theme-light .tv-dev-status.is-fault-pill .tv-dot {
+  background-color: #FFFFFF;
+}
 body.tv-theme-light .tv-dev-site           { color: #64748B; }
 body.tv-theme-light .tv-dev-name           { color: #17212B; }
 body.tv-theme-light .tv-dev-type           { color: #526174; }
@@ -1248,11 +1312,13 @@ body.tv-vp-hd .tv-rate-pair    { margin-bottom: 12px; }
 body.tv-vp-hd .tv-rate-label   { font-size: 14px; }
 body.tv-vp-hd .tv-rate-num     { font-size: 39px; height: 42px; }
 body.tv-vp-hd .tv-rate-unit    { font-size: 15px; }
-body.tv-vp-hd .tv-chart-box    { height: 186px; border-radius: 10px; }
-body.tv-vp-hd.tv-has-banner .tv-chart-box { height: 154px; }
-body.tv-vp-hd .tv-chart-empty  { line-height: 186px; font-size: 14px; }
+body.tv-vp-hd .tv-chart-box    { height: 170px; border-radius: 10px; }
+body.tv-vp-hd.tv-has-banner .tv-chart-box { height: 140px; }
+body.tv-vp-hd .tv-chart-empty  { line-height: 170px; font-size: 14px; }
+body.tv-vp-hd.tv-has-banner .tv-chart-empty { line-height: 140px; }
 body.tv-vp-hd .tv-chart-foot   { font-size: 13px; margin-top: 7px; }
-body.tv-vp-hd .tv-hairline     { margin: 13px 0; }
+body.tv-vp-hd .tv-chart-peak   { font-size: 13px; margin-top: 3px; }
+body.tv-vp-hd .tv-hairline     { margin: 12px 0; }
 body.tv-vp-hd .tv-sub-label    { font-size: 14px; }
 body.tv-vp-hd .tv-health-pct   { font-size: 15px; }
 body.tv-vp-hd .tv-health-bar   { height: 18px; }
@@ -1323,11 +1389,13 @@ body.tv-vp-fhd .tv-rate-pair    { margin-bottom: 18px; }
 body.tv-vp-fhd .tv-rate-label   { font-size: 19px; }
 body.tv-vp-fhd .tv-rate-num     { font-size: 54px; height: 58px; }
 body.tv-vp-fhd .tv-rate-unit    { font-size: 21px; }
-body.tv-vp-fhd .tv-chart-box    { height: 300px; border-radius: 12px; }
-body.tv-vp-fhd.tv-has-banner .tv-chart-box { height: 254px; }
-body.tv-vp-fhd .tv-chart-empty  { line-height: 300px; font-size: 19px; }
+body.tv-vp-fhd .tv-chart-box    { height: 278px; border-radius: 12px; }
+body.tv-vp-fhd.tv-has-banner .tv-chart-box { height: 234px; }
+body.tv-vp-fhd .tv-chart-empty  { line-height: 278px; font-size: 19px; }
+body.tv-vp-fhd.tv-has-banner .tv-chart-empty { line-height: 234px; }
 body.tv-vp-fhd .tv-chart-foot   { font-size: 18px; margin-top: 10px; }
-body.tv-vp-fhd .tv-hairline     { margin: 20px 0; }
+body.tv-vp-fhd .tv-chart-peak   { font-size: 18px; margin-top: 5px; }
+body.tv-vp-fhd .tv-hairline     { margin: 18px 0; }
 body.tv-vp-fhd .tv-sub-label    { font-size: 20px; }
 body.tv-vp-fhd .tv-health-pct   { font-size: 21px; }
 body.tv-vp-fhd .tv-health-bar   { height: 26px; }
@@ -1390,9 +1458,10 @@ body.tv-vp-4k .tv-isp-meta     { font-size: 36px; }
 body.tv-vp-4k .tv-rate-label   { font-size: 34px; }
 body.tv-vp-4k .tv-rate-num     { font-size: 94px; height: 102px; }
 body.tv-vp-4k .tv-rate-unit    { font-size: 36px; }
-body.tv-vp-4k .tv-chart-box    { height: 640px; border-radius: 22px; }
+body.tv-vp-4k .tv-chart-box    { height: 600px; border-radius: 22px; }
 body.tv-vp-4k .tv-chart-foot   { font-size: 32px; margin-top: 18px; }
-body.tv-vp-4k .tv-hairline     { margin: 34px 0; height: 2px; }
+body.tv-vp-4k .tv-chart-peak   { font-size: 32px; margin-top: 8px; }
+body.tv-vp-4k .tv-hairline     { margin: 30px 0; height: 2px; }
 body.tv-vp-4k .tv-sub-label    { font-size: 34px; }
 body.tv-vp-4k .tv-health-pct   { font-size: 36px; }
 body.tv-vp-4k .tv-health-bar   { height: 46px; }
@@ -1423,23 +1492,146 @@ body.tv-vp-4k .tv-foot-item    { font-size: 38px; }
 body.tv-vp-4k .tv-foot-sep     { height: 38px; margin: 0 42px; }
 body.tv-vp-4k .tv-sync-meta    { font-size: 34px; }
 
-/* ==================== Display Density Boost (tv-dens-large) ==================== */
-body.tv-dens-large .tv-dev-name    { font-size: 17px; }
-body.tv-dens-large .tv-dev-lat     { font-size: 15px; }
-body.tv-dens-large .tv-rate-num    { font-size: 32px; height: 34px; }
-body.tv-dens-large .tv-clock-time  { font-size: 27px; }
-body.tv-dens-large .tv-foot-item   { font-size: 14px; }
+/* ==================== T-10: Unified 3.5-4m Large Display Density Scale (tv-dens-large) ==================== */
+/* Tier 1: Compact 960x540 (Mi TV 4 55" CSS viewport, DPR=2) — scoped to tv-vp-compact so higher tiers never inherit compact px */
+body.tv-vp-compact.tv-dens-large .tv-global-text  { font-size: 15px; }
+body.tv-vp-compact.tv-dens-large .tv-clock-time   { font-size: 27px; }
+body.tv-vp-compact.tv-dens-large .tv-clock-date   { font-size: 14px; }
+body.tv-vp-compact.tv-dens-large .tv-isp-name     { font-size: 18px; }
+body.tv-vp-compact.tv-dens-large .tv-isp-meta     { font-size: 13px; }
+body.tv-vp-compact.tv-dens-large .tv-rate-label   { font-size: 12px; }
+body.tv-vp-compact.tv-dens-large .tv-rate-num     { font-size: 33px; height: 35px; }
+body.tv-vp-compact.tv-dens-large .tv-rate-unit    { font-size: 13px; }
+body.tv-vp-compact.tv-dens-large .tv-chart-box    { height: 78px; }
+body.tv-vp-compact.tv-dens-large.tv-has-banner .tv-chart-box { height: 60px; }
+body.tv-vp-compact.tv-dens-large .tv-chart-empty  { line-height: 78px; }
+body.tv-vp-compact.tv-dens-large.tv-has-banner .tv-chart-empty { line-height: 60px; }
+body.tv-vp-compact.tv-dens-large .tv-chart-foot,
+body.tv-vp-compact.tv-dens-large .tv-chart-peak   { font-size: 12px; }
+body.tv-vp-compact.tv-dens-large .tv-hairline     { margin: 6px 0; }
+body.tv-vp-compact.tv-dens-large .tv-sub-label    { font-size: 13px; }
+body.tv-vp-compact.tv-dens-large .tv-health-pct   { font-size: 13px; }
+body.tv-vp-compact.tv-dens-large .tv-health-meta  { font-size: 12px; }
+body.tv-vp-compact.tv-dens-large .tv-q-item       { padding: 4px 6px; }
+body.tv-vp-compact.tv-dens-large .tv-q-name       { font-size: 12px; }
+body.tv-vp-compact.tv-dens-large .tv-q-ms         { font-size: 15px; }
+body.tv-vp-compact.tv-dens-large .tv-svg-dn       { stroke-width: 2.6px; }
+body.tv-vp-compact.tv-dens-large .tv-svg-up       { stroke-width: 2.2px; }
 
-body.tv-vp-hd.tv-dens-large .tv-dev-name   { font-size: 23px; }
-body.tv-vp-hd.tv-dens-large .tv-dev-lat    { font-size: 20px; }
-body.tv-vp-hd.tv-dens-large .tv-rate-num   { font-size: 43px; height: 46px; }
-body.tv-vp-hd.tv-dens-large .tv-clock-time { font-size: 36px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-card-top { top: 9px; height: 20px; line-height: 20px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-status,
+body.tv-vp-compact.tv-dens-large .tv-dev-site     { font-size: 12px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-status .tv-dot { width: 9px; height: 9px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-status.is-fault-pill .tv-dot { width: 6px; height: 6px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo-box { top: 32px; bottom: 58px; left: 10px; right: 10px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo             { max-width: 134px; max-height: 98px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo.tv-photo-tall { max-width: 110px; max-height: 98px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo.tv-photo-boxy { max-width: 118px; max-height: 94px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo.tv-photo-wide { max-width: 134px; max-height: 88px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-photo.tv-photo-fallback { max-width: 54px; max-height: 54px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-info     { bottom: 9px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-name     { font-size: 17px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-subrow   { margin-top: 3px; height: 20px; line-height: 20px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-type     { font-size: 13px; }
+body.tv-vp-compact.tv-dens-large .tv-dev-lat      { font-size: 16px; }
+body.tv-vp-compact.tv-dens-large .tv-foot-item    { font-size: 14px; }
+body.tv-vp-compact.tv-dens-large .tv-sync-meta    { font-size: 13px; }
 
-body.tv-vp-fhd.tv-dens-large .tv-dev-name   { font-size: 32px; }
-body.tv-vp-fhd.tv-dens-large .tv-rate-num   { font-size: 60px; height: 64px; }
+/* Tier-scaled fault pill padding for HD / FHD / 4K */
+body.tv-vp-hd .tv-dev-status.is-fault-pill       { padding: 0 8px; border-radius: 5px; }
+body.tv-vp-hd .tv-dev-status.is-fault-pill .tv-dot { width: 7px; height: 7px; margin-right: 5px; }
+body.tv-vp-fhd .tv-dev-status.is-fault-pill      { padding: 0 11px; border-radius: 6px; }
+body.tv-vp-fhd .tv-dev-status.is-fault-pill .tv-dot { width: 9px; height: 9px; margin-right: 7px; }
+body.tv-vp-4k .tv-dev-status.is-fault-pill       { padding: 0 18px; border-radius: 10px; }
+body.tv-vp-4k .tv-dev-status.is-fault-pill .tv-dot { width: 16px; height: 16px; margin-right: 12px; }
 
-body.tv-vp-4k.tv-dens-large .tv-dev-name    { font-size: 56px; }
-body.tv-vp-4k.tv-dens-large .tv-rate-num    { font-size: 104px; height: 112px; }
+/* Tier 2: HD 1280x720 Large Density */
+body.tv-vp-hd.tv-dens-large .tv-global-text  { font-size: 19px; }
+body.tv-vp-hd.tv-dens-large .tv-clock-time   { font-size: 36px; }
+body.tv-vp-hd.tv-dens-large .tv-clock-date   { font-size: 18px; }
+body.tv-vp-hd.tv-dens-large .tv-isp-name     { font-size: 24px; }
+body.tv-vp-hd.tv-dens-large .tv-isp-meta     { font-size: 16px; }
+body.tv-vp-hd.tv-dens-large .tv-rate-label   { font-size: 15px; }
+body.tv-vp-hd.tv-dens-large .tv-rate-num     { font-size: 44px; height: 47px; }
+body.tv-vp-hd.tv-dens-large .tv-rate-unit    { font-size: 17px; }
+body.tv-vp-hd.tv-dens-large .tv-chart-box    { height: 128px; }
+body.tv-vp-hd.tv-dens-large.tv-has-banner .tv-chart-box { height: 102px; }
+body.tv-vp-hd.tv-dens-large .tv-chart-empty  { line-height: 128px; }
+body.tv-vp-hd.tv-dens-large.tv-has-banner .tv-chart-empty { line-height: 102px; }
+body.tv-vp-hd.tv-dens-large .tv-chart-foot,
+body.tv-vp-hd.tv-dens-large .tv-chart-peak   { font-size: 14px; }
+body.tv-vp-hd.tv-dens-large .tv-sub-label    { font-size: 16px; }
+body.tv-vp-hd.tv-dens-large .tv-health-pct   { font-size: 17px; }
+body.tv-vp-hd.tv-dens-large .tv-health-meta  { font-size: 14px; }
+body.tv-vp-hd.tv-dens-large .tv-q-name       { font-size: 14px; }
+body.tv-vp-hd.tv-dens-large .tv-q-ms         { font-size: 18px; }
+body.tv-vp-hd.tv-dens-large .tv-svg-dn       { stroke-width: 3.1px; }
+body.tv-vp-hd.tv-dens-large .tv-svg-up       { stroke-width: 2.6px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-card-top { top: 12px; height: 25px; line-height: 25px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-status,
+body.tv-vp-hd.tv-dens-large .tv-dev-site     { font-size: 16px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-photo-box { top: 40px; bottom: 76px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-photo             { max-width: 184px; max-height: 138px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-photo.tv-photo-tall { max-width: 150px; max-height: 138px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-photo.tv-photo-boxy { max-width: 160px; max-height: 132px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-photo.tv-photo-wide { max-width: 184px; max-height: 124px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-name     { font-size: 23px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-subrow   { height: 25px; line-height: 25px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-type     { font-size: 16px; }
+body.tv-vp-hd.tv-dens-large .tv-dev-lat      { font-size: 21px; }
+body.tv-vp-hd.tv-dens-large .tv-foot-item    { font-size: 18px; }
+body.tv-vp-hd.tv-dens-large .tv-sync-meta    { font-size: 16px; }
+
+/* Tier 3: FHD 1920x1080 Large Density */
+body.tv-vp-fhd.tv-dens-large .tv-global-text  { font-size: 27px; }
+body.tv-vp-fhd.tv-dens-large .tv-clock-time   { font-size: 50px; }
+body.tv-vp-fhd.tv-dens-large .tv-clock-date   { font-size: 24px; }
+body.tv-vp-fhd.tv-dens-large .tv-isp-name     { font-size: 35px; }
+body.tv-vp-fhd.tv-dens-large .tv-isp-meta     { font-size: 23px; }
+body.tv-vp-fhd.tv-dens-large .tv-rate-label   { font-size: 21px; }
+body.tv-vp-fhd.tv-dens-large .tv-rate-num     { font-size: 62px; height: 66px; }
+body.tv-vp-fhd.tv-dens-large .tv-rate-unit    { font-size: 24px; }
+body.tv-vp-fhd.tv-dens-large .tv-chart-box    { height: 210px; }
+body.tv-vp-fhd.tv-dens-large.tv-has-banner .tv-chart-box { height: 170px; }
+body.tv-vp-fhd.tv-dens-large .tv-chart-empty  { line-height: 210px; }
+body.tv-vp-fhd.tv-dens-large.tv-has-banner .tv-chart-empty { line-height: 170px; }
+body.tv-vp-fhd.tv-dens-large .tv-chart-foot,
+body.tv-vp-fhd.tv-dens-large .tv-chart-peak   { font-size: 20px; }
+body.tv-vp-fhd.tv-dens-large .tv-sub-label    { font-size: 22px; }
+body.tv-vp-fhd.tv-dens-large .tv-health-pct   { font-size: 24px; }
+body.tv-vp-fhd.tv-dens-large .tv-health-meta  { font-size: 20px; }
+body.tv-vp-fhd.tv-dens-large .tv-q-name       { font-size: 20px; }
+body.tv-vp-fhd.tv-dens-large .tv-q-ms         { font-size: 26px; }
+body.tv-vp-fhd.tv-dens-large .tv-svg-dn       { stroke-width: 4.2px; }
+body.tv-vp-fhd.tv-dens-large .tv-svg-up       { stroke-width: 3.6px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-card-top { top: 18px; height: 34px; line-height: 34px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-status,
+body.tv-vp-fhd.tv-dens-large .tv-dev-site     { font-size: 22px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-photo-box { top: 58px; bottom: 112px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-photo             { max-width: 260px; max-height: 206px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-photo.tv-photo-tall { max-width: 214px; max-height: 206px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-photo.tv-photo-boxy { max-width: 230px; max-height: 196px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-photo.tv-photo-wide { max-width: 260px; max-height: 184px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-name     { font-size: 32px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-subrow   { height: 34px; line-height: 34px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-type     { font-size: 22px; }
+body.tv-vp-fhd.tv-dens-large .tv-dev-lat      { font-size: 29px; }
+body.tv-vp-fhd.tv-dens-large .tv-foot-item    { font-size: 25px; }
+body.tv-vp-fhd.tv-dens-large .tv-sync-meta    { font-size: 22px; }
+
+/* Tier 4: Native 4K 3840x2160 Large Density */
+body.tv-vp-4k.tv-dens-large .tv-isp-name      { font-size: 62px; }
+body.tv-vp-4k.tv-dens-large .tv-rate-num      { font-size: 106px; height: 114px; }
+body.tv-vp-4k.tv-dens-large .tv-chart-box     { height: 520px; }
+body.tv-vp-4k.tv-dens-large .tv-svg-dn        { stroke-width: 7px; }
+body.tv-vp-4k.tv-dens-large .tv-svg-up        { stroke-width: 6px; }
+body.tv-vp-4k.tv-dens-large .tv-dev-status,
+body.tv-vp-4k.tv-dens-large .tv-dev-site      { font-size: 38px; }
+body.tv-vp-4k.tv-dens-large .tv-dev-photo-box { top: 102px; bottom: 196px; }
+body.tv-vp-4k.tv-dens-large .tv-dev-name      { font-size: 56px; }
+body.tv-vp-4k.tv-dens-large .tv-dev-lat       { font-size: 50px; }
+body.tv-vp-4k.tv-dens-large .tv-q-ms          { font-size: 44px; }
+body.tv-vp-4k.tv-dens-large .tv-foot-item     { font-size: 42px; }
 
 /* ==================== Emergency Legacy Fallback (If Layout Guard Triggers) ==================== */
 body.tv-legacy-fallback .tv-main {

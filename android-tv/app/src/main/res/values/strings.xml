@@ -16,6 +16,4 @@
     <string name="err_btn_config">修改服务器地址</string>
     <string name="err_btn_wifi">系统网络设置</string>
     <string name="err_btn_exit">退出应用</string>
-    <string name="ext_bar_hint">正在浏览设备管理后台 · 按遥控器返回键回到 Homelab Portal</string>
-    <string name="ext_bar_back">返回 Portal</string>
 </resources>

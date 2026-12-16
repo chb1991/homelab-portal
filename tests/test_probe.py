@@ -90,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "2.37.4")
+            self.assertEqual(pub["version"], "2.37.5")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(
@@ -157,6 +157,46 @@ class TestProbeAndServer(unittest.TestCase):
             rec = app2.bookmarks.get_snapshot()
             self.assertEqual(rec["revision"], 1)
             self.assertEqual(len(rec["items"]), 2)
+
+    def test_tv_static_cache_control_headers_t06(self):
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from portal import __version__
+        from portal.server import make_handler
+
+        repo_html = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "html"))
+        with tempfile.TemporaryDirectory() as td:
+            app = PortalApp(
+                html_dir=repo_html,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/tv/", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+                    body = r.read().decode("utf-8")
+                    self.assertIn(f"tv.css?v={__version__}", body)
+                    self.assertIn(f"tv.js?v={__version__}", body)
+
+                for asset in (f"/tv/tv.css?v={__version__}", f"/tv/tv.js?v={__version__}"):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}{asset}", timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(r.headers.get("Cache-Control"), "public, max-age=86400")
+
+                # Unmatched / stale version query must fall back safely to no-cache (protects rollback)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/tv/tv.js?v=0.0.0", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

@@ -3,14 +3,21 @@ package com.chb1991.homelabportal.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
@@ -26,6 +33,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -33,26 +41,36 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 /**
- * Homelab Portal TV Main Activity (API 23+ / Android 6.0 Mi TV 4 compatible).
+ * Homelab Portal TV Main Activity (v0.1.3 · API 23+ / Android 6.0 Mi TV 4 compatible).
  *
  * Security & Reliability Design:
  * - Zero file/content/universal file access on WebView.
  * - Strictly rejects invalid HTTPS certificates (never calls handler.proceed()).
  * - Only allows http:// and https:// navigation schemes.
- * - Origin-verified native bridge: external device admin pages cannot invoke host actions.
- * - Full TV D-Pad, Enter, Menu, and Back key support (never trapped on router admin pages).
- * - Pauses WebView & timers cleanly on background; backoff-capped auto reconnect on error.
+ * - Origin-verified narrow native bridge (deprecated external browsing removed for TV 3.0).
+ * - T-01: Two-phase foreground reconnect (fast 3/6/12/24s -> slow 60s), single pending task,
+ *   immediate debounced recovery on Wi-Fi/network restoration, clean pause on screen-off, and
+ *   strict separation between main-frame load errors vs in-page API XHR failures.
+ * - T-05: Unified remote Menu key forwards to /tv/ Obsidian Settings modal when live, falling
+ *   back to native settings dialog when Portal is unreachable or 404.
+ * - T-06: Persists effective theme background color to minimize cold-start black/white flash.
+ * - T-07: Gentle low-memory trim hook (notifies JS to trim buffers without evicting image cache).
  */
 public class MainActivity extends Activity {
 
     public static final String EXTRA_RELOAD_PORTAL = "reload_portal";
-    private static final int MAX_AUTO_RETRIES = 4;
+    private static final int FAST_RETRY_LIMIT = 4;
     private static final int[] RETRY_DELAYS_SEC = new int[] { 3, 6, 12, 24 };
+    private static final int SLOW_RETRY_DELAY_SEC = 60;
+    private static final long NETWORK_RECONNECT_DEBOUNCE_MS = 2500L;
 
+    private static final int THEME_BG_DARK = 0xFF0B1016;
+    private static final int THEME_BG_LIGHT = 0xFFF0F3F7;
+    private static final int THEME_TEXT_DARK = 0xFF9BB0C9;
+    private static final int THEME_TEXT_LIGHT = 0xFF526174;
+
+    private FrameLayout rootContainer;
     private WebView webView;
-    private LinearLayout externalNavBar;
-    private TextView externalNavHint;
-    private Button externalBackBtn;
     private LinearLayout loadingOverlay;
     private TextView loadingText;
     private LinearLayout errorOverlay;
@@ -69,11 +87,30 @@ public class MainActivity extends Activity {
     private volatile String currentLoadedUrl = "";
     private boolean onPortalOrigin = true;
     private boolean mainFrameFailed = false;
+    private boolean hasUsablePortalPage = false;
+    private boolean isTvRoute404 = false;
     private boolean isActivityPaused = false;
+    private boolean connectivityReceiverRegistered = false;
     private int autoRetryCount = 0;
+    private long lastNetworkReconnectMs = 0L;
     private long lastBackToastMs = 0L;
     private String detectedUa = "";
     private Runnable pendingRetryTask = null;
+
+    private final BroadcastReceiver connectivityReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (isActivityPaused || isTvRoute404 || errorOverlay == null) return;
+            if (errorOverlay.getVisibility() != View.VISIBLE) return;
+            if (!isNetworkConnected() || !isScreenInteractive()) return;
+            long now = System.currentTimeMillis();
+            if (now - lastNetworkReconnectMs < NETWORK_RECONNECT_DEBOUNCE_MS) return;
+            lastNetworkReconnectMs = now;
+            autoRetryCount = 0;
+            cancelPendingRetry();
+            loadPortalHome();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,10 +118,8 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         applyImmersiveFullscreen();
 
+        rootContainer = (FrameLayout) findViewById(R.id.rootContainer);
         webView = (WebView) findViewById(R.id.portalWebView);
-        externalNavBar = (LinearLayout) findViewById(R.id.externalNavBar);
-        externalNavHint = (TextView) findViewById(R.id.externalNavHint);
-        externalBackBtn = (Button) findViewById(R.id.externalBackBtn);
         loadingOverlay = (LinearLayout) findViewById(R.id.loadingOverlay);
         loadingText = (TextView) findViewById(R.id.loadingText);
         errorOverlay = (LinearLayout) findViewById(R.id.errorOverlay);
@@ -96,6 +131,7 @@ public class MainActivity extends Activity {
         errExitBtn = (Button) findViewById(R.id.errExitBtn);
 
         configureWebView();
+        applyThemeBackground(Prefs.getLastTheme(this));
         bindNativeButtons();
 
         portalBaseUrl = Prefs.getServerUrl(this);
@@ -113,6 +149,7 @@ public class MainActivity extends Activity {
         if (intent != null && intent.getBooleanExtra(EXTRA_RELOAD_PORTAL, false)) {
             portalBaseUrl = Prefs.getServerUrl(this);
             applyKeepScreenOnFlag();
+            autoRetryCount = 0;
             loadPortalHome();
         }
     }
@@ -123,10 +160,19 @@ public class MainActivity extends Activity {
         isActivityPaused = false;
         applyImmersiveFullscreen();
         applyKeepScreenOnFlag();
+        registerConnectivityReceiver();
+
         if (webView != null) {
             webView.onResume();
             webView.resumeTimers();
-            if (onPortalOrigin && !mainFrameFailed) {
+            if (mainFrameFailed && errorOverlay.getVisibility() == View.VISIBLE && !isTvRoute404) {
+                if (isNetworkConnected()) {
+                    autoRetryCount = 0;
+                    loadPortalHome();
+                } else {
+                    scheduleBackoffRetry();
+                }
+            } else if (onPortalOrigin && !mainFrameFailed) {
                 webView.evaluateJavascript("window.HomelabTV && window.HomelabTV.onHostResume && window.HomelabTV.onHostResume();", null);
             }
         }
@@ -136,9 +182,10 @@ public class MainActivity extends Activity {
     protected void onPause() {
         isActivityPaused = true;
         cancelPendingRetry();
+        unregisterConnectivityReceiver();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (webView != null) {
-            if (onPortalOrigin) {
+            if (onPortalOrigin && !mainFrameFailed) {
                 webView.evaluateJavascript("window.HomelabTV && window.HomelabTV.onHostPause && window.HomelabTV.onHostPause();", null);
             }
             webView.onPause();
@@ -150,6 +197,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         cancelPendingRetry();
+        unregisterConnectivityReceiver();
         if (webView != null) {
             try {
                 webView.removeJavascriptInterface("HomelabTVHost");
@@ -159,6 +207,41 @@ public class MainActivity extends Activity {
             webView = null;
         }
         super.onDestroy();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            cancelPendingRetry();
+        }
+        // T-07: Gentle JS buffer trim under memory pressure — intentionally avoids clearCache(false)
+        // so static device WebPs are not evicted and repeatedly re-decoded.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            notifyWebLowMemory();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        notifyWebLowMemory();
+    }
+
+    private void notifyWebLowMemory() {
+        if (webView == null || !onPortalOrigin || mainFrameFailed) return;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (webView != null && onPortalOrigin && !mainFrameFailed) {
+                    webView.evaluateJavascript(
+                        "window.HomelabTV && window.HomelabTV.onLowMemory && window.HomelabTV.onLowMemory();",
+                        null
+                    );
+                }
+            }
+        });
     }
 
     @Override
@@ -189,6 +272,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void applyThemeBackground(String effectiveTheme) {
+        boolean isLight = "light".equals(effectiveTheme);
+        int bg = isLight ? THEME_BG_LIGHT : THEME_BG_DARK;
+        int txt = isLight ? THEME_TEXT_LIGHT : THEME_TEXT_DARK;
+        try {
+            getWindow().getDecorView().setBackgroundColor(bg);
+        } catch (Throwable ignored) {}
+        if (rootContainer != null) rootContainer.setBackgroundColor(bg);
+        if (loadingOverlay != null) loadingOverlay.setBackgroundColor(bg);
+        if (loadingText != null) loadingText.setTextColor(txt);
+        if (webView != null) webView.setBackgroundColor(bg);
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean isNetworkConnected() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            NetworkInfo info = cm.getActiveNetworkInfo();
+            return info != null && info.isConnected();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private boolean isScreenInteractive() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void registerConnectivityReceiver() {
+        if (connectivityReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(connectivityReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(connectivityReceiver, filter);
+            }
+            connectivityReceiverRegistered = true;
+        } catch (Throwable ignored) {}
+    }
+
+    private void unregisterConnectivityReceiver() {
+        if (!connectivityReceiverRegistered) return;
+        try {
+            unregisterReceiver(connectivityReceiver);
+        } catch (Throwable ignored) {}
+        connectivityReceiverRegistered = false;
+    }
+
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void configureWebView() {
         WebSettings ws = webView.getSettings();
@@ -215,7 +354,6 @@ public class MainActivity extends Activity {
         ws.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         detectedUa = ws.getUserAgentString();
-        webView.setBackgroundColor(0xFF0B0F17);
         webView.addJavascriptInterface(new PortalHostBridge(), "HomelabTVHost");
 
         webView.setWebChromeClient(new WebChromeClient());
@@ -239,6 +377,7 @@ public class MainActivity extends Activity {
                 super.onPageStarted(view, url, favicon);
                 currentLoadedUrl = url == null ? "" : url;
                 mainFrameFailed = false;
+                isTvRoute404 = false;
                 updateOriginState(currentLoadedUrl);
             }
 
@@ -253,6 +392,7 @@ public class MainActivity extends Activity {
                     loadingOverlay.setVisibility(View.GONE);
                     errorOverlay.setVisibility(View.GONE);
                     if (onPortalOrigin) {
+                        hasUsablePortalPage = true;
                         pushHostInfoToPage();
                         webView.requestFocus();
                     }
@@ -262,13 +402,16 @@ public class MainActivity extends Activity {
             @Override
             @SuppressWarnings("deprecation")
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                // minSdk is 23 (API 23+ uses the WebResourceRequest overload below with exact isForMainFrame())
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M && failingUrl != null && failingUrl.equals(portalEntryUrl)) {
                     handleMainFrameError(description != null ? description : ("错误码 " + errorCode), failingUrl);
                 }
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                // T-01: Strictly handle ONLY main-frame load failures; API XHR / subresource errors are
+                // handled in-place by tv.js so the last usable dashboard remains visible with stale notice.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && request.isForMainFrame()) {
                     CharSequence desc = error != null ? error.getDescription() : "网络连接失败";
                     String url = request.getUrl() != null ? request.getUrl().toString() : "";
@@ -278,11 +421,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                // T-01: Never replace a live page with native error overlay for subresource/API HTTP errors.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request != null && request.isForMainFrame() && errorResponse != null) {
                     int status = errorResponse.getStatusCode();
                     String url = request.getUrl() != null ? request.getUrl().toString() : "";
                     if (status == 404 && "tv".equals(Prefs.getEntryMode(MainActivity.this)) && UrlValidator.isSameOrigin(url, portalBaseUrl)) {
                         handleTvRouteNotFoundError(url);
+                    } else if (status >= 500 && !hasUsablePortalPage) {
+                        handleMainFrameError("服务端返回 HTTP " + status, url);
                     }
                 }
             }
@@ -307,22 +453,9 @@ public class MainActivity extends Activity {
 
     private void updateOriginState(String url) {
         onPortalOrigin = UrlValidator.isSameOrigin(url, portalBaseUrl);
-        if (onPortalOrigin) {
-            externalNavBar.setVisibility(View.GONE);
-        } else {
-            externalNavBar.setVisibility(View.VISIBLE);
-            String hostOrigin = UrlValidator.extractOrigin(url);
-            externalNavHint.setText("正在浏览设备后台 (" + hostOrigin + ") · 按遥控器返回键回到 Portal");
-        }
     }
 
     private void bindNativeButtons() {
-        externalBackBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                loadPortalHome();
-            }
-        });
         errRetryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -368,8 +501,9 @@ public class MainActivity extends Activity {
             return;
         }
         mainFrameFailed = false;
+        isTvRoute404 = false;
+        hasUsablePortalPage = false;
         onPortalOrigin = true;
-        externalNavBar.setVisibility(View.GONE);
         errorOverlay.setVisibility(View.GONE);
         loadingText.setText("正在连接 " + portalEntryUrl + " ...");
         loadingOverlay.setVisibility(View.VISIBLE);
@@ -380,6 +514,8 @@ public class MainActivity extends Activity {
     private void handleTvRouteNotFoundError(String failingUrl) {
         cancelPendingRetry();
         mainFrameFailed = true;
+        isTvRoute404 = true;
+        hasUsablePortalPage = false;
         loadingOverlay.setVisibility(View.GONE);
         errorOverlay.setVisibility(View.VISIBLE);
         int chromeMaj = WebViewCompat.parseChromeMajor(detectedUa);
@@ -397,11 +533,12 @@ public class MainActivity extends Activity {
 
     private void handleMainFrameError(String reason, String failingUrl) {
         if (!UrlValidator.isSameOrigin(failingUrl, portalBaseUrl) && !onPortalOrigin) {
-            Toast.makeText(this, "设备页面加载失败：" + reason + "，已返回 Portal", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "页面加载失败：" + reason + "，已返回 Portal", Toast.LENGTH_LONG).show();
             loadPortalHome();
             return;
         }
         mainFrameFailed = true;
+        hasUsablePortalPage = false;
         loadingOverlay.setVisibility(View.GONE);
         errorOverlay.setVisibility(View.VISIBLE);
         errorDetailText.setText("目标地址：" + portalEntryUrl + "\n原因：" + reason);
@@ -409,20 +546,35 @@ public class MainActivity extends Activity {
         scheduleBackoffRetry();
     }
 
+    /**
+     * T-01: Two-phase foreground reconnect with strictly single pending task.
+     * Phase 1 (fast): 3s -> 6s -> 12s -> 24s.
+     * Phase 2 (slow): 60s foreground interval while visible & interactive (stopped on pause/screen-off).
+     */
     private void scheduleBackoffRetry() {
         cancelPendingRetry();
-        if (isActivityPaused) return;
-        if (autoRetryCount >= MAX_AUTO_RETRIES) {
-            errorRetryCountdown.setText("自动重连已暂停，请确认电视与 OECT 处于同一局域网后手动重连");
-            return;
+        if (isActivityPaused || isTvRoute404 || !isScreenInteractive()) return;
+
+        final int delaySec;
+        if (autoRetryCount < FAST_RETRY_LIMIT) {
+            delaySec = RETRY_DELAYS_SEC[Math.min(autoRetryCount, RETRY_DELAYS_SEC.length - 1)];
+            autoRetryCount += 1;
+            errorRetryCountdown.setText("将在 " + delaySec + " 秒后自动重试（第 " + autoRetryCount + "/" + FAST_RETRY_LIMIT + " 次）...");
+        } else {
+            delaySec = SLOW_RETRY_DELAY_SEC;
+            autoRetryCount += 1;
+            int slowRound = autoRetryCount - FAST_RETRY_LIMIT;
+            errorRetryCountdown.setText(
+                "等待网络或服务端恢复中，每 " + SLOW_RETRY_DELAY_SEC + " 秒低频检测（第 " + slowRound + " 次，网络恢复后将立即重连）"
+            );
         }
-        int delaySec = RETRY_DELAYS_SEC[Math.min(autoRetryCount, RETRY_DELAYS_SEC.length - 1)];
-        autoRetryCount += 1;
-        errorRetryCountdown.setText("将在 " + delaySec + " 秒后自动重试（第 " + autoRetryCount + "/" + MAX_AUTO_RETRIES + " 次）...");
+
         pendingRetryTask = new Runnable() {
             @Override
             public void run() {
-                if (!isActivityPaused && errorOverlay.getVisibility() == View.VISIBLE) {
+                pendingRetryTask = null;
+                if (isActivityPaused || isTvRoute404 || !isScreenInteractive()) return;
+                if (errorOverlay != null && errorOverlay.getVisibility() == View.VISIBLE) {
                     loadPortalHome();
                 }
             }
@@ -453,6 +605,7 @@ public class MainActivity extends Activity {
             o.put("chromeMajor", WebViewCompat.parseChromeMajor(detectedUa));
             o.put("keepScreenOn", Prefs.isKeepScreenOn(this));
             o.put("entryMode", Prefs.getEntryMode(this));
+            o.put("lastTheme", Prefs.getLastTheme(this));
             o.put("serverUrl", portalBaseUrl);
             return o.toString();
         } catch (Exception e) {
@@ -487,12 +640,14 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     if (which == 0) {
-                        if (onPortalOrigin) {
+                        if (onPortalOrigin && !mainFrameFailed && webView != null) {
                             webView.evaluateJavascript("window.HomelabTV && window.HomelabTV.onHostKey && window.HomelabTV.onHostKey('refresh');", null);
                         } else {
-                            webView.reload();
+                            autoRetryCount = 0;
+                            loadPortalHome();
                         }
                     } else if (which == 1) {
+                        autoRetryCount = 0;
                         loadPortalHome();
                     } else if (which == 2) {
                         boolean next = !Prefs.isKeepScreenOn(MainActivity.this);
@@ -503,6 +658,7 @@ public class MainActivity extends Activity {
                     } else if (which == 3) {
                         String nextMode = "full".equals(Prefs.getEntryMode(MainActivity.this)) ? "tv" : "full";
                         Prefs.setEntryMode(MainActivity.this, nextMode);
+                        autoRetryCount = 0;
                         loadPortalHome();
                     } else if (which == 4) {
                         openSetupScreen(false);
@@ -529,16 +685,24 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    /* ==================== Remote Control D-Pad & Back Key Dispatch ==================== */
+    /* ==================== Remote Control D-Pad, Menu & Back Key Dispatch ==================== */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event == null) return super.dispatchKeyEvent(event);
         int code = event.getKeyCode();
 
-        // Always allow native overlays to handle D-Pad / Enter normally
+        // When native error overlay is visible, allow Menu key to open native settings & Back to exit
         if (errorOverlay.getVisibility() == View.VISIBLE) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_BACK) {
-                finish();
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (code == KeyEvent.KEYCODE_MENU) {
+                    showNativeSettingsDialog();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    finish();
+                    return true;
+                }
+            } else if (event.getAction() == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_BACK)) {
                 return true;
             }
             return super.dispatchKeyEvent(event);
@@ -546,14 +710,14 @@ public class MainActivity extends Activity {
 
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (code == KeyEvent.KEYCODE_MENU) {
-                showNativeSettingsDialog();
+                handleMenuKey();
                 return true;
             }
             if (code == KeyEvent.KEYCODE_BACK) {
                 handleBackKey();
                 return true;
             }
-            // Forward D-Pad & OK keys cleanly to /tv/ JS spatial engine when on Portal TV page
+            // Forward D-Pad & OK keys cleanly to /tv/ JS engine when on Portal TV page
             if (onPortalOrigin && "tv".equals(Prefs.getEntryMode(this)) && webView != null) {
                 String action = mapKeyCodeToTvAction(code);
                 if (action != null) {
@@ -573,6 +737,29 @@ public class MainActivity extends Activity {
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    /**
+     * T-05: Unifies remote Menu key with /tv/ Obsidian Settings modal when Portal is live,
+     * falling back to native settings dialog when offline, 404, or in full mode.
+     */
+    private void handleMenuKey() {
+        if (webView != null && onPortalOrigin && !mainFrameFailed && "tv".equals(Prefs.getEntryMode(this))) {
+            webView.evaluateJavascript(
+                "(function(){ return (window.HomelabTV && window.HomelabTV.onHostKey) ? window.HomelabTV.onHostKey('menu') : 'fallback'; })()",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.contains("handled")) {
+                            return;
+                        }
+                        showNativeSettingsDialog();
+                    }
+                }
+            );
+            return;
+        }
+        showNativeSettingsDialog();
     }
 
     private String mapKeyCodeToTvAction(int keyCode) {
@@ -674,22 +861,25 @@ public class MainActivity extends Activity {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
+                    autoRetryCount = 0;
                     loadPortalHome();
                 }
             });
         }
 
+        /**
+         * T-06: Persists effective theme ("dark" | "light") and syncs Activity/WebView background
+         * color immediately to reduce cold-start black/white flash on next launch.
+         */
         @JavascriptInterface
-        public void openDeviceUrl(final String rawUrl) {
+        public void syncTheme(final String effectiveTheme) {
             if (!isAuthorizedPortalCall()) return;
-            if (!UrlValidator.isAllowedWebUrl(rawUrl)) return;
+            final String norm = "light".equals(effectiveTheme) ? "light" : "dark";
+            Prefs.setLastTheme(MainActivity.this, norm);
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (webView != null) {
-                        updateOriginState(rawUrl);
-                        webView.loadUrl(rawUrl);
-                    }
+                    applyThemeBackground(norm);
                 }
             });
         }

@@ -1,60 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/tv_bg">
 
-    <LinearLayout
+    <WebView
+        android:id="@+id/portalWebView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
-
-        <!-- External Device Admin Return Bar (hidden while on Homelab Portal origin) -->
-        <LinearLayout
-            android:id="@+id/externalNavBar"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="#152033"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="24dp"
-            android:paddingRight="24dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/externalNavHint"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/ext_bar_hint"
-                android:textColor="#C7D7EA"
-                android:textSize="15sp" />
-
-            <Button
-                android:id="@+id/externalBackBtn"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="@drawable/tv_btn_bg"
-                android:focusable="true"
-                android:paddingLeft="16dp"
-                android:paddingRight="16dp"
-                android:text="@string/ext_bar_back"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <WebView
-            android:id="@+id/portalWebView"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="@color/tv_bg"
-            android:focusable="true"
-            android:focusableInTouchMode="true" />
-    </LinearLayout>
+        android:background="@color/tv_bg"
+        android:focusable="true"
+        android:focusableInTouchMode="true" />
 
     <!-- Initial Loading Overlay -->
     <LinearLayout

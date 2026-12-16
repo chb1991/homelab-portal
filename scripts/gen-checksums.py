@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate or verify canonical SHA256SUMS manifest for Homelab Portal releases (stdlib only)."""
+"""Generate or verify canonical SHA256SUMS manifest and cross-file version sync (stdlib only)."""
 
 import hashlib
 import re
@@ -26,7 +26,36 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def verify_versions() -> str:
+    """Verify VERSION stays synchronized across backend, installer, SW, Web UI, and TV static bundles."""
+    ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    if not re.match(r"^\d+\.\d+\.\d+$", ver):
+        raise RuntimeError(f"Invalid VERSION format: {ver!r}")
+
+    checks = [
+        ("portal/__init__.py", rf'__version__\s*=\s*"{re.escape(ver)}"'),
+        ("install.sh", rf'REF="\$\{{REF:-v{re.escape(ver)}\}}"'),
+        ("html/sw.js", rf'const\s+APP_VERSION\s*=\s*"{re.escape(ver)}"'),
+        ("html/index.html", rf'href="app\.css\?v={re.escape(ver)}"'),
+        ("html/index.html", rf'src="app\.js\?v={re.escape(ver)}"'),
+        ("html/app.js", rf'const\s+CLIENT_APP_VERSION\s*=\s*"{re.escape(ver)}"'),
+        ("html/tv/index.html", rf'href="tv\.css\?v={re.escape(ver)}"'),
+        ("html/tv/index.html", rf'src="tv\.js\?v={re.escape(ver)}"'),
+        ("html/tv/tv.js", rf'var\s+TV_ASSET_VERSION\s*=\s*"{re.escape(ver)}"'),
+    ]
+    mismatches = []
+    for rel, pattern in checks:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        if not re.search(pattern, text):
+            mismatches.append(f"{rel} (expected version {ver})")
+    if mismatches:
+        raise RuntimeError("Version consistency check failed:\n  - " + "\n  - ".join(mismatches))
+    print(f"Verified version consistency across all {len(checks)} targets (v{ver}) OK.")
+    return ver
+
+
 def generate(output_path: Path):
+    verify_versions()
     files = extract_install_files()
     lines = []
     for rel in files:
@@ -39,6 +68,7 @@ def generate(output_path: Path):
 
 
 def verify(manifest_path: Path):
+    verify_versions()
     files = extract_install_files()
     expected = {}
     for line in manifest_path.read_text(encoding="utf-8").splitlines():
@@ -57,7 +87,9 @@ def verify(manifest_path: Path):
 
 if __name__ == "__main__":
     out = ROOT / "SHA256SUMS"
-    if "--verify" in sys.argv:
+    if "--check-versions" in sys.argv:
+        verify_versions()
+    elif "--verify" in sys.argv:
         verify(out)
     else:
         generate(out)

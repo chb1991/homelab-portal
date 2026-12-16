@@ -12,6 +12,7 @@ public final class Prefs {
     private static final String KEY_SERVER_URL = "server_url";
     private static final String KEY_ENTRY_MODE = "entry_mode"; // "tv" (/tv/) or "full" (/)
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
+    private static final String KEY_LAST_THEME = "last_effective_theme"; // "dark" or "light"
 
     private Prefs() {}
 
@@ -45,6 +46,18 @@ public final class Prefs {
 
     public static void setKeepScreenOn(Context ctx, boolean on) {
         sp(ctx).edit().putBoolean(KEY_KEEP_SCREEN_ON, on).apply();
+    }
+
+    /**
+     * Last active TV theme ("dark" or "light") persisted by /tv/ Web page to reduce cold-start flash.
+     */
+    public static String getLastTheme(Context ctx) {
+        String t = sp(ctx).getString(KEY_LAST_THEME, "dark");
+        return "light".equals(t) ? "light" : "dark";
+    }
+
+    public static void setLastTheme(Context ctx, String theme) {
+        sp(ctx).edit().putString(KEY_LAST_THEME, "light".equals(theme) ? "light" : "dark").apply();
     }
 
     public static String buildPortalEntryUrl(Context ctx) {
