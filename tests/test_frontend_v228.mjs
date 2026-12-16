@@ -2728,10 +2728,12 @@ await test("v3.1.0: Infrastructure in-place patching, semantic metric tokens, de
   const devOwrt = { site: "站点 A", url: "http://192.168.30.1" };
   const devSiteB = { site: "站点 B", url: "http://192.168.20.10:5000" };
 
-  // 1) Home LAN (Site A)
+  // 1) Home LAN (Site A): both primary subnet and same-site secondary OpenWrt router show 局域网在线 even when client is NATed to primary subnet!
   const spHome = { entry: { accessType: "local" }, tailscale: { localSite: "站点 A", location: "站点 A", clientIp: "192.168.10.88", isTailscaleClient: false, siteLinks: baseSites, subnetRouters: baseRouters } };
   assert.equal(evalRoute("192.168.10.5", spHome, devLan).label, "局域网在线", "Home LAN local dev");
-  assert.equal(evalRoute("192.168.10.5", spHome, devOwrt).label, "TS直连 在线", "Home LAN secondary TS direct router");
+  const owrtAtHome = evalRoute("192.168.10.5", spHome, devOwrt);
+  assert.equal(owrtAtHome.label, "局域网在线", "Home LAN same-site secondary OpenWrt router behind NAT stays 局域网在线");
+  assert.ok(owrtAtHome.title.includes("同站点二级子网"), "Tooltip honestly notes intra-site secondary subnet TS probe");
   assert.equal(evalRoute("192.168.10.5", spHome, devSiteB).label, "TS中转 在线", "Home LAN remote DERP site");
 
   // 2) Outdoor 5G / external Wi-Fi via Tailscale P2P Direct -> NEVER claims 局域网在线!
