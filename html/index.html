@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.0.0" />
+  <link rel="stylesheet" href="app.css?v=3.0.1" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -1102,21 +1102,6 @@
                   <span class="setting-desc">在本机持久记住口令</span>
                 </label>
               </div>
-              <div class="setting-row ios-set-row">
-                <div class="ios-row-main">
-                  <span class="ios-row-ico ico-blue" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg></span>
-                  <div class="setting-info">
-                    <div class="setting-label">Homelab Portal 服务端版本</div>
-                    <div class="setting-desc" id="aboutVersionText">—</div>
-                  </div>
-                </div>
-                <div class="setting-actions-row">
-                  <button type="button" class="btn btn-primary" id="aboutCheckUpdateBtn">检查更新</button>
-                  <button type="button" class="btn btn-secondary" id="openChangelogBtn">更新日志</button>
-                  <a class="btn btn-secondary" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer">Tailscale ↗</a>
-                  <a class="btn btn-secondary" href="https://github.com/chb1991/homelab-portal" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -1189,6 +1174,28 @@
                   </div>
                 </div>
                 <div id="backupList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7. 关于与更新 -->
+          <div class="settings-section ios-set-section">
+            <div class="settings-heading">关于与更新</div>
+            <div class="panel ios-set-group">
+              <div class="setting-row ios-set-row">
+                <div class="ios-row-main">
+                  <span class="ios-row-ico ico-blue" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg></span>
+                  <div class="setting-info">
+                    <div class="setting-label">Homelab Portal 服务端版本</div>
+                    <div class="setting-desc" id="aboutVersionText">—</div>
+                  </div>
+                </div>
+                <div class="setting-actions-row">
+                  <button type="button" class="btn btn-primary" id="aboutCheckUpdateBtn">检查更新</button>
+                  <button type="button" class="btn btn-secondary" id="openChangelogBtn">更新日志</button>
+                  <a class="btn btn-secondary" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener noreferrer">Tailscale ↗</a>
+                  <a class="btn btn-secondary" href="https://github.com/chb1991/homelab-portal" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+                </div>
               </div>
             </div>
           </div>
@@ -1600,9 +1607,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.0.0" defer></script>
-  <script src="js/portal-topology.js?v=3.0.0" defer></script>
-  <script src="js/portal-infra.js?v=3.0.0" defer></script>
-  <script src="app.js?v=3.0.0" defer></script>
+  <script src="js/portal-drawer.js?v=3.0.1" defer></script>
+  <script src="js/portal-topology.js?v=3.0.1" defer></script>
+  <script src="js/portal-infra.js?v=3.0.1" defer></script>
+  <script src="app.js?v=3.0.1" defer></script>
 </body>
 </html>

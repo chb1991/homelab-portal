@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.0.0";
+  const CLIENT_APP_VERSION = "3.0.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -8875,6 +8875,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.0.1", "设置页布局精修：将「Homelab Portal 服务端版本 / 检查更新 / 更新日志 / Tailscale / GitHub」独立为「关于与更新」分组并移至设置页面最下方，使系统配置项更集中顺手。"],
         ["v3.0.0", "Homelab Portal 3.0 · 基础设施运行中心：正式步入 3.0 三端一体化里程碑，在不新增一级导航、不打扰首页核心设备快捷访问的前提下，在首页核心设备与在线终端之间新增独立「基础设施」模块，由 Portal 本机统一低功耗采集并共享缓存，手机 / PC / TV 三端共用一套 `/api/infrastructure` 数据：① 后端新增纯标准库 `portal/infrastructure.py`：本机直采零子进程读取 `/proc/stat`（单调差值零阻塞）、`/proc/meminfo`、`/proc/uptime`、`/proc/loadavg`、`/sys/class/thermal`、磁盘容量与 Portal 进程内存；远端 Linux/OpenWrt/VPS 节点通过沙箱数据目录 `data/infra_ssh/` 专用受限只读 SSH 私钥 + 固定主机指纹（`StrictHostKeyChecking=yes`、`shell=False`、`-T`、`-F /dev/null`）安全执行强制单命令脚本，严禁泄露私钥、自动退避与非阻塞 SWR 缓存；② PC 端自适应 2/3/4 列紧凑 Bento 卡片（原生 `<progress>` 零内联样式严守 CSP，统一 CPU/内存/存储细进度条 + 差异化温度/Tailscale/PassWall/Xray 状态胶囊），手机端极简微卡片并支持紧凑/详情/折叠三态；③ 设置页「系统管理 → 基础设施监控」支持多节点增删改、只读 SSH 环境检测、单节点「测试连接」与乐观锁保存，同时支持可选的 TV 端底部状态条展示（默认关闭、严守纯 ES5 与 Chromium 56 定高安全）。"],
         ["v2.37.7", "修复小米电视 4（Android 6.0 / WebView 56.0.2924.87）上 TV 端黑色设备实物图发白发灰如覆蒙板且暗部交界出现蓝紫噪点的实机显示缺陷：根因为现代 Chromium 导出的 html/tv/devices/*.webp 均嵌入了 456 字节 ICC v4.3 参数曲线（para type 4）配置，Chromium 56 内置的旧版 qcms 色彩引擎在 sRGB 分段阈值（~0.04045）附近存在解析错误，导致亮度 16–60 的暗黑机身异常跳变为浅银灰；现已将 TV 专属 6 张设备图全面切换为无任何色彩配置块（仅保留 IHDR/IDAT/IEND）的轻量高清晰标准 PNG（html/tv/devices/*.png，总计 199 KiB、保持 1.6 MiB 低解码内存），同步更新 tv.js 资源解析与防回退校验。免重装 APK，零影响手机端与 PC 端。"],
         ["v2.37.6", "第五批代码架构与历史债务清理（P-05A / P-05B / P-05C / P-05D）：① P-05A（确认死代码清理）：移除 app.js 中 7 处经全仓核验零引用的历史遗留符号，移除 app.css 中已下线的旧最近访问栏、旧手机概览折叠条、旧手机代理条与旧四段网络子视图死样式（完整保留动态拼接类名及测试覆盖符号）；② P-05B（层叠安全重复 CSS 清理）：经同媒体查询与同选择器严格层叠证明，清除 23 处完全相同重复块与 72 处被后续同选择器无条件覆盖的旧规则块，零破坏主题、断点与覆盖顺序；③ P-05C（重复设计变量统一）：清理 13 个未引用自定义属性及 2 处冗余 :root 重复声明（完整保留全部响应式断点变量覆盖）；④ P-05D（原生 JS 渐进模块化拆分第一阶段）：零构建工具、零第三方框架，在严守 CSP 与 `<script defer>` 确定加载顺序的前提下，抽出 `html/js/portal-drawer.js`（设备详情抽屉）与 `html/js/portal-topology.js`（拓扑渲染与缩放平移控制，私有封装 9 项原全局拓扑状态），同步更新 `install.sh`、`SHA256SUMS`、`scripts/gen-checksums.py` 跨 11 处版本校验与 `sw.js` 核心缓存清单（同时保证纯 HTTP 无 SW 环境下独立正常工作）。零改变 UI 视觉、零影响 TV 端。"],
