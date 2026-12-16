@@ -10242,17 +10242,19 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   justify-content: center;
   width: 100%;
   min-width: 0;
-  margin: 0 0 8px;
+  margin: 2px 0 8px;
 }
 
 .svc-chips-full {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 5px;
+  flex-wrap: nowrap;
+  gap: 5px;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
 .svc-chips-compact {
@@ -10264,11 +10266,13 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 .svc-chips-lbl {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.01em;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--brand);
+  opacity: 0.78;
   flex-shrink: 0;
   user-select: none;
 }
@@ -10277,14 +10281,15 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 23px;
+  flex: 0 1 auto;
+  gap: 3.5px;
+  height: 24px;
   padding: 0 8px;
-  max-width: 144px;
+  max-width: 132px;
   min-width: 0;
-  border-radius: 999px;
-  border: 1px solid rgba(8, 125, 240, 0.18);
-  background: rgba(8, 125, 240, 0.06);
+  border-radius: 7px;
+  border: 1px solid rgba(8, 125, 240, 0.17);
+  background: rgba(8, 125, 240, 0.055);
   color: var(--text);
   font-size: 11.5px;
   font-weight: 500;
@@ -10295,8 +10300,8 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 }
 
 [data-theme="dark"] .svc-chip.plugin-chip {
-  border-color: rgba(66, 149, 255, 0.25);
-  background: rgba(66, 149, 255, 0.11);
+  border-color: rgba(66, 149, 255, 0.24);
+  background: rgba(66, 149, 255, 0.10);
   color: var(--text);
 }
 
@@ -10332,7 +10337,7 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 .plugin-chip-chev {
   flex-shrink: 0;
   color: var(--text-muted);
-  opacity: 0.72;
+  opacity: 0.68;
   transition: transform 140ms var(--ease), color 140ms var(--ease), opacity 140ms var(--ease);
 }
 
@@ -10352,28 +10357,42 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: var(--brand);
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 .svc-chip.plugin-chip-more-mob {
   display: none;
 }
 
-/* Desktop medium card: balanced single-row pill budget */
+/* Desktop medium card: crisp single-row adaptive pill budget */
 @media (min-width: 960px) {
   body[data-card-size="md"] .u-card .svc-chips {
-    margin: 0 0 6px;
+    margin: 1px 0 6px;
+  }
+
+  body[data-card-size="md"] .u-card .svc-chips-full {
+    gap: 4px;
   }
 
   body[data-card-size="md"] .u-card .plugin-chip {
     height: 22px;
     padding: 0 7px;
     font-size: 11px;
-    max-width: 114px;
+    max-width: 108px;
+  }
+
+  body[data-card-size="md"] .u-card .svc-chips-full.is-multi .plugin-chip-arrow {
+    display: none;
   }
 
   body[data-card-size="sm"] .u-card .svc-chips {
     margin: 2px 0 4px;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279px) {
+  .u-card .svc-chips-full.is-multi .plugin-chip-arrow {
+    display: none;
   }
 }
 
@@ -10397,10 +10416,9 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
 
 @media (max-width: 959px) {
   .u-card .svc-chips {
-    margin: 1px 0 5px;
+    margin: 2px 0 5px;
   }
 
-  .u-card .svc-chips-lbl,
   .u-card .svc-chip.plugin-chip-desk-only,
   .u-card .svc-chip.plugin-chip-more-desk {
     display: none;
@@ -10411,15 +10429,30 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   }
 
   .u-card .svc-chips-full {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px;
+  }
+
+  .u-card .svc-chips-lbl {
+    width: 13px;
+    height: 13px;
+  }
+
+  .u-card .svc-chips-full.is-multi .svc-chips-lbl {
+    display: none;
   }
 
   .u-card .svc-chip.plugin-chip {
     height: 22px;
-    padding: 0 7px;
-    font-size: 11px;
-    max-width: 140px;
+    padding: 0 6.5px;
+    font-size: 10.5px;
+    border-radius: 6px;
+    max-width: 120px;
+  }
+
+  .u-card .svc-chips-full.is-multi .svc-chip.plugin-chip:not(.plugin-chip-more) {
+    flex: 1 1 0;
+    max-width: none;
   }
 
   .u-card .plugin-chip-arrow {
@@ -10469,7 +10502,7 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   padding: 0 7px;
   font-size: 11px;
   max-width: 136px;
-  border-radius: 999px;
+  border-radius: 6px;
 }
 
 /* Desktop Context Menu / Plugin Quick-Picker enhancements */

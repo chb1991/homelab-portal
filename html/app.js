@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.1.0";
+  const CLIENT_APP_VERSION = "3.1.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -843,12 +843,15 @@
     chip.className = `svc-chip plugin-chip${extraCls}`;
     chip.title = `插件后台 · ${svc.name}（${sResolved.url}）`;
     chip.setAttribute("aria-label", `打开 ${dev.name} 插件后台 ${svc.name}`);
-    const ico = makePluginIconSvg((opts && opts.iconSize) || 10.5);
-    ico.classList.add("plugin-chip-ico");
+    if (!opts || opts.showIcon !== false) {
+      const ico = makePluginIconSvg((opts && opts.iconSize) || 10.5);
+      ico.classList.add("plugin-chip-ico");
+      chip.appendChild(ico);
+    }
     const txt = document.createElement("span");
     txt.className = "plugin-chip-name";
     txt.textContent = svc.name;
-    chip.append(ico, txt);
+    chip.appendChild(txt);
     if (!opts || opts.showArrow !== false) {
       const arr = makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 9.5);
       arr.classList.add("plugin-chip-arrow");
@@ -5109,17 +5112,24 @@
       chips.className = "svc-chips";
       chips.setAttribute("aria-label", `${dev.name} 插件后台入口`);
 
-      // Full mode (lg & md cards on PC + Mobile): crisp labeled plugin pills + quick picker overflow
+      // Full mode (lg & md cards on PC + Mobile): strict single-row adaptive micro-chips (never wraps to 2 rows!)
       const fullWrap = document.createElement("div");
-      fullWrap.className = "svc-chips-full";
+      fullWrap.className = `svc-chips-full${plugins.length >= 2 ? " is-multi" : ""}`;
       const lbl = document.createElement("span");
       lbl.className = "svc-chips-lbl";
-      lbl.textContent = "插件";
+      lbl.title = `插件后台 (${plugins.length})`;
+      lbl.setAttribute("aria-hidden", "true");
+      const grpIco = makePluginIconSvg(11);
+      grpIco.classList.add("plugin-chip-ico");
+      lbl.appendChild(grpIco);
       fullWrap.appendChild(lbl);
       const directMax = plugins.length <= 2 ? plugins.length : 2;
       for (let pi = 0; pi < directMax; pi++) {
         const extraCls = (plugins.length > 2 && pi === 1) ? "plugin-chip-desk-only" : "";
-        fullWrap.appendChild(buildPluginChipBtn(dev, plugins[pi], extraCls ? { className: extraCls } : null));
+        fullWrap.appendChild(buildPluginChipBtn(dev, plugins[pi], {
+          className: extraCls,
+          showIcon: false
+        }));
       }
       if (plugins.length > directMax) {
         const makeMoreBtn = (count, extraCls) => {
@@ -9082,6 +9092,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.1.1", "设备卡片插件入口排版优化：改为左侧统一极简插件图标 + 7px 圆角微胶囊并强制单行不折行，1–2 个插件在 PC 大/中卡片与手机 390px 卡片均可齐整单行并排，3 个及以上自动收敛为 `+N` 快捷菜单，彻底消除双行歪斜与卡片行高参差。"],
         ["v3.1.0", "基础设施监控 UI 与历史趋势升级 + 全站折线平滑 + 路由感知在线状态：① 基础设施模块重构为 Apple / Linear / DSM 卡片布局，三段横向资源条（CPU 绿 / 内存 蓝 / 存储·Overlay 紫 + GPU scaleX 320ms 零内联平滑过渡 + 等宽右对齐百分比），新增后台可配置阈值（80%/90% 与服务器/路由器/NAS 独立温度分级、CPU/内存连续防抖）与点击卡片弹出的真实时间戳趋势弹窗（30m/1h/24h）；② 全站流量图与趋势图（Internet 侧栏流量图、手机摘要微折线、基础设施趋势图、TV 5 分钟流量图）全面升级为 Fritsch–Carlson 单调三次样条平滑曲线（丝滑无尖角、严格不超调、断采自动断线、TV 保持零动画）；③ 设备卡片在线状态结合 Tailscale 子网路由与站点链路动态升级为「局域网在线」「TS直连 在线」「TS中转 在线」，直观区分访问路径。"],
         ["v3.0.1", "设置页布局精修：将「Homelab Portal 服务端版本 / 检查更新 / 更新日志 / Tailscale / GitHub」独立为「关于与更新」分组并移至设置页面最下方，使系统配置项更集中顺手。"],
         ["v3.0.0", "Homelab Portal 3.0 · 基础设施运行中心：正式步入 3.0 三端一体化里程碑，在不新增一级导航、不打扰首页核心设备快捷访问的前提下，在首页核心设备与在线终端之间新增独立「基础设施」模块，由 Portal 本机统一低功耗采集并共享缓存，手机 / PC / TV 三端共用一套 `/api/infrastructure` 数据：① 后端新增纯标准库 `portal/infrastructure.py`：本机直采零子进程读取 `/proc/stat`（单调差值零阻塞）、`/proc/meminfo`、`/proc/uptime`、`/proc/loadavg`、`/sys/class/thermal`、磁盘容量与 Portal 进程内存；远端 Linux/OpenWrt/VPS 节点通过沙箱数据目录 `data/infra_ssh/` 专用受限只读 SSH 私钥 + 固定主机指纹（`StrictHostKeyChecking=yes`、`shell=False`、`-T`、`-F /dev/null`）安全执行强制单命令脚本，严禁泄露私钥、自动退避与非阻塞 SWR 缓存；② PC 端自适应 2/3/4 列紧凑 Bento 卡片（原生 `<progress>` 零内联样式严守 CSP，统一 CPU/内存/存储细进度条 + 差异化温度/Tailscale/PassWall/Xray 状态胶囊），手机端极简微卡片并支持紧凑/详情/折叠三态；③ 设置页「系统管理 → 基础设施监控」支持多节点增删改、只读 SSH 环境检测、单节点「测试连接」与乐观锁保存，同时支持可选的 TV 端底部状态条展示（默认关闭、严守纯 ES5 与 Chromium 56 定高安全）。"],
