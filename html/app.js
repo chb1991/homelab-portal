@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.1.1";
+  const CLIENT_APP_VERSION = "3.1.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9092,6 +9092,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.1.2", "手机端基础设施详情抽屉全面重构与修复：① 修复通用表单弹窗 `pointer-events: none` 与左右 86px 挤压导致手机端右上角关闭按钮、时间范围切换按钮无法点击与标题严重错行的问题，升级为原生全宽贴底 Bottom Sheet；② 补全手机端四重顺手返回体验：右上角 34×34 圆形关闭按钮、顶部头部区域真实下拉手势关闭、底部吸底 `env(safe-area-inset-bottom)` 安全区「← 返回」大按钮（单手直达且彻底避免最后一张图表被 iPhone 底部黑条遮挡）、以及顶部遮罩点击返回；③ 节点卡片与详情页站点自动映射为中文站点名，响应式移动端 SVG 视口消除图表上下大片空白并加宽速率纵轴边距，彻底修复三位数速率（如 `165 Kbps`）左侧数字裁切。"],
         ["v3.1.1", "设备卡片插件入口排版优化：改为左侧统一极简插件图标 + 7px 圆角微胶囊并强制单行不折行，1–2 个插件在 PC 大/中卡片与手机 390px 卡片均可齐整单行并排，3 个及以上自动收敛为 `+N` 快捷菜单，彻底消除双行歪斜与卡片行高参差。"],
         ["v3.1.0", "基础设施监控 UI 与历史趋势升级 + 全站折线平滑 + 路由感知在线状态：① 基础设施模块重构为 Apple / Linear / DSM 卡片布局，三段横向资源条（CPU 绿 / 内存 蓝 / 存储·Overlay 紫 + GPU scaleX 320ms 零内联平滑过渡 + 等宽右对齐百分比），新增后台可配置阈值（80%/90% 与服务器/路由器/NAS 独立温度分级、CPU/内存连续防抖）与点击卡片弹出的真实时间戳趋势弹窗（30m/1h/24h）；② 全站流量图与趋势图（Internet 侧栏流量图、手机摘要微折线、基础设施趋势图、TV 5 分钟流量图）全面升级为 Fritsch–Carlson 单调三次样条平滑曲线（丝滑无尖角、严格不超调、断采自动断线、TV 保持零动画）；③ 设备卡片在线状态结合 Tailscale 子网路由与站点链路动态升级为「局域网在线」「TS直连 在线」「TS中转 在线」，直观区分访问路径。"],
         ["v3.0.1", "设置页布局精修：将「Homelab Portal 服务端版本 / 检查更新 / 更新日志 / Tailscale / GitHub」独立为「关于与更新」分组并移至设置页面最下方，使系统配置项更集中顺手。"],

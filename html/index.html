@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.1.1" />
+  <link rel="stylesheet" href="app.css?v=3.1.2" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -1632,7 +1632,7 @@
   <!-- Infrastructure Node Detail & Real-Timestamp History Modal -->
   <div class="modal-mask" id="infraDetailModal" role="dialog" aria-modal="true" aria-labelledby="infraDetailTitle">
     <div class="modal-box modal-form-box infra-detail-modal-box">
-      <div class="modal-form-head infra-det-modal-head">
+      <div class="modal-form-head infra-det-modal-head" id="infraDetailHead">
         <div class="infra-det-title-group">
           <div class="infra-det-title-row">
             <h3 id="infraDetailTitle">节点运行详情</h3>
@@ -1640,18 +1640,16 @@
           </div>
           <div class="infra-det-sub" id="infraDetailSub">—</div>
         </div>
-        <div class="infra-det-head-right">
-          <div class="seg-group infra-range-seg" id="infraRangeSeg" role="tablist" aria-label="历史时间范围">
-            <button type="button" role="tab" data-infra-range="30m" aria-selected="false">30分钟</button>
-            <button type="button" role="tab" class="active" data-infra-range="1h" aria-selected="true">1小时</button>
-            <button type="button" role="tab" data-infra-range="24h" aria-selected="false">24小时</button>
-          </div>
-          <button type="button" class="icon-btn" id="infraDetailCloseBtn" aria-label="关闭详情" title="关闭（ESC）">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+        <div class="seg-group infra-range-seg" id="infraRangeSeg" role="tablist" aria-label="历史时间范围">
+          <button type="button" role="tab" data-infra-range="30m" aria-selected="false">30分钟</button>
+          <button type="button" role="tab" class="active" data-infra-range="1h" aria-selected="true">1小时</button>
+          <button type="button" role="tab" data-infra-range="24h" aria-selected="false">24小时</button>
         </div>
+        <button type="button" class="icon-btn infra-det-close-btn" id="infraDetailCloseBtn" aria-label="关闭详情" title="关闭（ESC）">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
-      <div class="modal-form-body infra-det-modal-body">
+      <div class="modal-form-body infra-det-modal-body" id="infraDetailBody">
         <div class="infra-det-kpis" id="infraDetailKpis"></div>
         <div class="infra-chart-card" id="infraResChartCard">
           <div class="infra-chart-head">
@@ -1691,6 +1689,12 @@
         </div>
         <div class="infra-det-meta-grid" id="infraDetailMetaGrid"></div>
       </div>
+      <div class="infra-det-modal-foot">
+        <button type="button" class="btn btn-secondary infra-det-foot-close" id="infraDetailFootCloseBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>返回</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1720,9 +1724,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.1.1" defer></script>
-  <script src="js/portal-topology.js?v=3.1.1" defer></script>
-  <script src="js/portal-infra.js?v=3.1.1" defer></script>
-  <script src="app.js?v=3.1.1" defer></script>
+  <script src="js/portal-drawer.js?v=3.1.2" defer></script>
+  <script src="js/portal-topology.js?v=3.1.2" defer></script>
+  <script src="js/portal-infra.js?v=3.1.2" defer></script>
+  <script src="app.js?v=3.1.2" defer></script>
 </body>
 </html>

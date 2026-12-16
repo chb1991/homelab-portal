@@ -55,8 +55,8 @@
     const d = Math.floor(s / 86400);
     const h = Math.floor((s % 86400) / 3600);
     const m = Math.floor((s % 3600) / 60);
-    if (d >= 1) return `${d}天 ${h}小时`;
-    if (h >= 1) return `${h}小时 ${m}分`;
+    if (d >= 1) return h > 0 ? `${d}天${h}小时` : `${d}天`;
+    if (h >= 1) return m > 0 ? `${h}小时${m}分` : `${h}小时`;
     return `${Math.max(1, m)}分钟`;
   }
 
@@ -221,10 +221,11 @@
     return svg;
   }
 
-  function buildSubMetaText(node) {
+  function buildSubMetaText(node, siteDisplay) {
     const nameLow = String(node.name || "").toLowerCase();
     const parts = [];
-    if (node.site && !nameLow.includes(String(node.site).toLowerCase())) parts.push(node.site);
+    const siteLabel = siteDisplay != null ? siteDisplay : node.site;
+    if (siteLabel && !nameLow.includes(String(siteLabel).toLowerCase())) parts.push(siteLabel);
     if (node.role && !nameLow.includes(String(node.role).toLowerCase())) parts.push(node.role);
     if (!parts.length && node.role) parts.push(node.role);
     return parts.join(" · ");
@@ -258,6 +259,20 @@
     let detailHistory = null;
     let detailReqSeq = 0;
     const chartHosts = new Map();
+
+    function resolveSiteLabel(rawSite) {
+      const raw = String(rawSite || "").trim();
+      if (!raw) return "";
+      const pc = ctx.getPublicConfig ? ctx.getPublicConfig() : null;
+      const sites = (pc && Array.isArray(pc.sites)) ? pc.sites : [];
+      const low = raw.toLowerCase();
+      for (const s of sites) {
+        if (!s) continue;
+        if (String(s.id || "").trim().toLowerCase() === low && s.name) return String(s.name).trim();
+        if (String(s.name || "").trim().toLowerCase() === low && s.name) return String(s.name).trim();
+      }
+      return raw;
+    }
 
     function getThresholds() {
       const fromSnap = payload && payload.thresholds;
@@ -619,7 +634,7 @@
       if (h.stTxt.className !== stCls) h.stTxt.className = stCls;
       if (h.stTxt.textContent !== ti.label) h.stTxt.textContent = ti.label;
 
-      const subStr = buildSubMetaText(node);
+      const subStr = buildSubMetaText(node, resolveSiteLabel(node.site));
       const subFull = subStr ? ` · ${subStr}` : "";
       if (h.subTxt.textContent !== subFull) h.subTxt.textContent = subFull;
 
@@ -887,19 +902,22 @@
     }
 
     // -------------------- Node Detail & Incremental Real-Timestamp SVG Charts --------------------
-    function getOrCreateSvgChart(hostId, seriesDefs) {
+    function getOrCreateSvgChart(hostId, seriesDefs, opts) {
       let ch = chartHosts.get(hostId);
       const host = document.getElementById(hostId);
       if (!host) return null;
-      if (ch && ch.host === host && ch.svg.parentElement === host) return ch;
-
-      host.textContent = "";
-      const W = 560;
-      const H = 136;
-      const padL = 52;
-      const padR = 12;
+      const hostW = host.clientWidth || (typeof window !== "undefined" ? window.innerWidth : 600);
+      const compact = hostW < 460;
+      const W = compact ? 344 : 560;
+      const H = compact ? 124 : 136;
+      const padL = (opts && opts.padL) ? Number(opts.padL) : (compact ? 38 : 50);
+      const padR = compact ? 10 : 12;
       const padT = 10;
       const padB = 22;
+
+      if (ch && ch.host === host && ch.svg.parentElement === host && ch.compact === compact && ch.padL === padL) return ch;
+
+      host.textContent = "";
 
       const svg = document.createElementNS(SVG_NS, "svg");
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -943,7 +961,7 @@
       emptyEl.hidden = true;
 
       host.append(svg, emptyEl);
-      ch = { host, svg, emptyEl, yLabels, xLabels, paths, W, H, padL, padR, padT, padB };
+      ch = { host, svg, emptyEl, yLabels, xLabels, paths, W, H, padL, padR, padT, padB, compact };
       chartHosts.set(hostId, ch);
       return ch;
     }
@@ -1037,7 +1055,7 @@
     }
 
     function updateSvgChart(hostId, seriesDefs, points, opts) {
-      const ch = getOrCreateSvgChart(hostId, seriesDefs);
+      const ch = getOrCreateSvgChart(hostId, seriesDefs, opts);
       if (!ch) return false;
       const pts = Array.isArray(points) ? points : [];
       const validPts = pts.filter((p) => p && p.ok && seriesDefs.some((s) => p[s.key] != null));
@@ -1121,7 +1139,8 @@
         badgeEl.textContent = node.stale && node.ageSec != null ? `缓存 · ${fmtAgeLabel(node.ageSec)}` : ti.label;
       }
       if (subEl) {
-        const parts = [node.site, node.role, node.displayIp, m && m.uptimeSec != null ? `已运行 ${fmtUptimeFull(m.uptimeSec)}` : ""].filter(Boolean);
+        const siteLabel = resolveSiteLabel(node.site);
+        const parts = [siteLabel, node.role, node.displayIp, m && m.uptimeSec != null ? `运行 ${fmtUptimeFull(m.uptimeSec)}` : ""].filter(Boolean);
         subEl.textContent = parts.join(" · ") || "基础设施节点";
       }
 
@@ -1271,7 +1290,7 @@
               { key: "netRxKbps", cls: "is-down" },
             ],
             pts,
-            { autoY: true, zeroFloor: true, minCeiling: 100, intervalSec: iv, fmtY: (v) => fmtNetRate(v) }
+            { autoY: true, zeroFloor: true, minCeiling: 100, padL: 64, intervalSec: iv, fmtY: (v) => fmtNetRate(v) }
           );
         }
       }
@@ -1345,9 +1364,13 @@
         });
       }
       renderDetailModalSnapshot();
-      renderDetailCharts();
       if (typeof ctx.openTrueModal === "function") ctx.openTrueModal(modal);
       else modal.classList.add("open");
+      const bodyEl = document.getElementById("infraDetailBody");
+      if (bodyEl) bodyEl.scrollTop = 0;
+      const boxEl = modal.querySelector(".infra-detail-modal-box");
+      if (boxEl) boxEl.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
+      renderDetailCharts();
       fetchNodeHistory(nodeId, detailRange, true);
     }
 
@@ -1356,6 +1379,8 @@
       detailNodeId = "";
       detailHistory = null;
       if (!modal) return;
+      const boxEl = modal.querySelector(".infra-detail-modal-box");
+      if (boxEl) boxEl.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
       if (typeof ctx.closeTrueModal === "function") ctx.closeTrueModal(modal);
       else modal.classList.remove("open");
     }
@@ -1675,14 +1700,62 @@
         });
       }
 
-      // Detail modal close & range switch
+      // Detail modal close, mobile sticky footer return, swipe-down header dismiss & range switch
       const closeBtn = document.getElementById("infraDetailCloseBtn");
       if (closeBtn) closeBtn.addEventListener("click", () => closeNodeDetailModal());
+      const footCloseBtn = document.getElementById("infraDetailFootCloseBtn");
+      if (footCloseBtn) footCloseBtn.addEventListener("click", () => closeNodeDetailModal());
       const detModal = document.getElementById("infraDetailModal");
       if (detModal) {
         detModal.addEventListener("click", (e) => {
           if (e.target === detModal) closeNodeDetailModal();
         });
+        const detHead = document.getElementById("infraDetailHead");
+        const detBox = detModal.querySelector(".infra-detail-modal-box");
+        if (detHead && detBox) {
+          let dragOn = false;
+          let startX = 0;
+          let startY = 0;
+          let startAt = 0;
+          let lastDy = 0;
+          const clearDrag = () => detBox.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
+          detHead.addEventListener("touchstart", (e) => {
+            if (!detModal.classList.contains("open") || !e.touches || e.touches.length !== 1) return;
+            if (e.target && e.target.closest && e.target.closest("button")) return;
+            dragOn = true;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            startAt = Date.now();
+            lastDy = 0;
+          }, { passive: true });
+          detHead.addEventListener("touchmove", (e) => {
+            if (!dragOn || !e.touches || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - startX;
+            const dy = e.touches[0].clientY - startY;
+            if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+              clearDrag();
+              lastDy = 0;
+              return;
+            }
+            lastDy = dy;
+            if (dy > 8) e.preventDefault();
+            detBox.classList.toggle("drag-s1", dy >= 16 && dy < 40);
+            detBox.classList.toggle("drag-s2", dy >= 40 && dy < 64);
+            detBox.classList.toggle("drag-dismiss", dy >= 64);
+          }, { passive: false });
+          const endDrag = () => {
+            if (!dragOn) return;
+            dragOn = false;
+            const dt = Date.now() - startAt;
+            clearDrag();
+            if (lastDy >= 56 || (lastDy >= 32 && dt < 220)) {
+              closeNodeDetailModal();
+            }
+            lastDy = 0;
+          };
+          detHead.addEventListener("touchend", endDrag, { passive: true });
+          detHead.addEventListener("touchcancel", endDrag, { passive: true });
+        }
       }
       const rangeSeg = document.getElementById("infraRangeSeg");
       if (rangeSeg) {

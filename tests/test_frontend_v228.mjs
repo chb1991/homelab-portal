@@ -2754,5 +2754,15 @@ await test("v3.1.0: Infrastructure in-place patching, semantic metric tokens, de
   assert.equal(evalRoute("192.168.10.5", spAtSiteB, devLan).label, "TS中转 在线", "At Site B, Site A dev reflects Site B<->A TS link");
 });
 
+await test("v3.1.2: Mobile infra detail bottom-sheet ergonomics, sticky safe-area footer, site name mapping & anti-clipping SVG charts", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  assert.ok(HTML.includes('id="infraDetailHead"') && HTML.includes('id="infraDetailBody"') && HTML.includes('id="infraDetailFootCloseBtn"'), "Detail sheet has explicit header, scroll body, and mobile sticky footer return button");
+  assert.ok(CSS.includes("html.modal-sheet-mode #infraDetailModal.open"), "infraDetailModal adopts full-width bottom sheet alignment on mobile");
+  assert.ok(CSS.includes("html.modal-sheet-mode .modal-form-head.infra-det-modal-head") && CSS.includes("pointer-events: auto;"), "infraDetailModal header explicitly restores pointer-events: auto over form-sheet default");
+  assert.ok(CSS.includes(".infra-det-modal-foot") && CSS.includes("env(safe-area-inset-bottom"), "Mobile sticky footer buffers content safely above iOS Home Indicator");
+  assert.ok(infraJs.includes("resolveSiteLabel") && infraJs.includes("infraDetailFootCloseBtn") && infraJs.includes("drag-dismiss"), "Site ID resolves to configured display name and header swipe-down + footer return close modal");
+  assert.ok(infraJs.includes("padL: 64") && infraJs.includes("const W = compact ? 344 : 560"), "Network rate chart reserves ample left padL and responsive mobile viewBox to avoid Y-axis clipping");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
