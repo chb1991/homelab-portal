@@ -12,7 +12,6 @@
   --panel: #FFFFFF;
   --panel-elevated: #FFFFFF;
   --panel-translucent: rgba(255, 255, 255, 0.94);
-  --bg-selected: #EBF3FE;
   --hover: rgba(8, 125, 240, 0.06);
   --hover-neutral: rgba(24, 34, 48, 0.04);
   --border: #E4E8EE;
@@ -54,9 +53,6 @@
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --fs-page: 22px;
   --fs-section: 16px;
-  --fs-model: 14px;
-  --fs-body: 13px;
-  --fs-sub: 11.5px;
   --fs-term: 11px;
   --fs-metric: 28px;
   --fw-medium: 500;
@@ -69,7 +65,6 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
-  --space-8: 32px;
   --space-page: var(--space-6);
   --space-gap: var(--space-4);
 
@@ -78,7 +73,6 @@
   --r-card-sm: 9px;
   --r-panel: 12px;
   --r-btn: 8px;
-  --r-pill: 999px;
   --topbar-h: 50px;
   --rail-w: 52px;
   --inet-w: 256px;
@@ -91,7 +85,6 @@
   --shadow-panel: 0 1px 2px rgba(24, 34, 48, 0.025);
   --shadow-card-hover: 0 4px 14px rgba(8, 125, 240, 0.08), 0 1px 3px rgba(24, 34, 48, 0.04);
   --shadow-pop: 0 12px 32px rgba(24, 34, 48, 0.12), 0 1px 3px rgba(24, 34, 48, 0.06);
-  --inset-specular: none;
 
   /* 9. Topology Dot-Matrix Canvas */
   --topo-bg: #F5F7FA;
@@ -101,7 +94,6 @@
   --motion-fast: 110ms;
   --motion-hover: 160ms;
   --motion-normal: 190ms;
-  --motion-image: 220ms;
   --motion-state: 200ms;
   --motion-drawer: 240ms;
   --motion-number: 280ms;
@@ -115,13 +107,8 @@
   --dur-press: var(--motion-fast);
   --dur-hover: var(--motion-hover);
   --dur-nav: var(--motion-normal);
-  --dur-view: var(--motion-normal);
   --dur-status: var(--motion-state);
-  --dur-site: var(--motion-normal);
   --dur-drawer: var(--motion-drawer);
-  --dur-num: var(--motion-number);
-  --dur-chart: var(--motion-chart);
-  --dur-topo: 0ms;
 }
 
 :root[data-theme="dark"] {
@@ -132,7 +119,6 @@
   --panel: #1A202A;
   --panel-elevated: #202835;
   --panel-translucent: rgba(26, 32, 42, 0.94);
-  --bg-selected: rgba(66, 149, 255, 0.15);
   --hover: rgba(66, 149, 255, 0.10);
   --hover-neutral: rgba(255, 255, 255, 0.045);
   --border: #2A3442;
@@ -174,7 +160,6 @@
   --shadow-panel: none;
   --shadow-card-hover: 0 8px 22px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(66, 149, 255, 0.22);
   --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.58);
-  --inset-specular: none;
 
   /* Topology Dot-Matrix Canvas */
   --topo-bg: #10141B;
@@ -232,11 +217,6 @@ button {
 a {
   color: inherit;
   text-decoration: none;
-}
-
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 1px;
 }
 
 .mono, .num {
@@ -331,13 +311,6 @@ body[data-motion="light"] .inet-series-slide {
 }
 
 /* Restrained UniFi grounded card hover (no bouncy upward float) */
-.u-card {
-  transition: border-color var(--dur-hover) var(--ease), background-color var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease);
-}
-
-.u-card:active {
-  transform: scale(0.985);
-}
 
 /* ==========================================================================
    Global Top Bar (52px Desktop / Compact Mobile)
@@ -382,20 +355,6 @@ body[data-motion="light"] .inet-series-slide {
   place-items: center;
 }
 
-.brand-title {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.brand-product {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  padding-left: 8px;
-  border-left: 1px solid var(--border);
-}
-
 .topbar-site {
   display: none;
   align-items: center;
@@ -427,11 +386,6 @@ body[data-motion="light"] .inet-series-slide {
   align-items: center;
   gap: 8px;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
-}
-
-.global-search:focus-within {
-  background: var(--panel);
-  border-color: var(--brand);
 }
 
 .global-search input {
@@ -521,21 +475,6 @@ body[data-motion="light"] .inet-series-slide {
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-.btn-primary {
-  background: var(--brand);
-  color: #FFFFFF;
-}
-
-.btn-primary:hover { background: var(--brand-hover); }
-
-.btn-secondary {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-
-.btn-secondary:hover { background: var(--hover); }
-
 .btn-danger {
   background: transparent;
   border: 1px solid var(--st-err);
@@ -590,7 +529,6 @@ body[data-motion="light"] .inet-series-slide {
   .topbar-site { display: inline-flex; }
   .topbar-center { display: block; }
   #mobileSearchToggle { display: none; }
-  .inet-mobile-trigger { display: none !important; }
   .inet-mobile-close { display: none !important; }
 
   .nav-rail {
@@ -642,16 +580,6 @@ body[data-motion="light"] .inet-series-slide {
     flex-shrink: 0;
   }
 
-  .rail-btn:hover {
-    background: var(--hover);
-    color: var(--text);
-  }
-
-  .rail-btn.active {
-    background: var(--brand-soft);
-    color: var(--brand);
-  }
-
   .rail-label {
     opacity: 1;
     transition: opacity var(--dur) var(--ease);
@@ -677,10 +605,6 @@ body[data-motion="light"] .inet-series-slide {
     height: 40px;
     padding: 0;
     justify-content: center;
-  }
-
-  body.rail-collapsed .rail-inet-mini {
-    display: flex;
   }
 
   .rail-mini-icon-wrap {
@@ -728,19 +652,10 @@ body[data-motion="light"] .inet-series-slide {
     transform: rotate(180deg);
   }
 
-  .main-content {
-    margin-left: var(--rail-exp);
-    padding: 20px 24px 32px;
-    transition: margin-left 200ms var(--ease), margin-right var(--dur) var(--ease);
-  }
-
   body.rail-collapsed .main-content {
     margin-left: var(--rail-w);
   }
 
-  body.drawer-open .main-content {
-    margin-right: var(--drawer-w);
-  }
 }
 
 /* Mobile Bottom Nav */
@@ -896,19 +811,6 @@ summary,
   flex-wrap: wrap;
 }
 
-.view-title {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-}
-
-.view-sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
 .view-actions {
   display: flex;
   align-items: center;
@@ -950,16 +852,6 @@ summary,
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-.site-tab:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.site-tab.active {
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-
 .toolbar-right {
   display: flex;
   align-items: center;
@@ -989,7 +881,6 @@ summary,
 }
 
 .seg-group button:last-child { border-right: none; }
-.seg-group button.active { background: var(--bg-subtle); color: var(--text); }
 
 /* Column Visibility Popover */
 .col-popover {
@@ -1061,7 +952,6 @@ summary,
 }
 
 .unifi-table tbody tr:last-child { border-bottom: none; }
-.unifi-table tbody tr:hover { background: var(--hover); }
 .unifi-table tbody tr.selected { background: var(--brand-soft); }
 .unifi-table tbody tr.dragging { opacity: 0.45; }
 .unifi-table tbody tr.drag-over { outline: 1px solid var(--brand); }
@@ -1141,11 +1031,6 @@ summary,
 }
 
 /* Compact Card Grid (optional view on Desktop & Mobile) */
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
 
 @media (min-width: 720px) {
   .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1169,7 +1054,6 @@ summary,
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
-.u-card:hover { border-color: var(--brand); }
 .u-card.selected { border-color: var(--brand); background: var(--brand-soft); }
 
 .u-card-head {
@@ -1399,44 +1283,8 @@ summary,
 /* ==========================================================================
    Overview Page (Modular UniFi Data Panels — Real Data Only)
    ========================================================================== */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
 
 @media (min-width: 760px) {
-  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
-.kpi-box {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-  padding: 14px 16px;
-}
-
-.kpi-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.kpi-val {
-  font-size: 28px;
-  font-weight: 700;
-  margin-top: 4px;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-.kpi-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 2px;
 }
 
 .ov-grid {
@@ -1457,15 +1305,6 @@ summary,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.panel-title {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.panel-body {
-  padding: 14px 16px;
 }
 
 /* ==========================================================================
@@ -1545,18 +1384,10 @@ summary,
 }
 
 .topo-node { cursor: pointer; }
-.topo-node:hover .node-box { stroke: var(--brand); stroke-width: 1.6; }
 
 /* ==========================================================================
    Settings & Forms
    ========================================================================== */
-.settings-wrap {
-  max-width: 820px;
-}
-
-.settings-section {
-  margin-bottom: 18px;
-}
 
 .settings-heading {
   font-size: 12px;
@@ -1808,10 +1639,6 @@ summary,
 }
 
 @media (max-width: 959px) {
-  .topbar {
-    padding: env(safe-area-inset-top) 10px 0;
-    gap: 6px;
-  }
   .topbar-left {
     flex: 1 1 auto;
     min-width: 0;
@@ -1838,10 +1665,6 @@ summary,
   .topbar-right {
     gap: 3px;
     flex-shrink: 0;
-  }
-  .topbar-right .icon-btn {
-    width: 30px;
-    height: 30px;
   }
   #syncText {
     display: none;
@@ -1895,9 +1718,6 @@ summary,
 /* ==========================================================================
    v2.3.0 Launchpad Sections, Multi-Service Chips & Lightweight SVG Charts
    ========================================================================== */
-.launchpad-section {
-  margin-bottom: 20px;
-}
 
 .section-bar {
   display: flex;
@@ -1907,13 +1727,6 @@ summary,
   margin-bottom: 10px;
 }
 
-.section-label {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-  letter-spacing: -0.01em;
-}
-
 .section-hint {
   font-size: 11.5px;
   color: var(--text-muted);
@@ -1921,51 +1734,6 @@ summary,
 
 @media (max-width: 640px) {
   .section-hint { display: none; }
-}
-
-.recent-strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.recent-strip::-webkit-scrollbar { display: none; }
-
-.recent-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.recent-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.recent-pill {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--r-btn);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
-}
-
-.recent-pill:hover {
-  border-color: var(--brand);
-  color: var(--brand);
 }
 
 /* Direct-Launch UniFi Card Enhancements */
@@ -2145,24 +1913,6 @@ summary,
 
 /* Nav Rail Active Bar & Collapsed Tooltip */
 @media (min-width: 960px) {
-  .nav-rail {
-    overflow: visible;
-  }
-
-  .rail-btn {
-    position: relative;
-  }
-
-  .rail-btn.active::before {
-    content: "";
-    position: absolute;
-    left: -10px;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--brand);
-  }
 
   body.rail-collapsed .rail-btn[data-tooltip]:hover::after {
     content: attr(data-tooltip);
@@ -2189,19 +1939,6 @@ summary,
 }
 
 /* Device Card Micro-Interactions (180ms) */
-.u-card {
-  transition: transform 180ms var(--ease), border-color 180ms var(--ease), box-shadow 180ms var(--ease), background-color 180ms var(--ease);
-}
-
-.u-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--brand);
-  box-shadow: 0 6px 18px rgba(0, 111, 255, 0.08);
-}
-
-.u-card:active {
-  transform: scale(0.98);
-}
 
 .u-card-thumb {
   width: 48px;
@@ -2214,14 +1951,7 @@ summary,
   transition: transform 180ms var(--ease);
 }
 
-.u-card:hover .u-card-thumb img {
-  transform: scale(1.04);
-}
-
 /* Pinned Cards: Larger Product Image (56px) for Instant Visual Recognition */
-#pinnedHost .u-card {
-  padding: 14px;
-}
 
 #pinnedHost .u-card-thumb {
   width: 58px;
@@ -2239,10 +1969,6 @@ summary,
   transition: color 180ms var(--ease);
 }
 
-.u-card:hover .u-card-title {
-  color: var(--brand);
-}
-
 .launch-arrow {
   color: var(--text-muted);
   display: inline-flex;
@@ -2251,19 +1977,7 @@ summary,
   transition: transform 180ms var(--ease), color 180ms var(--ease);
 }
 
-.u-card:hover .launch-arrow {
-  transform: translate(2px, -2px);
-  color: var(--brand);
-}
-
 /* Table Row Hover & Copy Feedback */
-.unifi-table tbody tr:hover {
-  background: var(--brand-soft);
-}
-
-.unifi-table tbody tr:hover .dev-name-link {
-  color: var(--brand);
-}
 
 .addr-btn {
   transition: background-color 150ms var(--ease), color 150ms var(--ease);
@@ -2460,11 +2174,6 @@ summary,
   white-space: nowrap;
 }
 
-[data-theme="dark"] .chart-tooltip {
-  background: #ECEEF2;
-  color: #15171A;
-}
-
 .chart-line-anim {
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
@@ -2477,10 +2186,6 @@ summary,
 
 .bar-grow-anim {
   transform-origin: left center;
-}
-
-.donut-anim {
-  transition: stroke-dasharray 450ms var(--ease);
 }
 
 .ov-abnormal-compact {
@@ -2702,11 +2407,6 @@ summary,
   border-radius: 4px;
 }
 
-.inet-sec {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
 .inet-sec:first-of-type {
   padding-top: 2px;
 }
@@ -2797,27 +2497,9 @@ summary,
   background: transparent;
 }
 
-.isp-logo-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
 .isp-cmcc { color: #0085D0; }
 .isp-cucc { color: #E60012; }
 .isp-ctcc { color: #005BAC; }
-
-.inet-rates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.inet-rate-col {
-  padding: 4px 0;
-}
 
 .inet-rate-lbl {
   font-size: 10.5px;
@@ -2835,26 +2517,8 @@ summary,
 .rate-dot.down { background: var(--inet-down); }
 .rate-dot.up   { background: var(--inet-up); }
 
-.inet-rate-val {
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  margin-top: 2px;
-  transition: color 300ms var(--ease), opacity 300ms var(--ease);
-}
-
 .inet-rate-val.down { color: var(--inet-down); }
 .inet-rate-val.up   { color: var(--inet-up); }
-
-.inet-traffic-chart {
-  height: 46px;
-  border-radius: 5px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  padding: 3px;
-  margin-bottom: 4px;
-}
 
 .inet-source-note {
   font-size: 10.5px;
@@ -2983,11 +2647,6 @@ summary,
   transition: width 220ms var(--ease);
 }
 
-.inet-speed-res {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
 .inet-speed-hist {
   margin-top: 5px;
   display: flex;
@@ -3022,11 +2681,6 @@ summary,
   margin-top: 24px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
-}
-
-#inetToggleBtn.active {
-  background: var(--brand-soft);
-  color: var(--brand);
 }
 
 /* v2.7.0 In-App Update Badge & Modal */
@@ -3084,9 +2738,6 @@ summary,
 /* ==========================================================================
    v2.10.0 Final Visual Polish: Device Table, Context Menu, Sliding Tabs, Layout
    ========================================================================== */
-.unifi-table tbody tr {
-  transition: background-color 120ms var(--ease), transform 100ms var(--ease);
-}
 
 @media (hover: hover) and (pointer: fine) {
   .unifi-table tbody tr:hover {
@@ -3125,17 +2776,6 @@ summary,
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
-}
-
-.unifi-table .dev-thumb-box img {
-  width: 38px;
-  height: 38px;
-  object-fit: contain;
-  transition: transform 180ms var(--ease);
-}
-
-.unifi-table tbody tr:hover .dev-thumb-box img {
-  transform: scale(1.05);
 }
 
 .unifi-table .dev-name-link {
@@ -3247,10 +2887,6 @@ summary,
   flex-shrink: 0;
 }
 
-.kpi-val {
-  font-size: 30px;
-}
-
 /* Overview Controls (Time Range & Bar Sort) */
 .ov-mini-seg {
   display: inline-flex;
@@ -3278,9 +2914,6 @@ summary,
 }
 
 /* Donut 600ms & Bar 400ms & Once-Pulse Abnormal */
-.donut-anim {
-  transition: stroke-dasharray 600ms var(--ease);
-}
 
 .bar-fill-tcp,
 .bar-fill-http {
@@ -3340,26 +2973,7 @@ summary,
   color: var(--brand);
 }
 
-/* Mobile On-Demand Overview Toggle */
-.mob-ov-toggle {
-  display: none;
-}
-
 @media (max-width: 959px) {
-  .mob-ov-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 10px 12px;
-    margin-top: 14px;
-    border-radius: var(--r-panel);
-    background: var(--panel);
-    border: 1px solid var(--border);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
-  }
   .home-overview-section.mob-collapsed {
     display: none;
   }
@@ -3538,24 +3152,12 @@ body.hide-inet-module .rail-inet-mini {
 }
 
 @media (max-width: 959px) {
-  :root {
-    --r-panel: 12px;
-  }
-
   .workspace-shell {
     min-height: 100vh;
     min-height: 100dvh;
   }
 
-  .main-content {
-    padding: 10px 12px calc(var(--tabbar-h) + 22px + env(safe-area-inset-bottom));
-  }
-
   /* 1. Streamlined Mobile Topbar: Logo + Title + Search + More */
-  .topbar {
-    padding: env(safe-area-inset-top) 12px 0;
-    gap: 8px;
-  }
 
   #updateBadgeBtn,
   #syncBtn,
@@ -3568,10 +3170,6 @@ body.hide-inet-module .rail-inet-mini {
   .mob-only-btn {
     display: inline-grid;
     position: relative;
-  }
-
-  .topbar-right {
-    gap: 2px;
   }
 
   .topbar-right .icon-btn {
@@ -3622,16 +3220,8 @@ body.hide-inet-module .rail-inet-mini {
     margin-bottom: 12px;
   }
 
-  .recent-strip {
-    margin-bottom: 10px;
-  }
-
   .view-head {
     margin-bottom: 8px;
-  }
-
-  .view-title {
-    font-size: 18px;
   }
 
   .mob-inline-add {
@@ -3804,50 +3394,6 @@ body.hide-inet-module .rail-inet-mini {
   .mob-row-more-btn:active {
     background: var(--bg-subtle);
     color: var(--text);
-  }
-
-  /* 8. Compact Mobile Collapsed Overview Bar */
-  .mob-ov-toggle {
-    border-radius: 12px;
-    padding: 11px 14px;
-    gap: 10px;
-    transition: transform 100ms var(--ease), background-color 150ms var(--ease);
-  }
-
-  .mob-ov-toggle:active {
-    transform: scale(0.985);
-  }
-
-  .mob-ov-summary {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    min-width: 0;
-    text-align: left;
-  }
-
-  .mob-ov-title {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  .mob-ov-meta {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-  }
-
-  .mob-ov-arrow {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--brand);
-    flex-shrink: 0;
   }
 
   /* 9. Refined Mobile Bottom Tabbar */
@@ -4114,51 +3660,6 @@ body.hide-inet-module .rail-inet-mini {
   line-height: 1.35;
 }
 
-.mob-proxy-strip {
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-}
-
-.mob-proxy-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.mob-proxy-loc {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mob-proxy-ip {
-  color: var(--text-muted);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mob-proxy-state {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--st-ok);
-  flex-shrink: 0;
-}
-
 /* ==========================================================================
    v2.16.0 Final Mobile Specialization Polish (Desktop >=960px Untouched)
    ========================================================================== */
@@ -4182,12 +3683,6 @@ body.hide-inet-module .rail-inet-mini {
 
 .ov-mini-seg button {
   white-space: nowrap;
-}
-
-.topo-stage {
-  background-color: var(--bg-subtle);
-  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
-  background-size: 16px 16px;
 }
 
 .topo-stage.topo-fullscreen {
@@ -4239,18 +3734,6 @@ body.hide-inet-module .rail-inet-mini {
 }
 
 @media (max-width: 959px) {
-  :root {
-    --r-panel: 12px;
-    --tabbar-h: 52px;
-  }
-
-  .main-content {
-    padding: 10px 12px calc(var(--tabbar-h) + 20px + env(safe-area-inset-bottom));
-  }
-
-  .view-title {
-    font-size: 20px;
-  }
 
   .panel-title {
     font-size: 15px;
@@ -4450,15 +3933,6 @@ body.hide-inet-module .rail-inet-mini {
     background: var(--panel);
   }
 
-  .kpi-val {
-    font-size: 22px;
-    margin-top: 4px;
-  }
-
-  .kpi-ts-inline {
-    font-size: 15px;
-  }
-
   .donut-layout {
     gap: 14px;
   }
@@ -4509,10 +3983,6 @@ body.hide-inet-module .rail-inet-mini {
   }
 
   /* 6. Refined Mobile Bottom Tabbar: compact icon-only pill highlight */
-  .mobile-tabbar {
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-    padding: 3px 6px calc(3px + env(safe-area-inset-bottom));
-  }
 
   .mob-tab {
     min-height: 46px;
@@ -4529,11 +3999,6 @@ body.hide-inet-module .rail-inet-mini {
     display: inline-grid;
     place-items: center;
     transition: background-color 150ms var(--ease), color 150ms var(--ease);
-  }
-
-  .mob-tab svg {
-    width: 22px;
-    height: 22px;
   }
 
   .mob-tab.active .mob-tab-ico {
@@ -4947,9 +4412,6 @@ input[type="checkbox"] {
 }
 
 /* ISP Minimalist Header (30px Logo + Name + Plan + Status) */
-.inet-isp-head {
-  margin-bottom: 10px;
-}
 
 .inet-isp-brand {
   gap: 9px;
@@ -5160,15 +4622,6 @@ input[type="checkbox"] {
   color: var(--text-muted);
 }
 
-.inet-health-bar {
-  height: 18px;
-  gap: 1.5px;
-}
-
-.health-slot {
-  border-radius: 1.5px;
-}
-
 .ipe-hero-box {
   background: var(--bg);
   border: 1px solid var(--border-subtle);
@@ -5260,10 +4713,6 @@ input[type="checkbox"] {
   letter-spacing: 0.01em;
 }
 
-.filter-bar {
-  margin-bottom: 14px;
-}
-
 .site-tab {
   height: 30px;
   padding: 0 11px;
@@ -5327,10 +4776,6 @@ input[type="checkbox"] {
 }
 
 @media (min-width: 960px) {
-  .card-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-  }
 }
 
 /* UniFi Hardware Showcase Card Layout (Pure CSS Grid + display:contents) */
@@ -5600,9 +5045,6 @@ input[type="checkbox"] {
 }
 
 /* 9. Network Overview — Continuous Unified KPI Banner & 70/30 Asymmetric Charts */
-.home-overview-section {
-  margin-top: 24px;
-}
 
 /* Continuous Single-Row KPI Panel with 1px Hairline Dividers (No 4 Isolated Cards!) */
 .kpi-grid {
@@ -5716,10 +5158,6 @@ input[type="checkbox"] {
   stroke-width: 1.65px;
 }
 
-#ovTrendHost svg line {
-  stroke-opacity: 0.55;
-}
-
 .bar-track {
   height: 6px;
   border-radius: 99px;
@@ -5740,23 +5178,6 @@ input[type="checkbox"] {
 
 .donut-anim {
   transition: stroke-dasharray 550ms var(--ease), stroke-dashoffset 550ms var(--ease);
-}
-
-.chart-tooltip {
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: #24272C;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #FFFFFF;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  box-shadow: var(--shadow-pop);
-}
-
-[data-theme="dark"] .chart-tooltip {
-  background: #22262D;
-  border-color: var(--border);
-  color: var(--text);
 }
 
 /* 10. UniFi Network Topology Canvas */
@@ -6218,11 +5639,6 @@ input[type="checkbox"] {
   background: var(--panel);
 }
 
-.kpi-box {
-  padding: 15px 20px;
-  min-height: 96px;
-}
-
 .kpi-val {
   font-size: 34px;
   font-weight: 500;
@@ -6230,11 +5646,6 @@ input[type="checkbox"] {
   line-height: 1.12;
   margin-top: 4px;
   font-variant-numeric: tabular-nums;
-}
-
-.kpi-sub {
-  font-size: 12px;
-  margin-top: 4px;
 }
 
 .kpi-sub.kpi-sub-err {
@@ -6315,17 +5726,6 @@ input[type="checkbox"] {
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
-}
-
-#ovDonutHost svg[data-donut-svg="1"] {
-  width: 142px;
-  height: 142px;
-}
-
-#ovDonutHost svg[data-donut-svg="1"] text[data-role="pct-num"] {
-  font-size: 36px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
 }
 
 #ovDonutHost .donut-anim {
@@ -6481,42 +5881,6 @@ html.theme-switching *::after {
   /* Mobile section spacing (follows user's saved homeLayout DOM order) */
   #pinnedSection {
     margin-bottom: 10px;
-  }
-
-  #recentSection {
-    margin-bottom: 8px;
-  }
-
-  #mobileInetCard {
-    margin-top: 0;
-    margin-bottom: 10px;
-  }
-
-  #allDevicesSection + #mobileInetCard {
-    margin-top: 12px;
-  }
-
-  .mob-isp-badge.is-remote-ts {
-    background: var(--brand-soft);
-    border-color: rgba(0, 111, 255, 0.22);
-    padding: 5px;
-  }
-
-  [data-theme="dark"] .mob-isp-badge.is-remote-ts {
-    background: rgba(88, 164, 255, 0.16);
-    border-color: rgba(88, 164, 255, 0.28);
-  }
-
-  .mob-isp-badge.is-remote-ext {
-    background: var(--bg-subtle);
-    border-color: var(--border);
-    color: var(--text-secondary);
-  }
-
-  .mob-ts-logo {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
   }
 
   /* Compact Device Header & Site Filter Row */
@@ -6778,25 +6142,6 @@ html.theme-switching *::after {
     font-size: 11px;
   }
 
-  .mob-tab-ico {
-    width: 44px;
-    height: 26px;
-  }
-
-  .mob-tab svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .kpi-box {
-    min-height: 78px;
-    padding: 12px 14px;
-  }
-
-  .kpi-val {
-    font-size: 26px;
-  }
-
   .trend-hero-num {
     font-size: 22px;
   }
@@ -6999,10 +6344,6 @@ html.theme-switching *::after {
 [data-theme="dark"] .brand-logo {
   background: #0A84FF;
   color: #FFFFFF;
-}
-
-[data-theme="dark"] .btn-primary:hover {
-  background: #2493FF;
 }
 
 [data-theme="dark"] .unifi-table .dev-thumb-box.is-product-photo {
@@ -7586,12 +6927,8 @@ svg[data-donut-svg="1"] .donut-ok-shimmer {
   filter: drop-shadow(0 3px 10px rgba(8, 119, 237, 0.14));
 }
 
-#view-topology:not(.active) .topo-dot-flow,
-#view-topology:not(.active) .topo-relay-flow,
 #view-links:not(.active) .topo-dot-flow,
 #view-links:not(.active) .topo-relay-flow,
-#netSubDiagnostics[hidden] .topo-dot-flow,
-#netSubDiagnostics[hidden] .topo-relay-flow,
 body.page-hidden .topo-dot-flow,
 body.page-hidden .topo-relay-flow {
   animation-play-state: paused !important;
@@ -8525,11 +7862,6 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
   transition: background-color 200ms var(--ease), color 200ms var(--ease), opacity 200ms var(--ease);
 }
 
-[data-theme="dark"] .presence-tile {
-  background: rgba(255, 255, 255, 0.032);
-  border-color: rgba(255, 255, 255, 0.032);
-}
-
 .presence-tile.is-off,
 .presence-tile.is-unobs,
 .presence-tile.is-unk {
@@ -9241,14 +8573,10 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   .net-mob-inet-slot {
     display: none;
   }
-  .dev-brief-bar {
-    display: none;
-  }
 }
 
 @media (max-width: 959px) {
-  .inet-desktop-slot,
-  .inet-mobile-trigger {
+  .inet-desktop-slot {
     display: none;
   }
 }
@@ -9316,59 +8644,6 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 
 [data-theme="dark"] .dev-brief-bar {
   background: rgba(255, 255, 255, 0.042);
-}
-
-/* Compact Borderless Recent Visits Strip (Toggleable) */
-.recent-strip {
-  gap: 6px;
-  margin-bottom: 8px;
-  padding: 0 2px;
-}
-
-.recent-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.recent-pill {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: none;
-  background: rgba(15, 23, 42, 0.045);
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-[data-theme="dark"] .recent-pill {
-  background: rgba(255, 255, 255, 0.055);
-}
-
-.recent-hide-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  font-size: 14px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  margin-left: auto;
-  cursor: pointer;
-  opacity: 0.72;
-  transition: opacity 150ms var(--ease), background-color 150ms var(--ease);
-}
-
-.recent-hide-btn:hover {
-  opacity: 1;
-  background: var(--hover-neutral);
 }
 
 /* Unified Network Quality Card (Latency + Internet Health + 5-State Semantics) */
@@ -9567,34 +8842,11 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   min-width: 0;
 }
 
-.net-sub-seg {
-  height: 34px;
-}
-
-.net-sub-seg button {
-  padding: 0 14px;
-  font-size: 12.5px;
-  font-weight: 600;
-  min-height: 30px;
-}
-
 .net-head-actions {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.net-sub-pane[hidden] {
-  display: none;
-}
-
-/* Inside Network Overview, homeOverviewSection is always visible & clean (no top border gap from home page) */
-#netSubOverview .home-overview-section {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: none;
-  display: block;
 }
 
 /* Mobile Native Internet Panel inside Network → Overview (no duplicate floating drawer) */
@@ -9616,17 +8868,6 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
     align-items: center;
     gap: 10px;
     width: 100%;
-  }
-  .net-sub-seg {
-    flex: 0 1 224px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    height: 34px;
-  }
-  .net-sub-seg button {
-    width: 100%;
-    padding: 0 8px;
-    font-size: 12px;
   }
   .net-head-actions {
     width: 100%;

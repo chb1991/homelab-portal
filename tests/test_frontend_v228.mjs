@@ -2621,5 +2621,39 @@ await test("v2.37.4 Batch 3: P-03 platform shortcut & quick actions, P-08 sideba
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
 
+/* ---------- 41. v2.37.6 Batch 5: P-05 Architecture Cleanup & Gradual Native JS Split ---------- */
+await test("v2.37.6 Batch 5: P-05A dead code removed, P-05B/C CSS dedupe & token hygiene, P-05D native JS modules & SW/manifest sync", () => {
+  // P-05A: Confirmed dead JS symbols removed
+  for (const deadJs of ["function formatRate(", "INET_SITE_KEY", "prevAbnormalIds", "TOPO_ANIM_PAUSED_KEY", "inetTrafficTimer", "inetFullTimer", "proxyUserToggled"]) {
+    assert.equal(APP_JS.includes(deadJs), false, `P-05A dead JS symbol must remain removed: ${deadJs}`);
+  }
+  // P-05A / P-05C: Confirmed dead legacy CSS blocks & unused design tokens removed
+  for (const deadCss of [".recent-strip", ".mob-ov-toggle", ".mob-proxy-strip", ".net-sub-seg", "#mobileInetCard", "#inetToggleBtn", "--dur-topo:", "--bg-selected:", "--inset-specular:", "--r-pill:", "--space-8:"]) {
+    assert.equal(CSS.includes(deadCss), false, `P-05A/C dead CSS symbol/token must remain removed: ${deadCss}`);
+  }
+  // P-05B: Balanced braces in app.css
+  const strippedCss = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.equal((strippedCss.match(/\{/g) || []).length, (strippedCss.match(/\}/g) || []).length, "app.css must have balanced braces");
+
+  // P-05D: Native JS modules exist, parse cleanly, load in strict defer order before app.js, and are synced in install.sh & sw.js
+  const drawerJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-drawer.js"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  new vm.Script(drawerJs, { filename: "html/js/portal-drawer.js" });
+  new vm.Script(topoJs, { filename: "html/js/portal-topology.js" });
+  assert.ok(drawerJs.includes("root.createDeviceDrawer ="), "portal-drawer.js exports createDeviceDrawer");
+  assert.ok(topoJs.includes("root.createTopology ="), "portal-topology.js exports createTopology");
+
+  const idxDrawer = HTML.indexOf(`<script src="js/portal-drawer.js?v=${CURRENT_VERSION}" defer></script>`);
+  const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
+  const idxApp = HTML.indexOf(`<script src="app.js?v=${CURRENT_VERSION}" defer></script>`);
+  assert.ok(idxDrawer > 0 && idxTopo > idxDrawer && idxApp > idxTopo, "P-05D: Split modules must load with defer strictly before app.js");
+  assert.ok(installSh.includes('"html/js/portal-drawer.js"') && installSh.includes('"html/js/portal-topology.js"'), "install.sh FILES=() includes split JS modules");
+  assert.ok(SW_JS.includes("`/js/portal-drawer.js?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-topology.js?v=${APP_VERSION}`"), "sw.js CORE_ASSETS caches split JS modules atomically");
+  assert.ok(SW_JS.includes('"/js/portal-drawer.js"') && SW_JS.includes('"/js/portal-topology.js"'), "sw.js ALLOWED_PATHS permits split JS modules");
+  // Strict CSP: zero inline <script>
+  assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(HTML), false, "Strict CSP: zero inline scripts in index.html");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

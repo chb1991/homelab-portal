@@ -103,7 +103,6 @@
   const DEFAULT_ICON_KEY = "homelab_portal_default_icon";
   const TOKEN_SESSION_KEY = "homelab_portal_admin_token_sess";
   const TOKEN_LOCAL_KEY = "homelab_portal_admin_token_persist";
-  const INET_SITE_KEY = "homelab_portal_inet_site";
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
@@ -117,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.5";
+  const CLIENT_APP_VERSION = "2.37.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -268,7 +267,6 @@
   let homeOverviewInView = true;
   let currentSite = "all";
   let searchQuery = "";
-  let topoHighlightFn = null;
   let diagFullRequested = false;
   let layoutMode = localStorage.getItem(LAYOUT_KEY) || (window.innerWidth < 960 ? "table" : "card");
   let cardSizeMode = (["lg", "md", "sm"].includes(localStorage.getItem(CARD_SIZE_KEY)) ? localStorage.getItem(CARD_SIZE_KEY) : "md");
@@ -397,15 +395,7 @@
   let navSavePendingToast = "";
   let navNeedsResave = false;
 
-  // Topology zoom & pan state
-  let topoScale = 1;
-  let topoPanX = 0;
-  let topoPanY = 0;
-  let topoFitScale = 1;
-  let topoFitPanX = 0;
-  let topoFitPanY = 0;
-  let topoDragging = false;
-  let topoDragStart = { x: 0, y: 0 };
+  // Modal dirty-check baselines (topology pan/zoom state encapsulated in js/portal-topology.js)
   let deviceFormBaseline = null;
   let bookmarkFormBaseline = null;
 
@@ -422,9 +412,7 @@
   const countRafMap = new WeakMap();
   const TAB_ORDER = { devices: 0, nav: 1, links: 2, settings: 3 };
   let clientProbesRunning = false;
-  let prevAbnormalIds = new Set();
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
-  const TOPO_ANIM_PAUSED_KEY = "homelab_topo_anim_paused_v1";
   const MOTION_LEVEL_DESCS = {
     off: "关闭：即时显示真实状态，不播放任何过渡与循环动效",
     light: "轻量：仅保留点击、菜单、抽屉与导航反馈（低功耗）",
@@ -954,8 +942,6 @@
   let inetMasked = localStorage.getItem(INET_MASK_KEY) === "1";
   let railCollapsed = localStorage.getItem(RAIL_KEY) === "1";
   let inetMobileOpen = false;
-  let inetTrafficTimer = null;
-  let inetFullTimer = null;
   let inetSpeedPollTimer = null;
   let inetFollowupTimer = null;
 
@@ -5285,255 +5271,57 @@
     if (!sortMode) enqueueSave();
   }
 
-  /* ==================== Right Device Detail Drawer ==================== */
+  /* ==================== Right Device Detail Drawer (js/portal-drawer.js) ==================== */
+  const drawerModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createDeviceDrawer === "function")
+    ? window.HomelabModules.createDeviceDrawer({
+        getStatusPayload: () => statusPayload,
+        getPublicConfig: () => publicConfig,
+        getLastProbedClock: () => lastProbedClock,
+        setSelectedDeviceId: (id) => { selectedDeviceId = id; },
+        ICON_LABELS,
+        URL_KEY_LABELS,
+        MONITOR_MODE_LABELS,
+        resolveDeviceAdminUrl,
+        getServiceStatus,
+        getServerLinkStatus,
+        getClientReachStatus,
+        buildThumbNode,
+        recordVisit,
+        makeStatusInline,
+        makeKvRow,
+        probeSingleDeviceFromClient,
+        getDeviceMonitorMode,
+        getLatencyText,
+        explainErrorZh,
+        getDevicePlugins,
+        openDeviceModal,
+        getDeviceById,
+        resolveServiceLaunchUrl,
+        makePluginIconSvg,
+        copyText,
+        showToast,
+        isSafeHttpUrl,
+        refreshActiveViews,
+        enqueueSave,
+        confirmDeleteDevice,
+        renderDevices
+      })
+    : null;
+
   function openDeviceDrawer(dev, animateOpen = true) {
-    selectedDeviceId = dev.id;
-    const launch = resolveDeviceAdminUrl(dev);
-    const p = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || {};
-    const svc = getServiceStatus(dev);
-    const srvLink = getServerLinkStatus(dev);
-    const cliReach = getClientReachStatus(dev);
-    const readOnly = Boolean(publicConfig && publicConfig.readOnly);
-
-    document.getElementById("drawerTitle").textContent = dev.name;
-    const body = document.getElementById("drawerBody");
-    body.textContent = "";
-
-    // Hero
-    const hero = document.createElement("div");
-    hero.className = "drawer-hero";
-    hero.appendChild(buildThumbNode(dev, "drawer-hero-img", 28));
-    const hInfo = document.createElement("div");
-    hInfo.className = "u-min-w-0";
-    const hName = document.createElement("div");
-    hName.className = "drawer-hero-name";
-    hName.textContent = dev.name;
-    const hSub = document.createElement("div");
-    hSub.className = "setting-desc";
-    hSub.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "网络设备"}${dev.note ? ` · ${dev.note}` : ""}`;
-    const openLink = document.createElement("a");
-    openLink.className = "btn btn-primary drawer-open-btn";
-    openLink.href = launch.url;
-    openLink.target = "_blank";
-    openLink.rel = "noopener noreferrer";
-    openLink.textContent = "打开设备后台";
-    openLink.addEventListener("click", () => recordVisit(dev.name, launch.url));
-    hInfo.append(hName, hSub, openLink);
-    hero.appendChild(hInfo);
-    body.appendChild(hero);
-
-    // Telemetry section
-    const sec1 = document.createElement("div");
-    sec1.className = "drawer-section";
-    const t1 = document.createElement("div");
-    t1.className = "drawer-sec-title"; t1.textContent = "实时状态（双视角）";
-    const kv1 = document.createElement("div");
-    kv1.className = "kv-table";
-    const cliReachWrap = document.createElement("span");
-    cliReachWrap.className = "drawer-cli-inline";
-    cliReachWrap.appendChild(makeStatusInline(cliReach.tone, cliReach.label));
-    const singleProbeBtn = document.createElement("button");
-    singleProbeBtn.type = "button";
-    singleProbeBtn.className = "btn btn-ghost btn-xs";
-    singleProbeBtn.textContent = "单设备检测";
-    singleProbeBtn.title = "仅由本机浏览器检测当前这 1 台设备可达性";
-    singleProbeBtn.addEventListener("click", () => probeSingleDeviceFromClient(dev));
-    cliReachWrap.appendChild(singleProbeBtn);
-    const monMode = getDeviceMonitorMode(dev);
-    kv1.append(
-      makeKvRow("服务可达状态", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
-      makeKvRow("监控策略", MONITOR_MODE_LABELS[monMode] || "常驻在线"),
-      makeKvRow("设备后台入口", `${URL_KEY_LABELS[launch.key] || "主地址"}（${launch.reason}）`),
-      makeKvRow("服务端链路", makeStatusInline(srvLink.tone, srvLink.label)),
-      makeKvRow("当前客户端可达", cliReachWrap),
-      makeKvRow("TCP / HTTP 耗时", getLatencyText(dev)),
-      makeKvRow("最近检测时间", lastProbedClock),
-      makeKvRow("异常原因", explainErrorZh(p.error))
-    );
-    sec1.append(t1, kv1);
-    body.appendChild(sec1);
-
-    // Plugin Backends section (distinct from hardware device admin backend)
-    const plugins = getDevicePlugins(dev);
-    if (plugins.length > 0 || !readOnly) {
-      const secSvc = document.createElement("div");
-      secSvc.className = "drawer-section";
-      const svcHead = document.createElement("div");
-      svcHead.className = "drawer-sec-head";
-      const tSvc = document.createElement("div");
-      tSvc.className = "drawer-sec-title";
-      tSvc.textContent = plugins.length ? `插件后台 (${plugins.length})` : "插件后台";
-      svcHead.appendChild(tSvc);
-      if (!readOnly) {
-        const addPluginBtn = document.createElement("button");
-        addPluginBtn.type = "button";
-        addPluginBtn.className = "btn btn-ghost btn-xs";
-        addPluginBtn.textContent = "+ 添加插件";
-        addPluginBtn.addEventListener("click", () => {
-          closeDrawer();
-          openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: true });
-        });
-        svcHead.appendChild(addPluginBtn);
-      }
-      secSvc.appendChild(svcHead);
-
-      if (plugins.length > 0) {
-        for (const s of plugins) {
-          const sResolved = resolveServiceLaunchUrl(dev, s);
-          const row = document.createElement("div");
-          row.className = "backup-row";
-          const left = document.createElement("div");
-          left.className = "u-min-w-0";
-          const lbl = document.createElement("div");
-          lbl.className = "drawer-row-lbl drawer-plugin-lbl";
-          lbl.appendChild(makePluginIconSvg(12));
-          const lblTxt = document.createElement("span");
-          lblTxt.textContent = s.name;
-          lbl.appendChild(lblTxt);
-          const uTxt = document.createElement("div");
-          uTxt.className = "setting-desc mono drawer-row-url";
-          uTxt.textContent = sResolved.url;
-          left.append(lbl, uTxt);
-
-          const actWrap = document.createElement("div");
-          actWrap.className = "drawer-row-acts";
-          const cpBtn = document.createElement("button");
-          cpBtn.type = "button";
-          cpBtn.className = "btn btn-ghost";
-          cpBtn.textContent = "复制";
-          cpBtn.addEventListener("click", () => copyText(sResolved.url).then((ok) => showToast(ok ? `已复制 ${sResolved.url}` : "复制失败")));
-          const goA = document.createElement("a");
-          goA.className = "btn btn-primary";
-          goA.href = sResolved.url;
-          goA.target = "_blank";
-          goA.rel = "noopener noreferrer";
-          goA.textContent = "打开";
-          goA.addEventListener("click", () => recordVisit(`${dev.name} · ${s.name}`, sResolved.url));
-          actWrap.append(cpBtn, goA);
-          row.append(left, actWrap);
-          secSvc.appendChild(row);
-        }
-      } else {
-        const hint = document.createElement("div");
-        hint.className = "setting-desc drawer-plugin-empty";
-        hint.textContent = "暂无插件后台（如 rtp2httpd、OpenClash、Docker 等），点击右上角即可挂载到此设备卡片内。";
-        secSvc.appendChild(hint);
-      }
-      body.appendChild(secSvc);
-    }
-
-    // Addresses & SSH section
-    const sec2 = document.createElement("div");
-    sec2.className = "drawer-section";
-    const t2 = document.createElement("div");
-    t2.className = "drawer-sec-title"; t2.textContent = "设备后台地址与 SSH";
-    const urls = dev.urls || { lan: dev.url };
-    for (const k of ["lan", "tailscale", "magicdns", "custom", "fallback"]) {
-      const u = urls[k];
-      if (!u || !isSafeHttpUrl(u)) continue;
-      const row = document.createElement("div");
-      row.className = "backup-row";
-      const left = document.createElement("div");
-      left.className = "u-min-w-0";
-      const lbl = document.createElement("div");
-      lbl.className = "drawer-row-lbl";
-      lbl.textContent = k === launch.key ? `${URL_KEY_LABELS[k]}（当前选用）` : URL_KEY_LABELS[k];
-      const uTxt = document.createElement("div");
-      uTxt.className = "setting-desc mono drawer-row-url";
-      uTxt.textContent = u;
-      left.append(lbl, uTxt);
-
-      const actWrap = document.createElement("div");
-      actWrap.className = "drawer-row-acts";
-      const cpBtn = document.createElement("button");
-      cpBtn.className = "btn btn-ghost"; cpBtn.textContent = "复制";
-      cpBtn.addEventListener("click", () => {
-        copyText(u).then((ok) => showToast(ok ? "已复制地址" : "复制失败，请长按手动复制"));
-      });
-      const goA = document.createElement("a");
-      goA.className = "btn btn-secondary"; goA.href = u; goA.target = "_blank"; goA.rel = "noopener noreferrer"; goA.textContent = "访问";
-      actWrap.append(cpBtn, goA);
-      row.append(left, actWrap);
-      sec2.appendChild(row);
-    }
-
-    if (dev.ssh) {
-      const sshRow = document.createElement("div");
-      sshRow.className = "backup-row";
-      const sTxt = document.createElement("span");
-      sTxt.className = "mono"; sTxt.textContent = dev.ssh;
-      const sBtn = document.createElement("button");
-      sBtn.className = "btn btn-secondary"; sBtn.textContent = "复制 SSH";
-      sBtn.addEventListener("click", () => {
-        copyText(dev.ssh).then((ok) => showToast(ok ? `已复制 ${dev.ssh}` : "复制失败，请长按手动复制"));
-      });
-      sshRow.append(sTxt, sBtn);
-      sec2.appendChild(sshRow);
-    }
-    body.appendChild(sec2);
-
-    // Footer buttons
-    const foot = document.getElementById("drawerFoot");
-    foot.textContent = "";
-    if (!readOnly) {
-      const pinBtn = document.createElement("button");
-      pinBtn.className = "btn btn-secondary";
-      pinBtn.textContent = dev.pinned ? "取消置顶" : "置顶";
-      pinBtn.addEventListener("click", () => {
-        dev.pinned = !dev.pinned;
-        refreshActiveViews();
-        enqueueSave();
-        showToast(dev.pinned ? "已置顶" : "已取消置顶");
-      });
-
-      const editBtn = document.createElement("button");
-      editBtn.className = "btn btn-secondary drawer-edit-btn";
-      editBtn.textContent = "编辑设备";
-      editBtn.addEventListener("click", () => openDeviceModal(dev));
-
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn btn-danger";
-      delBtn.textContent = "删除";
-      delBtn.addEventListener("click", () => confirmDeleteDevice(dev));
-      foot.append(pinBtn, editBtn, delBtn);
-    }
-
-    if (animateOpen) showDrawerShell();
-    renderDevices();
+    if (drawerModule) drawerModule.openDeviceDrawer(dev, animateOpen);
   }
 
   function openGenericNodeDrawer(title, subtitle, rows) {
-    selectedDeviceId = null;
-    document.getElementById("drawerTitle").textContent = title;
-    const body = document.getElementById("drawerBody");
-    body.textContent = "";
-    const sub = document.createElement("p");
-    sub.className = "setting-desc drawer-sub-mb";
-    sub.textContent = subtitle;
-    const kv = document.createElement("div");
-    kv.className = "kv-table";
-    for (const [k, v] of rows) kv.appendChild(makeKvRow(k, v));
-    body.append(sub, kv);
-    document.getElementById("drawerFoot").textContent = "";
-    showDrawerShell();
+    if (drawerModule) drawerModule.openGenericNodeDrawer(title, subtitle, rows);
   }
 
   function showDrawerShell() {
-    document.body.classList.add("drawer-open");
-    if (window.innerWidth < 960) document.body.classList.add("drawer-lock");
-    document.getElementById("detailDrawer").classList.add("open");
-    document.getElementById("detailDrawer").setAttribute("aria-hidden", "false");
-    document.getElementById("drawerBackdrop").classList.add("open");
-    document.getElementById("drawerCloseBtn").focus();
+    if (drawerModule) drawerModule.showDrawerShell();
   }
 
   function closeDrawer() {
-    selectedDeviceId = null;
-    document.body.classList.remove("drawer-open", "drawer-lock");
-    document.getElementById("detailDrawer").classList.remove("open");
-    document.getElementById("detailDrawer").setAttribute("aria-hidden", "true");
-    document.getElementById("drawerBackdrop").classList.remove("open");
-    renderDevices();
+    if (drawerModule) drawerModule.closeDrawer();
   }
 
   /* ==================== Overview View (Real Data Only) ==================== */
@@ -6286,421 +6074,38 @@
     }
   }
 
-  /* ==================== Topology View (Hub-and-Spoke UniFi SVG · No Chained Devices) ==================== */
-  function toneStroke(tone) {
-    return ({ ok: "var(--st-ok)", ts: "var(--st-ts)", socks: "var(--st-socks)", relay: "var(--st-relay)", err: "var(--st-err)" })[tone] || "var(--st-unk)";
-  }
+  /* ==================== Topology View (js/portal-topology.js) ==================== */
+  const topologyModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createTopology === "function")
+    ? window.HomelabModules.createTopology({
+        getDevices: () => devices,
+        getStatusPayload: () => statusPayload,
+        getPublicConfig: () => publicConfig,
+        getOrderedSites,
+        getMotionLevel: () => motionLevel,
+        isTopoTouchPanAllowed,
+        formatLink,
+        getDeviceThumbSrc,
+        getServiceStatus,
+        getLatencyText,
+        openDeviceDrawer,
+        openGenericNodeDrawer
+      })
+    : null;
 
   function applyTopoTransform(smooth = false) {
-    const g = document.getElementById("topoViewport");
-    if (!g) return;
-    g.classList.toggle("topo-vp-smooth", Boolean(smooth) && !topoDragging);
-    g.setAttribute("transform", `translate(${topoPanX.toFixed(1)}, ${topoPanY.toFixed(1)}) scale(${topoScale.toFixed(3)})`);
-    const stage = document.getElementById("topoStage");
-    if (stage) {
-      const unlocked = isTopoTouchPanAllowed({
-        isFullscreen: stage.classList.contains("topo-fullscreen"),
-        scale: topoScale,
-        fitScale: topoFitScale
-      });
-      stage.classList.toggle("topo-pan-unlocked", unlocked);
-    }
+    if (topologyModule) topologyModule.applyTopoTransform(smooth);
   }
 
   function fitTopoToView(smooth = false) {
-    const svg = document.getElementById("topoSvg");
-    const vp = document.getElementById("topoViewport");
-    if (!svg || !vp) return;
-    try {
-      const bb = vp.getBBox();
-      if (!bb || bb.width <= 0 || bb.height <= 0) return;
-      const vb = svg.viewBox && svg.viewBox.baseVal;
-      const cw = (vb && vb.width) || svg.clientWidth || 360;
-      const ch = (vb && vb.height) || svg.clientHeight || 520;
-      const padX = window.innerWidth < 960 ? 12 : 32;
-      const padTop = window.innerWidth < 960 ? 50 : 52;
-      const padBot = 46;
-      const sx = (cw - padX * 2) / bb.width;
-      const sy = (ch - padTop - padBot) / bb.height;
-      const isMob = window.innerWidth < 960;
-      // On mobile prioritize readable width (fill ~90% of viewport width) and allow vertical pan
-      topoScale = Math.max(0.55, Math.min(1.6, isMob ? Math.min(sx, 1.15) : Math.min(sx, sy, 1.1)));
-      topoPanX = (cw - bb.width * topoScale) / 2 - bb.x * topoScale;
-      topoPanY = isMob ? (padTop - bb.y * topoScale) : ((ch - bb.height * topoScale) / 2 - bb.y * topoScale);
-      topoFitScale = topoScale;
-      topoFitPanX = topoPanX;
-      topoFitPanY = topoPanY;
-      applyTopoTransform(smooth);
-    } catch {}
+    if (topologyModule) topologyModule.fitTopoToView(smooth);
   }
 
   function renderTopology() {
-    const svg = document.getElementById("topoSvg");
-    svg.textContent = "";
-    const ns = "http://www.w3.org/2000/svg";
-
-    const ts = (statusPayload && statusPayload.tailscale) || {};
-    const probes = (statusPayload && statusPayload.probes) || {};
-    const sites = getOrderedSites();
-    const siteList = sites.length ? sites : ["默认站点"];
-    const isMob = window.innerWidth < 960;
-
-    const colW = 300;
-    let width = Math.max(920, siteList.length * colW + 140);
-    const maxDevs = Math.max(1, ...siteList.map((s) => devices.filter((d) => d.site === s).length));
-    let height = 380 + maxDevs * 64;
-
-    if (isMob) {
-      width = Math.max(320, Math.round(svg.clientWidth || window.innerWidth - 26));
-      height = Math.max(460, Math.round(svg.clientHeight || 520));
-    }
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-
-    const vp = document.createElementNS(ns, "g");
-    vp.setAttribute("id", "topoViewport");
-    svg.appendChild(vp);
-
-    // Explicit z-order layers: edges underneath nodes, labels cleanly on top
-    const edgesLayer = document.createElementNS(ns, "g");
-    edgesLayer.setAttribute("class", "topo-edges-layer");
-    const nodesLayer = document.createElementNS(ns, "g");
-    nodesLayer.setAttribute("class", "topo-nodes-layer");
-    const labelsLayer = document.createElementNS(ns, "g");
-    labelsLayer.setAttribute("class", "topo-labels-layer");
-    vp.append(edgesLayer, nodesLayer, labelsLayer);
-
-    const topoNodes = [];
-    const topoEdges = [];
-
-    const addEdge = (fromId, toId, dPath, stroke, opts = {}) => {
-      const g = document.createElementNS(ns, "g");
-      g.setAttribute("class", "topo-edge");
-      g.dataset.from = fromId;
-      g.dataset.to = toId;
-
-      const p = document.createElementNS(ns, "path");
-      p.setAttribute("d", dPath);
-      p.setAttribute("fill", "none");
-      p.setAttribute("stroke", stroke);
-      p.setAttribute("stroke-width", "1.55");
-      p.setAttribute("stroke-linecap", "round");
-      if (opts.flowKind === "relay") {
-        p.setAttribute("class", "topo-relay-flow");
-      } else if (opts.dashed) {
-        p.setAttribute("stroke-dasharray", "4 4");
-      }
-      g.appendChild(p);
-
-      edgesLayer.appendChild(g);
-      topoEdges.push(g);
-
-      if (opts.label) {
-        const lg = document.createElementNS(ns, "g");
-        lg.setAttribute("class", "topo-edge");
-        lg.dataset.from = fromId;
-        lg.dataset.to = toId;
-        const pw = Math.max(58, opts.label.length * 9 + 14);
-        const bg = document.createElementNS(ns, "rect");
-        bg.setAttribute("x", String(opts.lx - pw / 2));
-        bg.setAttribute("y", String(opts.ly - 11));
-        bg.setAttribute("width", String(pw));
-        bg.setAttribute("height", "18");
-        bg.setAttribute("rx", "4");
-        bg.setAttribute("fill", "var(--panel)");
-        bg.setAttribute("stroke", "var(--border)");
-        bg.setAttribute("stroke-width", "0.9");
-        lg.appendChild(bg);
-
-        const t = document.createElementNS(ns, "text");
-        t.setAttribute("x", String(opts.lx));
-        t.setAttribute("y", String(opts.ly + 1.5));
-        t.setAttribute("text-anchor", "middle");
-        t.setAttribute("fill", "var(--text-secondary)");
-        t.setAttribute("font-size", "10.5");
-        t.setAttribute("font-weight", "600");
-        t.textContent = opts.label;
-        lg.appendChild(t);
-        labelsLayer.appendChild(lg);
-        topoEdges.push(lg);
-      }
-    };
-
-    const highlightNode = (nodeId) => {
-      const related = new Set([nodeId]);
-      for (const e of topoEdges) {
-        const hit = e.dataset.from === nodeId || e.dataset.to === nodeId;
-        e.classList.toggle("topo-dimmed", !hit);
-        e.classList.toggle("topo-highlighted", hit);
-        if (hit) { related.add(e.dataset.from); related.add(e.dataset.to); }
-      }
-      for (const n of topoNodes) n.classList.toggle("topo-dimmed", !related.has(n.dataset.nid));
-    };
-
-    const clearHighlight = () => {
-      for (const e of topoEdges) { e.classList.remove("topo-dimmed"); e.classList.remove("topo-highlighted"); }
-      for (const n of topoNodes) n.classList.remove("topo-dimmed");
-    };
-
-    topoHighlightFn = (nodeId) => {
-      clearHighlight();
-      if (nodeId) highlightNode(nodeId);
-    };
-
-    const addNode = (nid, x, y, w, h, title, sub, dotTone, thumbSrc, onClick) => {
-      const g = document.createElementNS(ns, "g");
-      g.setAttribute("class", "topo-node");
-      g.dataset.nid = nid;
-
-      const rect = document.createElementNS(ns, "rect");
-      rect.setAttribute("class", "node-box");
-      rect.setAttribute("x", String(x)); rect.setAttribute("y", String(y));
-      rect.setAttribute("width", String(w)); rect.setAttribute("height", String(h));
-      rect.setAttribute("rx", "10");
-      rect.setAttribute("fill", "var(--panel)");
-      rect.setAttribute("stroke", "var(--border)");
-      rect.setAttribute("stroke-width", "1");
-      g.appendChild(rect);
-
-      let textX = x + 16;
-      if (thumbSrc) {
-        const isFallbackThumb = String(thumbSrc).startsWith("fallback/");
-        const imgX = x + 9;
-        const imgY = y + (h - 34) / 2;
-        if (!isFallbackThumb) {
-          const plate = document.createElementNS(ns, "rect");
-          plate.setAttribute("class", "topo-thumb-plate");
-          plate.setAttribute("x", String(imgX));
-          plate.setAttribute("y", String(imgY));
-          plate.setAttribute("width", "34");
-          plate.setAttribute("height", "34");
-          plate.setAttribute("rx", "6");
-          g.appendChild(plate);
-        }
-        const img = document.createElementNS(ns, "image");
-        img.setAttribute("href", thumbSrc);
-        img.setAttribute("x", String(imgX + (isFallbackThumb ? 3 : 2)));
-        img.setAttribute("y", String(imgY + (isFallbackThumb ? 3 : 2)));
-        img.setAttribute("width", isFallbackThumb ? "28" : "30");
-        img.setAttribute("height", isFallbackThumb ? "28" : "30");
-        img.setAttribute("preserveAspectRatio", "xMidYMid meet");
-        g.appendChild(img);
-        textX = x + 51;
-      }
-
-      const dot = document.createElementNS(ns, "circle");
-      dot.setAttribute("cx", String(x + w - 14));
-      dot.setAttribute("cy", String(y + 15));
-      dot.setAttribute("r", "3.8");
-      dot.setAttribute("fill", toneStroke(dotTone));
-      g.appendChild(dot);
-
-      const t1 = document.createElementNS(ns, "text");
-      t1.setAttribute("x", String(textX)); t1.setAttribute("y", String(y + 21));
-      t1.setAttribute("fill", "var(--text)"); t1.setAttribute("font-size", "12.5"); t1.setAttribute("font-weight", "550");
-      t1.textContent = title.slice(0, 20);
-
-      const t2 = document.createElementNS(ns, "text");
-      t2.setAttribute("x", String(textX)); t2.setAttribute("y", String(y + 37));
-      t2.setAttribute("fill", "var(--text-muted)"); t2.setAttribute("font-size", "10");
-      t2.textContent = sub.slice(0, 34);
-
-      g.append(t1, t2);
-      g.addEventListener("pointerenter", () => highlightNode(nid));
-      g.addEventListener("pointerleave", clearHighlight);
-      g.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
-      nodesLayer.appendChild(g);
-      topoNodes.push(g);
-    };
-
-    const cx = width / 2;
-    const hasMultiSites = siteList.length > 1;
-    const topNodeW = isMob ? Math.min(288, width - (hasMultiSites ? 44 : 28)) : 240;
-    const topNodeX = isMob && hasMultiSites ? Math.max(12, cx - topNodeW / 2 - 8) : (cx - topNodeW / 2);
-    const nodeCx = topNodeX + topNodeW / 2;
-
-    const resolveFlowKind = (state) => {
-      if (state === "ts_direct") return "direct";
-      if (state === "lan") return "lan";
-      if (state === "ts_derp_relay" || state === "ts_peer_relay") return "relay";
-      if (state === "socks5") return "socks5";
-      return "none";
-    };
-
-    // Client -> Portal Link (honest: 100.64.0.0/10 is never labeled physical LAN)
-    let c2s = { tone: "unk", label: "路径未知", dashed: true, flowKind: "none" };
-    if (ts.locationSource === "cidr" || ts.locationSource === "loopback") {
-      if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "lan" };
-    } else if (ts.clientToServer && ts.clientToServer.state !== "link_unknown") {
-      const f = formatLink(ts.clientToServer);
-      const fk = resolveFlowKind(ts.clientToServer.state);
-      c2s = { tone: f.tone, label: f.label, dashed: fk === "none" && ts.clientToServer.state !== "lan", flowKind: fk };
-    }
-
-    const clientY = isMob ? 12 : 70;
-    const portalY = isMob ? 106 : 174;
-    addEdge("client", "portal", `M ${nodeCx} ${clientY + 52} L ${nodeCx} ${portalY}`, toneStroke(c2s.tone), {
-      dashed: c2s.dashed, flowKind: c2s.flowKind, label: c2s.label, lx: nodeCx, ly: (clientY + 52 + portalY) / 2
-    });
-
-    addNode("client", topNodeX, clientY, topNodeW, 52, "当前客户端", ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知", c2s.tone, "", () => {
-      openGenericNodeDrawer("当前访问客户端", "客户端访问来源与已确认路径", [
-        ["来源 IP", ts.clientIp || "未知"],
-        ["位置判定依据", ts.locationSource || "unmatched"],
-        ["到 Portal 链路", c2s.label]
-      ]);
-    });
-
-    const selfName = ts.selfHost || "Homelab Portal";
-    const portalAssetDev = devices.find((d) => String(d.name || "").trim() === "飞牛 OECT")
-      || (String(selfName).toLowerCase().includes("oect") ? { name: "飞牛 OECT", icon: "server" } : { name: selfName, icon: "server" });
-    addNode("portal", topNodeX, portalY, topNodeW, 52, `Portal · ${selfName}`, `本地站点：${ts.localSite || "未配置"}`, ts.available ? "ts" : "unk", getDeviceThumbSrc(portalAssetDev), () => {
-      openGenericNodeDrawer("Portal 服务端", "当前运行 Homelab Portal 的主机", [
-        ["主机名", selfName],
-        ["所在站点", ts.localSite || "未配置"],
-        ["Tailscale 状态", ts.available ? (ts.backendState || "Running") : "未接入"],
-        ["Tailscale IP", (ts.selfIps && ts.selfIps[0]) || "—"]
-      ]);
-    });
-
-    // Helper: detect secondary subnet (e.g. OpenWrt 192.168.10.0/24) within a site
-    const getDeviceSubnetLabel = (dev, cfgSite) => {
-      const cidrs = (cfgSite && cfgSite.cidrs) || [];
-      if (cidrs.length < 2) return "";
-      const m = String(dev.url || dev.desc || "").match(/\b(\d+\.\d+\.\d+)\.\d+\b/);
-      if (!m) return "";
-      const prefix = `${m[1]}.0/24`;
-      if (cidrs[0] && !cidrs[0].startsWith(m[1] + ".") && cidrs.includes(prefix)) return prefix;
-      return "";
-    };
-
-    if (isMob) {
-      // Dedicated Mobile Single-Column Vertical Topology with dedicated right-side bypass trunk for remote sites
-      let curY = portalY + 94;
-      const sx = topNodeX;
-      const busX = sx + 14;
-      const devW = topNodeW - 26;
-      siteList.forEach((siteName, idx) => {
-        const siteId = `site_${idx}`;
-        const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
-        const slFmt = formatLink(sl);
-        const slFlow = resolveFlowKind(sl && sl.state);
-        const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
-
-        const siteTopY = curY;
-        if (idx === 0) {
-          addEdge("portal", siteId, `M ${nodeCx} ${portalY + 52} L ${nodeCx} ${siteTopY}`, toneStroke(slFmt.tone), {
-            dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: nodeCx, ly: (portalY + 52 + siteTopY) / 2
-          });
-        } else {
-          // Route cleanly down the right gutter outside all upper site cards so no edge ever crosses a node
-          const r = 8;
-          const portalMidY = portalY + 26;
-          const portalRightX = sx + topNodeW;
-          const trunkX = portalRightX + 16 + (idx - 1) * 10;
-          const entryY = siteTopY - 28;
-          const bypassPath = [
-            `M ${portalRightX} ${portalMidY}`,
-            `L ${trunkX - r} ${portalMidY}`,
-            `Q ${trunkX} ${portalMidY} ${trunkX} ${portalMidY + r}`,
-            `L ${trunkX} ${entryY - r}`,
-            `Q ${trunkX} ${entryY} ${trunkX - r} ${entryY}`,
-            `L ${nodeCx + r} ${entryY}`,
-            `Q ${nodeCx} ${entryY} ${nodeCx} ${entryY + r}`,
-            `L ${nodeCx} ${siteTopY}`
-          ].join(" ");
-          addEdge("portal", siteId, bypassPath, toneStroke(slFmt.tone), {
-            dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: nodeCx, ly: entryY
-          });
-        }
-
-        const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
-        const allCidrs = (cfgSite && cfgSite.cidrs) || [];
-        const siteSub = allCidrs.length ? allCidrs.join(" · ") : "站点网络";
-        addNode(siteId, sx, siteTopY, topNodeW, 48, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
-          openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
-            ["Portal 到站点链路", slFmt.label],
-            ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
-            ["DERP 区域", (sl && sl.relay) || "—"],
-            ["配置网段", allCidrs.join(", ") || "—"]
-          ]);
-        });
-
-        curY = siteTopY + 62;
-        const siteDevs = devices.filter((d) => d.site === siteName);
-        siteDevs.forEach((dev) => {
-          const devId = `dev_${dev.id}`;
-          const dy = curY;
-          const midY = dy + 24;
-          const svc = getServiceStatus(dev);
-          const p = probes[dev.id] || {};
-          const subNet = getDeviceSubnetLabel(dev, cfgSite);
-          const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${getLatencyText(dev)}` : `${svc.label} · ${getLatencyText(dev)}`;
-          addEdge(siteId, devId, `M ${busX} ${siteTopY + 48} L ${busX} ${midY} L ${sx + 26} ${midY}`, toneStroke(svc.tone), {
-            dashed: !p.healthy || Boolean(subNet), flowKind: "none"
-          });
-          addNode(devId, sx + 26, dy, devW, 48, dev.name, subTxt, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
-          curY += 58;
-        });
-        curY += 44;
-      });
-      fitTopoToView(false);
-    } else {
-      // Desktop Multi-Column Hub-and-Spoke Layout (unchanged!)
-      const startX = (width - siteList.length * colW) / 2 + 20;
-      siteList.forEach((siteName, idx) => {
-        const siteId = `site_${idx}`;
-        const sx = startX + idx * colW;
-        const scx = sx + 124;
-        const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
-        const slFmt = formatLink(sl);
-        const slFlow = resolveFlowKind(sl && sl.state);
-        const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
-
-        addEdge("portal", siteId, `M ${cx} 226 C ${cx} 254, ${scx} 248, ${scx} 276`, toneStroke(slFmt.tone), {
-          dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
-        });
-
-        const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
-        const allCidrs = (cfgSite && cfgSite.cidrs) || [];
-        const firstCidr = allCidrs[0] || "";
-        const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (allCidrs.join(" · ") || "站点网络");
-
-        addNode(siteId, sx, 276, 248, 50, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
-          openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
-            ["Portal 到站点链路", slFmt.label],
-            ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
-            ["DERP 区域", (sl && sl.relay) || "—"],
-            ["配置网段", allCidrs.join(", ") || "—"]
-          ]);
-        });
-
-        const siteDevs = devices.filter((d) => d.site === siteName);
-        const busX = sx + 12;
-        siteDevs.forEach((dev, dIdx) => {
-          const devId = `dev_${dev.id}`;
-          const dy = 348 + dIdx * 62;
-          const midY = dy + 24;
-          const svc = getServiceStatus(dev);
-          const p = probes[dev.id] || {};
-          const subNet = getDeviceSubnetLabel(dev, cfgSite);
-          const subTxt = subNet ? `子网 ${subNet} · ${svc.label}` : `${svc.label} · ${getLatencyText(dev)}`;
-          addEdge(siteId, devId, `M ${busX} 326 L ${busX} ${midY} L ${sx + 28} ${midY}`, toneStroke(svc.tone), {
-            dashed: !p.healthy || Boolean(subNet), flowKind: "none"
-          });
-          addNode(devId, sx + 28, dy, 224, 48, dev.name, subTxt, svc.tone, getDeviceThumbSrc(dev), () => openDeviceDrawer(dev));
-        });
-      });
-      applyTopoTransform(false);
-    }
+    if (topologyModule) topologyModule.renderTopology();
   }
 
   function focusTopologyNode(nodeId) {
-    if (!nodeId) return;
-    if (typeof topoHighlightFn === "function") topoHighlightFn(nodeId);
-    const stage = document.getElementById("topoStage");
-    if (stage) {
-      stage.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" });
-    }
+    if (topologyModule) topologyModule.focusTopologyNode(nodeId);
   }
 
   /* ==================== Diagnostics View (Deeply Fused with Topology in Network → Link Diagnostics) ==================== */
@@ -9123,102 +8528,8 @@
       if (!colPop.hidden && !colPop.contains(e.target) && e.target.id !== "colPickerBtn") colPop.hidden = true;
     });
 
-    document.getElementById("drawerCloseBtn").addEventListener("click", closeDrawer);
-    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
-
-    // Topology zoom, pan, fit & center
-    const stage = document.getElementById("topoStage");
-    document.getElementById("topoZoomIn").addEventListener("click", () => { topoScale = Math.min(2.2, +(topoScale + 0.18).toFixed(2)); applyTopoTransform(true); });
-    document.getElementById("topoZoomOut").addEventListener("click", () => { topoScale = Math.max(0.45, +(topoScale - 0.18).toFixed(2)); applyTopoTransform(true); });
-    document.getElementById("topoFitBtn").addEventListener("click", () => fitTopoToView(true));
-    document.getElementById("topoZoomReset").addEventListener("click", () => fitTopoToView(true));
-    const topoFsBtn = document.getElementById("topoFsBtn");
-    if (topoFsBtn) {
-      topoFsBtn.addEventListener("click", () => {
-        const fs = stage.classList.toggle("topo-fullscreen");
-        topoFsBtn.textContent = fs ? "退出" : "全屏";
-        document.body.classList.toggle("drawer-lock", fs);
-        applyTopoTransform(false);
-        requestAnimationFrame(() => renderTopology());
-      });
-    }
-    let pinchStartDist = 0;
-    let pinchStartScale = 1;
-    let lastTopoTapMs = 0;
-    let lastTopoTapX = 0;
-    let lastTopoTapY = 0;
-    const isTopoAltered = () => (
-      Math.abs(topoScale - topoFitScale) > 0.03
-      || Math.abs(topoPanX - topoFitPanX) > 6
-      || Math.abs(topoPanY - topoFitPanY) > 6
-    );
-    stage.addEventListener("touchstart", (e) => {
-      if (e.touches.length === 2) {
-        topoDragging = false;
-        pinchStartDist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        pinchStartScale = topoScale;
-      } else if (e.touches.length === 1 && !e.target.closest(".topo-node") && !e.target.closest("button")) {
-        const now = Date.now();
-        const tx = e.touches[0].clientX;
-        const ty = e.touches[0].clientY;
-        const tapDist = Math.hypot(tx - lastTopoTapX, ty - lastTopoTapY);
-        if (now - lastTopoTapMs < 300 && tapDist < 28) {
-          if (isTopoAltered()) fitTopoToView(true);
-          else { topoScale = Math.min(1.6, +(topoFitScale * 1.38).toFixed(2)); applyTopoTransform(true); }
-          lastTopoTapMs = 0;
-        } else {
-          lastTopoTapMs = now;
-          lastTopoTapX = tx;
-          lastTopoTapY = ty;
-        }
-      }
-    }, { passive: true });
-    stage.addEventListener("touchmove", (e) => {
-      if (e.touches.length === 2 && pinchStartDist > 0) {
-        e.preventDefault();
-        const d = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        topoScale = Math.max(0.45, Math.min(2.2, +(pinchStartScale * (d / pinchStartDist)).toFixed(3)));
-        applyTopoTransform(false);
-      }
-    }, { passive: false });
-    stage.addEventListener("touchend", () => { pinchStartDist = 0; }, { passive: true });
-    stage.addEventListener("dblclick", (e) => {
-      if (e.target.closest(".topo-node") || e.target.closest("button")) return;
-      fitTopoToView(true);
-    });
-    stage.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      topoScale = Math.max(0.5, Math.min(2, +(topoScale + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)));
-      applyTopoTransform();
-    }, { passive: false });
-    stage.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".topo-node") || e.target.closest("button")) return;
-      // M-08: On touch devices when not zoomed/fullscreen, yield single-finger vertical gesture to native page scroll
-      if (e.pointerType === "touch" && !isTopoTouchPanAllowed({
-        isFullscreen: stage.classList.contains("topo-fullscreen"),
-        scale: topoScale,
-        fitScale: topoFitScale
-      })) {
-        topoDragging = false;
-        return;
-      }
-      topoDragging = true;
-      topoDragStart = { x: e.clientX - topoPanX, y: e.clientY - topoPanY };
-    });
-    window.addEventListener("pointermove", (e) => {
-      if (!topoDragging) return;
-      topoPanX = e.clientX - topoDragStart.x;
-      topoPanY = e.clientY - topoDragStart.y;
-      applyTopoTransform();
-    });
-    window.addEventListener("pointerup", () => { topoDragging = false; });
-    window.addEventListener("pointercancel", () => { topoDragging = false; });
+    if (drawerModule) drawerModule.bindControls();
+    if (topologyModule) topologyModule.bindControls();
   }
 
   function bindSettingsEvents() {
@@ -9515,6 +8826,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.6", "第五批代码架构与历史债务清理（P-05A / P-05B / P-05C / P-05D）：① P-05A（确认死代码清理）：移除 app.js 中 7 处经全仓核验零引用的历史遗留符号，移除 app.css 中已下线的旧最近访问栏、旧手机概览折叠条、旧手机代理条与旧四段网络子视图死样式（完整保留动态拼接类名及测试覆盖符号）；② P-05B（层叠安全重复 CSS 清理）：经同媒体查询与同选择器严格层叠证明，清除 23 处完全相同重复块与 72 处被后续同选择器无条件覆盖的旧规则块，零破坏主题、断点与覆盖顺序；③ P-05C（重复设计变量统一）：清理 13 个未引用自定义属性及 2 处冗余 :root 重复声明（完整保留全部响应式断点变量覆盖）；④ P-05D（原生 JS 渐进模块化拆分第一阶段）：零构建工具、零第三方框架，在严守 CSP 与 `<script defer>` 确定加载顺序的前提下，抽出 `html/js/portal-drawer.js`（设备详情抽屉）与 `html/js/portal-topology.js`（拓扑渲染与缩放平移控制，私有封装 9 项原全局拓扑状态），同步更新 `install.sh`、`SHA256SUMS`、`scripts/gen-checksums.py` 跨 11 处版本校验与 `sw.js` 核心缓存清单（同时保证纯 HTTP 无 SW 环境下独立正常工作）。零改变 UI 视觉、零影响 TV 端。"],
         ["v2.37.5", "第四批 TV 端可靠性与大屏显示专项优化（TV Web v2.37.5 + Android TV APK v0.1.3，涵盖 T-01~T-07 / T-10）：① T-01（APK v0.1.3）：断网重连由固定 45 秒后永久放弃升级为两阶段策略（快速 3/6/12/24 秒 → 前台 60 秒低频检测），新增 Wi-Fi/网络恢复广播即时去抖重连与单任务防重护栏，熄屏/切后台彻底停止任务，并严格区分主文档加载失败与页内 API 失败（API 异常时保留最后可用画面与温和过期横幅）；② T-02（TV Web）：真实离线设备升级为高对比度静态故障胶囊（零动画），诚实追踪会话内在线转离线的真实离线时长，TV 启动前已离线的设备明确标注「离线 · 起始未知」绝不虚构时长，服务端断连时绝不将全量设备误标离线；③ T-03（TV Web）：复用现有 5 分钟流量历史原位展示「节点峰值 ↓ / ↑」（明确标注节点接口口径、绝不伪装全屋总宽带，采样不足或校准中自动显示 --，零新增接口）；④ T-04（TV Web）：新增 TV 独立昼浅夜深自动主题（07:00 浅色 / 19:00 深色），直接复用每分钟时钟检测零新增定时器，且同步底层有效主题色给 APK 以减轻冷启动黑/白屏闪烁；⑤ T-05（TV Web + APK）：正常态下遥控器菜单键统一打开 Web 端大屏设置弹窗（断网/404 自动回退原生客户端设置保障可恢复），顶栏焦点 10 秒无操作自动淡出消除常驻框线；⑥ T-06（TV Web + APK + 发布脚本）：同步 html/tv 静态资源版本号至 v2.37.5 命中服务端 24h 强缓存，在 gen-checksums.py 中内置跨文件版本一致性校验，并移除 APK 已废弃的 externalNavBar 与 openDeviceUrl 死代码；⑦ T-07（TV Web + APK）：新增最小设备元数据本地骨架缓存（探测返回前诚实显示「检测中」绝不伪装在线）与 Android onTrimMemory/onLowMemory 温和 JS 缓冲裁剪钩子（不盲目清空 WebView 图片缓存）；⑧ T-10（TV Web）：面向 55 寸小米电视 4 的 3.5–4m 远距观看补齐大字密度（tv-dens-large）全套 8 类要素统一字号与图片安全留白，并加粗浅色主题 SVG 流量曲线提升对比度。全程严守纯 ES5、零动画、Chromium 56 定高兼容，零影响手机端与 PC 端。"],
         ["v2.37.4", "第三批 PC 与导航效率升级（P-03 / P-08部分 / P-09）：① P-03：全局搜索面板升级支持快捷指令分组与 > 前缀指令过滤（复用现有主题/刷新/侧栏/导航视图/添加/诊断/更新函数，不建立第二套控制系统；测速等高开销操作强制经确认弹窗触发、升级仅打开原升级面板），搜索框按系统平台准确显示 Ctrl+K（Windows/Linux）或 ⌘K（macOS），新增 ? 键打开键盘快捷键一览弹窗；② P-08（部分）：在 PC 左侧 Internet 面板顶部增加显性收起按钮并支持快捷键 [ 一键折叠/展开（保持 PC 默认展开，严格保留原有网速配色与节点网卡来源说明，不引入基于节点流量的 30% 带宽负载高亮）；③ P-09：新增纯前端安全解析 Chrome / Edge 标准 HTML 书签导入（2MB 体积上限、200 条总量与剩余额度控制、文件夹自动映射、勾选预览与筛选、严格 http/https 协议校验与危险协议过滤、保留不同有效参数的原始完整 URL 不误判重复、不插入原始 HTML 且不自动访问网址或拉取外链图标、单次批量保存与保存失败自动原子回滚），同时支持 PC 端直接拖入网址或 HTML 书签文件至「导航」页快速添加。"],
         ["v2.37.3", "第二批操作体验与移动端交互精修（M-03 / M-05 / M-06 / M-08 / M-09 / M-10 / P-10）：① M-03：iOS 底部 ActionSheet 新增顶部把手/标题区专属下滑关闭手势（三档无内联样式阻力反馈，不干扰选项列表纵向滚动，并与 Esc 关闭链联动）；② M-05：手机底部 Dock 二次点击当前页面仅执行平滑回顶，严格保留当前站点/分类筛选与搜索关键词；③ M-06：清晰区隔顶栏「全局搜索」（打开全站设备/插件/导航搜索）与导航页「漏斗筛选」（筛选当前导航页），补齐 enterkeyhint=\"search\"，仅在唯一明确匹配安全 http(s) 网址/设备快捷入口时支持回车直达；④ M-08：修复手机端链路拓扑画布未放大状态下截断单指纵向页面滚动的冲突（touch-action: pan-y pinch-zoom 与触摸指针门控），完整保留双指缩放、放大后平移、全屏交互与双击复位；⑤ M-09：基于 visualViewport、触控能力与可视高度（不仅依赖 960px 断点）将手机编辑/添加表单升级为 iOS 原生贴底 Sheet（取消/标题/保存吸顶永不被软键盘遮挡），并为设备与导航表单补齐未保存修改退出确认保护；⑥ M-10：手机端 Toast 移至顶栏下方 8px 轻量浮出（远离底部 Dock 与顶部快捷按钮，穿透点击不遮操作，全面支持减少动效）；⑦ P-10：完善真正模态弹窗的 Tab 键盘焦点循环、关闭后焦点恢复、最顶层嵌套 Escape 退出顺序及克制微缩放动效（非模态详情抽屉不强制锁定焦点）。"],
@@ -10295,12 +9607,6 @@
     if (d > 0) return `${d}天 ${h}小时 ${m}分`;
     if (h > 0) return `${h}小时 ${m}分`;
     return `${m} 分钟`;
-  }
-
-  function formatRate(mbps) {
-    if (mbps == null) return "—";
-    if (mbps < 1) return `${Math.round(mbps * 1000)} Kbps`;
-    return `${mbps.toFixed(1)} Mbps`;
   }
 
   function maskIpText(ip) {
@@ -11899,7 +11205,6 @@
   let proxyFollowupTimer = null;
   let proxyClientTimer = null;
   let proxyNetDebounceTimer = null;
-  let proxyUserToggled = false;
   let clientEgressBusy = false;
 
   function loadClientEgressCache() {

@@ -37,6 +37,8 @@ def verify_versions() -> str:
         ("install.sh", rf'REF="\$\{{REF:-v{re.escape(ver)}\}}"'),
         ("html/sw.js", rf'const\s+APP_VERSION\s*=\s*"{re.escape(ver)}"'),
         ("html/index.html", rf'href="app\.css\?v={re.escape(ver)}"'),
+        ("html/index.html", rf'src="js/portal-drawer\.js\?v={re.escape(ver)}"'),
+        ("html/index.html", rf'src="js/portal-topology\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'src="app\.js\?v={re.escape(ver)}"'),
         ("html/app.js", rf'const\s+CLIENT_APP_VERSION\s*=\s*"{re.escape(ver)}"'),
         ("html/tv/index.html", rf'href="tv\.css\?v={re.escape(ver)}"'),

@@ -90,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "2.37.5")
+            self.assertEqual(pub["version"], "2.37.6")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(
@@ -192,6 +192,16 @@ class TestProbeAndServer(unittest.TestCase):
 
                 # Unmatched / stale version query must fall back safely to no-cache (protects rollback)
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/tv/tv.js?v=0.0.0", timeout=5) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
+
+                # P-05D: Split native JS modules must receive 24h strong cache on exact version & no-cache on mismatch
+                for mod in (f"/js/portal-drawer.js?v={__version__}", f"/js/portal-topology.js?v={__version__}"):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}{mod}", timeout=5) as r:
+                        self.assertEqual(r.status, 200)
+                        self.assertEqual(r.headers.get("Cache-Control"), "public, max-age=86400")
+                        self.assertEqual(r.headers.get("X-Portal-Version"), __version__)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/js/portal-topology.js?v=0.0.0", timeout=5) as r:
                     self.assertEqual(r.status, 200)
                     self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
             finally:
