@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "2.37.7";
+  var TV_ASSET_VERSION   = "3.0.0";
   var STORAGE_THEME      = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY    = "homelab_tv_density_v1";
@@ -83,6 +83,7 @@
     config: null,
     status: null,
     internet: null,
+    infra: null,
     assetMap: null,
     hostInfo: null,
     hostPaused: false,
@@ -1792,6 +1793,25 @@
     ordered.push({ kind: "ts", tone: tsDesc.tone, text: tsDesc.label });
     for (i = 0; i < items.length; i++) if (!items[i].isLocal) ordered.push(items[i]);
 
+    // Optional compact Infrastructure telemetry in footer (strictly opt-in via config.infrastructure.tvEnabled)
+    var icfg = state.config && state.config.infrastructure;
+    if (icfg && icfg.enabled && icfg.tvEnabled && state.infra && state.infra.nodes && state.infra.nodes.length) {
+      var shownInfra = 0;
+      for (i = 0; i < state.infra.nodes.length && shownInfra < 3; i++) {
+        var nd = state.infra.nodes[i];
+        if (!nd || !nd.metrics) continue;
+        var im = nd.metrics;
+        var bits = [];
+        if (typeof im.cpuPct === "number") bits.push(Math.round(im.cpuPct) + "%");
+        if (typeof im.tempC === "number") bits.push(Math.round(im.tempC) + "°C");
+        if (!bits.length && typeof im.memPct === "number") bits.push("RAM " + Math.round(im.memPct) + "%");
+        if (!bits.length) continue;
+        var nTone = nd.status === "ok" ? "ok" : (nd.status === "warn" ? "warn" : "err");
+        ordered.push({ kind: "infra", tone: nTone, text: (nd.name || nd.id) + " " + bits.join("·") });
+        shownInfra += 1;
+      }
+    }
+
     var sig = "";
     for (i = 0; i < ordered.length; i++) sig += ordered[i].tone + ":" + ordered[i].text + "|";
     if (state.footerSig === sig) return;
@@ -1862,7 +1882,10 @@
         state.devices = data.devices;
         saveBootDeviceCache(data.devices);
         if (typeof data.revision === "number") state.devicesRevision = data.revision;
-        if (data.config) state.config = data.config;
+        if (data.config) {
+          state.config = data.config;
+          ensureTvInfraLoaded();
+        }
         if (state.status && state.status.probes) {
           reconcileOfflineTracking(state.status.probes, state.devices, nowMs(), isStatusDataStale(), state.statusFailStreak >= 2);
         }
@@ -1902,7 +1925,10 @@
         state.status = data;
         state.lastStatusRecvMs = nowMs();
         if (data.version) state.serverVersion = data.version;
-        if (data.config) state.config = data.config;
+        if (data.config) {
+          state.config = data.config;
+          ensureTvInfraLoaded();
+        }
         if (state.healthRttMs === null) state.healthRttMs = rtt;
 
         // Calculate true server-side probe age (immune to TV-vs-server clock drift!)
@@ -1978,9 +2004,38 @@
         state.inetFailStreak += 1;
         renderNetworkPanel();
       }
+      fetchInfraForTv(Boolean(force));
       if (cb) cb(err);
     });
     if (!started && cb) cb("inflight");
+  }
+
+  function ensureTvInfraLoaded() {
+    var icfg = state.config && state.config.infrastructure;
+    if (icfg && icfg.enabled && icfg.tvEnabled) {
+      if (!state.infra) fetchInfraForTv(false);
+    } else if (state.infra) {
+      state.infra = null;
+      renderFooterSummary();
+    }
+  }
+
+  function fetchInfraForTv(force) {
+    var icfg = state.config && state.config.infrastructure;
+    if (!icfg || !icfg.enabled || !icfg.tvEnabled) {
+      if (state.infra) {
+        state.infra = null;
+        renderFooterSummary();
+      }
+      return;
+    }
+    var url = force ? "../api/infrastructure?force=1" : "../api/infrastructure";
+    xhrGetJson(url, 8000, "infra", Boolean(force), function (err, data) {
+      if (!err && data && data.ok) {
+        state.infra = data;
+        renderFooterSummary();
+      }
+    });
   }
 
   function fetchTrafficFast() {

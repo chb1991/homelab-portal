@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.37.7 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v3.0.0 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.37.7}"
+REF="${REF:-v3.0.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -477,6 +477,7 @@ FILES=(
   "portal/tailscale.py"
   "portal/probe.py"
   "portal/presence.py"
+  "portal/infrastructure.py"
   "portal/internet.py"
   "portal/proxy_egress.py"
   "portal/notify.py"
@@ -488,6 +489,7 @@ FILES=(
   "html/app.css"
   "html/js/portal-drawer.js"
   "html/js/portal-topology.js"
+  "html/js/portal-infra.js"
   "html/app.js"
   "html/tv/index.html"
   "html/tv/tv.css"

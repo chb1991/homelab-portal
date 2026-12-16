@@ -1,4 +1,4 @@
-const APP_VERSION = "2.37.7";
+const APP_VERSION = "3.0.0";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   `/app.css?v=${APP_VERSION}`,
   `/js/portal-drawer.js?v=${APP_VERSION}`,
   `/js/portal-topology.js?v=${APP_VERSION}`,
+  `/js/portal-infra.js?v=${APP_VERSION}`,
   `/app.js?v=${APP_VERSION}`,
   "/manifest.json",
   "/asset-map.json"
@@ -52,6 +53,7 @@ const ALLOWED_PATHS = new Set([
   "/app.css",
   "/js/portal-drawer.js",
   "/js/portal-topology.js",
+  "/js/portal-infra.js",
   "/app.js",
   "/manifest.json",
   "/asset-map.json",

@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.7";
+  const CLIENT_APP_VERSION = "3.0.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -125,6 +125,7 @@
     { id: "pinned", label: "常用设备", visible: true },
     { id: "devices", label: "全部设备", visible: true },
     { id: "navPinned", label: "常用导航", visible: true },
+    { id: "infra", label: "基础设施", visible: true },
     { id: "presence", label: "在线终端", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
     { id: "kpi", label: "核心统计指标", visible: true },
@@ -455,10 +456,17 @@
               const devIdx = out.findIndex((x) => x.id === "devices");
               if (devIdx >= 0) out.splice(devIdx + 1, 0, { ...def });
               else out.push({ ...def });
-            } else if (def.id === "presence") {
+            } else if (def.id === "infra") {
               const navIdx = out.findIndex((x) => x.id === "navPinned");
               const devIdx = out.findIndex((x) => x.id === "devices");
               const anchor = navIdx >= 0 ? navIdx : devIdx;
+              if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
+              else out.push({ ...def });
+            } else if (def.id === "presence") {
+              const infIdx = out.findIndex((x) => x.id === "infra");
+              const navIdx = out.findIndex((x) => x.id === "navPinned");
+              const devIdx = out.findIndex((x) => x.id === "devices");
+              const anchor = infIdx >= 0 ? infIdx : (navIdx >= 0 ? navIdx : devIdx);
               if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
               else out.push({ ...def });
             } else {
@@ -601,6 +609,7 @@
       pinned: document.getElementById("pinnedSection"),
       devices: document.getElementById("allDevicesSection"),
       navPinned: document.getElementById("homeNavPinnedSection"),
+      infra: document.getElementById("infraSection"),
       presence: document.getElementById("presenceSection"),
       kpi: document.getElementById("modKpi"),
       donut: document.getElementById("modDonut"),
@@ -613,7 +622,7 @@
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
-      if (id === "pinned" || id === "navPinned") {
+      if (id === "pinned" || id === "navPinned" || id === "infra") {
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
       } else {
@@ -642,12 +651,14 @@
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
       const devOrd = map.get("devices") ? map.get("devices").order : 1;
       const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 2;
-      const presOrd = map.get("presence") ? map.get("presence").order : 3;
+      const infraOrd = map.get("infra") ? map.get("infra").order : 3;
+      const presOrd = map.get("presence") ? map.get("presence").order : 4;
       const topBlocks = [
         { els: [document.getElementById("devBriefBar")], ord: -1 },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
         { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
+        { els: [document.getElementById("infraSection")], ord: infraOrd },
         { els: [document.getElementById("presenceSection")], ord: presOrd },
         { els: [document.getElementById("homeNetBento")], ord: 99 }
       ].sort((a, b) => a.ord - b.ord);
@@ -658,6 +669,10 @@
       }
     }
     if (typeof renderHomePinnedNav === "function") renderHomePinnedNav();
+    if (typeof infraModule !== "undefined" && infraModule) {
+      infraModule.renderSection();
+      infraModule.reconcilePolling();
+    }
     // Reorder overview top-level & paired grid blocks according to user order
     if (chartsGrid) {
       const cPair = [
@@ -2327,6 +2342,12 @@
         // renderDevices(false) still rebuilds automatically on add/delete/sort/layout/sync changes.
         renderDevices(false);
         renderPresenceSection();
+        if (typeof infraModule !== "undefined" && infraModule) {
+          infraModule.renderSection();
+          if (!infraModule.getPayload() && infraModule.isEnabled() && !infraModule.isCollapsed() && navigator.onLine) {
+            infraModule.fetchInfra(false, false);
+          }
+        }
       }
       renderOverview();
       if (spec.focus === "overview") {
@@ -2362,6 +2383,7 @@
       loadSettingsView();
     }
     reconcileInternetPolling();
+    if (typeof infraModule !== "undefined" && infraModule) infraModule.reconcilePolling();
     if (!spec.focus) {
       const savedY = tabScrollY[scrollKeyForCurrentView()] || 0;
       requestAnimationFrame(() => window.scrollTo(0, savedY));
@@ -3353,6 +3375,13 @@
             startPolling(desiredMs);
           }
           reconcileInternetPolling();
+          if (typeof infraModule !== "undefined" && infraModule) {
+            infraModule.renderSection();
+            infraModule.reconcilePolling();
+            if (activeTab === "devices" && !infraModule.isCollapsed() && infraModule.isEnabled() && !infraModule.getPayload()) {
+              infraModule.fetchInfra(false, false);
+            }
+          }
         }
         const peCfg = getProxyEgressConfig();
         if (peCfg.enabled) {
@@ -3545,6 +3574,9 @@
       const tasks = [];
       if (activeTab === "devices") {
         tasks.push(refreshStatus(true, true));
+        if (typeof infraModule !== "undefined" && infraModule && infraModule.isEnabled() && !infraModule.isCollapsed()) {
+          tasks.push(infraModule.fetchInfra(true, false));
+        }
         if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
         if (isInternetVisible() || !isRemoteLowPowerMode()) {
           tasks.push(fetchInternetSnapshot(true, false));
@@ -5308,6 +5340,22 @@
       })
     : null;
 
+  const infraModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createInfraModule === "function")
+    ? window.HomelabModules.createInfraModule({
+        getPublicConfig: () => publicConfig,
+        setPublicConfig: (c) => { publicConfig = c; },
+        getActiveTab: () => activeTab,
+        isRemoteLowPowerMode,
+        refreshScheduler,
+        fetchJsonWithTimeout,
+        authHeaders,
+        handleConfigSaveConflict,
+        reloadSettingsView: () => loadSettingsView(),
+        switchTab,
+        showToast
+      })
+    : null;
+
   function openDeviceDrawer(dev, animateOpen = true) {
     if (drawerModule) drawerModule.openDeviceDrawer(dev, animateOpen);
   }
@@ -6843,6 +6891,7 @@
       if (clrBtn) clrBtn.hidden = !pe.controllerSecretConfigured;
     }
     const refPolicyEl = document.getElementById("settingsRefreshPolicyDesc");
+    if (typeof infraModule !== "undefined" && infraModule) infraModule.loadSettingsUi();
     if (refPolicyEl) {
       refPolicyEl.textContent = `${getRefreshPolicySummary()} · 非活动页面与后台自动暂停专属图表刷新`;
     }
@@ -8826,6 +8875,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.0.0", "Homelab Portal 3.0 · 基础设施运行中心：正式步入 3.0 三端一体化里程碑，在不新增一级导航、不打扰首页核心设备快捷访问的前提下，在首页核心设备与在线终端之间新增独立「基础设施」模块，由 Portal 本机统一低功耗采集并共享缓存，手机 / PC / TV 三端共用一套 `/api/infrastructure` 数据：① 后端新增纯标准库 `portal/infrastructure.py`：本机直采零子进程读取 `/proc/stat`（单调差值零阻塞）、`/proc/meminfo`、`/proc/uptime`、`/proc/loadavg`、`/sys/class/thermal`、磁盘容量与 Portal 进程内存；远端 Linux/OpenWrt/VPS 节点通过沙箱数据目录 `data/infra_ssh/` 专用受限只读 SSH 私钥 + 固定主机指纹（`StrictHostKeyChecking=yes`、`shell=False`、`-T`、`-F /dev/null`）安全执行强制单命令脚本，严禁泄露私钥、自动退避与非阻塞 SWR 缓存；② PC 端自适应 2/3/4 列紧凑 Bento 卡片（原生 `<progress>` 零内联样式严守 CSP，统一 CPU/内存/存储细进度条 + 差异化温度/Tailscale/PassWall/Xray 状态胶囊），手机端极简微卡片并支持紧凑/详情/折叠三态；③ 设置页「系统管理 → 基础设施监控」支持多节点增删改、只读 SSH 环境检测、单节点「测试连接」与乐观锁保存，同时支持可选的 TV 端底部状态条展示（默认关闭、严守纯 ES5 与 Chromium 56 定高安全）。"],
         ["v2.37.7", "修复小米电视 4（Android 6.0 / WebView 56.0.2924.87）上 TV 端黑色设备实物图发白发灰如覆蒙板且暗部交界出现蓝紫噪点的实机显示缺陷：根因为现代 Chromium 导出的 html/tv/devices/*.webp 均嵌入了 456 字节 ICC v4.3 参数曲线（para type 4）配置，Chromium 56 内置的旧版 qcms 色彩引擎在 sRGB 分段阈值（~0.04045）附近存在解析错误，导致亮度 16–60 的暗黑机身异常跳变为浅银灰；现已将 TV 专属 6 张设备图全面切换为无任何色彩配置块（仅保留 IHDR/IDAT/IEND）的轻量高清晰标准 PNG（html/tv/devices/*.png，总计 199 KiB、保持 1.6 MiB 低解码内存），同步更新 tv.js 资源解析与防回退校验。免重装 APK，零影响手机端与 PC 端。"],
         ["v2.37.6", "第五批代码架构与历史债务清理（P-05A / P-05B / P-05C / P-05D）：① P-05A（确认死代码清理）：移除 app.js 中 7 处经全仓核验零引用的历史遗留符号，移除 app.css 中已下线的旧最近访问栏、旧手机概览折叠条、旧手机代理条与旧四段网络子视图死样式（完整保留动态拼接类名及测试覆盖符号）；② P-05B（层叠安全重复 CSS 清理）：经同媒体查询与同选择器严格层叠证明，清除 23 处完全相同重复块与 72 处被后续同选择器无条件覆盖的旧规则块，零破坏主题、断点与覆盖顺序；③ P-05C（重复设计变量统一）：清理 13 个未引用自定义属性及 2 处冗余 :root 重复声明（完整保留全部响应式断点变量覆盖）；④ P-05D（原生 JS 渐进模块化拆分第一阶段）：零构建工具、零第三方框架，在严守 CSP 与 `<script defer>` 确定加载顺序的前提下，抽出 `html/js/portal-drawer.js`（设备详情抽屉）与 `html/js/portal-topology.js`（拓扑渲染与缩放平移控制，私有封装 9 项原全局拓扑状态），同步更新 `install.sh`、`SHA256SUMS`、`scripts/gen-checksums.py` 跨 11 处版本校验与 `sw.js` 核心缓存清单（同时保证纯 HTTP 无 SW 环境下独立正常工作）。零改变 UI 视觉、零影响 TV 端。"],
         ["v2.37.5", "第四批 TV 端可靠性与大屏显示专项优化（TV Web v2.37.5 + Android TV APK v0.1.3，涵盖 T-01~T-07 / T-10）：① T-01（APK v0.1.3）：断网重连由固定 45 秒后永久放弃升级为两阶段策略（快速 3/6/12/24 秒 → 前台 60 秒低频检测），新增 Wi-Fi/网络恢复广播即时去抖重连与单任务防重护栏，熄屏/切后台彻底停止任务，并严格区分主文档加载失败与页内 API 失败（API 异常时保留最后可用画面与温和过期横幅）；② T-02（TV Web）：真实离线设备升级为高对比度静态故障胶囊（零动画），诚实追踪会话内在线转离线的真实离线时长，TV 启动前已离线的设备明确标注「离线 · 起始未知」绝不虚构时长，服务端断连时绝不将全量设备误标离线；③ T-03（TV Web）：复用现有 5 分钟流量历史原位展示「节点峰值 ↓ / ↑」（明确标注节点接口口径、绝不伪装全屋总宽带，采样不足或校准中自动显示 --，零新增接口）；④ T-04（TV Web）：新增 TV 独立昼浅夜深自动主题（07:00 浅色 / 19:00 深色），直接复用每分钟时钟检测零新增定时器，且同步底层有效主题色给 APK 以减轻冷启动黑/白屏闪烁；⑤ T-05（TV Web + APK）：正常态下遥控器菜单键统一打开 Web 端大屏设置弹窗（断网/404 自动回退原生客户端设置保障可恢复），顶栏焦点 10 秒无操作自动淡出消除常驻框线；⑥ T-06（TV Web + APK + 发布脚本）：同步 html/tv 静态资源版本号至 v2.37.5 命中服务端 24h 强缓存，在 gen-checksums.py 中内置跨文件版本一致性校验，并移除 APK 已废弃的 externalNavBar 与 openDeviceUrl 死代码；⑦ T-07（TV Web + APK）：新增最小设备元数据本地骨架缓存（探测返回前诚实显示「检测中」绝不伪装在线）与 Android onTrimMemory/onLowMemory 温和 JS 缓冲裁剪钩子（不盲目清空 WebView 图片缓存）；⑧ T-10（TV Web）：面向 55 寸小米电视 4 的 3.5–4m 远距观看补齐大字密度（tv-dens-large）全套 8 类要素统一字号与图片安全留白，并加粗浅色主题 SVG 流量曲线提升对比度。全程严守纯 ES5、零动画、Chromium 56 定高兼容，零影响手机端与 PC 端。"],
@@ -9114,6 +9164,12 @@
     }
     startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
+    if (typeof infraModule !== "undefined" && infraModule) {
+      infraModule.reconcilePolling();
+      if (activeTab === "devices" && !infraModule.isCollapsed() && infraModule.isEnabled() && navigator.onLine && (!lowPower || !infraModule.getPayload() || fromBfCache)) {
+        infraModule.fetchInfra(false, false);
+      }
+    }
     updateTopbarContext();
     const inetShouldFetch = isInternetVisible()
       && (!lowPower || window.innerWidth >= 960 || homeInternetInView)
@@ -15021,6 +15077,10 @@
   bindEvents();
   bindNavEvents();
   bindPresenceEvents();
+  if (typeof infraModule !== "undefined" && infraModule) {
+    infraModule.bindEvents();
+    infraModule.renderSection();
+  }
   renderHomePinnedNav();
   renderPresenceSection();
   registerServiceWorker();

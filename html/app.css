@@ -12546,3 +12546,684 @@ body[data-motion="off"] .ios-sheet {
   outline-offset: -4px;
   border-radius: var(--r-panel);
 }
+
+/* ==========================================================================
+   Infrastructure Host Monitor Module (v3.0.0 · Homelab Precision UI)
+   Compact Bento Cards (PC 2/3/4-col) · Mobile Micro-Grid · Native <progress>
+   Zero inline styles · Strict CSP · Dual Light & Dark theme tokens
+   ========================================================================== */
+.infra-section {
+  margin: 0 0 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card-lg);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-panel);
+}
+
+.infra-section.is-collapsed {
+  padding-bottom: 12px;
+}
+
+.infra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.infra-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.infra-title {
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.infra-summary-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.infra-summary-badge.is-ok {
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+
+.infra-summary-badge.is-warn {
+  background: var(--st-relay-soft);
+  color: var(--st-relay);
+}
+
+.infra-summary-badge.is-err {
+  background: var(--st-err-soft);
+  color: var(--st-err);
+}
+
+.infra-freshness {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.infra-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.infra-ico-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.infra-ico-btn.spinning svg {
+  animation: spin 0.9s linear infinite;
+}
+
+.infra-section.is-collapsed #infraCollapseBtn svg {
+  transform: rotate(-90deg);
+}
+
+.infra-mode-btn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.infra-mode-btn.is-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.infra-manage-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.infra-body {
+  margin-top: 10px;
+}
+
+.infra-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.infra-grid.infra-cols-1 {
+  grid-template-columns: minmax(0, 440px);
+}
+
+.infra-grid.infra-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.infra-grid.infra-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.infra-grid.infra-cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .infra-grid.infra-cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.infra-empty {
+  grid-column: 1 / -1;
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-card-sm);
+}
+
+.infra-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-card-lg);
+  padding: 10px 13px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  transition: border-color var(--motion-hover) ease, background-color var(--motion-hover) ease;
+}
+
+.infra-card:hover {
+  border-color: var(--border-strong);
+}
+
+.infra-card.is-warn {
+  border-color: rgba(217, 154, 54, 0.38);
+}
+
+.infra-card.is-err {
+  border-color: rgba(220, 53, 69, 0.38);
+}
+
+.infra-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.infra-card-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.infra-card-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--brand);
+}
+
+.infra-card-ico.is-warn {
+  color: var(--st-relay);
+}
+
+.infra-card-ico.is-err {
+  color: var(--st-err);
+}
+
+.infra-card-ico.is-unk {
+  color: var(--text-muted);
+}
+
+.infra-card-names {
+  min-width: 0;
+}
+
+.infra-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.infra-card-name {
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--st-unk);
+}
+
+.infra-dot.is-ok { background: var(--st-ok); }
+.infra-dot.is-warn { background: var(--st-relay); }
+.infra-dot.is-err { background: var(--st-err); }
+
+.infra-card-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-card-badge {
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.infra-card-badge.is-warn {
+  color: var(--st-relay);
+  background: var(--st-relay-soft);
+  border-color: transparent;
+}
+
+.infra-card-badge.is-err {
+  color: var(--st-err);
+  background: var(--st-err-soft);
+  border-color: transparent;
+}
+
+/* 3 Unified Compact Metric Bars (Strict CSP via native <progress>) */
+.infra-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.infra-m-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.infra-m-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.infra-m-lbl {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-lbl-mob {
+  display: none;
+}
+
+.infra-m-val {
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.infra-m-val.is-warn { color: var(--st-relay); }
+.infra-m-val.is-err { color: var(--st-err); }
+.infra-m-val.is-unk { color: var(--text-muted); }
+
+.infra-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.infra-bar::-webkit-progress-bar {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.infra-bar::-webkit-progress-value {
+  background: var(--brand);
+  border-radius: 999px;
+}
+
+.infra-bar::-moz-progress-bar {
+  background: var(--brand);
+  border-radius: 999px;
+}
+
+.infra-bar.is-warn::-webkit-progress-value { background: var(--st-relay); }
+.infra-bar.is-warn::-moz-progress-bar { background: var(--st-relay); }
+.infra-bar.is-err::-webkit-progress-value { background: var(--st-err); }
+.infra-bar.is-err::-moz-progress-bar { background: var(--st-err); }
+.infra-bar.is-unk::-webkit-progress-value { background: var(--st-unk); }
+.infra-bar.is-unk::-moz-progress-bar { background: var(--st-unk); }
+
+/* Differentiated Footer Chips */
+.infra-card-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 1px;
+}
+
+.infra-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+  font-family: var(--font-mono);
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.infra-chip.is-ok {
+  color: var(--st-ok);
+  background: var(--st-ok-soft);
+  border-color: transparent;
+}
+
+.infra-chip.is-warn {
+  color: var(--st-relay);
+  background: var(--st-relay-soft);
+  border-color: transparent;
+}
+
+.infra-chip.is-err {
+  color: var(--st-err);
+  background: var(--st-err-soft);
+  border-color: transparent;
+}
+
+.infra-chip.is-unk {
+  color: var(--text-muted);
+}
+
+.infra-mob-only {
+  display: none;
+}
+
+.infra-err-note,
+.infra-err-inline {
+  font-size: 11px;
+  color: var(--st-relay);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-err-inline {
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+/* Optional Detailed Mode Key-Value Block */
+.infra-detail-box {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.infra-det-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.infra-det-k {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.infra-det-v {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Settings Infrastructure Config Editor */
+.infra-cfg-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.infra-ssh-env-box {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.infra-ssh-env-box.is-ok {
+  border-color: rgba(21, 154, 119, 0.35);
+  color: var(--st-ok);
+}
+
+.infra-ssh-env-box.is-warn {
+  border-color: rgba(217, 154, 54, 0.38);
+  color: var(--st-relay);
+}
+
+.infra-nodes-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.infra-cfg-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.infra-cfg-node {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.infra-cfg-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.infra-cfg-node-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.infra-cfg-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.infra-cfg-test-res {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.infra-cfg-test-res.is-ok {
+  color: var(--st-ok);
+  border-color: rgba(21, 154, 119, 0.35);
+  background: var(--st-ok-soft);
+}
+
+.infra-cfg-test-res.is-err {
+  color: var(--st-err);
+  border-color: rgba(220, 53, 69, 0.35);
+  background: var(--st-err-soft);
+}
+
+/* Mobile Compact Micro-Grid (< 960px) */
+@media (max-width: 959px) {
+  .infra-section {
+    padding: 10px 11px;
+    margin-bottom: 14px;
+  }
+
+  .infra-freshness,
+  .infra-manage-btn {
+    display: none;
+  }
+
+  .infra-grid.infra-cols-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .infra-grid.infra-cols-2,
+  .infra-grid.infra-cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .infra-grid.infra-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .infra-section.is-detailed .infra-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .infra-card {
+    padding: 7px 9px 7px;
+    gap: 5px;
+    border-radius: 10px;
+  }
+
+  .infra-card-ico,
+  .infra-card-sub,
+  .infra-card-badge {
+    display: none;
+  }
+
+  .infra-section.is-detailed .infra-card {
+    padding: 10px 11px 9px;
+    gap: 7px;
+  }
+
+  .infra-section.is-detailed .infra-card-sub,
+  .infra-section.is-detailed .infra-card-badge {
+    display: inline-block;
+  }
+
+  .infra-section.is-detailed .infra-lbl-full {
+    display: inline;
+  }
+
+  .infra-section.is-detailed .infra-lbl-mob {
+    display: none;
+  }
+
+  .infra-card-name {
+    font-size: 12.5px;
+  }
+
+  .infra-metrics {
+    gap: 4px;
+  }
+
+  .infra-m-head {
+    line-height: 1.15;
+  }
+
+  .infra-lbl-full {
+    display: none;
+  }
+
+  .infra-lbl-mob {
+    display: inline;
+  }
+
+  .infra-m-lbl {
+    font-size: 10.5px;
+  }
+
+  .infra-m-val {
+    font-size: 11.5px;
+  }
+
+  .infra-bar {
+    height: 3px;
+  }
+
+  .infra-card-foot {
+    gap: 3px;
+    padding-top: 0;
+  }
+
+  .infra-chip {
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 5px;
+  }
+
+  .infra-mob-only {
+    display: inline-flex;
+  }
+
+  .infra-cfg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .infra-grid.infra-cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .infra-cfg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+

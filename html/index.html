@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=2.37.7" />
+  <link rel="stylesheet" href="app.css?v=3.0.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -423,6 +423,30 @@
             </div>
           </div>
           <div class="nav-pin-grid" id="homeNavPinnedHost"></div>
+        </section>
+
+        <!-- Compact Infrastructure Host Monitor (OECT Local + Restricted SSH Nodes) -->
+        <section class="infra-section" id="infraSection" data-module="infra" aria-label="基础设施" hidden>
+          <div class="infra-head">
+            <div class="infra-head-left">
+              <span class="infra-title">基础设施</span>
+              <span class="infra-summary-badge tabular" id="infraSummaryBadge" title="基础设施节点运行统计">—</span>
+              <span class="infra-freshness tabular" id="infraFreshness" hidden></span>
+            </div>
+            <div class="infra-head-actions">
+              <button type="button" class="btn btn-ghost btn-xs infra-mode-btn" id="infraModeBtn" title="切换紧凑 / 详细指标" aria-pressed="false">详情</button>
+              <button type="button" class="icon-btn infra-ico-btn" id="infraRefreshBtn" title="刷新基础设施状态" aria-label="刷新基础设施状态">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              </button>
+              <button type="button" class="btn btn-secondary infra-manage-btn" id="infraManageBtn">管理</button>
+              <button type="button" class="icon-btn infra-ico-btn" id="infraCollapseBtn" title="展开 / 收起基础设施" aria-label="展开或收起基础设施" aria-expanded="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="infra-body" id="infraBody">
+            <div class="infra-grid" id="infraHost"></div>
+          </div>
         </section>
 
         <!-- Compact Online Terminals Module (UniFi / Apple Native Micro-Grid) -->
@@ -921,6 +945,46 @@
                 </div>
                 <button type="button" class="btn btn-secondary" id="settingsJumpDiagBtn">前往链路 ›</button>
               </div>
+              <details class="ios-disclosure" id="settingsInfraDisclosure">
+                <summary class="ios-disclosure-head">
+                  <div class="ios-row-main">
+                    <span class="ios-row-ico ico-cyan" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.6"/><rect x="2" y="14" width="20" height="7" rx="1.6"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg></span>
+                    <div class="setting-info">
+                      <div class="setting-label">基础设施运行监控</div>
+                      <div class="setting-desc">本机直采与受限只读 SSH 节点（CPU · 内存 · 存储 · 温度 · 服务）</div>
+                    </div>
+                  </div>
+                  <span class="ios-chev" aria-hidden="true">›</span>
+                </summary>
+                <div class="ios-disclosure-body">
+                  <div class="infra-cfg-toggles">
+                    <label class="check-row">
+                      <input type="checkbox" id="infraEnabledCheck" />
+                      <span>启用首页基础设施监控</span>
+                    </label>
+                    <label class="check-row">
+                      <input type="checkbox" id="infraTvEnabledCheck" />
+                      <span>TV 端底部状态条展示（默认关闭）</span>
+                    </label>
+                  </div>
+                  <div class="field-grid mt-8">
+                    <div class="field">
+                      <label for="infraPollSecInput">前端刷新间隔（秒，15～600，默认 60）</label>
+                      <input type="text" id="infraPollSecInput" inputmode="numeric" placeholder="60" value="60" autocomplete="off" />
+                    </div>
+                    <div class="field">
+                      <label>服务端受限 SSH 采集环境（只读检测）</label>
+                      <div class="infra-ssh-env-box" id="infraSshEnvBox">正在读取服务端环境...</div>
+                    </div>
+                  </div>
+                  <div class="infra-nodes-editor" id="infraNodesEditor"></div>
+                  <div class="setting-actions-row mt-8">
+                    <button type="button" class="btn btn-secondary" id="addInfraSshNodeBtn">+ 添加 SSH 节点</button>
+                    <button type="button" class="btn btn-secondary" id="addInfraLocalNodeBtn">+ 添加本机节点</button>
+                    <button type="button" class="btn btn-primary" id="saveInfraConfigBtn">保存基础设施配置</button>
+                  </div>
+                </div>
+              </details>
               <details class="ios-disclosure" id="settingsProxyDisclosure">
                 <summary class="ios-disclosure-head">
                   <div class="ios-row-main">
@@ -1536,8 +1600,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=2.37.7" defer></script>
-  <script src="js/portal-topology.js?v=2.37.7" defer></script>
-  <script src="app.js?v=2.37.7" defer></script>
+  <script src="js/portal-drawer.js?v=3.0.0" defer></script>
+  <script src="js/portal-topology.js?v=3.0.0" defer></script>
+  <script src="js/portal-infra.js?v=3.0.0" defer></script>
+  <script src="app.js?v=3.0.0" defer></script>
 </body>
 </html>

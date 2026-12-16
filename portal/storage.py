@@ -509,6 +509,14 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
 
         new_cfg["proxy_egress"] = pe
 
+    if "infrastructure" in updates:
+        from .infrastructure import validate_infrastructure_config
+        new_cfg["infrastructure"] = validate_infrastructure_config(
+            updates["infrastructure"],
+            existing_cfg=new_cfg.get("infrastructure"),
+            strict=strict_web,
+        )
+
     new_cfg["config_revision"] = cur_rev + 1
     return new_cfg
 

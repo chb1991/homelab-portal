@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .infrastructure import InfrastructureMonitor
 from .internet import InternetMonitor
 from .notify import Notifier
 from .presence import PresenceMonitor
@@ -133,6 +134,13 @@ class PortalApp:
             _sec_log("module_init_degraded", f"presence={type(exc).__name__}")
             self.presence = PresenceMonitor({})
 
+        try:
+            self.infrastructure = InfrastructureMonitor(self.config, data_dir=data_dir, ts_collector=self.ts)
+        except Exception as exc:
+            self.degraded_modules["infrastructure"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"infrastructure={type(exc).__name__}")
+            self.infrastructure = InfrastructureMonitor({}, data_dir=data_dir, ts_collector=self.ts)
+
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
@@ -185,6 +193,7 @@ class PortalApp:
             "internetMonitor": self.internet.public_settings(),
             "notifications": self.notifier.public_settings(),
             "proxyEgress": self.proxy_egress.public_settings(),
+            "infrastructure": self.infrastructure.public_settings(),
             "lanClients": list(cfg.get("lan_clients") or []),
             "probe": {
                 "timeoutSec": probe["timeout_sec"],
@@ -224,6 +233,7 @@ class PortalApp:
             self.notifier.update_config(candidate_runtime)
             self.proxy_egress.update_config(candidate_runtime)
             self.presence.update_config(candidate_runtime)
+            self.infrastructure.update_config(candidate_runtime)
             if not (candidate_runtime.get("_meta") or {}).get("degradedProbeFields"):
                 self.degraded_modules.pop("probe", None)
             return self._public_config_locked()
@@ -629,6 +639,16 @@ def make_handler(app: PortalApp):
                 self.send_json(200, snap)
                 return
 
+            if path == "/api/infrastructure":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                cached_only = qs.get("cached", ["0"])[0] in ("1", "true")
+                force = (not cached_only) and want_force and app.allow_force_refresh("infrastructure")
+                snap = app.infrastructure.get_snapshot(force=force, trigger_refresh=(not cached_only))
+                snap["forceApplied"] = force
+                self.send_json(200, snap)
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -927,6 +947,25 @@ def make_handler(app: PortalApp):
                 raw_hook = payload.get("webhookUrl") if ("webhookUrl" in payload and str(payload.get("webhookUrl") or "").strip()) else None
                 ok, msg = app.notifier.send_test(bark_url=raw_bark, webhook_url=raw_hook)
                 self.send_json(200 if ok else 400, {"ok": ok, "message": msg})
+                return
+
+            if path == "/api/infrastructure/test":
+                if not self._guard_write():
+                    return
+                if not app.allow_force_refresh("infra_test"):
+                    self.send_json(429, {"ok": False, "error": "rate_limited", "errorDetail": "测试过于频繁，请 2 秒后重试"})
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.infrastructure.test_node(payload)
+                    self.send_json(200, res)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": "invalid_node", "errorDetail": str(exc)})
+                except Exception as exc:
+                    self.send_json(500, {"ok": False, "error": type(exc).__name__, "errorDetail": "测试执行异常"})
                 return
 
             if path == "/api/update/apply":

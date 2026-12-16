@@ -2655,5 +2655,29 @@ await test("v2.37.6 Batch 5: P-05A dead code removed, P-05B/C CSS dedupe & token
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(HTML), false, "Strict CSP: zero inline scripts in index.html");
 });
 
+/* ---------- 42. v3.0.0: Homelab Infrastructure Host Monitor Module ---------- */
+await test("v3.0.0: Infrastructure native JS module, strict CSP <progress>, layout/SW/manifest sync & TV opt-in", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
+  new vm.Script(infraJs, { filename: "html/js/portal-infra.js" });
+  assert.ok(infraJs.includes("root.createInfraModule ="), "portal-infra.js exports createInfraModule");
+  assert.equal(infraJs.includes("innerHTML"), false, "portal-infra.js must never use innerHTML");
+  assert.equal(infraJs.includes(".style."), false, "portal-infra.js must not mutate inline styles (strict CSP via <progress>)");
+  assert.ok(infraJs.includes('document.createElement("progress")'), "portal-infra.js uses native <progress> bars");
+
+  const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
+  const idxInfra = HTML.indexOf(`<script src="js/portal-infra.js?v=${CURRENT_VERSION}" defer></script>`);
+  const idxApp = HTML.indexOf(`<script src="app.js?v=${CURRENT_VERSION}" defer></script>`);
+  assert.ok(idxInfra > idxTopo && idxApp > idxInfra, "portal-infra.js loads with defer strictly before app.js");
+  assert.ok(HTML.includes('id="infraSection"') && HTML.includes('id="settingsInfraDisclosure"'), "Home & Settings markup present");
+  assert.ok(HTML.indexOf('id="infraSection"') < HTML.indexOf('id="presenceSection"'), "Infrastructure section placed above Online Terminals");
+  assert.ok(installSh.includes('"portal/infrastructure.py"') && installSh.includes('"html/js/portal-infra.js"'), "install.sh includes infrastructure backend and frontend modules");
+  assert.ok(SW_JS.includes("`/js/portal-infra.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-infra.js"'), "sw.js caches and allows portal-infra.js");
+  assert.ok(APP_JS.includes('{ id: "infra", label: "基础设施", visible: true }'), "Home layout includes infra module");
+  assert.ok(tvJs.includes("fetchInfraForTv") && tvJs.includes("icfg.tvEnabled"), "TV footer infra strip stays strictly opt-in");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
