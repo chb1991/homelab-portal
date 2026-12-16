@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.1.2";
+  const CLIENT_APP_VERSION = "3.1.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -716,12 +716,37 @@
     );
   }
 
+  function openExternalInNewTab(url) {
+    if (!isSafeHttpUrl(url)) return false;
+    let win = null;
+    try {
+      win = window.open(url, "_blank");
+    } catch {}
+    if (win) {
+      try { win.opener = null; } catch {}
+      return true;
+    }
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.hidden = true;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function launchDevicePlugin(devId, svc, fallbackDev) {
     const cur = getDeviceById(devId) || fallbackDev;
     const res = resolveServiceLaunchUrl(cur, svc);
     if (!isSafeHttpUrl(res.url)) return;
     recordVisit(`${cur ? cur.name : ""} · ${svc.name}`, res.url);
-    window.open(res.url, "_blank", "noopener,noreferrer");
+    openExternalInNewTab(res.url);
   }
 
   function openPluginPicker(devRef, anchorEl) {
@@ -740,6 +765,8 @@
           label: s.name,
           meta: `${sRes.shortTarget} ↗`,
           accent: true,
+          href: isSafeHttpUrl(sRes.url) ? sRes.url : "",
+          onNavigate: () => recordVisit(`${dev.name} · ${s.name}`, sRes.url),
           action: () => launchDevicePlugin(dev.id, s, dev)
         };
       });
@@ -748,12 +775,14 @@
       items.push({
         label: "打开设备后台",
         meta: `${adminL.displayHost} ↗`,
+        href: isSafeHttpUrl(adminL.url) ? adminL.url : "",
+        onNavigate: () => recordVisit(dev.name, adminL.url),
         action: () => {
           const cur = getDeviceById(dev.id) || dev;
           const curL = resolveDeviceAdminUrl(cur);
           if (!isSafeHttpUrl(curL.url)) return;
           recordVisit(cur.name, curL.url);
-          window.open(curL.url, "_blank", "noopener,noreferrer");
+          openExternalInNewTab(curL.url);
         }
       });
       if (!readOnly) {
@@ -903,7 +932,7 @@
       const curL = resolveDeviceAdminUrl(cur);
       if (!isSafeHttpUrl(curL.url)) return;
       recordVisit(cur.name, curL.url);
-      window.open(curL.url, "_blank", "noopener,noreferrer");
+      openExternalInNewTab(curL.url);
     });
     if (plugins.length > 0) {
       addSep();
@@ -4272,12 +4301,16 @@
     if (!host || !Array.isArray(list) || !list.length) return;
     const byId = new Map(list.map((d) => [d.id, d]));
 
-    // 1. Card mode (in-place status node + recovery animation update)
+    // 1. Card mode (in-place status node + live href + recovery animation update)
     const cards = host.querySelectorAll(".u-card[data-dev-id]");
     if (cards.length) {
       for (const card of cards) {
         const dev = byId.get(card.dataset.devId);
         if (!dev) continue;
+        const curL = resolveDeviceAdminUrl(dev);
+        if (isSafeHttpUrl(curL.url) && card.getAttribute("href") !== curL.url) {
+          card.href = curL.url;
+        }
         const svc = getServiceStatus(dev);
         const cardSt = getDeviceCardStatusInfo(dev, svc);
         const stEl = card.querySelector("[data-role='dev-card-status']");
@@ -4306,12 +4339,16 @@
       return;
     }
 
-    // 2. Mobile list mode (in-place status + latency update)
+    // 2. Mobile list mode (in-place status + latency + live href update)
     const mobRows = host.querySelectorAll(".mob-dev-row[data-dev-id]");
     if (mobRows.length) {
       for (const row of mobRows) {
         const dev = byId.get(row.dataset.devId);
         if (!dev) continue;
+        const curL = resolveDeviceAdminUrl(dev);
+        if (isSafeHttpUrl(curL.url) && row.tagName === "A" && row.getAttribute("href") !== curL.url) {
+          row.href = curL.url;
+        }
         const svc = getServiceStatus(dev);
         const srvLink = getServerLinkStatus(dev);
         const cli = getClientReachStatus(dev);
@@ -4597,7 +4634,7 @@
         const curL = resolveDeviceAdminUrl(cur);
         if (!isSafeHttpUrl(curL.url)) return;
         recordVisit(cur.name, curL.url);
-        window.open(curL.url, "_blank", "noopener,noreferrer");
+        openExternalInNewTab(curL.url);
       });
       tr.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
       bindDragEvents(tr, dev.id);
@@ -4694,8 +4731,15 @@
         body.appendChild(sep);
         continue;
       }
-      const btn = document.createElement("button");
-      btn.type = "button";
+      const isLink = Boolean(it.href && isSafeHttpUrl(it.href));
+      const btn = document.createElement(isLink ? "a" : "button");
+      if (isLink) {
+        btn.href = it.href;
+        btn.target = "_blank";
+        btn.rel = "noopener noreferrer";
+      } else {
+        btn.type = "button";
+      }
       btn.className = "ios-sheet-item" + (it.danger ? " danger" : "") + (it.accent ? " accent" : "");
       const left = document.createElement("span");
       left.className = "ios-sheet-item-left";
@@ -4709,7 +4753,11 @@
       }
       btn.addEventListener("click", () => {
         closeMobSheet();
-        if (it.action) it.action();
+        if (isLink) {
+          if (typeof it.onNavigate === "function") it.onNavigate();
+        } else if (it.action) {
+          it.action();
+        }
       });
       body.appendChild(btn);
     }
@@ -4729,12 +4777,14 @@
         label: "打开设备后台",
         meta: `${displayAddr} ↗`,
         accent: true,
+        href: isSafeHttpUrl(launch.url) ? launch.url : "",
+        onNavigate: () => recordVisit(dev.name, launch.url),
         action: () => {
           const cur = getDeviceById(dev.id) || dev;
           const curL = resolveDeviceAdminUrl(cur);
           if (!isSafeHttpUrl(curL.url)) return;
           recordVisit(cur.name, curL.url);
-          window.open(curL.url, "_blank", "noopener,noreferrer");
+          openExternalInNewTab(curL.url);
         }
       },
       {
@@ -4762,6 +4812,8 @@
         items.push({
           label: `插件 · ${s.name}`,
           meta: `${sRes.shortTarget} ↗`,
+          href: isSafeHttpUrl(sRes.url) ? sRes.url : "",
+          onNavigate: () => recordVisit(`${dev.name} · ${s.name}`, sRes.url),
           action: () => launchDevicePlugin(dev.id, s, dev)
         });
       }
@@ -4897,11 +4949,13 @@
       const cli = getClientReachStatus(dev);
       const plugins = getDevicePlugins(dev);
 
-      const row = document.createElement("div");
+      // Native <a target="_blank"> ensures iOS Safari always opens a real new browser tab
+      const row = document.createElement("a");
       row.className = "mob-dev-row" + (plugins.length ? " has-plugins" : "");
       row.dataset.devId = dev.id;
-      row.setAttribute("role", "button");
-      row.setAttribute("tabindex", "0");
+      row.href = launch.url;
+      row.target = "_blank";
+      row.rel = "noopener noreferrer";
       row.appendChild(buildThumbNode(dev, "dev-thumb", 20));
 
       const main = document.createElement("div");
@@ -4973,10 +5027,10 @@
       if (sortMode) {
         const up = document.createElement("button");
         up.type = "button"; up.className = "icon-btn bordered"; up.textContent = "↑"; up.setAttribute("aria-label", "上移");
-        up.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, -1); });
+        up.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, -1); });
         const dn = document.createElement("button");
         dn.type = "button"; dn.className = "icon-btn bordered"; dn.textContent = "↓"; dn.setAttribute("aria-label", "下移");
-        dn.addEventListener("click", (e) => { e.stopPropagation(); moveDevice(dev.id, 1); });
+        dn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveDevice(dev.id, 1); });
         right.append(up, dn);
       } else {
         const moreBtn = document.createElement("button");
@@ -4986,6 +5040,7 @@
         moreBtn.title = "更多操作";
         moreBtn.appendChild(makeSvg(`<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>`, 17));
         moreBtn.addEventListener("click", (e) => {
+          e.preventDefault();
           e.stopPropagation();
           openMobileDeviceSheet(dev);
         });
@@ -4994,13 +5049,13 @@
 
       row.append(main, right);
       bindLongPress(row, () => openMobileDeviceSheet(getDeviceById(dev.id) || dev));
-      row.addEventListener("click", () => {
-        if (sortMode || Date.now() < suppressNextClickUntil) return;
+      row.addEventListener("click", (e) => {
+        if (sortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
         const cur = getDeviceById(dev.id) || dev;
         const curL = resolveDeviceAdminUrl(cur);
-        if (!isSafeHttpUrl(curL.url)) return;
+        if (!isSafeHttpUrl(curL.url)) { e.preventDefault(); return; }
+        row.href = curL.url;
         recordVisit(cur.name, curL.url);
-        window.open(curL.url, "_blank", "noopener,noreferrer");
       });
       row.addEventListener("contextmenu", (e) => openDeviceContextMenu(e, dev));
       box.appendChild(row);
@@ -8205,7 +8260,7 @@
       if (safeTypes.has(String(it.type || "").toLowerCase()) && isSafeHttpUrl(it.url)) {
         recordVisit(it.title, it.url);
         closeCmdPalette();
-        window.open(it.url, "_blank", "noopener,noreferrer");
+        openExternalInNewTab(it.url);
       }
     };
 
@@ -8226,8 +8281,15 @@
         for (const it of items) {
           const idx = cmdItemsCache.length;
           cmdItemsCache.push(it);
-          const btn = document.createElement("button");
-          btn.type = "button";
+          const isNavLink = it.type !== "action" && isSafeHttpUrl(it.url);
+          const btn = document.createElement(isNavLink ? "a" : "button");
+          if (isNavLink) {
+            btn.href = it.url;
+            btn.target = "_blank";
+            btn.rel = "noopener noreferrer";
+          } else {
+            btn.type = "button";
+          }
           btn.className = "cmd-item";
           btn.dataset.cmdIdx = String(idx);
           const left = document.createElement("div");
@@ -8260,7 +8322,14 @@
             cmdActiveIdx = idx;
             cmdResults.querySelectorAll(".cmd-item").forEach((el) => el.classList.toggle("active", Number(el.dataset.cmdIdx) === idx));
           });
-          btn.addEventListener("click", () => executeCmdItem(it));
+          if (isNavLink) {
+            btn.addEventListener("click", () => {
+              recordVisit(it.title, it.url);
+              closeCmdPalette();
+            });
+          } else {
+            btn.addEventListener("click", () => executeCmdItem(it));
+          }
           cmdResults.appendChild(btn);
         }
       };
@@ -8419,7 +8488,7 @@
       if (target) {
         e.preventDefault();
         recordVisit(target.title, target.url);
-        window.open(target.url, "_blank", "noopener,noreferrer");
+        openExternalInNewTab(target.url);
       }
     });
     // M-06: Topbar search icon is dedicated to Global Search (Devices + Plugins + Navigation),
@@ -9092,6 +9161,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.1.3", "全入口强制新标签页打开设备与插件后台（iOS Safari 深度兼容）：① 手机端默认「列表模式」设备行、底部操作菜单（打开设备后台 / 插件后台 / 网址）及全局搜索结果全面由脚本 `window.open` 升级为原生 `<a target=\"_blank\" rel=\"noopener noreferrer\">`，彻底规避 iPhone Safari 弹窗拦截及旧版 `noopener,noreferrer` 特性串触发的覆盖当前页问题；② 新增统一 `openExternalInNewTab()` 工具函数接管插件微胶囊、PC 表格行与右键菜单，同步隔离 `opener` 并自动在后台原地同步最新局域网 / Tailscale 跳转地址，点击设备稳定新开标签页且永不覆盖当前面板。"],
         ["v3.1.2", "手机端基础设施详情抽屉全面重构与修复：① 修复通用表单弹窗 `pointer-events: none` 与左右 86px 挤压导致手机端右上角关闭按钮、时间范围切换按钮无法点击与标题严重错行的问题，升级为原生全宽贴底 Bottom Sheet；② 补全手机端四重顺手返回体验：右上角 34×34 圆形关闭按钮、顶部头部区域真实下拉手势关闭、底部吸底 `env(safe-area-inset-bottom)` 安全区「← 返回」大按钮（单手直达且彻底避免最后一张图表被 iPhone 底部黑条遮挡）、以及顶部遮罩点击返回；③ 节点卡片与详情页站点自动映射为中文站点名，响应式移动端 SVG 视口消除图表上下大片空白并加宽速率纵轴边距，彻底修复三位数速率（如 `165 Kbps`）左侧数字裁切。"],
         ["v3.1.1", "设备卡片插件入口排版优化：改为左侧统一极简插件图标 + 7px 圆角微胶囊并强制单行不折行，1–2 个插件在 PC 大/中卡片与手机 390px 卡片均可齐整单行并排，3 个及以上自动收敛为 `+N` 快捷菜单，彻底消除双行歪斜与卡片行高参差。"],
         ["v3.1.0", "基础设施监控 UI 与历史趋势升级 + 全站折线平滑 + 路由感知在线状态：① 基础设施模块重构为 Apple / Linear / DSM 卡片布局，三段横向资源条（CPU 绿 / 内存 蓝 / 存储·Overlay 紫 + GPU scaleX 320ms 零内联平滑过渡 + 等宽右对齐百分比），新增后台可配置阈值（80%/90% 与服务器/路由器/NAS 独立温度分级、CPU/内存连续防抖）与点击卡片弹出的真实时间戳趋势弹窗（30m/1h/24h）；② 全站流量图与趋势图（Internet 侧栏流量图、手机摘要微折线、基础设施趋势图、TV 5 分钟流量图）全面升级为 Fritsch–Carlson 单调三次样条平滑曲线（丝滑无尖角、严格不超调、断采自动断线、TV 保持零动画）；③ 设备卡片在线状态结合 Tailscale 子网路由与站点链路动态升级为「局域网在线」「TS直连 在线」「TS中转 在线」，直观区分访问路径。"],
@@ -13617,10 +13687,12 @@
           label: "打开网址",
           meta: "↗",
           accent: true,
+          href: isSafeHttpUrl(bm.url) ? bm.url : "",
+          onNavigate: () => recordVisit(bm.name, bm.url),
           action: () => {
             if (!isSafeHttpUrl(bm.url)) return;
             recordVisit(bm.name, bm.url);
-            window.open(bm.url, "_blank", "noopener,noreferrer");
+            openExternalInNewTab(bm.url);
           }
         },
         {
@@ -13690,7 +13762,7 @@
     addBtn("↗ 新标签打开", () => {
       if (!isSafeHttpUrl(bm.url)) return;
       recordVisit(bm.name, bm.url);
-      window.open(bm.url, "_blank", "noopener,noreferrer");
+      openExternalInNewTab(bm.url);
     });
     addBtn("⎘ 复制网址", () => copyText(bm.url).then((ok) => showToast(ok ? `已复制「${bm.name}」链接` : "复制失败")));
     if (!readOnly) {
@@ -14981,7 +15053,7 @@
         if (target) {
           e.preventDefault();
           recordVisit(target.title, target.url);
-          window.open(target.url, "_blank", "noopener,noreferrer");
+          openExternalInNewTab(target.url);
         }
       });
     }

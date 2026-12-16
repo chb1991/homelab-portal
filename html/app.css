@@ -1142,6 +1142,8 @@ summary,
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  text-decoration: none;
+  color: inherit;
 }
 
 .mob-dev-row:last-child { border-bottom: none; }
@@ -2100,6 +2102,8 @@ summary,
   justify-content: space-between;
   gap: 10px;
   text-align: left;
+  text-decoration: none;
+  color: inherit;
   transition: background-color 120ms var(--ease);
 }
 
@@ -3129,6 +3133,7 @@ body.hide-inet-module .rail-inet-mini {
   font-weight: 500;
   color: var(--text);
   text-align: left;
+  text-decoration: none;
   transition: background-color 100ms var(--ease), transform 100ms var(--ease);
 }
 

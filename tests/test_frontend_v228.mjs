@@ -2764,5 +2764,19 @@ await test("v3.1.2: Mobile infra detail bottom-sheet ergonomics, sticky safe-are
   assert.ok(infraJs.includes("padL: 64") && infraJs.includes("const W = compact ? 344 : 560"), "Network rate chart reserves ample left padL and responsive mobile viewBox to avoid Y-axis clipping");
 });
 
+await test("v3.1.3: Native target=_blank links across mobile device list, ActionSheet & command palette + Safari-safe new-tab launcher", () => {
+  const mobListFn = extractFn(APP_JS, "renderMobileDeviceList");
+  assert.ok(mobListFn.includes('document.createElement("a")') && mobListFn.includes('row.target = "_blank"') && mobListFn.includes('row.rel = "noopener noreferrer"'), "Mobile default device list renders native <a target=_blank> rows");
+  assert.ok(!mobListFn.includes("window.open("), "Mobile device list no longer relies on window.open()");
+  assert.ok(mobListFn.includes("e.preventDefault();") && mobListFn.includes("openMobileDeviceSheet(dev)"), "Mobile row inner more button prevents outer anchor navigation");
+
+  const sheetFn = extractFn(APP_JS, "openMobSheet");
+  assert.ok(sheetFn.includes('document.createElement(isLink ? "a" : "button")') && sheetFn.includes('btn.target = "_blank"'), "Mobile ActionSheet renders native <a target=_blank> for external launch actions");
+
+  const openFn = extractFn(APP_JS, "openExternalInNewTab");
+  assert.ok(openFn.includes('window.open(url, "_blank")') && openFn.includes("win.opener = null") && openFn.includes('a.target = "_blank"'), "openExternalInNewTab avoids WebKit features-string quirk, detaches opener, and provides strict-CSP anchor fallback");
+  assert.ok(!APP_JS.includes('window.open(curL.url, "_blank", "noopener,noreferrer")') && !APP_JS.includes('window.open(res.url, "_blank", "noopener,noreferrer")'), "All legacy window.open(..., noopener,noreferrer) device/plugin calls migrated");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
