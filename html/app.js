@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.2";
+  const CLIENT_APP_VERSION = "3.2.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9343,6 +9343,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.3", "精修手机端与桌面端下拉选择框视觉一致性：解除移动端对原生 <select> 的 16px 强制放大（保留键盘输入框防自动缩放），修复「在线终端」排序下拉在 iPhone Safari 被截断及出现笨重双向箭头的问题；修复 .u-select 下拉箭头被覆盖消失的问题，并将设置页所有下拉框统一为与按钮一致的 13px 字号、高度与对齐宽度。"],
         ["v3.2.2", "三项实机体验与跨站点探测稳定性修复：① 响应趋势/实时流量/手机微缩图永久恢复按采样序号均匀排布的连续平滑曲线（消除按需低功耗空闲断层导致的左侧大面积空白与右侧挤压尖刺，并用前端回归测试永久锁定）；② 基础设施进度条对齐响应耗时动效（滚入视口单次错峰弹性展开 + .played 锁 + 520ms 数值平滑过渡），同时消除卡片右上角与底栏重复的缓存标签并保留运行时间展示；③ 修复跨站点 Tailscale 设备（如路由器/NAS）探测抖动：移除 getresponse 后阻塞的响应体读取、扩展 HEAD 异常/超时自动回退 GET 并记忆 GET 优先目标、跨站点探测超时放宽至 4s 并增加单次瞬时重试，消除无故闪现「重试检测 / 仅 TCP 通」。"],
         ["v3.2.1", "修复国内网络环境下网页一键升级偶发失败：新增 gcore.jsdelivr.net 下载节点并保留 gh-proxy.com 独立兜底，规避部分地区 fastly.jsdelivr.net 对 .html 返回 301 重定向导致的下载中断；curl 开启 --compressed 压缩传输（app.js 传输体积减少约 80%）；新增基于 SHA-256 的断点续传缓存与失败原因明细日志。"],
         ["v3.2.0", "全平台体验、视觉与宽屏布局升级（P1-01～P1-11）：完善深浅双主题语义与数据配色变量；建立 1366px～3840px 容器自适应与宽屏最大容器收敛（大/中/小设备卡片严格控制黄金宽度，基础设施支持 4 列平滑排布）；左侧 Internet 面板支持 8 模块独立持久化折叠（测速默认折叠、子网路由刷新不重置）及紧凑/宽适双宽度切换；在线终端默认改为固定配置顺序并新增持久化排序器，视觉清晰区分「未观测（仅MAC）」与「确认离线」；网络概览响应耗时重构为紧凑表格双条对比与 P95 异常值截断刻度；导航页新增「新标签页 / 当前窗口」打开方式设置；链路拓扑新增「访问链路 / 逻辑拓扑」双视图切换、连线点击详情、100% 居中重置与首绘自适应；设置页桌面端升级 macOS 双栏分类导航与全站实时设置搜索；升级四档动画能力矩阵（新设备默认 PC 标准 / 移动轻量）。"],
