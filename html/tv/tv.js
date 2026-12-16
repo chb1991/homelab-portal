@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "2.37.6";
+  var TV_ASSET_VERSION   = "2.37.7";
   var STORAGE_THEME      = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY    = "homelab_tv_density_v1";
@@ -974,8 +974,9 @@
       return { primary: fb, secondary: fb, fallback: fb };
     }
     var fname = basePath.split("/").pop();
+    var tvFname = fname.replace(/\.webp$/i, ".png");
     return {
-      primary: "devices/" + fname + "?v=" + TV_ASSET_VERSION,
+      primary: "devices/" + tvFname + "?v=" + TV_ASSET_VERSION,
       secondary: "../" + basePath,
       fallback: getDeviceFallbackSrc(dev)
     };

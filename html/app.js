@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.6";
+  const CLIENT_APP_VERSION = "2.37.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -8826,6 +8826,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.7", "修复小米电视 4（Android 6.0 / WebView 56.0.2924.87）上 TV 端黑色设备实物图发白发灰如覆蒙板且暗部交界出现蓝紫噪点的实机显示缺陷：根因为现代 Chromium 导出的 html/tv/devices/*.webp 均嵌入了 456 字节 ICC v4.3 参数曲线（para type 4）配置，Chromium 56 内置的旧版 qcms 色彩引擎在 sRGB 分段阈值（~0.04045）附近存在解析错误，导致亮度 16–60 的暗黑机身异常跳变为浅银灰；现已将 TV 专属 6 张设备图全面切换为无任何色彩配置块（仅保留 IHDR/IDAT/IEND）的轻量高清晰标准 PNG（html/tv/devices/*.png，总计 199 KiB、保持 1.6 MiB 低解码内存），同步更新 tv.js 资源解析与防回退校验。免重装 APK，零影响手机端与 PC 端。"],
         ["v2.37.6", "第五批代码架构与历史债务清理（P-05A / P-05B / P-05C / P-05D）：① P-05A（确认死代码清理）：移除 app.js 中 7 处经全仓核验零引用的历史遗留符号，移除 app.css 中已下线的旧最近访问栏、旧手机概览折叠条、旧手机代理条与旧四段网络子视图死样式（完整保留动态拼接类名及测试覆盖符号）；② P-05B（层叠安全重复 CSS 清理）：经同媒体查询与同选择器严格层叠证明，清除 23 处完全相同重复块与 72 处被后续同选择器无条件覆盖的旧规则块，零破坏主题、断点与覆盖顺序；③ P-05C（重复设计变量统一）：清理 13 个未引用自定义属性及 2 处冗余 :root 重复声明（完整保留全部响应式断点变量覆盖）；④ P-05D（原生 JS 渐进模块化拆分第一阶段）：零构建工具、零第三方框架，在严守 CSP 与 `<script defer>` 确定加载顺序的前提下，抽出 `html/js/portal-drawer.js`（设备详情抽屉）与 `html/js/portal-topology.js`（拓扑渲染与缩放平移控制，私有封装 9 项原全局拓扑状态），同步更新 `install.sh`、`SHA256SUMS`、`scripts/gen-checksums.py` 跨 11 处版本校验与 `sw.js` 核心缓存清单（同时保证纯 HTTP 无 SW 环境下独立正常工作）。零改变 UI 视觉、零影响 TV 端。"],
         ["v2.37.5", "第四批 TV 端可靠性与大屏显示专项优化（TV Web v2.37.5 + Android TV APK v0.1.3，涵盖 T-01~T-07 / T-10）：① T-01（APK v0.1.3）：断网重连由固定 45 秒后永久放弃升级为两阶段策略（快速 3/6/12/24 秒 → 前台 60 秒低频检测），新增 Wi-Fi/网络恢复广播即时去抖重连与单任务防重护栏，熄屏/切后台彻底停止任务，并严格区分主文档加载失败与页内 API 失败（API 异常时保留最后可用画面与温和过期横幅）；② T-02（TV Web）：真实离线设备升级为高对比度静态故障胶囊（零动画），诚实追踪会话内在线转离线的真实离线时长，TV 启动前已离线的设备明确标注「离线 · 起始未知」绝不虚构时长，服务端断连时绝不将全量设备误标离线；③ T-03（TV Web）：复用现有 5 分钟流量历史原位展示「节点峰值 ↓ / ↑」（明确标注节点接口口径、绝不伪装全屋总宽带，采样不足或校准中自动显示 --，零新增接口）；④ T-04（TV Web）：新增 TV 独立昼浅夜深自动主题（07:00 浅色 / 19:00 深色），直接复用每分钟时钟检测零新增定时器，且同步底层有效主题色给 APK 以减轻冷启动黑/白屏闪烁；⑤ T-05（TV Web + APK）：正常态下遥控器菜单键统一打开 Web 端大屏设置弹窗（断网/404 自动回退原生客户端设置保障可恢复），顶栏焦点 10 秒无操作自动淡出消除常驻框线；⑥ T-06（TV Web + APK + 发布脚本）：同步 html/tv 静态资源版本号至 v2.37.5 命中服务端 24h 强缓存，在 gen-checksums.py 中内置跨文件版本一致性校验，并移除 APK 已废弃的 externalNavBar 与 openDeviceUrl 死代码；⑦ T-07（TV Web + APK）：新增最小设备元数据本地骨架缓存（探测返回前诚实显示「检测中」绝不伪装在线）与 Android onTrimMemory/onLowMemory 温和 JS 缓冲裁剪钩子（不盲目清空 WebView 图片缓存）；⑧ T-10（TV Web）：面向 55 寸小米电视 4 的 3.5–4m 远距观看补齐大字密度（tv-dens-large）全套 8 类要素统一字号与图片安全留白，并加粗浅色主题 SVG 流量曲线提升对比度。全程严守纯 ES5、零动画、Chromium 56 定高兼容，零影响手机端与 PC 端。"],
         ["v2.37.4", "第三批 PC 与导航效率升级（P-03 / P-08部分 / P-09）：① P-03：全局搜索面板升级支持快捷指令分组与 > 前缀指令过滤（复用现有主题/刷新/侧栏/导航视图/添加/诊断/更新函数，不建立第二套控制系统；测速等高开销操作强制经确认弹窗触发、升级仅打开原升级面板），搜索框按系统平台准确显示 Ctrl+K（Windows/Linux）或 ⌘K（macOS），新增 ? 键打开键盘快捷键一览弹窗；② P-08（部分）：在 PC 左侧 Internet 面板顶部增加显性收起按钮并支持快捷键 [ 一键折叠/展开（保持 PC 默认展开，严格保留原有网速配色与节点网卡来源说明，不引入基于节点流量的 30% 带宽负载高亮）；③ P-09：新增纯前端安全解析 Chrome / Edge 标准 HTML 书签导入（2MB 体积上限、200 条总量与剩余额度控制、文件夹自动映射、勾选预览与筛选、严格 http/https 协议校验与危险协议过滤、保留不同有效参数的原始完整 URL 不误判重复、不插入原始 HTML 且不自动访问网址或拉取外链图标、单次批量保存与保存失败自动原子回滚），同时支持 PC 端直接拖入网址或 HTML 书签文件至「导航」页快速添加。"],

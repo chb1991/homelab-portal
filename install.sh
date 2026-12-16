@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v2.37.6 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v2.37.7 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v2.37.6}"
+REF="${REF:-v2.37.7}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -492,12 +492,12 @@ FILES=(
   "html/tv/index.html"
   "html/tv/tv.css"
   "html/tv/tv.js"
-  "html/tv/devices/xiaomi-be6500-pro.webp"
-  "html/tv/devices/fnos-oect.webp"
-  "html/tv/devices/jdcloud-ax1800-pro.webp"
-  "html/tv/devices/zte-ax3000.webp"
-  "html/tv/devices/synology-ds220-plus.webp"
-  "html/tv/devices/brother-dcp-1519.webp"
+  "html/tv/devices/xiaomi-be6500-pro.png"
+  "html/tv/devices/fnos-oect.png"
+  "html/tv/devices/jdcloud-ax1800-pro.png"
+  "html/tv/devices/zte-ax3000.png"
+  "html/tv/devices/synology-ds220-plus.png"
+  "html/tv/devices/brother-dcp-1519.png"
   "html/sw.js"
   "html/manifest.json"
   "html/asset-map.json"

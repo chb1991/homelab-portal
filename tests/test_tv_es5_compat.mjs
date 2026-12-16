@@ -283,13 +283,27 @@ const APK_MAIN_CODE = APK_MAIN
   }
 });
 
-test('TV compact device WebP assets stay intact and under 24KiB', () => {
+test('TV compact device PNG assets stay intact, compact, and strictly ICC-free for Chromium 56 qcms safety', () => {
   const tvDevDir = path.join(REPO, 'html', 'tv', 'devices');
-  for (const fn of ['xiaomi-be6500-pro.webp', 'fnos-oect.webp', 'jdcloud-ax1800-pro.webp', 'synology-ds220-plus.webp', 'zte-ax3000.webp', 'brother-dcp-1519.webp']) {
+  const PNG_SIG = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  for (const fn of ['xiaomi-be6500-pro.png', 'fnos-oect.png', 'jdcloud-ax1800-pro.png', 'synology-ds220-plus.png', 'zte-ax3000.png', 'brother-dcp-1519.png']) {
     const p = path.join(tvDevDir, fn);
-    assert.ok(fs.existsSync(p), `Missing TV device asset: ${fn}`);
-    assert.ok(fs.statSync(p).size < 24576, `TV device asset ${fn} stays compact (<24KiB)`);
+    assert.ok(fs.existsSync(p), `Missing TV device PNG asset: ${fn}`);
+    const buf = fs.readFileSync(p);
+    assert.ok(buf.length < 81920, `TV device PNG asset ${fn} stays compact (<80KiB), got ${buf.length}`);
+    assert.ok(buf.subarray(0, 8).equals(PNG_SIG), `TV device asset ${fn} has valid PNG signature`);
+    const chunks = [];
+    for (let off = 8; off + 8 <= buf.length; ) {
+      const sz = buf.readUInt32BE(off);
+      const tag = buf.subarray(off + 4, off + 8).toString('ascii');
+      chunks.push(tag);
+      off += 12 + sz;
+    }
+    assert.deepEqual(chunks, ['IHDR', 'IDAT', 'IEND'], `TV device PNG ${fn} must strip all ICC/color chunks (iCCP/sRGB/gAMA/cHRM) for Chromium 56 qcms compatibility, got ${chunks.join(',')}`);
   }
+  const leftoverWebp = fs.readdirSync(tvDevDir).filter((f) => f.endsWith('.webp'));
+  assert.deepEqual(leftoverWebp, [], `Legacy ICC-tagged TV WebP assets must be removed: ${leftoverWebp.join(',')}`);
+  assert.ok(TV_JS.includes('fname.replace(/\\.webp$/i, ".png")'), 'tv.js must resolve TV device assets to ICC-free .png');
 });
 
 console.log(`\nTV 3.0 v${EXPECTED_VERSION} (Batch 4 Reliability & Display / Chromium 56) tests summary: ${passed} passed, ${failed} failed.`);
