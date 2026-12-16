@@ -1,4 +1,4 @@
-const APP_VERSION = "2.37.3";
+const APP_VERSION = "2.37.4";;
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades

@@ -117,7 +117,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.3";
+  const CLIENT_APP_VERSION = "2.37.4";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1867,6 +1867,200 @@
       return true;
     }
     return false;
+  }
+
+  /* ==================== Batch 3 Pure Helpers (P-03 Platform Keycaps & P-09 Safe HTML Bookmarks Parser) ==================== */
+  const MAX_BM_HTML_BYTES = 2 * 1024 * 1024;
+  const MAX_BM_HTML_PREVIEW_ITEMS = 600;
+  const MAX_BOOKMARKS_LIMIT = 200;
+  const MAX_BOOKMARK_GROUPS_LIMIT = 24;
+
+  function isApplePlatform(platformStr, uaStr) {
+    const p = String(platformStr !== undefined ? platformStr : (typeof navigator !== "undefined" ? (navigator.platform || "") : ""));
+    const u = String(uaStr !== undefined ? uaStr : (typeof navigator !== "undefined" ? (navigator.userAgent || "") : ""));
+    return /Mac|iPhone|iPad|iPod/i.test(p) || /Macintosh|Mac OS X|iPhone|iPad|iPod/i.test(u);
+  }
+
+  function getPrimarySearchShortcutLabel(platformStr, uaStr) {
+    return isApplePlatform(platformStr, uaStr) ? "⌘K" : "Ctrl+K";
+  }
+
+  function canonicalBookmarkUrlKey(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s || !isSafeHttpUrl(s)) return "";
+    try {
+      const u = new URL(s);
+      const proto = u.protocol.toLowerCase();
+      const host = u.hostname.toLowerCase();
+      const defaultPort = proto === "https:" ? "443" : "80";
+      const port = (u.port && u.port !== defaultPort) ? `:${u.port}` : "";
+      const path = u.pathname || "/";
+      // Strictly preserve exact pathname, query string (search), and hash so distinct valid params are never conflated
+      return `${proto}//${host}${port}${path}${u.search || ""}${u.hash || ""}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function normalizeImportedFolderName(rawName) {
+    const clean = String(rawName || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const low = clean.toLowerCase();
+    const genericRoots = new Set([
+      "书签栏", "书签", "书签菜单", "收藏夹栏", "收藏夹", "其他书签", "其他收藏夹", "移动设备书签", "移动书签",
+      "bookmarks bar", "bookmarks", "bookmarks menu", "favorites bar", "favorites",
+      "other bookmarks", "other favorites", "mobile bookmarks", "toolbar", "menu",
+      "unsorted bookmarks", "unfiled bookmarks"
+    ]);
+    if (genericRoots.has(low)) return "";
+    return clean.slice(0, 32);
+  }
+
+  function parseNetscapeBookmarksHtml(htmlText, existingUrlKeys = null, opts = {}) {
+    const maxPreview = Math.max(1, Number(opts.maxPreview) || MAX_BM_HTML_PREVIEW_ITEMS);
+    const knownKeys = new Set(existingUrlKeys ? [...existingUrlKeys] : []);
+    const seenInFile = new Set();
+    const items = [];
+    const stats = {
+      totalLinks: 0,
+      validLinks: 0,
+      newLinks: 0,
+      duplicateCount: 0,
+      skippedInvalid: 0,
+      truncatedCount: 0
+    };
+    const raw = String(htmlText || "");
+    if (!raw.trim()) return { items, stats };
+
+    // Parse inside an inert DOMParser document (never attached to live DOM, never reads ICON attrs, zero network requests)
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(raw, "text/html");
+    const root = doc && doc.body ? doc.body : doc;
+    if (!root) return { items, stats };
+
+    const handleLinkNode = (aEl, folderStack) => {
+      stats.totalLinks += 1;
+      const rawHref = String(aEl.getAttribute("href") || "").trim();
+      const urlKey = canonicalBookmarkUrlKey(rawHref);
+      if (!urlKey) {
+        stats.skippedInvalid += 1;
+        return;
+      }
+      stats.validLinks += 1;
+      let dupReason = "";
+      if (knownKeys.has(urlKey)) dupReason = "existing";
+      else if (seenInFile.has(urlKey)) dupReason = "file_dup";
+      const isDuplicate = Boolean(dupReason);
+      if (isDuplicate) stats.duplicateCount += 1;
+      else stats.newLinks += 1;
+      seenInFile.add(urlKey);
+
+      if (items.length >= maxPreview) {
+        stats.truncatedCount += 1;
+        return;
+      }
+      let title = String(aEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!title) {
+        try { title = new URL(rawHref).hostname.slice(0, 60); } catch { title = "未命名网址"; }
+      }
+      let mappedFolder = "";
+      for (let i = folderStack.length - 1; i >= 0; i--) {
+        if (folderStack[i]) { mappedFolder = folderStack[i]; break; }
+      }
+      items.push({
+        idx: items.length,
+        name: title,
+        url: rawHref,
+        urlKey,
+        rawFolder: mappedFolder,
+        isDuplicate,
+        dupReason,
+        checked: false
+      });
+    };
+
+    const walkContainer = (node, folderStack) => {
+      if (!node || !node.children) return;
+      let pendingFolder = null;
+      const kids = [...node.children];
+      for (let i = 0; i < kids.length; i++) {
+        const el = kids[i];
+        const tag = String(el.tagName || "").toUpperCase();
+        if (tag === "H3") {
+          pendingFolder = normalizeImportedFolderName(el.textContent);
+        } else if (tag === "A") {
+          handleLinkNode(el, folderStack);
+        } else if (tag === "DL") {
+          const nextStack = pendingFolder !== null
+            ? (pendingFolder ? [...folderStack, pendingFolder] : folderStack)
+            : folderStack;
+          pendingFolder = null;
+          walkContainer(el, nextStack);
+        } else if (tag === "DT") {
+          // Chrome/Edge typically nest <H3> + <DL> inside <DT>, OR place <DL> as next sibling after <DT><H3>
+          let dtFolder = null;
+          let dtHasDl = false;
+          for (const child of [...el.children]) {
+            const cTag = String(child.tagName || "").toUpperCase();
+            if (cTag === "H3") {
+              dtFolder = normalizeImportedFolderName(child.textContent);
+            } else if (cTag === "A") {
+              handleLinkNode(child, folderStack);
+            } else if (cTag === "DL") {
+              dtHasDl = true;
+              const nextStack = dtFolder ? [...folderStack, dtFolder] : folderStack;
+              walkContainer(child, nextStack);
+            } else {
+              walkContainer(child, folderStack);
+            }
+          }
+          if (dtFolder !== null && !dtHasDl) {
+            pendingFolder = dtFolder;
+          }
+        } else {
+          walkContainer(el, folderStack);
+        }
+      }
+    };
+
+    walkContainer(root, []);
+    return { items, stats };
+  }
+
+  function extractDroppedBookmarkPayload({ uriList = "", plainText = "", htmlSnippet = "" } = {}) {
+    const pickFirstHttpLine = (txt) => {
+      const lines = String(txt || "").split(/\r?\n/);
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        if (isSafeHttpUrl(line)) return line;
+      }
+      return "";
+    };
+    let url = pickFirstHttpLine(uriList) || pickFirstHttpLine(plainText);
+    let name = "";
+    if (htmlSnippet && typeof DOMParser === "function") {
+      try {
+        const doc = new DOMParser().parseFromString(String(htmlSnippet), "text/html");
+        const a = doc && doc.querySelector ? doc.querySelector("a[href]") : null;
+        if (a) {
+          const href = String(a.getAttribute("href") || "").trim();
+          if (!url && isSafeHttpUrl(href)) url = href;
+          const txt = String(a.textContent || "").replace(/\s+/g, " ").trim();
+          if (txt && !/^https?:\/\//i.test(txt)) name = txt.slice(0, 60);
+        }
+      } catch {}
+    }
+    if (!url || !isSafeHttpUrl(url)) return null;
+    if (!name) {
+      try {
+        const u = new URL(url);
+        name = u.hostname.replace(/^www\./i, "").slice(0, 60);
+      } catch {
+        name = "新网址";
+      }
+    }
+    return { url, name };
   }
 
   function openConfirm(title, desc, onOk) {
@@ -8051,9 +8245,17 @@
     document.getElementById("railToggleBtn").addEventListener("click", () => {
       applyRailCollapsed(!railCollapsed);
     });
+    const inetDeskColBtn = document.getElementById("inetCollapseDeskBtn");
+    if (inetDeskColBtn) {
+      inetDeskColBtn.addEventListener("click", () => applyRailCollapsed(true));
+    }
     document.getElementById("railInetMiniBtn").addEventListener("click", () => {
       applyRailCollapsed(false);
     });
+
+    // P-03: Platform-accurate search shortcut badge (Ctrl+K on Windows/Linux, ⌘K on Apple)
+    const searchKbdEl = document.getElementById("globalSearchKbd");
+    if (searchKbdEl) searchKbdEl.textContent = getPrimarySearchShortcutLabel();
 
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -8159,9 +8361,188 @@
       return span;
     };
 
+    const openShortcutsModal = () => {
+      const list = document.getElementById("shortcutsModalList");
+      if (list) {
+        list.textContent = "";
+        const modKey = getPrimarySearchShortcutLabel();
+        const rows = [
+          [modKey, "全局搜索与快捷指令（输入 > 仅搜指令）"],
+          ["/", "打开全局搜索"],
+          ["R", "上下文刷新当前页面"],
+          ["[", "收起 / 展开左侧 Internet 面板（PC）"],
+          ["1 – 4", "切换 首页 / 导航 / 链路 / 设置"],
+          ["?", "打开本键盘快捷键一览"],
+          ["Esc", "逐层关闭弹窗、抽屉或退出排序模式"]
+        ];
+        for (const [k, desc] of rows) {
+          const row = document.createElement("div");
+          row.className = "shortcuts-row";
+          const dEl = document.createElement("span");
+          dEl.className = "shortcuts-desc";
+          dEl.textContent = desc;
+          const kEl = document.createElement("span");
+          kEl.className = "kbd";
+          kEl.textContent = k;
+          row.append(dEl, kEl);
+          list.appendChild(row);
+        }
+      }
+      openTrueModal(document.getElementById("shortcutsModal"));
+    };
+    const scClose = document.getElementById("shortcutsCloseBtn");
+    if (scClose) scClose.addEventListener("click", () => closeTrueModal(document.getElementById("shortcutsModal")));
+    const scModal = document.getElementById("shortcutsModal");
+    if (scModal) scModal.addEventListener("click", (e) => { if (e.target === scModal) closeTrueModal(scModal); });
+    window.__openShortcutsModal = openShortcutsModal;
+
+    const buildCmdQuickActions = () => {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const readOnly = Boolean(publicConfig && publicConfig.readOnly);
+      const actions = [
+        {
+          type: "action",
+          badge: "主题",
+          title: isDark ? "切换为浅色主题" : "切换为深色主题",
+          sub: "外观 · 深浅色即时切换",
+          keywords: "theme dark light 深色 浅色 暗黑 主题 切换",
+          hint: "执行 ↵",
+          run: () => applyThemeMode(isDark ? "light" : "dark")
+        },
+        {
+          type: "action",
+          badge: "刷新",
+          title: "刷新当前页面数据",
+          sub: "快捷键 R · 上下文感知刷新当前视图",
+          keywords: "refresh reload 刷新 同步 r",
+          hint: "执行 ↵",
+          run: () => runContextAwareRefresh()
+        }
+      ];
+      if (window.innerWidth >= 960) {
+        actions.push({
+          type: "action",
+          badge: "侧栏",
+          title: railCollapsed ? "展开左侧 Internet 面板" : "收起左侧 Internet 面板",
+          sub: "快捷键 [ · 宽屏画布切换",
+          keywords: "sidebar internet panel 侧栏 折叠 收起 展开 宽屏 [",
+          hint: "执行 ↵",
+          run: () => applyRailCollapsed(!railCollapsed)
+        });
+      }
+      if (!readOnly) {
+        actions.push(
+          {
+            type: "action",
+            badge: "设备",
+            title: "添加家庭设备",
+            sub: "打开添加设备表单",
+            keywords: "add device 添加 新增 设备",
+            hint: "打开 ↵",
+            run: () => openDeviceModal(null)
+          },
+          {
+            type: "action",
+            badge: "导航",
+            title: "添加导航网址",
+            sub: "打开添加个人导航表单",
+            keywords: "add bookmark nav url 添加 新增 网址 导航 书签",
+            hint: "打开 ↵",
+            run: () => openBookmarkModal(null)
+          },
+          {
+            type: "action",
+            badge: "导入",
+            title: "导入 Chrome / Edge 书签 (HTML)",
+            sub: "纯本地安全解析、勾选预览与单次批量保存",
+            keywords: "import chrome edge html bookmark 导入 浏览器 书签",
+            hint: "选择文件 ↵",
+            run: () => {
+              const inp = document.getElementById("navImportHtmlFile");
+              if (inp) { inp.value = ""; inp.click(); }
+            }
+          }
+        );
+      }
+      actions.push(
+        {
+          type: "action",
+          badge: "视图",
+          title: "导航切换为大图标启动台",
+          sub: "导航视图 · 大图标模式",
+          keywords: "nav view lg 大图标 启动台 导航",
+          hint: "切换 ↵",
+          run: () => { switchTab("nav"); applyNavViewMode("lg", true); }
+        },
+        {
+          type: "action",
+          badge: "视图",
+          title: "导航切换为列表管理视图",
+          sub: "导航视图 · 列表模式",
+          keywords: "nav view list 列表 导航 管理",
+          hint: "切换 ↵",
+          run: () => { switchTab("nav"); applyNavViewMode("list", true); }
+        },
+        {
+          type: "action",
+          badge: "链路",
+          title: "打开链路拓扑与诊断页",
+          sub: "查看拓扑与状态（不自动跑完整探测）",
+          keywords: "links topology diag 链路 拓扑 诊断",
+          hint: "前往 ↵",
+          run: () => switchTab("links", { focus: "diag" })
+        },
+        {
+          type: "action",
+          badge: "更新",
+          title: "检查服务端版本与升级",
+          sub: "打开升级面板（保留原确认与授权流程）",
+          keywords: "update upgrade version 更新 升级 版本",
+          hint: "打开面板 ↵",
+          run: () => openUpdateModal()
+        },
+        {
+          type: "action",
+          badge: "测速",
+          title: "宽带下载测速（需二次确认）",
+          sub: "将消耗公网下行流量，弹窗确认后启动",
+          keywords: "speedtest speed 测速 宽带 网速",
+          hint: "需确认 ↵",
+          run: () => openConfirm("启动宽带测速？", "宽带测速将下载测试数据流并持续数秒，确认立即开始吗？", () => triggerSpeedtest())
+        },
+        {
+          type: "action",
+          badge: "帮助",
+          title: "查看键盘快捷键一览",
+          sub: "快捷键 ? · 全站键盘操作指南",
+          keywords: "shortcut keyboard help 快捷键 帮助 ?",
+          hint: "查看 ↵",
+          run: () => openShortcutsModal()
+        }
+      );
+      return actions;
+    };
+
+    const executeCmdItem = (it) => {
+      if (!it) return;
+      if (it.type === "action" && typeof it.run === "function") {
+        closeCmdPalette();
+        it.run();
+        return;
+      }
+      const safeTypes = new Set(["device", "service", "bookmark", "recent"]);
+      if (safeTypes.has(String(it.type || "").toLowerCase()) && isSafeHttpUrl(it.url)) {
+        recordVisit(it.title, it.url);
+        closeCmdPalette();
+        window.open(it.url, "_blank", "noopener,noreferrer");
+      }
+    };
+
     const renderCmdResults = () => {
       const q = cmdInput.value.trim();
-      const ql = q.toLowerCase();
+      const actionOnlyMode = q.startsWith(">");
+      const effQ = actionOnlyMode ? q.slice(1).trim() : q;
+      const ql = effQ.toLowerCase();
       cmdResults.textContent = "";
       cmdItemsCache = [];
 
@@ -8182,84 +8563,107 @@
           left.className = "cmd-item-left";
           if (it.dev) left.appendChild(buildThumbNode(it.dev, "cmd-item-thumb", 16));
           else if (it.bm && typeof buildBookmarkBadge === "function") left.appendChild(buildBookmarkBadge(it.bm, "nav-badge-xs"));
+          else if (it.type === "action") {
+            const ab = document.createElement("span");
+            ab.className = "cmd-action-badge";
+            ab.textContent = it.badge || "指令";
+            left.appendChild(ab);
+          }
           const txts = document.createElement("div");
           txts.className = "u-min-w-0";
           const t = document.createElement("div");
           t.className = "cmd-item-title";
-          t.appendChild(buildHighlightedEl(it.title, q));
+          t.appendChild(buildHighlightedEl(it.title, effQ));
           const s = document.createElement("div");
-          s.className = "cmd-item-sub mono";
-          s.appendChild(buildHighlightedEl(it.sub, q));
+          s.className = "cmd-item-sub" + (it.type === "action" ? "" : " mono");
+          s.appendChild(buildHighlightedEl(it.sub, effQ));
           txts.append(t, s);
           left.appendChild(txts);
 
           const right = document.createElement("span");
           right.className = "setting-desc";
-          right.textContent = it.type === "recent" ? "最近" : "打开 ↗";
+          right.textContent = it.hint || (it.type === "recent" ? "最近" : "打开 ↗");
           btn.append(left, right);
 
           btn.addEventListener("pointerenter", () => {
             cmdActiveIdx = idx;
             cmdResults.querySelectorAll(".cmd-item").forEach((el) => el.classList.toggle("active", Number(el.dataset.cmdIdx) === idx));
           });
-          btn.addEventListener("click", () => {
-            if (!isSafeHttpUrl(it.url)) return;
-            recordVisit(it.title, it.url);
-            closeCmdPalette();
-            window.open(it.url, "_blank", "noopener,noreferrer");
-          });
+          btn.addEventListener("click", () => executeCmdItem(it));
           cmdResults.appendChild(btn);
         }
       };
 
-      if (!q && recentVisits.length) {
-        appendGroup("最近访问", recentVisits.slice(0, 4).map((r) => ({
-          type: "recent", title: r.name, sub: r.url, url: r.url, dev: null, bm: null
-        })));
-      }
+      if (!actionOnlyMode) {
+        if (!q && recentVisits.length) {
+          appendGroup("最近访问", recentVisits.slice(0, 4).map((r) => ({
+            type: "recent", title: r.name, sub: r.url, url: r.url, dev: null, bm: null
+          })));
+        }
 
-      const devMatches = devices.filter((d) => {
-        if (!ql) return true;
-        const svcText = (d.services || []).map((s) => `${s.name} ${s.url}`).join(" ").toLowerCase();
-        return `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url} ${svcText}`.toLowerCase().includes(ql);
-      });
+        const devMatches = devices.filter((d) => {
+          if (!ql) return true;
+          const svcText = (d.services || []).map((s) => `${s.name} ${s.url}`).join(" ").toLowerCase();
+          return `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url} ${svcText}`.toLowerCase().includes(ql);
+        });
 
-      const devItems = [];
-      for (const d of devMatches) {
-        const launch = resolveDeviceAdminUrl(d);
-        devItems.push({ type: "device", title: d.name, sub: `设备后台 · ${d.site} · ${d.desc || launch.displayHost}`, url: launch.url, dev: d, bm: null });
-        if (q) {
-          for (const s of getDevicePlugins(d)) {
-            if (`${s.name} ${s.url} ${d.name}`.toLowerCase().includes(ql)) {
-              const sResolved = resolveServiceLaunchUrl(d, s);
-              devItems.push({ type: "service", title: `${s.name}（${d.name}）`, sub: `插件后台 · ${sResolved.displayHost}`, url: sResolved.url, dev: d, bm: null });
+        const devItems = [];
+        for (const d of devMatches) {
+          const launch = resolveDeviceAdminUrl(d);
+          devItems.push({ type: "device", title: d.name, sub: `设备后台 · ${d.site} · ${d.desc || launch.displayHost}`, url: launch.url, dev: d, bm: null });
+          if (effQ) {
+            for (const s of getDevicePlugins(d)) {
+              if (`${s.name} ${s.url} ${d.name}`.toLowerCase().includes(ql)) {
+                const sResolved = resolveServiceLaunchUrl(d, s);
+                devItems.push({ type: "service", title: `${s.name}（${d.name}）`, sub: `插件后台 · ${sResolved.displayHost}`, url: sResolved.url, dev: d, bm: null });
+              }
             }
           }
         }
-      }
-      appendGroup(q ? `设备与插件 (${devItems.length})` : "家庭设备", devItems);
+        appendGroup(effQ ? `设备与插件 (${devItems.length})` : "家庭设备", devItems);
 
-      const bmMatches = (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => {
-        if (!b || !isSafeHttpUrl(b.url)) return false;
+        const bmMatches = (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => {
+          if (!b || !isSafeHttpUrl(b.url)) return false;
+          if (!ql) return true;
+          return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(ql);
+        });
+        if (bmMatches.length) {
+          const shownBms = effQ ? bmMatches.slice(0, 12) : bmMatches.slice(0, 8);
+          appendGroup(effQ ? `个人导航 (${bmMatches.length})` : "个人导航", shownBms.map((b) => ({
+            type: "bookmark",
+            title: b.name,
+            sub: `${b.group || "导航"} · ${b.desc || formatSafeBookmarkUrlDisplay(b.url)}`,
+            url: b.url,
+            dev: null,
+            bm: b
+          })));
+        }
+      }
+
+      const allActions = buildCmdQuickActions();
+      const matchedActions = allActions.filter((a) => {
         if (!ql) return true;
-        return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(ql);
+        return `${a.title} ${a.sub} ${a.keywords || ""}`.toLowerCase().includes(ql);
       });
-      if (bmMatches.length) {
-        const shownBms = q ? bmMatches.slice(0, 12) : bmMatches.slice(0, 8);
-        appendGroup(q ? `个人导航 (${bmMatches.length})` : "个人导航", shownBms.map((b) => ({
-          type: "bookmark",
-          title: b.name,
-          sub: `${b.group || "导航"} · ${b.desc || formatSafeBookmarkUrlDisplay(b.url)}`,
-          url: b.url,
-          dev: null,
-          bm: b
-        })));
+      if (ql && matchedActions.length > 1) {
+        matchedActions.sort((a, b) => {
+          const at = a.title.toLowerCase().includes(ql) ? 0 : 1;
+          const bt = b.title.toLowerCase().includes(ql) ? 0 : 1;
+          return at - bt;
+        });
+      }
+      if (actionOnlyMode) {
+        appendGroup(`快捷指令 (${matchedActions.length})`, matchedActions);
+      } else if (effQ) {
+        appendGroup(`快捷指令 (${matchedActions.length})`, matchedActions);
+      } else {
+        appendGroup("快捷指令（输入 > 查看全部）", matchedActions.slice(0, 5));
       }
 
       if (!cmdItemsCache.length) {
         const empty = document.createElement("div");
         empty.className = "setting-desc cmd-empty-box";
-        empty.textContent = "未找到匹配的设备、插件或导航网址";
+        empty.textContent = actionOnlyMode ? "未找到匹配的快捷指令" : "未找到匹配的设备、插件、导航网址或指令";
         cmdResults.appendChild(empty);
         return;
       }
@@ -8302,13 +8706,7 @@
         if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx - 1 + cmdItemsCache.length) % cmdItemsCache.length; renderCmdResults(); }
       } else if (e.key === "Enter") {
         e.preventDefault();
-        const it = cmdItemsCache[cmdActiveIdx];
-        const safeTypes = new Set(["device", "service", "bookmark", "recent"]);
-        if (it && safeTypes.has(String(it.type || "").toLowerCase()) && isSafeHttpUrl(it.url)) {
-          recordVisit(it.title, it.url);
-          closeCmdPalette();
-          window.open(it.url, "_blank", "noopener,noreferrer");
-        }
+        executeCmdItem(cmdItemsCache[cmdActiveIdx]);
       } else if (e.key === "Tab" && !e.shiftKey) {
         const it = cmdItemsCache[cmdActiveIdx];
         if (it && it.dev) {
@@ -9117,6 +9515,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.4", "第三批 PC 与导航效率升级（P-03 / P-08部分 / P-09）：① P-03：全局搜索面板升级支持快捷指令分组与 > 前缀指令过滤（复用现有主题/刷新/侧栏/导航视图/添加/诊断/更新函数，不建立第二套控制系统；测速等高开销操作强制经确认弹窗触发、升级仅打开原升级面板），搜索框按系统平台准确显示 Ctrl+K（Windows/Linux）或 ⌘K（macOS），新增 ? 键打开键盘快捷键一览弹窗；② P-08（部分）：在 PC 左侧 Internet 面板顶部增加显性收起按钮并支持快捷键 [ 一键折叠/展开（保持 PC 默认展开，严格保留原有网速配色与节点网卡来源说明，不引入基于节点流量的 30% 带宽负载高亮）；③ P-09：新增纯前端安全解析 Chrome / Edge 标准 HTML 书签导入（2MB 体积上限、200 条总量与剩余额度控制、文件夹自动映射、勾选预览与筛选、严格 http/https 协议校验与危险协议过滤、保留不同有效参数的原始完整 URL 不误判重复、不插入原始 HTML 且不自动访问网址或拉取外链图标、单次批量保存与保存失败自动原子回滚），同时支持 PC 端直接拖入网址或 HTML 书签文件至「导航」页快速添加。"],
         ["v2.37.3", "第二批操作体验与移动端交互精修（M-03 / M-05 / M-06 / M-08 / M-09 / M-10 / P-10）：① M-03：iOS 底部 ActionSheet 新增顶部把手/标题区专属下滑关闭手势（三档无内联样式阻力反馈，不干扰选项列表纵向滚动，并与 Esc 关闭链联动）；② M-05：手机底部 Dock 二次点击当前页面仅执行平滑回顶，严格保留当前站点/分类筛选与搜索关键词；③ M-06：清晰区隔顶栏「全局搜索」（打开全站设备/插件/导航搜索）与导航页「漏斗筛选」（筛选当前导航页），补齐 enterkeyhint=\"search\"，仅在唯一明确匹配安全 http(s) 网址/设备快捷入口时支持回车直达；④ M-08：修复手机端链路拓扑画布未放大状态下截断单指纵向页面滚动的冲突（touch-action: pan-y pinch-zoom 与触摸指针门控），完整保留双指缩放、放大后平移、全屏交互与双击复位；⑤ M-09：基于 visualViewport、触控能力与可视高度（不仅依赖 960px 断点）将手机编辑/添加表单升级为 iOS 原生贴底 Sheet（取消/标题/保存吸顶永不被软键盘遮挡），并为设备与导航表单补齐未保存修改退出确认保护；⑥ M-10：手机端 Toast 移至顶栏下方 8px 轻量浮出（远离底部 Dock 与顶部快捷按钮，穿透点击不遮操作，全面支持减少动效）；⑦ P-10：完善真正模态弹窗的 Tab 键盘焦点循环、关闭后焦点恢复、最顶层嵌套 Escape 退出顺序及克制微缩放动效（非模态详情抽屉不强制锁定焦点）。"],
         ["v2.37.2", "第一批核心逻辑与稳定性专项修复（M-01 / M-02 / M-04 / M-07 / P-01 / P-02 / P-04 / P-06）：① 统一手机、PC 与 TV（保持纯 ES5 独立兼容）三端设备健康统计口径，明确常驻监控、按需待机、免检、未知（未探测）与数据过期状态，严禁将未知或免检设备计入在线/离线分母；② 修复手机导航卡片长按与 iOS Safari 原生链接预览冲突并补齐滚动取消、排序态屏蔽与防点击穿透；③ 统一手机下拉刷新（含三段式无内联样式拉动反馈）、手机/PC 顶栏刷新与快捷键 R 至 runContextAwareRefresh 上下文调度并复用并发去重；④ 移除切回首页超 8 秒的无必要全量设备重建与重复入场闪烁（结构变更仍正常重绘）；⑤ 完善远程低功耗模式下的诚实缓存时效提示（缓存·X分钟前 / 正在更新 / 暂无法连接，零新增网络轮询）；⑥ 修复 PC 单键快捷键误拦截 Ctrl/Cmd/Alt 组合键，并补齐输入法组合态、长按重复键、contenteditable 与弹窗期防护及 Escape 分层关闭；⑦ 统一首页设备排序模式为提示条 + 拖拽/按键调整 + 取消快照回滚 + 完成一次性保存，补齐多客户端并发修改冲突保护与保存失败恢复原顺序。"],
         ["v2.37.1", "Navigation Launchpad 专项优化：重构导航页为基于 CSS Container Queries 的容器自适应多列网格（彻底消除 1280px–1440px 展开侧栏时的 3+1 孤立卡片，并在侧栏收起与 2K/4K 宽屏平滑扩展至 5–6 列）；新增独立持久化的 4 种导航视图模式（大图标启动台 / 中图标主力 / 小图标高密度 / 列表管理，与设备页布局解耦）；全链条脱敏导航地址展示（卡片、列表、提示、首页置顶与 ⌘K 仅展示安全域名与非默认端口，不泄露 token/key 参数，跳转与复制完整保留原链接）；新增安全本地自定义图标上传（客户端 Canvas 压缩 WebP/PNG ≤48KB + 后端严格格式校验，暗色卡片自适应防融底）与分组默认配色推导；优化分组折叠记忆、无 0 噪音分类标签、轻量化空状态、独立右侧置顶按钮、桌面拖拽/移动按键双模排序（含取消与完成一次性保存）以及「移动分类 / 更换图标」快捷菜单。"],
@@ -9542,9 +9941,15 @@
       };
       if (shouldIgnoreGlobalShortcutEvent(e, uiState)) return;
 
-      if (e.key === "/") {
+      if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
+        e.preventDefault();
+        if (typeof window.__openShortcutsModal === "function") window.__openShortcutsModal();
+      } else if (e.key === "/") {
         e.preventDefault();
         openCmdPalette();
+      } else if (e.key === "[" && window.innerWidth >= 960) {
+        e.preventDefault();
+        applyRailCollapsed(!railCollapsed);
       } else if (keyLower === "r") {
         runContextAwareRefresh();
       } else if (e.key === "1") {
@@ -9740,7 +10145,7 @@
     localStorage.setItem(RAIL_KEY, railCollapsed ? "1" : "0");
     document.body.classList.toggle("rail-collapsed", railCollapsed);
     const btn = document.getElementById("railToggleBtn");
-    if (btn) btn.title = railCollapsed ? "展开导航与互联网状态" : "收起导航栏";
+    if (btn) btn.title = railCollapsed ? "展开左侧 Internet 面板（[）" : "收起左侧 Internet 面板（[）";
     if (!isBooting) {
       if (isInternetVisible()) {
         renderInternetSidebar();
@@ -13440,8 +13845,11 @@
     }
   }
 
+  let lastBookmarksSaveOutcome = "ok"; // "ok" | "conflict" | "error"
+
   async function saveBookmarksToServer(successToast = "") {
     if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
+      lastBookmarksSaveOutcome = "error";
       showToast("只读模式禁止修改导航");
       return false;
     }
@@ -13451,6 +13859,7 @@
       return true;
     }
     navSaveQueueRunning = true;
+    lastBookmarksSaveOutcome = "error";
     let pendingMsg = successToast;
     try {
       while (true) {
@@ -13466,10 +13875,12 @@
           body: JSON.stringify(payload)
         }, 7000, "bookmarksSave", false);
         if (res.status === 401) {
+          lastBookmarksSaveOutcome = "error";
           showToast("需要管理员口令才能保存导航，请在设置页解锁");
           return false;
         }
         if (res.status === 409 && data && data.latest) {
+          lastBookmarksSaveOutcome = "conflict";
           bookmarks = Array.isArray(data.latest.items) ? data.latest.items : bookmarks;
           bookmarkGroups = Array.isArray(data.latest.groups) ? data.latest.groups : bookmarkGroups;
           bookmarksRev = typeof data.latest.revision === "number" ? data.latest.revision : bookmarksRev;
@@ -13480,9 +13891,11 @@
           return false;
         }
         if (!res.ok || !data || !data.ok) {
+          lastBookmarksSaveOutcome = "error";
           showToast(`保存导航失败：${(data && data.error) || `HTTP ${res.status}`}`);
           return false;
         }
+        lastBookmarksSaveOutcome = "ok";
         bookmarks = Array.isArray(data.items) ? data.items : bookmarks;
         bookmarkGroups = (Array.isArray(data.groups) && data.groups.length) ? data.groups : bookmarkGroups;
         bookmarksRev = typeof data.revision === "number" ? data.revision : (bookmarksRev + 1);
@@ -13497,6 +13910,7 @@
       }
       return true;
     } catch {
+      lastBookmarksSaveOutcome = "error";
       showToast("网络连接异常，导航暂未同步到服务端");
       return false;
     } finally {
@@ -14421,8 +14835,8 @@
       || bookmarkGroups[0]
       || DEFAULT_BM_GROUPS[0];
     document.getElementById("bmModalTitle").textContent = bm ? "编辑导航网址" : "添加导航网址";
-    document.getElementById("bmInName").value = bm ? bm.name : "";
-    document.getElementById("bmInUrl").value = bm ? bm.url : "";
+    document.getElementById("bmInName").value = bm ? bm.name : String((preset && preset.name) || "").slice(0, 60);
+    document.getElementById("bmInUrl").value = bm ? bm.url : String((preset && preset.url) || "").slice(0, 512);
     document.getElementById("bmInGroup").value = bm ? (bm.group || defGroup) : defGroup;
     document.getElementById("bmInDesc").value = bm ? (bm.desc || "") : "";
     document.getElementById("bmInPinned").checked = bm ? Boolean(bm.pinned) : Boolean(preset && preset.pinned);
@@ -14608,28 +15022,35 @@
 
   function importBookmarksJsonFile(file) {
     if (!file) return;
+    if (file.size > MAX_BM_HTML_BYTES) {
+      showToast("导入文件超过 2MB 限制");
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const prevBookmarks = bookmarks.map((b) => ({ ...b }));
+      const prevGroups = [...bookmarkGroups];
       try {
         const parsed = JSON.parse(String(reader.result || ""));
         const rawItems = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : null);
         if (!rawItems) { showToast("导入文件格式不正确"); return; }
         const rawGroups = (parsed && Array.isArray(parsed.groups)) ? parsed.groups : [];
-        const existingUrls = new Set(bookmarks.map((b) => b.url));
+        const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
         let added = 0;
         for (const g of rawGroups) {
           const gn = String(g || "").trim().slice(0, 32);
-          if (gn && !bookmarkGroups.includes(gn) && bookmarkGroups.length < 24) bookmarkGroups.push(gn);
+          if (gn && !bookmarkGroups.includes(gn) && bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(gn);
         }
         for (const it of rawItems) {
           if (!it || typeof it !== "object") continue;
           const nm = String(it.name || "").trim().slice(0, 60);
           const u = normalizeBookmarkUrlInput(it.url);
-          if (!nm || !isSafeHttpUrl(u) || existingUrls.has(u)) continue;
-          if (bookmarks.length >= 200) break;
-          existingUrls.add(u);
+          const uKey = canonicalBookmarkUrlKey(u);
+          if (!nm || !uKey || existingKeys.has(uKey)) continue;
+          if (bookmarks.length >= MAX_BOOKMARKS_LIMIT) break;
+          existingKeys.add(uKey);
           const grp = String(it.group || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0]).trim().slice(0, 32) || DEFAULT_BM_GROUPS[0];
-          if (!bookmarkGroups.includes(grp) && bookmarkGroups.length < 24) bookmarkGroups.push(grp);
+          if (!bookmarkGroups.includes(grp) && bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(grp);
           const importedItem = {
             id: `bm_${Date.now().toString(36)}_${added}_${Math.random().toString(36).slice(2, 5)}`,
             name: nm,
@@ -14645,17 +15066,280 @@
           added++;
         }
         if (added === 0) {
+          bookmarkGroups = prevGroups;
           showToast("未发现可导入的新网址（已自动跳过重复项）");
           return;
         }
         renderHomePinnedNav();
         renderNavView(true);
-        saveBookmarksToServer(`已导入 ${added} 条新导航网址`);
+        const ok = await saveBookmarksToServer(`已导入 ${added} 条新导航网址`);
+        if (!ok && lastBookmarksSaveOutcome !== "conflict") {
+          bookmarks = prevBookmarks;
+          bookmarkGroups = prevGroups;
+          persistBookmarksCache();
+          renderHomePinnedNav();
+          renderNavView(true);
+          showToast("导入保存失败，已自动回滚至导入前状态");
+        }
       } catch {
+        bookmarks = prevBookmarks;
+        bookmarkGroups = prevGroups;
         showToast("解析导航 JSON 失败");
       }
     };
     reader.readAsText(file, "utf-8");
+  }
+
+  /* ==================== P-09: Chrome / Edge HTML Bookmarks Preview Importer & Atomic Batch Save ==================== */
+  let bmImportState = null;
+
+  function getBmImportRemainingQuota() {
+    return Math.max(0, MAX_BOOKMARKS_LIMIT - bookmarks.length);
+  }
+
+  function renderBmImportModal() {
+    if (!bmImportState) return;
+    const sumEl = document.getElementById("bmImportSummary");
+    const listEl = document.getElementById("bmImportList");
+    const confirmBtn = document.getElementById("bmImportConfirmBtn");
+    const defGroup = document.getElementById("bmImportDefaultGroup")?.value || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0];
+    const keepFolders = Boolean(document.getElementById("bmImportKeepFolders")?.checked);
+    const filterQ = (document.getElementById("bmImportFilterInput")?.value || "").trim().toLowerCase();
+    const quota = getBmImportRemainingQuota();
+    const checkedCount = bmImportState.items.filter((x) => x.checked && !x.isDuplicate).length;
+
+    if (sumEl) {
+      const st = bmImportState.stats;
+      const parts = [
+        `解析 ${st.totalLinks} 条`,
+        `新增可选 ${st.newLinks}`,
+        `重复 ${st.duplicateCount}`,
+        `过滤无效 ${st.skippedInvalid}`,
+        `剩余额度 ${quota}`
+      ];
+      if (st.truncatedCount > 0) parts.push(`已截断预览前 ${MAX_BM_HTML_PREVIEW_ITEMS} 条`);
+      sumEl.textContent = parts.join(" · ");
+    }
+    if (confirmBtn) {
+      confirmBtn.textContent = checkedCount > 0 ? `导入选中 (${checkedCount})` : "导入选中";
+      confirmBtn.disabled = checkedCount === 0 || quota === 0 || bmImportState.saving;
+    }
+    if (!listEl) return;
+    listEl.textContent = "";
+
+    const visible = bmImportState.items.filter((it) => {
+      if (!filterQ) return true;
+      const effGroup = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
+      return `${it.name} ${it.url} ${effGroup}`.toLowerCase().includes(filterQ);
+    });
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "setting-desc bm-import-empty";
+      empty.textContent = bmImportState.items.length ? "当前筛选条件下无匹配书签" : "未在文件中检测到合法的 http(s) 书签";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const it of visible) {
+      const row = document.createElement("label");
+      row.className = "bm-import-row" + (it.isDuplicate ? " is-dup" : "");
+      row.setAttribute("role", "listitem");
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(it.checked && !it.isDuplicate);
+      cb.disabled = it.isDuplicate || quota === 0;
+      cb.addEventListener("change", () => {
+        if (cb.checked) {
+          const curChecked = bmImportState.items.filter((x) => x.checked && !x.isDuplicate).length;
+          if (curChecked >= quota) {
+            cb.checked = false;
+            showToast(`最多还可导入 ${quota} 条（上限 ${MAX_BOOKMARKS_LIMIT} 条）`);
+            return;
+          }
+          it.checked = true;
+        } else {
+          it.checked = false;
+        }
+        renderBmImportModal();
+      });
+
+      const info = document.createElement("div");
+      info.className = "bm-import-info";
+      const nm = document.createElement("div");
+      nm.className = "bm-import-name";
+      nm.textContent = it.name;
+      const sub = document.createElement("div");
+      sub.className = "bm-import-url mono";
+      sub.textContent = formatSafeBookmarkUrlDisplay(it.url);
+      info.append(nm, sub);
+
+      const meta = document.createElement("div");
+      meta.className = "bm-import-meta";
+      const grpPill = document.createElement("span");
+      grpPill.className = "bm-import-group-pill";
+      grpPill.textContent = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
+      meta.appendChild(grpPill);
+
+      const tag = document.createElement("span");
+      tag.className = "bm-import-status " + (it.isDuplicate ? "is-dup" : "is-new");
+      tag.textContent = it.isDuplicate ? (it.dupReason === "file_dup" ? "文件内重复" : "已存在") : "新项";
+      meta.appendChild(tag);
+
+      row.append(cb, info, meta);
+      frag.appendChild(row);
+    }
+    listEl.appendChild(frag);
+  }
+
+  function importBookmarksHtmlFile(file) {
+    if (!file) return;
+    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
+      showToast("只读模式禁止导入导航");
+      return;
+    }
+    if (file.size > MAX_BM_HTML_BYTES) {
+      showToast("书签 HTML 文件超过 2MB 限制，请先精简后再导入");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
+        const parsed = parseNetscapeBookmarksHtml(String(reader.result || ""), existingKeys, {
+          maxPreview: MAX_BM_HTML_PREVIEW_ITEMS
+        });
+        if (!parsed.items.length) {
+          showToast(parsed.stats.skippedInvalid > 0
+            ? `未发现合法的 http(s) 书签（已过滤 ${parsed.stats.skippedInvalid} 条无效或受限协议链接）`
+            : "该 HTML 文件中未发现可识别的浏览器书签");
+          return;
+        }
+        const quota = getBmImportRemainingQuota();
+        let autoSelected = 0;
+        for (const it of parsed.items) {
+          if (!it.isDuplicate && autoSelected < quota) {
+            it.checked = true;
+            autoSelected += 1;
+          } else {
+            it.checked = false;
+          }
+        }
+        bmImportState = { items: parsed.items, stats: parsed.stats, saving: false };
+
+        const sel = document.getElementById("bmImportDefaultGroup");
+        if (sel) {
+          sel.textContent = "";
+          const groups = getOrderedBookmarkGroups();
+          for (const g of groups) {
+            const opt = document.createElement("option");
+            opt.value = g;
+            opt.textContent = g;
+            sel.appendChild(opt);
+          }
+          if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && groups.includes(navActiveGroup)) {
+            sel.value = navActiveGroup;
+          }
+        }
+        const flt = document.getElementById("bmImportFilterInput");
+        if (flt) flt.value = "";
+        const keepCb = document.getElementById("bmImportKeepFolders");
+        if (keepCb) keepCb.checked = true;
+
+        renderBmImportModal();
+        openTrueModal(document.getElementById("bmImportModal"));
+      } catch {
+        showToast("解析浏览器书签 HTML 失败");
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  async function commitHtmlBookmarksImport() {
+    if (!bmImportState || bmImportState.saving) return;
+    const selected = bmImportState.items.filter((x) => x.checked && !x.isDuplicate);
+    if (!selected.length) return;
+    const quota = getBmImportRemainingQuota();
+    if (selected.length > quota) {
+      showToast(`所选数量超出剩余额度（最多还可导入 ${quota} 条）`);
+      return;
+    }
+
+    const defGroup = document.getElementById("bmImportDefaultGroup")?.value || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0];
+    const keepFolders = Boolean(document.getElementById("bmImportKeepFolders")?.checked);
+
+    const prevBookmarks = bookmarks.map((b) => ({ ...b }));
+    const prevGroups = [...bookmarkGroups];
+    const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
+    let added = 0;
+
+    bmImportState.saving = true;
+    renderBmImportModal();
+
+    try {
+      for (const it of selected) {
+        if (bookmarks.length >= MAX_BOOKMARKS_LIMIT) break;
+        if (!it.urlKey || existingKeys.has(it.urlKey) || !isSafeHttpUrl(it.url)) continue;
+        existingKeys.add(it.urlKey);
+        let grp = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
+        if (!bookmarkGroups.includes(grp)) {
+          if (bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(grp);
+          else grp = defGroup;
+        }
+        bookmarks.push({
+          id: `bm_${Date.now().toString(36)}_${added}_${Math.random().toString(36).slice(2, 5)}`,
+          name: String(it.name || "").trim().slice(0, 60) || "未命名网址",
+          url: it.url,
+          desc: "",
+          group: grp,
+          icon: "auto",
+          color: inferBookmarkGroupColor(grp),
+          pinned: false
+        });
+        added += 1;
+      }
+      if (added === 0) {
+        bookmarks = prevBookmarks;
+        bookmarkGroups = prevGroups;
+        bmImportState.saving = false;
+        showToast("没有可新增的有效书签");
+        renderBmImportModal();
+        return;
+      }
+
+      const ok = await saveBookmarksToServer(`已批量导入 ${added} 条浏览器书签`);
+      if (ok) {
+        bmImportState = null;
+        closeTrueModal(document.getElementById("bmImportModal"));
+        switchTab("nav");
+      } else {
+        // Atomic rollback on non-conflict save failure (409 already synced server latest)
+        if (lastBookmarksSaveOutcome !== "conflict") {
+          bookmarks = prevBookmarks;
+          bookmarkGroups = prevGroups;
+          persistBookmarksCache();
+          renderHomePinnedNav();
+          if (activeTab === "nav") renderNavView(true);
+          showToast("书签导入保存失败，已自动回滚至导入前状态");
+        }
+        if (bmImportState) {
+          bmImportState.saving = false;
+          renderBmImportModal();
+        }
+      }
+    } catch {
+      bookmarks = prevBookmarks;
+      bookmarkGroups = prevGroups;
+      persistBookmarksCache();
+      renderHomePinnedNav();
+      if (activeTab === "nav") renderNavView(true);
+      if (bmImportState) {
+        bmImportState.saving = false;
+        renderBmImportModal();
+      }
+      showToast("导入异常，已自动回滚至导入前状态");
+    }
   }
 
   function bindNavEvents() {
@@ -14786,6 +15470,100 @@
         renderNavView(true);
       });
     }
+    const mImpHtml = document.getElementById("navMenuImportHtmlBtn");
+    const impHtmlFile = document.getElementById("navImportHtmlFile");
+    if (mImpHtml && impHtmlFile) {
+      mImpHtml.addEventListener("click", () => { closeNavMoreMenu(); impHtmlFile.value = ""; impHtmlFile.click(); });
+      impHtmlFile.addEventListener("change", () => {
+        if (impHtmlFile.files && impHtmlFile.files[0]) importBookmarksHtmlFile(impHtmlFile.files[0]);
+      });
+    }
+
+    // HTML Bookmarks Import Preview Modal bindings
+    const impModal = document.getElementById("bmImportModal");
+    const closeImpModal = () => { bmImportState = null; closeTrueModal(impModal); };
+    if (impModal) impModal.addEventListener("click", (e) => { if (e.target === impModal) closeImpModal(); });
+    const impCancel = document.getElementById("bmImportCancelBtn");
+    if (impCancel) impCancel.addEventListener("click", closeImpModal);
+    const impConfirm = document.getElementById("bmImportConfirmBtn");
+    if (impConfirm) impConfirm.addEventListener("click", commitHtmlBookmarksImport);
+    const impDefGroup = document.getElementById("bmImportDefaultGroup");
+    if (impDefGroup) impDefGroup.addEventListener("change", renderBmImportModal);
+    const impKeepFolders = document.getElementById("bmImportKeepFolders");
+    if (impKeepFolders) impKeepFolders.addEventListener("change", renderBmImportModal);
+    const impFilter = document.getElementById("bmImportFilterInput");
+    if (impFilter) impFilter.addEventListener("input", renderBmImportModal);
+    const impSelAll = document.getElementById("bmImportSelectAllBtn");
+    if (impSelAll) {
+      impSelAll.addEventListener("click", () => {
+        if (!bmImportState) return;
+        const quota = getBmImportRemainingQuota();
+        let cnt = 0;
+        for (const it of bmImportState.items) {
+          if (!it.isDuplicate && cnt < quota) { it.checked = true; cnt += 1; }
+          else it.checked = false;
+        }
+        renderBmImportModal();
+      });
+    }
+    const impClearSel = document.getElementById("bmImportClearSelBtn");
+    if (impClearSel) {
+      impClearSel.addEventListener("click", () => {
+        if (!bmImportState) return;
+        for (const it of bmImportState.items) it.checked = false;
+        renderBmImportModal();
+      });
+    }
+
+    // P-09: PC Drag-and-Drop URL (or Chrome/Edge HTML bookmarks file) onto Navigation view for quick bookmarking
+    const navPane = document.getElementById("view-nav");
+    if (navPane) {
+      let dropDepth = 0;
+      const isExternalBookmarkDrop = (e) => {
+        if (navDragId || navSortMode || bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) return false;
+        const dt = e.dataTransfer;
+        if (!dt) return false;
+        const types = Array.from(dt.types || []);
+        return types.includes("text/uri-list") || types.includes("text/plain") || types.includes("Files");
+      };
+      navPane.addEventListener("dragenter", (e) => {
+        if (!isExternalBookmarkDrop(e)) return;
+        e.preventDefault();
+        dropDepth += 1;
+        navPane.classList.add("nav-drop-active");
+      });
+      navPane.addEventListener("dragover", (e) => {
+        if (!isExternalBookmarkDrop(e)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      });
+      navPane.addEventListener("dragleave", () => {
+        if (dropDepth > 0) dropDepth -= 1;
+        if (dropDepth === 0) navPane.classList.remove("nav-drop-active");
+      });
+      navPane.addEventListener("drop", (e) => {
+        dropDepth = 0;
+        navPane.classList.remove("nav-drop-active");
+        if (!isExternalBookmarkDrop(e)) return;
+        e.preventDefault();
+        const dt = e.dataTransfer;
+        if (dt && dt.files && dt.files.length === 1 && /\.html?$/i.test(dt.files[0].name || "")) {
+          importBookmarksHtmlFile(dt.files[0]);
+          return;
+        }
+        const extracted = extractDroppedBookmarkPayload({
+          uriList: dt ? dt.getData("text/uri-list") : "",
+          plainText: dt ? dt.getData("text/plain") : "",
+          htmlSnippet: dt ? dt.getData("text/html") : ""
+        });
+        if (!extracted) {
+          showToast("仅支持拖入合法的 http(s):// 网址或浏览器书签 HTML 文件");
+          return;
+        }
+        openBookmarkModal(null, { url: extracted.url, name: extracted.name });
+      });
+    }
+
     const mExp = document.getElementById("navMenuExportBtn");
     if (mExp) mExp.addEventListener("click", () => { closeNavMoreMenu(); exportBookmarksJson(); });
     const mImp = document.getElementById("navMenuImportBtn");

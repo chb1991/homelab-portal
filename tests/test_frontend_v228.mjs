@@ -2564,5 +2564,62 @@ await test("v2.37.3 Batch 2: M-03 sheet swipe, M-05 scroll-top only, M-06 safe l
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
 
+/* ---------- 40. v2.37.4 Batch 3: P-03, P-08 (partial) & P-09 ---------- */
+await test("v2.37.4 Batch 3: P-03 platform shortcut & quick actions, P-08 sidebar collapse (no 30% highlight), P-09 safe URL key, folder map & drop payload", () => {
+  // 1. P-03 Platform shortcut label accuracy
+  const p03Ctx = vm.runInNewContext([
+    extractFn(APP_JS, "isApplePlatform"),
+    extractFn(APP_JS, "getPrimarySearchShortcutLabel"),
+    "({ isApplePlatform, getPrimarySearchShortcutLabel })"
+  ].join("\n"), { String });
+  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("Win32", "Mozilla/5.0 (Windows NT 10.0)"), "Ctrl+K");
+  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("Linux x86_64", "Mozilla/5.0 (X11; Linux)"), "Ctrl+K");
+  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X)"), "⌘K");
+  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("iPhone", "Mozilla/5.0 (iPhone)"), "⌘K");
+
+  // 2. P-09 Query-preserving canonical URL key + dangerous protocol rejection + folder normalization + drop extractor
+  const p09Ctx = vm.runInNewContext([
+    extractFn(APP_JS, "isSafeHttpUrl"),
+    extractFn(APP_JS, "canonicalBookmarkUrlKey"),
+    extractFn(APP_JS, "normalizeImportedFolderName"),
+    extractFn(APP_JS, "extractDroppedBookmarkPayload"),
+    "({ canonicalBookmarkUrlKey, normalizeImportedFolderName, extractDroppedBookmarkPayload })"
+  ].join("\n"), { URL, String, Set });
+
+  // CRITICAL: distinct valid query parameters MUST produce distinct keys (never stripped/conflated!)
+  const k1 = p09Ctx.canonicalBookmarkUrlKey("https://panel.example.com/app?id=1&tab=a");
+  const k2 = p09Ctx.canonicalBookmarkUrlKey("https://panel.example.com/app?id=2&tab=a");
+  assert.ok(k1 && k2 && k1 !== k2, "Distinct query parameters MUST remain distinct keys");
+  assert.equal(
+    p09Ctx.canonicalBookmarkUrlKey("HTTPS://Example.COM:443/"),
+    p09Ctx.canonicalBookmarkUrlKey("https://example.com"),
+    "Host case & default port canonicalized cleanly"
+  );
+  // Dangerous & non-HTTP schemes strictly rejected
+  for (const bad of ["javascript:alert(1)", "data:text/html,hi", "chrome://settings", "edge://favorites", "file:///C:/Windows", "about:blank", "ftp://files.example.com"]) {
+    assert.equal(p09Ctx.canonicalBookmarkUrlKey(bad), "", `Unsafe scheme must be rejected: ${bad}`);
+  }
+  // Root wrapper folders normalized to empty, meaningful folders kept
+  assert.equal(p09Ctx.normalizeImportedFolderName("书签栏"), "");
+  assert.equal(p09Ctx.normalizeImportedFolderName("Bookmarks Bar"), "");
+  assert.equal(p09Ctx.normalizeImportedFolderName("Favorites bar"), "");
+  assert.equal(p09Ctx.normalizeImportedFolderName("自建服务"), "自建服务");
+
+  // Drop payload extraction: safe URL + rejected dangerous schemes
+  const dropOk = p09Ctx.extractDroppedBookmarkPayload({ uriList: "# comment\nhttps://sub.example.com/convert?token=abc\n", plainText: "" });
+  assert.equal(dropOk?.url, "https://sub.example.com/convert?token=abc");
+  assert.equal(dropOk?.name, "sub.example.com");
+  assert.equal(p09Ctx.extractDroppedBookmarkPayload({ uriList: "javascript:alert(1)", plainText: "javascript:alert(1)" }), null);
+
+  // 3. Static contracts for P-03, P-08 (partial ONLY — no 30% highlight), P-09
+  assert.ok(HTML.includes('id="globalSearchKbd"') && HTML.includes('id="shortcutsModal"') && HTML.includes('id="bmImportModal"'), "P-03/P-09 modals & keycap present");
+  assert.ok(HTML.includes('id="inetCollapseDeskBtn"') && APP_JS.includes('e.key === "[" && window.innerWidth >= 960'), "P-08: Internet header collapse button & '[' shortcut present");
+  assert.ok(!APP_JS.includes("0.3 * plan") && !CSS.includes("rate-high-load"), "P-08 negative guard: NO misleading 30% plan bandwidth highlight");
+  assert.ok(APP_JS.includes("openConfirm(\"启动宽带测速？\""), "P-03: Speedtest command strictly gated by confirmation dialog");
+  assert.ok(APP_JS.includes("MAX_BM_HTML_BYTES = 2 * 1024 * 1024") && APP_JS.includes("书签导入保存失败，已自动回滚至导入前状态"), "P-09: 2MB limit & atomic rollback present");
+  assert.ok(!extractFn(APP_JS, "parseNetscapeBookmarksHtml").includes("innerHTML") && !extractFn(APP_JS, "renderBmImportModal").includes("innerHTML") && !extractFn(APP_JS, "extractDroppedBookmarkPayload").includes("innerHTML"), "P-09 XSS guard: zero innerHTML in bookmark HTML parser, preview renderer, or drag-drop");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
