@@ -239,6 +239,8 @@
 
   root.createInfraModule = function createInfraModule(ctx) {
     let payload = null;
+    let payloadReceivedAtMs = 0;
+    let lastFetchFailed = false;
     let collapsed = localStorage.getItem(INFRA_COLLAPSED_KEY) === "1";
     let detailed = localStorage.getItem(INFRA_DETAILED_KEY) === "1";
     let followupTimer = null;
@@ -341,6 +343,48 @@
       renderSection();
     }
 
+    function clearFollowup() {
+      clearTimeout(followupTimer);
+      followupTimer = null;
+    }
+
+    function getLiveAgeSec(node) {
+      if (!node) return null;
+      if (node.ageSec != null && Number.isFinite(Number(node.ageSec))) {
+        const extra = payloadReceivedAtMs ? Math.max(0, (Date.now() - payloadReceivedAtMs) / 1000) : 0;
+        return Math.max(0, Math.round(Number(node.ageSec) + extra));
+      }
+      if (node.updatedAt) {
+        const ms = Date.parse(node.updatedAt);
+        if (Number.isFinite(ms)) return Math.max(0, Math.round((Date.now() - ms) / 1000));
+      }
+      return null;
+    }
+
+    function isNodeStaleLive(node) {
+      if (!node) return false;
+      if (node.stale) return true;
+      const age = getLiveAgeSec(node);
+      const ttl = Number(node.ttlSec) || Math.max(180, (Number(node.intervalSec) || 60) * 3);
+      return age !== null && age > ttl;
+    }
+
+    function fmtBootTimeTooltip(uptimeSec) {
+      if (uptimeSec === null || uptimeSec === undefined || !Number.isFinite(Number(uptimeSec))) return "";
+      try {
+        const bootDt = new Date(Date.now() - Math.max(0, Number(uptimeSec)) * 1000);
+        if (Number.isNaN(bootDt.getTime())) return "";
+        const yyyy = bootDt.getFullYear();
+        const mm = String(bootDt.getMonth() + 1).padStart(2, "0");
+        const dd = String(bootDt.getDate()).padStart(2, "0");
+        const hh = String(bootDt.getHours()).padStart(2, "0");
+        const mi = String(bootDt.getMinutes()).padStart(2, "0");
+        return `持续运行 ${fmtUptimeFull(uptimeSec)}（约开机于 ${yyyy}-${mm}-${dd} ${hh}:${mi}）`;
+      } catch {
+        return `持续运行 ${fmtUptimeFull(uptimeSec)}`;
+      }
+    }
+
     function scheduleFollowup() {
       clearTimeout(followupTimer);
       if (ctx.getActiveTab() !== "devices" || collapsed || !isEnabledByConfig()) return;
@@ -364,8 +408,14 @@
       try {
         const url = force ? "/api/infrastructure?force=1" : "/api/infrastructure";
         const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force);
-        if (!res.ok || !data || !data.ok) return false;
+        if (!res.ok || !data || !data.ok) {
+          lastFetchFailed = true;
+          renderSection();
+          return false;
+        }
         lastAutoAt = Date.now();
+        payloadReceivedAtMs = lastAutoAt;
+        lastFetchFailed = false;
         payload = data;
         renderSection();
         if (detailNodeId) {
@@ -383,6 +433,8 @@
         }
         return true;
       } catch {
+        lastFetchFailed = true;
+        renderSection();
         if (manual) ctx.showToast("基础设施状态刷新失败");
         return false;
       } finally {
@@ -588,10 +640,12 @@
     function computeNodeSig(node, th) {
       const m = node.metrics || {};
       const svcs = m.services || {};
-      const ageMin = node.ageSec != null ? Math.floor(node.ageSec / 30) : -1;
+      const liveAge = getLiveAgeSec(node);
+      const ageBucket = liveAge != null ? (liveAge < 60 ? Math.floor(liveAge / 15) : Math.floor(liveAge / 30) + 10) : -1;
+      const staleNow = isNodeStaleLive(node);
       return [
         node.name, node.role, node.site, node.nodeKind, node.displayIp,
-        node.status, node.stale ? 1 : 0, ageMin, node.errorDetail, node.rttMs,
+        node.status, staleNow ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
         m.cpuPct, m.memPct, m.memTotalKib, m.memAvailKib,
         m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib,
         m.tempC, m.uptimeSec, m.load1m, m.load5m, m.load15m,
@@ -610,8 +664,10 @@
 
       const ti = nodeToneInfo(node);
       const m = node.metrics || null;
+      const liveAge = getLiveAgeSec(node);
+      const staleNow = isNodeStaleLive(node);
 
-      const cardCls = `infra-card is-${ti.tone}${node.stale ? " is-stale" : ""}`;
+      const cardCls = `infra-card is-${ti.tone}${staleNow ? " is-stale" : ""}`;
       if (h.el.className !== cardCls) h.el.className = cardCls;
       h.el.setAttribute("aria-label", `${node.name || node.id} · ${ti.label} · 点击查看历史趋势与运行详情`);
 
@@ -648,20 +704,26 @@
 
       let badgeTxt = ti.label;
       let badgeTone = ti.tone;
+      let badgeTitle = "";
       if (node.status === "checking") {
         badgeTxt = "检测中";
         badgeTone = "unk";
-      } else if (node.stale && node.ageSec != null) {
-        badgeTxt = `缓存 · ${fmtAgeLabel(node.ageSec)}`;
+      } else if (staleNow && liveAge != null) {
+        badgeTxt = `缓存 · ${fmtAgeLabel(liveAge)}`;
         badgeTone = "warn";
+        badgeTitle = node.errorDetail
+          ? `采集失败（${node.errorDetail}），当前保留最近有效数据`
+          : `缓存数据 · 采集于 ${fmtClockHm(node.updatedAt) || fmtAgeLabel(liveAge)}`;
       } else if (node.status === "ok" || node.status === "warn") {
         const up = m && m.uptimeSec != null ? fmtUptimeShort(m.uptimeSec) : "";
         badgeTxt = up ? `运行 ${up}` : ti.label;
         badgeTone = node.status === "warn" ? "warn" : "neutral";
+        badgeTitle = m && m.uptimeSec != null ? fmtBootTimeTooltip(m.uptimeSec) : "";
       }
       const badgeCls = `infra-card-badge tabular is-${badgeTone}`;
       if (h.badge.className !== badgeCls) h.badge.className = badgeCls;
       if (h.badge.textContent !== badgeTxt) h.badge.textContent = badgeTxt;
+      if (h.badge.title !== badgeTitle) h.badge.title = badgeTitle;
 
       // 2. Resource bars (CPU green / Mem blue / Disk purple; warn/crit override)
       const memUsedKib = (m && m.memTotalKib != null && m.memAvailKib != null)
@@ -697,7 +759,15 @@
         chips.push({ kind: "load", text: `负载 ${Number(m.load1m).toFixed(2)}`, tone: "neutral" });
       }
 
-      const footSig = chips.map((c) => `${c.kind}:${c.tone}:${c.text}`).join(";") + "|" + (node.errorDetail || "") + "|" + node.status;
+      const updClock = fmtClockHm(node.updatedAt);
+      const freshLabel = node.status === "checking"
+        ? ""
+        : (staleNow && node.errorDetail
+          ? "采集失败 · 保留最近数据"
+          : (staleNow && liveAge != null
+            ? `缓存 · ${fmtAgeLabel(liveAge)}`
+            : (liveAge != null ? `${fmtAgeLabel(liveAge)}更新` : "")));
+      const footSig = chips.map((c) => `${c.kind}:${c.tone}:${c.text}`).join(";") + "|" + (node.errorDetail || "") + "|" + node.status + "|" + freshLabel + "|" + updClock;
       if (h.lastFootSig !== footSig) {
         h.lastFootSig = footSig;
         h.foot.textContent = "";
@@ -705,6 +775,11 @@
           for (const ch of chips.slice(0, 4)) {
             const sp = document.createElement("span");
             sp.className = `infra-chip is-${ch.tone}`;
+            if (ch.kind === "svc" && updClock) {
+              sp.title = `${ch.text} · 采样于 ${updClock}`;
+            } else if (ch.kind === "temp" && updClock) {
+              sp.title = `${ch.text} · 采样于 ${updClock}`;
+            }
             if (ch.kind === "temp") {
               const tiSvg = makeMetricIconSvg("temp");
               tiSvg.classList.add("infra-chip-ico");
@@ -731,14 +806,24 @@
           sp.textContent = node.status === "checking" ? "正在采集指标..." : "暂无数据";
           h.foot.appendChild(sp);
         }
+        if (freshLabel) {
+          const fr = document.createElement("span");
+          fr.className = `infra-card-fresh tabular${staleNow ? " is-stale" : ""}`;
+          fr.textContent = freshLabel;
+          fr.title = updClock ? `最后有效采样 ${updClock}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}` : freshLabel;
+          h.foot.appendChild(fr);
+        }
       }
 
       // 4. Stale / error inline strip
       if (node.errorDetail && chips.length) {
         h.errBar.hidden = false;
-        if (h.errBar.textContent !== node.errorDetail) {
-          h.errBar.textContent = node.errorDetail;
-          h.errBar.title = node.errorDetail;
+        const errNotice = staleNow
+          ? `采集失败 · 保留最近有效数据（${node.errorDetail}）`
+          : node.errorDetail;
+        if (h.errBar.textContent !== errNotice) {
+          h.errBar.textContent = errNotice;
+          h.errBar.title = errNotice;
         }
       } else {
         h.errBar.hidden = true;
@@ -847,7 +932,14 @@
 
       if (fresh) {
         const hm = payload && payload.updatedAt ? fmtClockHm(payload.updatedAt) : "";
-        const nextFresh = (ctx.isRemoteLowPowerMode() && hm) ? `缓存 · ${hm}` : (hm ? `${hm} 更新` : "");
+        let nextFresh = "";
+        if (lastFetchFailed) {
+          nextFresh = hm ? `采集异常 · 缓存 ${hm}` : "采集异常";
+        } else if (ctx.isRemoteLowPowerMode() && hm) {
+          nextFresh = `缓存 · ${hm}`;
+        } else if (hm) {
+          nextFresh = `${hm} 更新`;
+        }
         if (fresh.textContent !== nextFresh) fresh.textContent = nextFresh;
         fresh.hidden = !nextFresh;
       }
@@ -948,20 +1040,21 @@
       svg.appendChild(gridG);
 
       const paths = {};
+      const dotsG = mkSvgEl("g", { class: "infra-svg-dots" });
       const seriesG = mkSvgEl("g", { class: "infra-svg-series" });
       for (const sd of seriesDefs) {
         const p = mkSvgEl("path", { class: `infra-svg-line ${sd.cls}`, fill: "none" });
         seriesG.appendChild(p);
         paths[sd.key] = p;
       }
-      svg.appendChild(seriesG);
+      svg.append(seriesG, dotsG);
 
       const emptyEl = document.createElement("div");
       emptyEl.className = "infra-chart-empty";
       emptyEl.hidden = true;
 
       host.append(svg, emptyEl);
-      ch = { host, svg, emptyEl, yLabels, xLabels, paths, W, H, padL, padR, padT, padB, compact };
+      ch = { host, svg, emptyEl, yLabels, xLabels, paths, dotsG, W, H, padL, padR, padT, padB, compact };
       chartHosts.set(hostId, ch);
       return ch;
     }
@@ -1025,22 +1118,26 @@
       const topY = ch.padT;
       const botY = ch.padT + plotH;
       const segments = [];
+      const isolated = [];
       let curSeg = [];
       let prevTs = null;
       let validCount = 0;
+      const flushSeg = () => {
+        if (curSeg.length >= 2) segments.push(curSeg);
+        else if (curSeg.length === 1) isolated.push(curSeg[0]);
+        curSeg = [];
+      };
       for (let i = 0; i < points.length; i++) {
         const pt = points[i];
         const v = pt && pt.ok ? pt[key] : null;
         if (v === null || v === undefined || !Number.isFinite(Number(v))) {
-          if (curSeg.length >= 2) segments.push(curSeg);
-          curSeg = [];
+          flushSeg();
           prevTs = null;
           continue;
         }
         const ts = Number(pt.tsMs);
         if (prevTs !== null && (ts - prevTs) > gapMs) {
-          if (curSeg.length >= 2) segments.push(curSeg);
-          curSeg = [];
+          flushSeg();
         }
         const x = ch.padL + ((ts - minTs) / spanX) * plotW;
         const clamped = Math.max(minY, Math.min(maxY, Number(v)));
@@ -1049,9 +1146,9 @@
         prevTs = ts;
         validCount += 1;
       }
-      if (curSeg.length >= 2) segments.push(curSeg);
+      flushSeg();
       const d = segments.map((seg) => buildMonotoneSegment(seg, topY, botY)).filter(Boolean).join(" ");
-      return { d, validCount };
+      return { d, isolated, validCount };
     }
 
     function updateSvgChart(hostId, seriesDefs, points, opts) {
@@ -1059,6 +1156,7 @@
       if (!ch) return false;
       const pts = Array.isArray(points) ? points : [];
       const validPts = pts.filter((p) => p && p.ok && seriesDefs.some((s) => p[s.key] != null));
+      if (ch.dotsG) ch.dotsG.textContent = "";
       if (validPts.length < 2) {
         ch.svg.classList.add("is-empty");
         ch.emptyEl.hidden = false;
@@ -1109,10 +1207,22 @@
       ch.xLabels[1].textContent = fmtClockHm(midTs);
       ch.xLabels[2].textContent = fmtClockHm(maxTs);
 
-      const gapMs = Math.max(180000, (opts.intervalSec || 60) * 3500);
+      // P0-03: 24h rolled-up 5-minute buckets must use bucketSec-aware gap threshold (never < 300s!)
+      const stepSec = Number(opts.bucketSec) || (opts.rangeKey === "24h" ? 300 : Number(opts.intervalSec) || 60);
+      const gapMs = Math.max(stepSec * 3500, opts.rangeKey === "24h" ? 750000 : 180000);
       for (const sd of seriesDefs) {
         const res = buildGapAwarePath(pts, sd.key, minTs, maxTs, minY, maxY, ch, gapMs);
         ch.paths[sd.key].setAttribute("d", res.d);
+        if (ch.dotsG && res.isolated && res.isolated.length) {
+          for (const [ix, iy] of res.isolated) {
+            ch.dotsG.appendChild(mkSvgEl("circle", {
+              cx: ix.toFixed(1),
+              cy: iy.toFixed(1),
+              r: "2.3",
+              class: `infra-svg-dot ${sd.cls}`
+            }));
+          }
+        }
       }
       return true;
     }
@@ -1245,6 +1355,7 @@
       const h = detailHistory;
       const pts = (h && Array.isArray(h.points)) ? h.points : [];
       const iv = (h && h.intervalSec) || 60;
+      const bSec = (h && h.bucketSec) || (detailRange === "24h" ? 300 : iv);
 
       updateSvgChart(
         "infraResChartHost",
@@ -1254,7 +1365,7 @@
           { key: "diskPct", cls: "is-disk" },
         ],
         pts,
-        { minY: 0, maxY: 100, intervalSec: iv, fmtY: (v) => `${Math.round(v)}%` }
+        { minY: 0, maxY: 100, intervalSec: iv, bucketSec: bSec, rangeKey: detailRange, fmtY: (v) => `${Math.round(v)}%` }
       );
 
       // Temp chart: show ONLY when real temp samples exist
@@ -1266,13 +1377,13 @@
         if (hasTemp) {
           const tVals = pts.filter((p) => p && p.ok && p.tempC != null).map((p) => Number(p.tempC));
           if (tempMeta && tVals.length) {
-            tempMeta.textContent = `最低 ${Math.min(...tVals).toFixed(1)}°C · 最高 ${Math.max(...tVals).toFixed(1)}°C`;
+            tempMeta.textContent = `最低 ${Math.min(...tVals).toFixed(1)}°C · 最高 ${Math.max(...tVals).toFixed(1)}°C · ${tVals.length} 样本`;
           }
           updateSvgChart(
             "infraTempChartHost",
             [{ key: "tempC", cls: "is-temp" }],
             pts,
-            { autoY: true, intervalSec: iv, fmtY: (v) => `${Math.round(v)}°` }
+            { autoY: true, intervalSec: iv, bucketSec: bSec, rangeKey: detailRange, fmtY: (v) => `${Math.round(v)}°` }
           );
         }
       }
@@ -1290,7 +1401,7 @@
               { key: "netRxKbps", cls: "is-down" },
             ],
             pts,
-            { autoY: true, zeroFloor: true, minCeiling: 100, padL: 64, intervalSec: iv, fmtY: (v) => fmtNetRate(v) }
+            { autoY: true, zeroFloor: true, minCeiling: 100, padL: 64, intervalSec: iv, bucketSec: bSec, rangeKey: detailRange, fmtY: (v) => fmtNetRate(v) }
           );
         }
       }
@@ -1832,10 +1943,12 @@
       loadSettingsUi,
       openNodeDetailModal,
       closeNodeDetailModal,
+      clearFollowup,
       cleanup,
       isCollapsed: () => collapsed,
       isEnabled: isEnabledByConfig,
       getPayload: () => payload,
+      getLastReceivedAt: () => payloadReceivedAtMs,
       _helpers: { fmtBytesFromKib, fmtUptimeShort, fmtUptimeFull, fmtNetRate, metricTone, nodeToneInfo, pctToClassIdx }
     };
   };

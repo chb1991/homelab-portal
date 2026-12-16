@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.1.4";
+  const CLIENT_APP_VERSION = "3.1.5";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -295,13 +295,15 @@
   let lastDeleted = null;
   let confirmCallback = null;
 
-  let pollTimer = null;
   let reconnectTimer = null;
   let toastTimer = null;
   let checkSeq = 0;
   let clientProbeSeq = 0;
   let isChecking = false;
   let lastProbedMs = 0;
+  let statusReceivedAtMs = 0;
+  let statusServerAgeSec = null;
+  let statusProbeTtlSec = 90;
   let lastProbedClock = "--:--";
   let isStale = false;
   let devicesLoaded = false;
@@ -2538,15 +2540,23 @@
   }
 
   function formatLink(link) {
-    if (!link) return { tone: "unk", label: "链路未知" };
+    if (!link) return { tone: "unk", label: "链路待确认" };
     switch (link.state) {
       case "lan":            return { tone: "ok", label: "局域网" };
       case "ts_direct":      return { tone: "ts", label: "TS 直连" };
       case "ts_peer_relay":  return { tone: "relay", label: "Peer 中继" };
       case "ts_derp_relay":  return { tone: "relay", label: link.relay ? `DERP(${link.relay})` : "DERP 中继" };
-      case "link_idle":      return { tone: "unk", label: "链路待机" };
+      case "socks5":         return { tone: "socks", label: "SOCKS5 代理" };
+      case "link_idle":
+        if (link.lastConnectionType === "ts_direct") {
+          return { tone: "unk", label: "最近直连 · 空闲" };
+        }
+        if (link.lastConnectionType === "ts_derp_relay" || link.lastConnectionType === "ts_peer_relay") {
+          return { tone: "unk", label: link.lastRelay ? `最近中继(${link.lastRelay}) · 空闲` : "最近中继 · 空闲" };
+        }
+        return { tone: "unk", label: "链路待机" };
       case "device_offline": return { tone: "err", label: "节点离线" };
-      default:               return { tone: "unk", label: "链路未知" };
+      default:               return { tone: "unk", label: "链路待确认" };
     }
   }
 
@@ -2787,10 +2797,18 @@
   }
 
   function getDeviceCardStatusInfo(dev, svc) {
-    if (!svc || svc.tone !== "ok" || svc.label !== "正常") {
+    if (!svc || svc.tone !== "ok") {
       const lbl = (svc && svc.label) || "未知";
       return { tone: (svc && svc.tone) || "unk", label: lbl, routeCls: "", title: lbl };
     }
+    const isAuthReq = svc.label === "正常·需认证";
+    if (svc.label !== "正常" && !isAuthReq) {
+      return { tone: svc.tone, label: svc.label, routeCls: "", title: svc.label };
+    }
+    const finalize = (res) => {
+      if (!isAuthReq) return res;
+      return { tone: "ok", label: "正常·需认证", routeCls: res.routeCls || "", title: `${res.title} · 服务需认证` };
+    };
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const entry = detectPortalEntry();
     const isRemoteAccess = entry.accessType === "remote" || Boolean(ts.isTailscaleClient);
@@ -2805,14 +2823,23 @@
     const devIsNonSelfRouter = Boolean(router && !router.isSelf);
     const devIsPortalLocalLan = Boolean((router && router.isSelf) || (!devIsNonSelfRouter && localSite && dev.site === localSite));
 
-    // Helper: pick honest label from a Tailscale link state
-    const tsBadgeFromState = (st, relay, fallbackLabel) => {
+    // Helper: pick honest label from a Tailscale link state (never disguises idle/unknown as active direct)
+    const tsBadgeFromState = (st, relay, fallbackLabel, linkObj) => {
       if (st === "ts_direct") return { tone: "ok", label: "TS直连 在线", routeCls: "route-ts-direct", title: "Tailscale P2P 直连在线" };
       if (st === "ts_derp_relay" || st === "ts_peer_relay") {
         const detail = relay ? `Tailscale 中转在线 (DERP ${relay})` : "Tailscale 中转在线";
         return { tone: "ok", label: "TS中转 在线", routeCls: "route-ts-relay", title: detail };
       }
-      if (st === "link_idle") return { tone: "ok", label: fallbackLabel || "TS在线", routeCls: "route-ts-direct", title: "Tailscale 路由在线（链路待机）" };
+      if (st === "link_idle") {
+        const lastType = linkObj && linkObj.lastConnectionType;
+        if (lastType === "ts_direct") {
+          return { tone: "ok", label: "最近直连 · 空闲", routeCls: "route-ts-idle", title: "Tailscale 路由在线（最近直连，当前链路空闲）" };
+        }
+        if (lastType === "ts_derp_relay" || lastType === "ts_peer_relay") {
+          return { tone: "ok", label: "最近中继 · 空闲", routeCls: "route-ts-idle", title: "Tailscale 路由在线（最近中继，当前链路空闲）" };
+        }
+        return { tone: "ok", label: fallbackLabel || "TS在线 · 待机", routeCls: "route-ts-idle", title: "Tailscale 路由在线（链路待机，非故障）" };
+      }
       return null;
     };
 
@@ -2830,37 +2857,43 @@
 
       // Any relayed hop makes the end-to-end path relayed (honest!)
       if (cState === "ts_derp_relay" || cState === "ts_peer_relay") {
-        return tsBadgeFromState(cState, cRelay);
+        return finalize(tsBadgeFromState(cState, cRelay, "TS中转 在线", c2s));
       }
       if (hState === "ts_derp_relay" || hState === "ts_peer_relay") {
-        return tsBadgeFromState(hState, hRelay);
+        return finalize(tsBadgeFromState(hState, hRelay, "TS中转 在线", hop));
       }
       if (devIsPortalLocalLan) {
-        const directRes = tsBadgeFromState(cState, cRelay, "TS远程 在线");
-        return directRes || { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "Tailscale 远程访问在线" };
+        const directRes = tsBadgeFromState(cState, cRelay, "TS远程 在线", c2s);
+        return finalize(directRes || { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-idle", title: "Tailscale 远程访问在线（链路待确认）" });
       }
-      if (cState === "ts_direct" && (hState === "ts_direct" || !hop)) {
-        return tsBadgeFromState("ts_direct", "");
+      if (cState === "ts_direct" && hState === "ts_direct") {
+        return finalize(tsBadgeFromState("ts_direct", "", "", hop));
       }
-      return { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "Tailscale 跨网远程在线" };
+      if (!hop) {
+        return finalize({ tone: "ok", label: "在线 · 链路待确认", routeCls: "route-ts-idle", title: "服务端探测在线，远端链路类型待确认" });
+      }
+      if (hState === "link_idle") {
+        return finalize(tsBadgeFromState(hState, hRelay, "TS远程 在线", hop));
+      }
+      return finalize({ tone: "ok", label: "TS远程 在线", routeCls: "route-ts-idle", title: "Tailscale 跨网远程在线" });
     }
 
     // 2. Client is physically at a remote site (e.g. Site B) viewing Portal hosted at Site A
     if (clientKnownSite && localSite && clientLoc !== localSite) {
       if (dev.site === clientLoc) {
-        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: `${clientLoc} 当前局域网在线` };
+        return finalize({ tone: "ok", label: "局域网在线", routeCls: "route-lan", title: `${clientLoc} 当前局域网在线` });
       }
       // Cross-site back to Portal's site or another router
       const siteHop = (ts.siteLinks || {})[clientLoc] || ts.clientToServer || null;
       const targetHop = devIsNonSelfRouter ? router : siteHop;
       if (siteHop && (siteHop.state === "ts_derp_relay" || siteHop.state === "ts_peer_relay")) {
-        return tsBadgeFromState(siteHop.state, siteHop.relay);
+        return finalize(tsBadgeFromState(siteHop.state, siteHop.relay, "TS中转 在线", siteHop));
       }
       if (targetHop) {
-        const res = tsBadgeFromState(targetHop.state, targetHop.relay, "TS在线");
-        if (res) return res;
+        const res = tsBadgeFromState(targetHop.state, targetHop.relay, "TS在线 · 待机", targetHop);
+        if (res) return finalize(res);
       }
-      return { tone: "ok", label: "TS远程 在线", routeCls: "route-ts-direct", title: "跨站点 Tailscale 在线" };
+      return finalize({ tone: "ok", label: "TS远程 在线", routeCls: "route-ts-idle", title: "跨站点 Tailscale 在线" });
     }
 
     // 3. Client is at Portal's local site (normal home LAN)
@@ -2873,37 +2906,37 @@
         return pa !== null && pb !== null && ((pa >>> 8) === (pb >>> 8));
       };
       if (cip && devHost && sameSubnet24(cip, devHost)) {
-        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "同网段局域网在线" };
+        return finalize({ tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "同网段局域网在线" });
       }
       // Same physical home site (e.g. secondary OpenWrt router in the user's home site behind NAT) -> LAN!
       if (localSite && dev.site === localSite) {
         const tip = devIsNonSelfRouter
           ? `${localSite}局域网在线（同站点二级子网，服务端经内网 TS 探测）`
           : `${localSite}局域网在线`;
-        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: tip };
+        return finalize({ tone: "ok", label: "局域网在线", routeCls: "route-lan", title: tip });
       }
       if (devIsNonSelfRouter) {
-        const res = tsBadgeFromState(router.state, router.relay, "TS在线");
-        if (res) return res;
+        const res = tsBadgeFromState(router.state, router.relay, "TS在线 · 待机", router);
+        if (res) return finalize(res);
       }
       if (devIsPortalLocalLan) {
-        return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" };
+        return finalize({ tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" });
       }
       const sl = (ts.siteLinks || {})[dev.site] || null;
       if (sl) {
-        if (sl.state === "lan") return { tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" };
-        const res = tsBadgeFromState(sl.state, sl.relay, "TS在线");
-        if (res) return res;
+        if (sl.state === "lan") return finalize({ tone: "ok", label: "局域网在线", routeCls: "route-lan", title: "局域网在线" });
+        const res = tsBadgeFromState(sl.state, sl.relay, "TS在线 · 待机", sl);
+        if (res) return finalize(res);
       }
-      return { tone: "ok", label: "在线", routeCls: "", title: "服务在线" };
+      return finalize({ tone: "ok", label: "在线 · 链路待确认", routeCls: "route-ts-idle", title: "服务在线，链路类型待确认" });
     }
 
     // 4. Non-LAN & non-Tailscale entry (e.g. future reverse proxy / custom public domain)
     if (entry.accessType === "unknown" && !isPrivateLanHostStr(window.location.hostname || "")) {
-      return { tone: "ok", label: "远程在线", routeCls: "route-ts-direct", title: "远程入口在线" };
+      return finalize({ tone: "ok", label: "远程在线", routeCls: "route-ts-idle", title: "远程入口在线" });
     }
 
-    return { tone: "ok", label: "在线", routeCls: "", title: "服务在线" };
+    return finalize({ tone: "ok", label: "在线", routeCls: "", title: "服务在线" });
   }
 
   const clientProbeCache = new Map(); // `${netGen}|${url}` -> { state, checkedAt }
@@ -2919,9 +2952,10 @@
   }
 
   function getClientReachStatus(dev) {
-    if (!navigator.onLine || isStale) return { tone: "unk", label: "离线" };
+    if (!navigator.onLine) return { tone: "unk", label: "离线" };
     const rec = getClientProbeEntry(dev);
     if (!rec) {
+      if (isStale) return { tone: "unk", label: "数据过期" };
       return { tone: "unk", label: clientProbesRunning ? "检测中" : "按需检测" };
     }
     if (rec.state === "reachable") {
@@ -3440,6 +3474,11 @@
         setSyncState("ok", `已同步 r${revision}`);
         showToast("已恢复排序前顺序");
       };
+      if (res.status === 429 && data && data.error === "auth_rate_limited") {
+        setSyncState("err", "验证受限");
+        showToast("管理员口令错误次数过多，请 1 分钟后再试", offerSortRollback ? "恢复原顺序" : "", offerSortRollback ? restorePreSort : null);
+        return false;
+      }
       if (res.status === 401) {
         setSyncState("err", "需口令");
         showToast("保存需要管理员口令，请在设置中填写", offerSortRollback ? "恢复原顺序" : "", offerSortRollback ? restorePreSort : null);
@@ -3581,6 +3620,10 @@
       }
       const probedDate = payload.probedAt ? new Date(payload.probedAt) : new Date();
       lastProbedMs = probedDate.getTime() || Date.now();
+      statusReceivedAtMs = Date.now();
+      statusServerAgeSec = (typeof payload.probeAgeSec === "number" && Number.isFinite(payload.probeAgeSec))
+        ? Math.max(0, payload.probeAgeSec) : null;
+      statusProbeTtlSec = Number(payload.probeTtlSec) || Math.max(90, Math.round((getConfiguredPollMs() / 1000) * 3));
       lastProbedClock = payload.probedAt
         ? `${String(probedDate.getHours()).padStart(2, "0")}:${String(probedDate.getMinutes()).padStart(2, "0")}`
         : (payload.probeRefreshing ? "探测中" : "--:--");
@@ -3632,7 +3675,10 @@
             } else if ((peCfg.mode || "client") === "client") {
               const cached = loadClientEgressCache();
               if (cached && cached.ip) {
-                proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
+                const ttlMs = Math.max(300000, Number(peCfg.clientIntervalMin || 5) * 60000 * 2);
+                const cachedAtMs = cached.checkedAt ? Date.parse(cached.checkedAt) : NaN;
+                const cacheStale = !Number.isFinite(cachedAtMs) || (Date.now() - cachedAtMs) > ttlMs;
+                proxyEgressPayload = buildClientProxyPayload(cached, { stale: cacheStale });
                 renderProxyEgress();
               }
             }
@@ -4041,7 +4087,7 @@
       latEl.textContent = "—";
     }
 
-    // Ultra-thin mini sparkline (continuous even sample-index X-axis for on-demand low-power sampling)
+    // Ultra-thin mini sparkline (P0-03: real-timestamp proportional X-axis + gap-breaking >65s)
     if (sparkEl) {
       const rawSeries = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
       const series = rawSeries.filter((p) => p && (typeof p.downMbps === "number" || typeof p.upMbps === "number"));
@@ -4050,15 +4096,18 @@
         const w = 64, h = 20;
         const tail = series.slice(-24);
         const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0])) * 1.12;
-        const xAt = (i) => 1 + (i / (tail.length - 1)) * (w - 2);
+        const scale = computeProportionalTimeX(tail, 1, w - 2);
+        const yAt = (v) => (h - 2) - (Math.max(0, v) / maxV) * (h - 4);
         const mkPathD = (k) => {
-          const coords = [];
-          for (let i = 0; i < tail.length; i++) {
-            const v = tail[i][k];
-            if (typeof v !== "number" || !Number.isFinite(v)) continue;
-            coords.push([xAt(i), (h - 2) - (Math.max(0, v) / maxV) * (h - 4)]);
+          const runs = splitRunsByGap(tail, scale.tsMs, 65000, (p) => (typeof p[k] === "number" && Number.isFinite(p[k]) ? p[k] : null));
+          const segs = [];
+          for (const run of runs) {
+            if (run.length < 2) continue;
+            const coords = run.map((pt) => [scale.xAt(pt.idx), yAt(pt.val)]);
+            const d = buildMonotoneCubicPath(coords, 1.5, h - 1.5);
+            if (d) segs.push(d);
           }
-          return buildMonotoneCubicPath(coords, 1.5, h - 1.5);
+          return segs.join(" ");
         };
         let svg = sparkEl.querySelector("svg[data-home-spark='1']");
         if (!svg) {
@@ -5889,7 +5938,8 @@
     const cfgSites = (publicConfig && publicConfig.sites) || [];
     for (const s of cfgSites) {
       const sl = (ts.siteLinks && ts.siteLinks[s.name]) || null;
-      const linkInfo = sl ? `${formatLink(sl).label}${sl.peerHost ? ` (${sl.peerHost})` : ""}` : (s.name === ts.localSite ? "本地站点" : "未知");
+      const peerLabel = sl && (sl.hostname || sl.peerHost);
+      const linkInfo = sl ? `${formatLink(sl).label}${peerLabel ? ` (${peerLabel})` : ""}` : (s.name === ts.localSite ? "本地站点" : "链路待确认");
       ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
     }
 
@@ -5922,7 +5972,14 @@
     // 1. Service Health Donut SVG (in-place update when already mounted — zero destroy/recreate flicker)
     const donutHost = document.getElementById("ovDonutHost");
     const donutDenom = healthDenom || devices.length;
-    const pct = (!isStale && healthDenom) ? Math.round((healthy.length / healthDenom) * 100) : (!isStale && devices.length && !abnormal.length ? 100 : 0);
+    const hasProbedDenom = !isStale && healthDenom > 0;
+    const pct = hasProbedDenom ? Math.round((healthy.length / healthDenom) * 100) : null;
+    const donutPctText = isStale ? "--" : (pct != null ? String(pct) : "—");
+    const donutSubText = isStale
+      ? "已过期"
+      : (hasProbedDenom
+        ? `${healthy.length} / ${healthDenom}`
+        : (hc.unknownCount > 0 ? "待检测" : (hc.standbyCount > 0 ? `${hc.standbyCount} 待机/免检` : "暂无设备")));
     const fillDonutLegend = (legEl) => {
       legEl.textContent = "";
       const mkStat = (lbl, val, tone) => {
@@ -5954,30 +6011,30 @@
     };
     const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
     if (existingSvg) {
-      updateDonutArcs(existingSvg, healthy.length, abnormal.length, donutDenom, isStale);
+      updateDonutArcs(existingSvg, hasProbedDenom ? healthy.length : 0, hasProbedDenom ? abnormal.length : 0, donutDenom, isStale || !hasProbedDenom);
       const pNum = existingSvg.querySelector("text[data-role='pct-num']");
       const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
-      if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = isStale ? "--" : String(pct);
-      if (pSub) pSub.textContent = isStale ? "已过期" : `${healthy.length} / ${donutDenom}`;
+      if (pNum && pNum.firstChild) pNum.firstChild.nodeValue = donutPctText;
+      if (pSub) pSub.textContent = donutSubText;
       const leg = donutHost.querySelector(".donut-legend");
       if (leg) fillDonutLegend(leg);
     } else {
       donutHost.textContent = "";
       const donutWrap = document.createElement("div");
       donutWrap.className = "donut-layout";
-      const svgEl = makeMiniDonutSvg(isStale ? 0 : healthy.length, donutDenom, window.innerWidth < 960 ? 92 : 116, true, isStale ? 0 : abnormal.length);
+      const svgEl = makeMiniDonutSvg(hasProbedDenom ? healthy.length : 0, donutDenom, window.innerWidth < 960 ? 92 : 116, true, hasProbedDenom ? abnormal.length : 0);
       svgEl.setAttribute("data-donut-svg", "1");
       const texts = svgEl.querySelectorAll("text");
       if (texts[0]) {
         texts[0].setAttribute("data-role", "pct-num");
-        if (isStale && texts[0].firstChild) texts[0].firstChild.nodeValue = "--";
+        if (texts[0].firstChild) texts[0].firstChild.nodeValue = donutPctText;
       }
       if (texts[1]) {
         texts[1].setAttribute("data-role", "pct-sub");
-        if (isStale) texts[1].textContent = "已过期";
+        texts[1].textContent = donutSubText;
       }
-      if (isStale) {
-        updateDonutArcs(svgEl, 0, 0, devices.length, true);
+      if (isStale || !hasProbedDenom) {
+        updateDonutArcs(svgEl, 0, 0, donutDenom, true);
       }
       donutWrap.appendChild(svgEl);
       const legend = document.createElement("div");
@@ -5987,24 +6044,25 @@
       donutHost.appendChild(donutWrap);
     }
 
-    // 2. Interactive TCP / HTTP Trend Line SVG (real time range + content-box width cache + crosshair + tooltip)
+    // 2. Interactive TCP / HTTP Trend Line SVG (P0-03: real-timestamp proportional X-axis + gap breaking + true window stats)
     const trendHost = document.getElementById("ovTrendHost");
     const history = (statusPayload && statusPayload.history) || [];
     const nowMs = Date.now();
     const rangeMin = trendRange === "all" ? 0 : parseInt(trendRange, 10);
-    const validHist = history.filter((h) => {
-      if (h.avgTcpMs == null && h.avgHttpMs == null) return false;
+    const windowHist = history.filter((h) => {
+      if (!h) return false;
       if (rangeMin > 0 && h.ts) {
-        const t = new Date(h.ts).getTime();
-        if (!Number.isNaN(t) && (nowMs - t) > rangeMin * 60000) return false;
+        const t = Date.parse(h.ts);
+        if (Number.isFinite(t) && (nowMs - t) > rangeMin * 60000) return false;
       }
       return true;
     });
+    const validHist = windowHist.filter((h) => h.avgTcpMs != null || h.avgHttpMs != null);
     const measuredContentW = getTrendContentWidth(trendHost);
     const isDeskTrend = window.innerWidth >= 960;
     const effectiveContentW = measuredContentW > 40 ? measuredContentW : (lastTrendContentW > 40 ? lastTrendContentW : (isDeskTrend ? 840 : 320));
     const trendLast = validHist.length ? validHist[validHist.length - 1] : null;
-    const trendSig = `${validHist.length}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}`;
+    const trendSig = `${windowHist.length}|${validHist.length}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}`;
     const trendWidthChanged = lastTrendContentW === 0 || Math.abs(effectiveContentW - lastTrendContentW) >= 16;
 
     if (trendSig !== lastTrendRenderSig || trendWidthChanged || !trendHost.firstElementChild) {
@@ -6035,8 +6093,23 @@
         const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
         const maxV = yStep * 3;
 
-        const nPts = validHist.length;
-        const xAt = (i) => (nPts <= 1 ? padL : padL + (i / (nPts - 1)) * plotW);
+        const baseScale = computeProportionalTimeX(windowHist, padL, plotW);
+        const tsMs = baseScale.tsMs;
+        let axisStart = baseScale.minTs;
+        let axisEnd = baseScale.maxTs;
+        if (baseScale.isProportional && rangeMin > 0) {
+          axisEnd = Math.max(nowMs, baseScale.maxTs);
+          axisStart = Math.min(baseScale.minTs, axisEnd - rangeMin * 60000);
+        }
+        const axisSpan = (baseScale.isProportional && axisEnd > axisStart) ? (axisEnd - axisStart) : 0;
+        const nPts = windowHist.length;
+        const xAt = (i) => {
+          if (nPts <= 1) return padL;
+          if (axisSpan > 0 && Number.isFinite(tsMs[i])) {
+            return padL + ((tsMs[i] - axisStart) / axisSpan) * plotW;
+          }
+          return baseScale.xAt(i);
+        };
         const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
         for (let g = 0; g <= 3; g++) {
@@ -6061,66 +6134,44 @@
         };
 
         const maxTicks = W < 340 ? 3 : (W >= 960 ? 6 : (W >= 640 ? 5 : 4));
-        const tickCount = Math.min(maxTicks, nPts);
-        const tickIdxs = tickCount <= 2
-          ? [...new Set([0, nPts - 1])]
-          : [...new Set(Array.from({ length: tickCount }, (_, k) =>
-              Math.round((k * (nPts - 1)) / (tickCount - 1))
-            ))];
-        let prevTickLbl = "";
-        for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
-          const ti = tickIdxs[idxPos];
-          const lbl = fmtT(validHist[ti].ts);
-          if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
-          prevTickLbl = lbl;
-          const tx = document.createElementNS(ns, "text");
-          tx.setAttribute("x", String(xAt(ti).toFixed(1))); tx.setAttribute("y", String(H - 6));
-          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
-          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-          tx.textContent = lbl;
-          svg.appendChild(tx);
+        if (axisSpan > 0) {
+          let prevTickLbl = "";
+          for (let k = 0; k < maxTicks; k++) {
+            const frac = maxTicks <= 1 ? 0 : k / (maxTicks - 1);
+            const tVal = axisStart + frac * axisSpan;
+            const lbl = fmtT(tVal);
+            if (k > 0 && k < maxTicks - 1 && lbl && lbl === prevTickLbl) continue;
+            prevTickLbl = lbl;
+            const tx = document.createElementNS(ns, "text");
+            tx.setAttribute("x", String((padL + frac * plotW).toFixed(1))); tx.setAttribute("y", String(H - 6));
+            tx.setAttribute("text-anchor", k === 0 ? "start" : (k === maxTicks - 1 ? "end" : "middle"));
+            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+            tx.textContent = lbl;
+            svg.appendChild(tx);
+          }
+        } else {
+          const tickCount = Math.min(maxTicks, nPts);
+          const tickIdxs = tickCount <= 2
+            ? [...new Set([0, nPts - 1])]
+            : [...new Set(Array.from({ length: tickCount }, (_, k) =>
+                Math.round((k * (nPts - 1)) / (tickCount - 1))
+              ))];
+          let prevTickLbl = "";
+          for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
+            const ti = tickIdxs[idxPos];
+            const lbl = fmtT(windowHist[ti].ts);
+            if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
+            prevTickLbl = lbl;
+            const tx = document.createElementNS(ns, "text");
+            tx.setAttribute("x", String(xAt(ti).toFixed(1))); tx.setAttribute("y", String(H - 6));
+            tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
+            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+            tx.textContent = lbl;
+            svg.appendChild(tx);
+          }
         }
 
-        const mkSmoothSegments = (coords) => {
-          const n = coords.length;
-          if (n < 2) return "";
-          if (n === 2) return `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)} L ${coords[1][0].toFixed(1)} ${coords[1][1].toFixed(1)}`;
-          const dx = [], dy = [], m = [];
-          for (let i = 0; i < n - 1; i++) {
-            dx.push(coords[i + 1][0] - coords[i][0]);
-            dy.push(coords[i + 1][1] - coords[i][1]);
-            m.push(dx[i] ? dy[i] / dx[i] : 0);
-          }
-          const t = new Array(n).fill(0);
-          t[0] = m[0];
-          t[n - 1] = m[n - 2];
-          for (let i = 1; i < n - 1; i++) {
-            if (m[i - 1] * m[i] <= 0) t[i] = 0;
-            else t[i] = (m[i - 1] + m[i]) * 0.5;
-          }
-          for (let i = 0; i < n - 1; i++) {
-            if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
-            const a = t[i] / m[i], b = t[i + 1] / m[i];
-            const s = a * a + b * b;
-            if (s > 9) {
-              const k = 3 / Math.sqrt(s);
-              t[i] = k * a * m[i];
-              t[i + 1] = k * b * m[i];
-            }
-          }
-          const minY = padT, maxY = padT + plotH;
-          const clampY = (y) => Math.max(minY, Math.min(maxY, y));
-          let d = `M ${coords[0][0].toFixed(1)} ${coords[0][1].toFixed(1)}`;
-          for (let i = 0; i < n - 1; i++) {
-            const h = dx[i] / 3;
-            const cp1x = coords[i][0] + h;
-            const cp1y = clampY(coords[i][1] + t[i] * h);
-            const cp2x = coords[i + 1][0] - h;
-            const cp2y = clampY(coords[i + 1][1] - t[i + 1] * h);
-            d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1][0].toFixed(1)} ${coords[i + 1][1].toFixed(1)}`;
-          }
-          return d;
-        };
+        const mkSmoothSegments = (coords) => buildMonotoneCubicPath(coords, padT, padT + plotH);
 
         const mkSmoothAreaPath = (coords) => {
           if (coords.length < 2) return "";
@@ -6128,7 +6179,6 @@
           const first = coords[0], last = coords[coords.length - 1];
           return `${mkSmoothSegments(coords)} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
         };
-        const animCls = "";
 
         const defs = document.createElementNS(ns, "defs");
         const mkGrad = (gid, colorVar, topOp) => {
@@ -6143,24 +6193,23 @@
           lg.append(s1, s2);
           return lg;
         };
-        defs.append(mkGrad("trendGradHttp", "var(--st-ok)", "0.14"), mkGrad("trendGradTcp", "var(--brand)", "0.16"));
+        defs.append(mkGrad("trendGradHttp", "var(--data-http, var(--st-ok))", "0.14"), mkGrad("trendGradTcp", "var(--data-tcp, var(--brand))", "0.16"));
         svg.appendChild(defs);
 
-        const appendLatestDot = (coords, colorVar) => {
-          if (!coords.length) return;
-          const last = coords[coords.length - 1];
+        const appendLatestDot = (ptCoord, colorVar) => {
+          if (!ptCoord) return;
           const halo = document.createElementNS(ns, "circle");
           halo.setAttribute("class", "trend-latest-halo");
-          halo.setAttribute("cx", last[0].toFixed(1));
-          halo.setAttribute("cy", last[1].toFixed(1));
+          halo.setAttribute("cx", ptCoord[0].toFixed(1));
+          halo.setAttribute("cy", ptCoord[1].toFixed(1));
           halo.setAttribute("r", "4");
           halo.setAttribute("fill", colorVar);
           halo.setAttribute("opacity", "0.4");
           svg.appendChild(halo);
           const c = document.createElementNS(ns, "circle");
           c.setAttribute("class", "trend-latest-dot");
-          c.setAttribute("cx", last[0].toFixed(1));
-          c.setAttribute("cy", last[1].toFixed(1));
+          c.setAttribute("cx", ptCoord[0].toFixed(1));
+          c.setAttribute("cy", ptCoord[1].toFixed(1));
           c.setAttribute("r", "3.4");
           c.setAttribute("fill", colorVar);
           c.setAttribute("stroke", "var(--panel)");
@@ -6168,33 +6217,49 @@
           svg.appendChild(c);
         };
 
-        const drawSeriesContinuous = (key, gradId, colorVar) => {
-          const coords = [];
-          for (let i = 0; i < validHist.length; i++) {
-            const v = validHist[i][key];
-            if (typeof v === "number" && Number.isFinite(v)) {
-              coords.push([xAt(i), yAt(v)]);
+        const pollBaseMs = getConfiguredPollMs() || 30000;
+        const trendGapMs = Math.max(180000, Math.round(pollBaseMs * 4));
+
+        const drawSeriesTrend = (key, gradId, colorVar) => {
+          const runs = splitRunsByGap(windowHist, tsMs, trendGapMs, (h) => (typeof h[key] === "number" && Number.isFinite(h[key]) ? h[key] : null));
+          let lastCoord = null;
+          const areaParts = [];
+          const lineParts = [];
+          for (const run of runs) {
+            const coords = run.map((pt) => [xAt(pt.idx), yAt(pt.val)]);
+            lastCoord = coords[coords.length - 1];
+            if (coords.length >= 2) {
+              areaParts.push(mkSmoothAreaPath(coords));
+              lineParts.push(mkSmoothSegments(coords));
+            } else if (coords.length === 1) {
+              const iso = document.createElementNS(ns, "circle");
+              iso.setAttribute("cx", coords[0][0].toFixed(1));
+              iso.setAttribute("cy", coords[0][1].toFixed(1));
+              iso.setAttribute("r", "2.6");
+              iso.setAttribute("fill", colorVar);
+              svg.appendChild(iso);
             }
           }
-          if (coords.length >= 2) {
+          if (areaParts.length) {
             const area = document.createElementNS(ns, "path");
-            area.setAttribute("d", mkSmoothAreaPath(coords));
+            area.setAttribute("d", areaParts.join(" "));
             area.setAttribute("fill", `url(#${gradId})`);
             svg.appendChild(area);
+          }
+          if (lineParts.length) {
             const linePath = document.createElementNS(ns, "path");
             linePath.setAttribute("pathLength", "100");
             linePath.setAttribute("data-trend-line", "1");
-            if (animCls) linePath.setAttribute("class", animCls);
             linePath.setAttribute("fill", "none"); linePath.setAttribute("stroke", colorVar); linePath.setAttribute("stroke-width", "1.8");
             linePath.setAttribute("stroke-linecap", "round"); linePath.setAttribute("stroke-linejoin", "round");
-            linePath.setAttribute("d", mkSmoothSegments(coords));
+            linePath.setAttribute("d", lineParts.join(" "));
             svg.appendChild(linePath);
           }
-          if (coords.length) appendLatestDot(coords, colorVar);
+          if (lastCoord) appendLatestDot(lastCoord, colorVar);
         };
 
-        if (showSeriesHttp) drawSeriesContinuous("avgHttpMs", "trendGradHttp", "var(--st-ok)");
-        if (showSeriesTcp) drawSeriesContinuous("avgTcpMs", "trendGradTcp", "var(--brand)");
+        if (showSeriesHttp) drawSeriesTrend("avgHttpMs", "trendGradHttp", "var(--data-http, var(--st-ok))");
+        if (showSeriesTcp) drawSeriesTrend("avgTcpMs", "trendGradTcp", "var(--data-tcp, var(--brand))");
 
         const crosshair = document.createElementNS(ns, "line");
         crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
@@ -6203,9 +6268,9 @@
         svg.appendChild(crosshair);
 
         const dotTcp = document.createElementNS(ns, "circle");
-        dotTcp.setAttribute("r", "4"); dotTcp.setAttribute("fill", "var(--brand)"); dotTcp.setAttribute("stroke", "var(--panel)"); dotTcp.setAttribute("stroke-width", "1.8"); dotTcp.classList.add("svg-hidden");
+        dotTcp.setAttribute("r", "4"); dotTcp.setAttribute("fill", "var(--data-tcp, var(--brand))"); dotTcp.setAttribute("stroke", "var(--panel)"); dotTcp.setAttribute("stroke-width", "1.8"); dotTcp.classList.add("svg-hidden");
         const dotHttp = document.createElementNS(ns, "circle");
-        dotHttp.setAttribute("r", "4"); dotHttp.setAttribute("fill", "var(--st-ok)"); dotHttp.setAttribute("stroke", "var(--panel)"); dotHttp.setAttribute("stroke-width", "1.8"); dotHttp.classList.add("svg-hidden");
+        dotHttp.setAttribute("r", "4"); dotHttp.setAttribute("fill", "var(--data-http, var(--st-ok))"); dotHttp.setAttribute("stroke", "var(--panel)"); dotHttp.setAttribute("stroke-width", "1.8"); dotHttp.classList.add("svg-hidden");
         svg.append(dotTcp, dotHttp);
 
         const tip = document.createElement("div");
@@ -6225,11 +6290,11 @@
           const relX = ((e.clientX - rect.left) / rect.width) * W;
           let idx = 0;
           let bestDist = Infinity;
-          for (let i = 0; i < validHist.length; i++) {
+          for (let i = 0; i < windowHist.length; i++) {
             const d = Math.abs(xAt(i) - relX);
             if (d < bestDist) { bestDist = d; idx = i; }
           }
-          const pt = validHist[idx];
+          const pt = windowHist[idx];
           const cx = xAt(idx);
           crosshair.setAttribute("x1", String(cx)); crosshair.setAttribute("x2", String(cx));
           crosshair.classList.remove("svg-hidden");
@@ -6255,7 +6320,7 @@
       }
     }
 
-    // 3. Elevated UniFi Hero Metrics for Trend (28px/500 Value + 11px Unit)
+    // 3. Elevated UniFi Hero Metrics for Trend (latest + explicit window/sample/average metadata)
     const trendCur = document.getElementById("trendCurrentVal");
     if (trendCur) {
       const lastPt = validHist.length ? validHist[validHist.length - 1] : null;
@@ -6289,9 +6354,22 @@
           item.append(tag, valWrap);
           return item;
         };
+        const tcpVals = validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number");
+        const httpVals = validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number");
+        const avgTcp = tcpVals.length ? Math.round(tcpVals.reduce((a, b) => a + b, 0) / tcpVals.length) : null;
+        const avgHttp = httpVals.length ? Math.round(httpVals.reduce((a, b) => a + b, 0) / httpVals.length) : null;
+        const rangeLabel = trendRange === "all" ? "全部" : (rangeMin >= 60 ? `${Math.round(rangeMin / 60)}h` : `${rangeMin}m`);
+        const metaSpan = document.createElement("span");
+        metaSpan.className = "setting-desc tabular";
+        const nullCnt = Math.max(0, windowHist.length - validHist.length);
+        const avgParts = [];
+        if (avgTcp != null) avgParts.push(`TCP均值 ${avgTcp}ms`);
+        if (avgHttp != null) avgParts.push(`HTTP均值 ${avgHttp}ms`);
+        metaSpan.textContent = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}`;
         trendCur.append(
           mkHeroMetric("TCP", lastPt.avgTcpMs, "dot-ts"),
-          mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok")
+          mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok"),
+          metaSpan
         );
       }
     }
@@ -6450,6 +6528,7 @@
     const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
     const healthy = hc.healthyCount;
     const denom = hc.healthDenom;
+    const cliTested = devices.filter((d) => Boolean(getClientProbeEntry(d))).length;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
 
     const steps = [
@@ -6480,12 +6559,12 @@
       {
         title: "4. 浏览器客户端可达性",
         running: clientProbesRunning,
-        tone: clientProbesRunning ? "ts" : (devices.length > 0 && cliOk === devices.length ? "ok" : (cliOk > 0 ? "relay" : "unk")),
+        tone: clientProbesRunning ? "ts" : (cliTested > 0 && cliOk === cliTested ? "ok" : (cliOk > 0 ? "relay" : "unk")),
         detail: clientProbesRunning
           ? "并发探测中..."
-          : (Object.keys(clientProbes).length === 0
-            ? "未运行（默认关闭，避免自动唤醒 Tailscale；点击「检测客户端可达」手动触发）"
-            : (cliOk < devices.length ? `${cliOk}/${devices.length} 台确认可达（其余受浏览器策略限制或未知）` : `${cliOk}/${devices.length} 台确认可达`))
+          : (cliTested === 0
+            ? "客户端未检测（默认按需触发，避免自动唤醒 Tailscale；点击「检测客户端可达」手动执行）"
+            : (cliOk < cliTested ? `客户端可达 ${cliOk}/${cliTested}（其余受浏览器策略限制或未知）` : `客户端可达 ${cliOk}/${cliTested}`))
       }
     ];
 
@@ -6546,10 +6625,11 @@
     const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
     const srvOk = hc.healthyCount;
     const srvDenom = hc.healthDenom;
+    const cliTested = devices.filter((d) => Boolean(getClientProbeEntry(d))).length;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
     const total = devices.length;
 
-    // Unified honest diagnostic summary strip (distinguishes task completion vs partial client confirmation)
+    // Unified honest diagnostic summary strip (distinguishes unprobed client vs partial confirmation)
     const sumStrip = document.getElementById("diagSummaryStrip");
     if (sumStrip) {
       sumStrip.textContent = "";
@@ -6560,19 +6640,21 @@
         : (srvDenom > 0
           ? `服务端可达 ${srvOk}/${srvDenom}${hc.unknownCount ? ` · 待检 ${hc.unknownCount}` : ""}${hc.standbyCount ? ` · 按需/免检 ${hc.standbyCount}` : ""}`
           : `服务端 ${formatHealthCountLabel(hc, { stale: false })}`);
-      metrics.textContent = `${srvSummaryTxt} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
+      const cliSummaryTxt = cliTested > 0 ? `客户端可达 ${cliOk}/${cliTested}` : "客户端未检测";
+      metrics.textContent = `${srvSummaryTxt} · ${cliSummaryTxt}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
       let vTone = "unk";
       let vText = "等待检测";
       if (isChecking || clientProbesRunning) {
         vTone = "ts";
         vText = "检测进行中";
       } else if (total > 0) {
-        const hasCliAny = Object.keys(clientProbes).length > 0;
-        if (hc.abnormalCount === 0 && srvOk === srvDenom && !hasCliAny) { vTone = "ok"; vText = "服务端全部正常（客户端按需检测）"; }
-        else if (hc.abnormalCount === 0 && srvOk === srvDenom && cliOk === total) { vTone = "ok"; vText = "双层检测全部正常"; }
-        else if (hc.abnormalCount === 0 && srvOk === srvDenom && cliOk < total) { vTone = "relay"; vText = `检测完成 · 客户端部分确认 (${cliOk}/${total})`; }
+        if (staleNow) { vTone = "unk"; vText = "数据过期（服务端未连接）"; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested === 0) { vTone = "ok"; vText = "服务端全部正常（客户端未检测）"; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk === cliTested) { vTone = "ok"; vText = "双层检测全部正常"; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk < cliTested) { vTone = "relay"; vText = `检测完成 · 客户端部分可达 (${cliOk}/${cliTested})`; }
         else if (hc.abnormalCount > 0 && srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${hc.abnormalCount} 台)`; }
         else if (hc.abnormalCount > 0) { vTone = "err"; vText = "服务端全部不可达"; }
+        else if (hc.unknownCount > 0) { vTone = "unk"; vText = "等待首次服务端探测"; }
         else { vTone = "ok"; vText = "全部按需/快捷设备就绪"; }
       }
       sumStrip.append(metrics, makeStatusInline(vTone, vText));
@@ -6633,7 +6715,7 @@
       const sLinks = ts.siteLinks || {};
       siteNames.forEach((sName, sIdx) => {
         const sl = sLinks[sName];
-        if (sl && sl.state === "offline") {
+        if (sl && (sl.state === "device_offline" || sl.state === "offline")) {
           issues.push({
             nodeId: `site_${sIdx}`,
             title: `站点路由 · ${sName}`,
@@ -6705,7 +6787,8 @@
       for (const k of keys) {
         const l = links[k];
         const f = formatLink(l);
-        sKv.appendChild(makeKvRow(`Portal → ${k}`, makeStatusInline(f.tone, `${f.label}${l.peerHost ? ` · ${l.peerHost}` : ""}`)));
+        const hostName = l && (l.hostname || l.peerHost);
+        sKv.appendChild(makeKvRow(`Portal → ${k}`, makeStatusInline(f.tone, `${f.label}${hostName ? ` · ${hostName}` : ""}`)));
       }
     }
 
@@ -7114,6 +7197,17 @@
     return false;
   }
 
+  function syncAdminTokenFieldUi() {
+    const inp = document.getElementById("adminTokenInput");
+    const clrBtn = document.getElementById("clearTokenBtn");
+    const hasTok = Boolean(getAdminToken());
+    if (inp) {
+      inp.value = "";
+      inp.placeholder = hasTok ? "已配置口令（输入新口令可更新，留空保持不变）" : "输入管理员口令";
+    }
+    if (clrBtn) clrBtn.hidden = !hasTok;
+  }
+
   function loadSettingsView() {
     applyThemeMode(getThemeMode());
     document.getElementById("prioritizeLocalCheck").checked = prioritizeLocal;
@@ -7122,7 +7216,7 @@
     });
     document.getElementById("addrPrefSelect").value = addrPref;
     document.getElementById("defaultIconSelect").value = defaultIcon;
-    document.getElementById("adminTokenInput").value = getAdminToken();
+    syncAdminTokenFieldUi();
     document.getElementById("rememberTokenCheck").checked = Boolean(localStorage.getItem(TOKEN_LOCAL_KEY));
     if (publicConfig) {
       const baseCrev = typeof publicConfig.configRevision === "number" ? publicConfig.configRevision : null;
@@ -8903,16 +8997,36 @@
     document.getElementById("forcePullBtn").addEventListener("click", () => loadDevicesFromServer(true).then(() => refreshStatus(true, true)));
     document.getElementById("saveTokenBtn").addEventListener("click", () => {
       const remember = document.getElementById("rememberTokenCheck").checked;
-      const val = document.getElementById("adminTokenInput").value;
-      setAdminToken(val, remember);
-      if (remember && val.trim() && !window.isSecureContext) {
-        showToast("口令已保存（提示：当前为 HTTP，持久保存存在本机风险）");
+      const inp = document.getElementById("adminTokenInput");
+      const rawVal = inp ? inp.value.trim() : "";
+      const existing = getAdminToken();
+      const effectiveVal = rawVal || existing;
+      if (!effectiveVal) {
+        setAdminToken("", false);
+        syncAdminTokenFieldUi();
+        showToast("请输入管理员口令");
+        return;
+      }
+      setAdminToken(effectiveVal, remember);
+      syncAdminTokenFieldUi();
+      if (remember && !window.isSecureContext) {
+        showToast(rawVal ? "口令已保存（提示：当前为 HTTP，持久保存存在本机风险）" : "已更新持久保存选项（提示：当前为 HTTP，存在本机风险）");
       } else {
-        showToast("口令已更新");
+        showToast(rawVal ? "口令已更新" : "口令存储方式已更新");
       }
       if (hasLocalDraft()) retryExistingDraft(true);
       else if (lastSyncTone === "err" || lastSyncTone === "unk") loadDevicesFromServer(true).then(() => refreshStatus(false, false));
     });
+    const clearTokBtn = document.getElementById("clearTokenBtn");
+    if (clearTokBtn) {
+      clearTokBtn.addEventListener("click", () => {
+        setAdminToken("", false);
+        const remCb = document.getElementById("rememberTokenCheck");
+        if (remCb) remCb.checked = false;
+        syncAdminTokenFieldUi();
+        showToast("已清除本地保存的管理员口令");
+      });
+    }
 
     const saveNotifyConfig = async (opts = {}) => {
       try {
@@ -9171,6 +9285,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.1.5", "数据准确性与运行稳定性专项升级（P0-01～P0-05）：统一设备与 Tailscale 链路状态语义（新增最近直连/中继空闲态与 socks5 映射、修复离线站点路由与客户端未检测口径、修正户外双跳与未探测圆环展示）；建立全模块时钟漂移无关的数据新鲜度与后台恢复刷新；所有历史趋势图全面切换真实时间戳比例 X 轴与长断档断线（修复基础设施 24h 图表 5 分钟聚合空白缺陷，增加系统休眠/计数器回绕防尖峰）；加固口令防爆破限频、测试通知限流、SSH 安全选项与输入框零回显；全后台采集引擎接入离线/异常指数退避并清理冗余定时器。"],
         ["v3.1.4", "修正同站点二级子网设备（如嘉森局域网内的 OpenWrt 路由）在线状态识别：当用户身处本地家庭站点（含经二级路由 NAT 访问面板）时，同站点二级子网设备优先显示「局域网在线」（悬停保留服务端内网 TS 探测说明），跨站点与户外访问依然按真实隧道显示「TS直连 在线 / TS中转 在线 / TS远程 在线」；手机端列表模式同步对齐统一口径。"],
         ["v3.1.3", "全入口强制新标签页打开设备与插件后台（iOS Safari 深度兼容）：① 手机端默认「列表模式」设备行、底部操作菜单（打开设备后台 / 插件后台 / 网址）及全局搜索结果全面由脚本 `window.open` 升级为原生 `<a target=\"_blank\" rel=\"noopener noreferrer\">`，彻底规避 iPhone Safari 弹窗拦截及旧版 `noopener,noreferrer` 特性串触发的覆盖当前页问题；② 新增统一 `openExternalInNewTab()` 工具函数接管插件微胶囊、PC 表格行与右键菜单，同步隔离 `opener` 并自动在后台原地同步最新局域网 / Tailscale 跳转地址，点击设备稳定新开标签页且永不覆盖当前面板。"],
         ["v3.1.2", "手机端基础设施详情抽屉全面重构与修复：① 修复通用表单弹窗 `pointer-events: none` 与左右 86px 挤压导致手机端右上角关闭按钮、时间范围切换按钮无法点击与标题严重错行的问题，升级为原生全宽贴底 Bottom Sheet；② 补全手机端四重顺手返回体验：右上角 34×34 圆形关闭按钮、顶部头部区域真实下拉手势关闭、底部吸底 `env(safe-area-inset-bottom)` 安全区「← 返回」大按钮（单手直达且彻底避免最后一张图表被 iPhone 底部黑条遮挡）、以及顶部遮罩点击返回；③ 节点卡片与详情页站点自动映射为中文站点名，响应式移动端 SVG 视口消除图表上下大片空白并加宽速率纵轴边距，彻底修复三位数速率（如 `165 Kbps`）左侧数字裁切。"],
@@ -9413,14 +9528,15 @@
     clearTimeout(resizeTimer); resizeTimer = null;
     clearTimeout(resumeDebounceTimer); resumeDebounceTimer = null;
     refreshScheduler.stopAll();
-    clearInterval(pollTimer); pollTimer = null;
     clearTimeout(reconnectTimer); reconnectTimer = null;
     clearTimeout(probeFollowupTimer); probeFollowupTimer = null;
     stopInetPolling();
+    if (typeof infraModule !== "undefined" && infraModule && typeof infraModule.clearFollowup === "function") {
+      infraModule.clearFollowup();
+    }
     clearTimeout(inetSpeedPollTimer); inetSpeedPollTimer = null;
     clearTimeout(updatePollTimer); updatePollTimer = null;
     clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
-    clearInterval(proxyClientTimer); proxyClientTimer = null;
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
     clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
@@ -9456,7 +9572,8 @@
     }
     const lowPower = isRemoteLowPowerMode();
     const staleThreshold = lowPower ? 120000 : 15000;
-    const needsStatusSync = fromBfCache || fromOnline || isStale || (Date.now() - lastProbedMs > staleThreshold);
+    const statusElapsedMs = statusReceivedAtMs ? Math.max(0, Date.now() - statusReceivedAtMs) : Infinity;
+    const needsStatusSync = fromBfCache || fromOnline || isStale || (statusElapsedMs > staleThreshold);
     if (needsStatusSync && navigator.onLine) {
       if (fromOnline && !hasLocalDraft() && (lastSyncTone === "err" || lastSyncTone === "unk")) {
         loadDevicesFromServer(true).then(() => refreshStatus(false, false));
@@ -9468,14 +9585,18 @@
     reconcileInternetPolling();
     if (typeof infraModule !== "undefined" && infraModule) {
       infraModule.reconcilePolling();
-      if (activeTab === "devices" && !infraModule.isCollapsed() && infraModule.isEnabled() && navigator.onLine && (!lowPower || !infraModule.getPayload() || fromBfCache)) {
+      const infraRecvAt = typeof infraModule.getLastReceivedAt === "function" ? infraModule.getLastReceivedAt() : 0;
+      const infraElapsedMs = infraRecvAt ? Math.max(0, Date.now() - infraRecvAt) : Infinity;
+      const infraThreshold = lowPower ? 180000 : staleThreshold;
+      if (activeTab === "devices" && !infraModule.isCollapsed() && infraModule.isEnabled() && navigator.onLine && (!infraModule.getPayload() || fromBfCache || fromOnline || infraElapsedMs > infraThreshold)) {
         infraModule.fetchInfra(false, false);
       }
     }
     updateTopbarContext();
+    const inetElapsedMs = lastInternetAutoAt ? Math.max(0, Date.now() - lastInternetAutoAt) : Infinity;
     const inetShouldFetch = isInternetVisible()
       && (!lowPower || window.innerWidth >= 960 || homeInternetInView)
-      && (!internetPayload || fromBfCache || isStale);
+      && (!internetPayload || fromBfCache || fromOnline || isStale || inetElapsedMs > staleThreshold);
     if (inetShouldFetch && navigator.onLine) {
       fetchInternetSnapshot(false, false);
     }
@@ -10104,24 +10225,25 @@
       const baseY = vh - padB;
       const spanX = Math.max(40, vw - padL - padR);
       const plotH = Math.max(18, baseY - padT);
-      const xOf = (i) => padL + (i / (list.length - 1)) * spanX;
+      const scale = computeProportionalTimeX(list, padL, spanX);
       const yOf = (v) => baseY - (Math.max(0, v || 0) / maxV) * plotH;
       const buildContinuousPath = (k) => {
-        const pts = [];
-        for (let i = 0; i < list.length; i++) {
-          const v = list[i][k];
-          if (typeof v === "number" && Number.isFinite(v)) {
-            pts.push([xOf(i), yOf(v)]);
-          }
+        const runs = splitRunsByGap(list, scale.tsMs, 65000, (p) => (typeof p[k] === "number" && Number.isFinite(p[k]) ? p[k] : null));
+        const lineSegs = [];
+        const areaSegs = [];
+        let lastPt = null;
+        for (const run of runs) {
+          const pts = run.map((pt) => [scale.xAt(pt.idx), yOf(pt.val)]);
+          if (pts.length) lastPt = pts[pts.length - 1];
+          if (pts.length < 2) continue;
+          const segD = buildMonotoneCubicPath(pts, padT, baseY);
+          if (!segD) continue;
+          lineSegs.push(segD);
+          const first = pts[0];
+          const last = pts[pts.length - 1];
+          areaSegs.push(`${segD} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`);
         }
-        if (pts.length < 2) {
-          return { lineD: "", areaD: "", lastPt: pts.length ? pts[pts.length - 1] : null };
-        }
-        const lineD = buildMonotoneCubicPath(pts, padT, baseY);
-        const first = pts[0];
-        const last = pts[pts.length - 1];
-        const areaD = `${lineD} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
-        return { lineD, areaD, lastPt: last };
+        return { lineD: lineSegs.join(" "), areaD: areaSegs.join(" "), lastPt };
       };
       const upP = buildContinuousPath("upMbps");
       const dnP = buildContinuousPath("downMbps");
@@ -11582,7 +11704,6 @@
   const CLIENT_EGRESS_CACHE_KEY = "homelab_client_egress_v1";
   let proxyEgressPayload = null;
   let proxyFollowupTimer = null;
-  let proxyClientTimer = null;
   let proxyNetDebounceTimer = null;
   let clientEgressBusy = false;
 
@@ -13559,6 +13680,11 @@
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload)
         }, 7000, "bookmarksSave", false);
+        if (res.status === 429 && data && data.error === "auth_rate_limited") {
+          lastBookmarksSaveOutcome = "error";
+          showToast("管理员口令错误次数过多，请 1 分钟后再试");
+          return false;
+        }
         if (res.status === 401) {
           lastBookmarksSaveOutcome = "error";
           showToast("需要管理员口令才能保存导航，请在设置页解锁");

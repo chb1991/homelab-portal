@@ -439,12 +439,13 @@ def _temp_thresholds_for_kind(kind, thresholds):
 
 
 def _classify_health(metrics, thresholds=None, node_kind="server", sustain_state=None):
-    """Derive unified status ('ok' | 'warn') and reasons using configurable & sustained thresholds."""
+    """Derive unified status ('ok' | 'warn') and reasons using configurable, sustained thresholds with 5% recovery hysteresis."""
     if not metrics:
-        return "unreachable", [], {"cpu": 0, "mem": 0}
+        return "unreachable", [], {"cpu": 0, "mem": 0, "cpuWarned": False, "memWarned": False}
     th = thresholds or DEFAULT_THRESHOLDS
     sustained_req = max(1, int(th.get("sustainedSamples", 2) or 2))
     prev_s = sustain_state if isinstance(sustain_state, dict) else {}
+    hyst = 5.0
     warns = []
 
     cpu = metrics.get("cpuPct")
@@ -460,18 +461,39 @@ def _classify_health(metrics, thresholds=None, node_kind="server", sustain_state
     disk_crit = float(th.get("diskCrit", 90))
     temp_warn, temp_crit = _temp_thresholds_for_kind(node_kind, th)
 
-    cpu_streak = (int(prev_s.get("cpu", 0)) + 1) if (cpu is not None and cpu >= cpu_warn) else 0
-    mem_streak = (int(prev_s.get("mem", 0)) + 1) if (mem is not None and mem >= mem_warn) else 0
+    prev_cpu_warned = bool(prev_s.get("cpuWarned", False))
+    prev_mem_warned = bool(prev_s.get("memWarned", False))
 
+    if cpu is not None and cpu >= cpu_warn:
+        cpu_streak = int(prev_s.get("cpu", 0)) + 1
+    elif prev_cpu_warned and cpu is not None and cpu >= max(0.0, cpu_warn - hyst):
+        # Recovery hysteresis deadband: hold warned state until metric drops cleanly below warn - 5%
+        cpu_streak = max(sustained_req, int(prev_s.get("cpu", sustained_req)))
+    else:
+        cpu_streak = 0
+
+    if mem is not None and mem >= mem_warn:
+        mem_streak = int(prev_s.get("mem", 0)) + 1
+    elif prev_mem_warned and mem is not None and mem >= max(0.0, mem_warn - hyst):
+        mem_streak = max(sustained_req, int(prev_s.get("mem", sustained_req)))
+    else:
+        mem_streak = 0
+
+    cpu_warned = False
     if cpu is not None and cpu >= cpu_crit and cpu_streak >= sustained_req:
         warns.append("cpu_crit")
-    elif cpu is not None and cpu >= cpu_warn and cpu_streak >= sustained_req:
+        cpu_warned = True
+    elif cpu is not None and cpu_streak >= sustained_req and (cpu >= cpu_warn or (prev_cpu_warned and cpu >= max(0.0, cpu_warn - hyst))):
         warns.append("cpu_high")
+        cpu_warned = True
 
+    mem_warned = False
     if mem is not None and mem >= mem_crit and mem_streak >= sustained_req:
         warns.append("mem_crit")
-    elif mem is not None and mem >= mem_warn and mem_streak >= sustained_req:
+        mem_warned = True
+    elif mem is not None and mem_streak >= sustained_req and (mem >= mem_warn or (prev_mem_warned and mem >= max(0.0, mem_warn - hyst))):
         warns.append("mem_high")
+        mem_warned = True
 
     if disk is not None and disk >= disk_crit:
         warns.append("disk_crit")
@@ -491,11 +513,18 @@ def _classify_health(metrics, thresholds=None, node_kind="server", sustain_state
     for sname, sstate in svcs.items():
         if sstate in ("degraded", "stopped", "inactive"):
             warns.append(f"svc_{sname}_{sstate}")
-    return ("warn" if warns else "ok"), warns, {"cpu": cpu_streak, "mem": mem_streak}
+    return ("warn" if warns else "ok"), warns, {
+        "cpu": cpu_streak,
+        "mem": mem_streak,
+        "cpuWarned": cpu_warned,
+        "memWarned": mem_warned,
+    }
 
 
 def _classify_ssh_error(returncode, stderr_text):
     low = (stderr_text or "").lower()
+    if "unprotected private key" in low or "bad permissions" in low:
+        return "key_perm_error", "SSH 私钥权限过宽，请在宿主机执行 chmod 600"
     if "host key verification failed" in low or "offending" in low or "are you sure you want to continue connecting" in low:
         return "host_not_pinned", "主机指纹未固定或已变更"
     if "permission denied" in low or "publickey" in low:
@@ -539,6 +568,21 @@ def _read_pinned_hosts(known_hosts_path):
     except OSError:
         return []
     return hosts
+
+
+def _known_hosts_has_any_entry(known_hosts_path):
+    """Return True if known_hosts contains at least one valid entry (plain or |1| hashed)."""
+    if not known_hosts_path or not os.path.isfile(known_hosts_path):
+        return False
+    try:
+        with open(known_hosts_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                s = line.strip()
+                if s and not s.startswith("#") and len(s.split()) >= 3:
+                    return True
+    except OSError:
+        return False
+    return False
 
 
 class InfrastructureMonitor:
@@ -585,10 +629,11 @@ class InfrastructureMonitor:
         key_ok = bool(key_p and os.path.isfile(key_p) and os.access(key_p, os.R_OK))
         kh_ok = bool(kh_p and os.path.isfile(kh_p) and os.access(kh_p, os.R_OK))
         pinned = _read_pinned_hosts(kh_p) if kh_ok else []
+        has_any_kh = bool(pinned) or (kh_ok and _known_hosts_has_any_entry(kh_p))
         return {
             "sshBinAvailable": bool(ssh_bin),
             "sshKeyReady": key_ok,
-            "knownHostsReady": kh_ok and len(pinned) > 0,
+            "knownHostsReady": kh_ok and has_any_kh,
             "pinnedHosts": pinned,
         }
 
@@ -863,9 +908,11 @@ class InfrastructureMonitor:
         services = {}
         if self._ts is not None:
             try:
-                ts_cached = getattr(self._ts, "_cache", None)
-                if isinstance(ts_cached, dict):
-                    bs = str(ts_cached.get("backendState") or "").lower()
+                ts_raw = getattr(self._ts, "_cached_raw", None)
+                if not isinstance(ts_raw, dict):
+                    ts_raw = getattr(self._ts, "_cache", None)
+                if isinstance(ts_raw, dict):
+                    bs = str(ts_raw.get("BackendState") or ts_raw.get("backendState") or "").lower()
                     if bs == "running":
                         services["tailscale"] = "running"
                     elif bs:
@@ -910,16 +957,21 @@ class InfrastructureMonitor:
                             best_pair = (rxb, txb)
                 if best_iface and best_pair:
                     now_m = time.monotonic()
+                    now_w = time.time()
                     with self._lock:
                         prev_net = self._prev_net_sample
-                        self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1])
+                        self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1], now_w)
                     if prev_net and prev_net[1] == best_iface:
                         dt = now_m - prev_net[0]
+                        wall_dt = (now_w - prev_net[4]) if len(prev_net) >= 5 else dt
                         drx = best_pair[0] - prev_net[2]
                         dtx = best_pair[1] - prev_net[3]
-                        if 0.5 <= dt <= 600.0 and drx >= 0 and dtx >= 0:
-                            net_rx_kbps = round((drx * 8.0) / (dt * 1000.0), 1)
-                            net_tx_kbps = round((dtx * 8.0) / (dt * 1000.0), 1)
+                        if 0.5 <= dt <= 600.0 and abs(wall_dt - dt) <= 20.0 and drx >= 0 and dtx >= 0:
+                            rx_k = round((drx * 8.0) / (dt * 1000.0), 1)
+                            tx_k = round((dtx * 8.0) / (dt * 1000.0), 1)
+                            if rx_k <= 100_000_000.0 and tx_k <= 100_000_000.0:
+                                net_rx_kbps = rx_k
+                                net_tx_kbps = tx_k
             except Exception:
                 pass
 
@@ -1001,6 +1053,7 @@ class InfrastructureMonitor:
                     "metrics": None,
                     "rttMs": max(1, round((time.monotonic() - t0) * 1000)),
                 }
+            kh_opt = f'UserKnownHostsFile="{kh_path}"' if (" " in kh_path) else f"UserKnownHostsFile={kh_path}"
             cmd = [
                 ssh_bin,
                 "-T",
@@ -1008,10 +1061,11 @@ class InfrastructureMonitor:
                 "-o", "BatchMode=yes",
                 "-o", "StrictHostKeyChecking=yes",
                 "-o", "IdentitiesOnly=yes",
+                "-o", "GlobalKnownHostsFile=/dev/null",
                 "-o", "ConnectTimeout=5",
                 "-o", "ServerAliveInterval=3",
                 "-o", "ServerAliveCountMax=1",
-                "-o", f"UserKnownHostsFile={kh_path}",
+                "-o", kh_opt,
                 "-i", key_path,
                 "-p", str(int(node.get("port", 22))),
                 "--",
@@ -1125,11 +1179,13 @@ class InfrastructureMonitor:
             cur = roll[-1]
             cur["ts"] = now_iso
             cur["tsMs"] = ts_ms
-            if not ok:
-                cur["ok"] = False
-                cur["status"] = status
-            else:
-                if cur.get("status") == "ok" and status == "warn":
+            cur["_cnt"] = int(cur.get("_cnt", 1)) + 1
+            if ok:
+                cur["_okCnt"] = int(cur.get("_okCnt", 1 if cur.get("ok") else 0)) + 1
+                cur["ok"] = True
+                if cur.get("status") not in ("warn",) and status in ("ok", "warn"):
+                    cur["status"] = status
+                elif cur.get("status") == "ok" and status == "warn":
                     cur["status"] = "warn"
                 for k in ("cpuPct", "memPct", "diskPct", "tempC", "netRxKbps", "netTxKbps"):
                     v = pt.get(k)
@@ -1138,9 +1194,16 @@ class InfrastructureMonitor:
                         cur[k] = round(max(prev_v, v), 1) if prev_v is not None else v
                 if pt["services"]:
                     cur["services"] = pt["services"]
+            else:
+                # Only mark 5-min rollup bucket failed if zero ok samples occurred in this bucket
+                if int(cur.get("_okCnt", 0)) == 0:
+                    cur["ok"] = False
+                    cur["status"] = status
         else:
             b_pt = dict(pt)
             b_pt["_bucket"] = bucket_id
+            b_pt["_cnt"] = 1
+            b_pt["_okCnt"] = 1 if ok else 0
             roll.append(b_pt)
 
     def _apply_node_result_locked(self, node, res, now_mono, now_iso):
@@ -1277,6 +1340,7 @@ class InfrastructureMonitor:
                     err = ""
                     err_detail = ""
                     updated_at = ""
+                    last_attempt_at = ""
                     rtt_ms = None
                     fail_streak = 0
                 else:
@@ -1286,6 +1350,7 @@ class InfrastructureMonitor:
                     err = ent.get("error") or ""
                     err_detail = ent.get("errorDetail") or ""
                     updated_at = ent.get("updatedAt") or ""
+                    last_attempt_at = ent.get("lastAttemptAt") or ""
                     rtt_ms = ent.get("rttMs")
                     fail_streak = int(ent.get("failStreak", 0))
                     age_sec = max(0, int(now_mono - ent["mono"])) if ent.get("mono") else None
@@ -1312,6 +1377,7 @@ class InfrastructureMonitor:
                     "nodeKind": node_kind,
                     "deviceId": n.get("device_id", ""),
                     "intervalSec": iv,
+                    "ttlSec": iv,
                     "status": status,
                     "stale": stale,
                     "ageSec": age_sec,
@@ -1319,6 +1385,7 @@ class InfrastructureMonitor:
                     "error": err,
                     "errorDetail": err_detail,
                     "updatedAt": updated_at,
+                    "lastAttemptAt": last_attempt_at,
                     "rttMs": rtt_ms,
                     "failStreak": fail_streak,
                     "historyCount": rec_len,
@@ -1376,13 +1443,15 @@ class InfrastructureMonitor:
             metrics = copy.deepcopy(ent.get("metrics")) if ent.get("metrics") else None
             src_deque = self._history_rollup.get(nid) if rk == "24h" else self._history_recent.get(nid)
             raw_pts = list(src_deque) if src_deque else []
+            using_rollup = rk == "24h" and len(raw_pts) >= 2
             # If 24h rollup has fewer than 2 points, fall back to recent fine points within 24h
             if rk == "24h" and len(raw_pts) < 2 and self._history_recent.get(nid):
                 raw_pts = list(self._history_recent[nid])
+                using_rollup = False
             points = []
             for p in raw_pts:
                 if int(p.get("tsMs", 0)) >= cutoff_ms:
-                    clean_p = {k: v for k, v in p.items() if k != "_bucket"}
+                    clean_p = {k: v for k, v in p.items() if not k.startswith("_")}
                     points.append(clean_p)
             thresholds_copy = dict(self.thresholds)
             iv = int(node.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
@@ -1396,6 +1465,7 @@ class InfrastructureMonitor:
             "range": rk,
             "windowSec": win_sec,
             "intervalSec": iv,
+            "bucketSec": ROLLUP_BUCKET_SEC if using_rollup else iv,
             "nowMs": now_ms,
             "thresholds": thresholds_copy,
             "points": points,

@@ -150,9 +150,41 @@ class PortalApp:
         self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
         self._last_force_by_scope = {}
+        self._auth_fail_lock = threading.Lock()
+        self._auth_fails = {}  # client_ip -> list[monotonic_ts]
         self._req_sem = threading.BoundedSemaphore(32)
         self._gz_lock = threading.Lock()
         self._gz_cache = {}
+
+    def check_auth_rate_limit(self, client_ip, window_sec=60.0, max_fails=6):
+        """Return (allowed: bool, retry_after_sec: int) for per-IP admin token brute-force protection."""
+        key = str(client_ip or "unknown")[:64]
+        now = time.monotonic()
+        with self._auth_fail_lock:
+            rec = [t for t in self._auth_fails.get(key, ()) if (now - t) < window_sec]
+            if rec:
+                self._auth_fails[key] = rec
+            elif key in self._auth_fails:
+                del self._auth_fails[key]
+            if len(rec) >= max_fails:
+                retry_after = max(1, int(window_sec - (now - rec[0])))
+                return False, retry_after
+            return True, 0
+
+    def record_auth_failure(self, client_ip, window_sec=60.0):
+        key = str(client_ip or "unknown")[:64]
+        now = time.monotonic()
+        with self._auth_fail_lock:
+            if len(self._auth_fails) >= 256 and key not in self._auth_fails:
+                self._auth_fails.clear()
+            rec = [t for t in self._auth_fails.get(key, ()) if (now - t) < window_sec]
+            rec.append(now)
+            self._auth_fails[key] = rec[-16:]
+
+    def clear_auth_failures(self, client_ip):
+        key = str(client_ip or "unknown")[:64]
+        with self._auth_fail_lock:
+            self._auth_fails.pop(key, None)
 
     def flush_state(self):
         try:
@@ -238,12 +270,12 @@ class PortalApp:
                 self.degraded_modules.pop("probe", None)
             return self._public_config_locked()
 
-    def allow_force_refresh(self, scope="status"):
+    def allow_force_refresh(self, scope="status", min_interval=2.0):
         """Independent per-module force-refresh throttling so concurrent refreshes never starve each other."""
         now = time.monotonic()
         with self._force_lock:
             last = self._last_force_by_scope.get(scope, 0.0)
-            if now - last < 2.0:
+            if now - last < float(min_interval):
                 return False
             self._last_force_by_scope[scope] = now
             return True
@@ -522,10 +554,24 @@ def make_handler(app: PortalApp):
                 _sec_log("csrf_origin_rejected")
                 self.send_json(403, {"ok": False, "error": "csrf_origin_mismatch"})
                 return False
-            if not check_admin_token(self.headers, cfg_token):
-                _sec_log("admin_token_rejected")
-                self.send_json(401, {"ok": False, "error": "unauthorized"})
-                return False
+            if cfg_token:
+                cip = self._client_ip()
+                allowed, retry_after = app.check_auth_rate_limit(cip)
+                if not allowed:
+                    _sec_log("admin_token_rate_limited")
+                    self.send_json(429, {
+                        "ok": False,
+                        "error": "auth_rate_limited",
+                        "retryAfterSec": retry_after,
+                        "message": f"口令错误次数过多，请 {retry_after} 秒后再试",
+                    })
+                    return False
+                if not check_admin_token(self.headers, cfg_token):
+                    app.record_auth_failure(cip)
+                    _sec_log("admin_token_rejected")
+                    self.send_json(401, {"ok": False, "error": "unauthorized"})
+                    return False
+                app.clear_auth_failures(cip)
             return True
 
         def do_GET(self):
@@ -571,7 +617,8 @@ def make_handler(app: PortalApp):
             if path == "/api/bookmarks":
                 snap = app.bookmarks.get_snapshot()
                 sec = app.config.get("security") or {}
-                self.send_json(200, {"ok": True, "readOnly": bool(sec.get("read_only", False)), **snap})
+                bm_ro = bool(app.bookmarks.recovery_status().get("readOnly", False))
+                self.send_json(200, {"ok": True, "readOnly": bool(sec.get("read_only", False) or bm_ro), **snap})
                 return
 
             if path == "/api/backups":
@@ -691,6 +738,8 @@ def make_handler(app: PortalApp):
                     "version": __version__,
                     "revision": snap["revision"],
                     "probedAt": probe_state["probedAt"],
+                    "probeAgeSec": probe_state.get("ageSec"),
+                    "probeTtlSec": probe_state.get("ttlSec"),
                     "probeRefreshing": probe_state["refreshing"],
                     "probeGeneration": probe_state["generation"],
                     "probeStale": probe_state["stale"],
@@ -951,6 +1000,9 @@ def make_handler(app: PortalApp):
 
             if path == "/api/notify/test":
                 if not self._guard_write():
+                    return
+                if not app.allow_force_refresh("notify_test", min_interval=5.0):
+                    self.send_json(429, {"ok": False, "error": "rate_limited", "message": "测试推送过于频繁，请 5 秒后重试"})
                     return
                 payload, err = self._read_json_body()
                 if err or not isinstance(payload, dict):

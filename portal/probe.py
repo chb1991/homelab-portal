@@ -240,9 +240,9 @@ class ProbeEngine:
         self._cached_gen = 0
         self._cached_results = {}
         self._probed_at_iso = ""
-        self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState}
+        self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState, nextDueMono}
         self._events = []
-        self._trend = collections.deque(maxlen=48)
+        self._trend = collections.deque(maxlen=240)
         self._trend_seq = 0
         self._saved_trend_seq = 0
         self._data_dir = str(data_dir) if data_dir else ""
@@ -265,7 +265,7 @@ class ProbeEngine:
             if isinstance(data, list):
                 with self._lock:
                     self._trend.clear()
-                    for pt in data[-48:]:
+                    for pt in data[-240:]:
                         if isinstance(pt, dict) and pt.get("ts"):
                             self._trend.append(pt)
         except Exception:
@@ -365,8 +365,8 @@ class ProbeEngine:
             tuple((d["id"], d["url"], tuple(sorted((d.get("urls") or {}).items()))) for d in devices),
         )
 
-    def _invoke_run_probes(self, devices, job_gen, job_rev=None):
-        """Invoke _run_probes supporting native (devices, job_gen, job_rev) and monkeypatched 1/2-arg test stubs."""
+    def _invoke_run_probes(self, devices, job_gen, job_rev=None, force=False):
+        """Invoke _run_probes supporting native (devices, job_gen, job_rev, force) and monkeypatched 1/2/3-arg test stubs."""
         fn = self._run_probes
         try:
             sig = inspect.signature(fn)
@@ -375,17 +375,19 @@ class ProbeEngine:
             pos_count = len(params)
         except (TypeError, ValueError):
             has_varargs = True
-            pos_count = 3
-        if has_varargs or pos_count >= 3:
+            pos_count = 4
+        if has_varargs or pos_count >= 4:
+            return fn(devices, job_gen, job_rev, force)
+        if pos_count >= 3:
             return fn(devices, job_gen, job_rev)
         if pos_count >= 2:
             return fn(devices, job_gen)
         return fn(devices)
 
-    def _spawn_bg_job(self, devs_copy, cache_key, job_gen, my_event, job_rev=None):
+    def _spawn_bg_job(self, devs_copy, cache_key, job_gen, my_event, job_rev=None, force=False):
         def _bg_refresh():
             try:
-                results, probed_iso = self._invoke_run_probes(devs_copy, job_gen, job_rev)
+                results, probed_iso = self._invoke_run_probes(devs_copy, job_gen, job_rev, force=force)
                 with self._lock:
                     rev_ok = job_rev is None or job_rev >= self._min_revision
                     if job_gen == self._generation and rev_ok:
@@ -455,11 +457,14 @@ class ProbeEngine:
 
             if not force and has_matching_cache:
                 age = now - self._cached_at
+                age_sec = max(0, int(age))
                 if age < self.cache_ttl_sec:
                     return {
                         "probes": dict(self._cached_results),
                         "events": list(self._events),
                         "probedAt": self._probed_at_iso,
+                        "ageSec": age_sec,
+                        "ttlSec": self.cache_ttl_sec,
                         "refreshing": self._inflight_event is not None,
                         "generation": gen,
                         "stale": False,
@@ -475,6 +480,8 @@ class ProbeEngine:
                     "probes": dict(self._cached_results),
                     "events": list(self._events),
                     "probedAt": self._probed_at_iso,
+                    "ageSec": age_sec,
+                    "ttlSec": self.cache_ttl_sec,
                     "refreshing": True,
                     "generation": gen,
                     "stale": True,
@@ -487,10 +494,13 @@ class ProbeEngine:
                     self._inflight_key = cache_key
                     self._inflight_gen = gen
                     spawn_bg = True
+                age_sec = max(0, int(now - self._cached_at)) if (has_matching_cache and self._cached_at > 0) else None
                 snap = {
                     "probes": dict(self._cached_results) if has_matching_cache else {},
                     "events": list(self._events),
                     "probedAt": self._probed_at_iso if has_matching_cache else "",
+                    "ageSec": age_sec,
+                    "ttlSec": self.cache_ttl_sec,
                     "refreshing": True,
                     "generation": gen,
                     "stale": not has_matching_cache,
@@ -511,7 +521,7 @@ class ProbeEngine:
                 snap = None
 
         if spawn_bg:
-            started = self._spawn_bg_job(list(devices), cache_key, gen, my_event, job_rev=revision)
+            started = self._spawn_bg_job(list(devices), cache_key, gen, my_event, job_rev=revision, force=force)
             if not started and snap is not None:
                 snap["refreshing"] = False
             return snap
@@ -553,7 +563,7 @@ class ProbeEngine:
                     new_ev = None
             started_new = True
             if new_ev is not None:
-                started_new = self._spawn_bg_job(list(devices), cur_key, cur_gen, new_ev, job_rev=revision)
+                started_new = self._spawn_bg_job(list(devices), cur_key, cur_gen, new_ev, job_rev=revision, force=force)
             return {
                 "probes": {},
                 "events": list(self._events),
@@ -564,7 +574,7 @@ class ProbeEngine:
             }
 
         try:
-            results, probed_iso = self._invoke_run_probes(list(devices), gen, revision)
+            results, probed_iso = self._invoke_run_probes(list(devices), gen, revision, force=force)
             with self._lock:
                 rev_ok = not isinstance(revision, int) or isinstance(revision, bool) or revision >= self._min_revision
                 if gen == self._generation and rev_ok:
@@ -604,8 +614,9 @@ class ProbeEngine:
         st = self.get_probes_state(devices, revision=revision, force=force, non_blocking=False)
         return st["probes"], st["events"], st["probedAt"]
 
-    def _run_probes(self, devices, job_gen=None, job_rev=None):
+    def _run_probes(self, devices, job_gen=None, job_rev=None, force=False):
         probed_iso = _now_iso()
+        now_mono = time.monotonic()
         with self._lock:
             if job_gen is None:
                 job_gen = self._generation
@@ -616,6 +627,9 @@ class ProbeEngine:
             verify_tls = self.verify_tls
             max_workers = self.max_workers
             fail_threshold = self.fail_threshold
+            cache_ttl_sec = self.cache_ttl_sec
+            prev_results = dict(self._cached_results)
+            hist_snapshot = {k: dict(v) for k, v in self._history.items()}
 
         if not devices:
             with self._lock:
@@ -628,19 +642,35 @@ class ProbeEngine:
             m = str((dev or {}).get("monitorMode") or (dev or {}).get("monitor_mode") or "always").strip().lower()
             return m if m in ("always", "on_demand", "shortcut_only") else "always"
 
-        # Collect unique URLs across monitored devices (skip shortcut_only devices completely)
+        # Collect unique URLs across monitored devices (skip shortcut_only and backoff-sleeping offline devices)
         unique_urls = set()
         active_history_keys = set()
+        backed_off_ids = set()
         for dev in devices:
             if _dev_monitor_mode(dev) == "shortcut_only":
                 continue
-            unique_urls.add(dev["url"])
-            active_history_keys.add((dev["id"], dev["url"]))
+            did = dev["id"]
+            primary_url = dev["url"]
+            active_history_keys.add((did, primary_url))
+            for k in ALLOWED_URL_KEYS:
+                u = (dev.get("urls") or {}).get(k)
+                if u:
+                    active_history_keys.add((did, u))
+            h_prev = hist_snapshot.get((did, primary_url))
+            if (
+                not force
+                and h_prev
+                and h_prev.get("fails", 0) >= fail_threshold
+                and now_mono < float(h_prev.get("nextDueMono", 0.0))
+                and did in prev_results
+            ):
+                backed_off_ids.add(did)
+                continue
+            unique_urls.add(primary_url)
             for k in ALLOWED_URL_KEYS:
                 u = (dev.get("urls") or {}).get(k)
                 if u:
                     unique_urls.add(u)
-                    active_history_keys.add((dev["id"], u))
 
         url_results = {}
         if unique_urls:
@@ -699,14 +729,21 @@ class ProbeEngine:
                     }
                     continue
 
+                if did in backed_off_ids and did in prev_results:
+                    kept = dict(prev_results[did])
+                    kept["backoffActive"] = True
+                    final[did] = kept
+                    continue
+
                 primary_url = dev["url"]
                 res = url_results.get(primary_url, {})
                 hkey = (did, primary_url)
-                hist = self._history.setdefault(hkey, {"fails": 0, "lastOnlineAt": "", "lastState": "unknown"})
+                hist = self._history.setdefault(hkey, {"fails": 0, "lastOnlineAt": "", "lastState": "unknown", "nextDueMono": 0.0})
 
                 if res.get("healthy"):
                     prev_state = hist["lastState"]
                     hist["fails"] = 0
+                    hist["nextDueMono"] = 0.0
                     hist["lastOnlineAt"] = probed_iso
                     state = "reachable"
                     if prev_state == "service_unreachable" and mon_mode == "always":
@@ -714,16 +751,22 @@ class ProbeEngine:
                         if self._notifier:
                             pending_notifies.append(("recovered", dev["name"], dev.get("site", ""), "服务已恢复正常", did))
                 elif res.get("serviceState") == "policy_blocked":
+                    hist["nextDueMono"] = time.monotonic() + min(300.0, max(cache_ttl_sec, 60.0))
                     state = "policy_blocked"
                 else:
                     hist["fails"] += 1
                     if hist["fails"] >= fail_threshold:
                         state = "service_unreachable"
+                        # Exponential offline backoff (30s -> 60s -> 120s -> 240s -> 300s) avoids waking Tailscale links
+                        streak_over = max(0, hist["fails"] - fail_threshold)
+                        backoff_sec = min(300.0, max(cache_ttl_sec, 30.0 * (2 ** min(streak_over, 4))))
+                        hist["nextDueMono"] = time.monotonic() + backoff_sec
                         if hist["lastState"] in ("reachable", "checking_retry") and mon_mode == "always":
                             self._record_event(dev["name"], "unreachable", probed_iso)
                             if self._notifier:
                                 pending_notifies.append(("offline", dev["name"], dev.get("site", ""), res.get("error") or "连续探测失败", did))
                     else:
+                        hist["nextDueMono"] = 0.0
                         state = "checking_retry"
 
                 hist["lastState"] = state

@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v3.1.4 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v3.1.5 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.1.4}"
+REF="${REF:-v3.1.5}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -1028,6 +1028,7 @@ if [ "$NEEDS_DATA_MIGRATION" -eq 1 ] && command -v python3 >/dev/null 2>&1; then
 fi
 if [ ! -f "${INSTALL_DIR}/data/config.json" ]; then
   cp "${INSTALL_DIR}/current/config.example.json" "${INSTALL_DIR}/data/config.json"
+  chmod 600 "${INSTALL_DIR}/data/config.json" 2>/dev/null || true
 fi
 
 # 6. 启动目标模式

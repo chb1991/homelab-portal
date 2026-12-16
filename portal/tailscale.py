@@ -178,15 +178,18 @@ class TailscaleCollector:
         self._lock = threading.Lock()
         self._inflight_event = None
         self._cached_at = 0.0
+        self._cached_ok_at = 0.0
         self._fetched_iso = ""
+        self._cached_ok_iso = ""
         self._cached_raw = None
         self._last_error = ""
+        self._last_active_links = {}  # peer_key -> {"state": str, "relay": str, "at": str}
 
     def fetch_raw_status(self, force=False):
         now = time.monotonic()
         wait_event = None
         with self._lock:
-            ttl = self.cache_ttl if self._cached_raw is not None else self.error_ttl
+            ttl = self.cache_ttl if (self._cached_raw is not None and not self._last_error) else self.error_ttl
             if not force and self._cached_at > 0 and (now - self._cached_at) < ttl:
                 return self._cached_raw, self._last_error, self._fetched_iso
             if self._inflight_event is not None:
@@ -224,20 +227,65 @@ class TailscaleCollector:
             err = type(exc).__name__
         finally:
             fetched_iso = _now_iso()
+            now_done = time.monotonic()
             with self._lock:
-                self._cached_at = time.monotonic()
+                self._cached_at = now_done
                 self._fetched_iso = fetched_iso
-                self._cached_raw = raw
+                if raw is not None:
+                    self._cached_raw = raw
+                    self._cached_ok_at = now_done
+                    self._cached_ok_iso = fetched_iso
+                elif err == "socket_not_found":
+                    # Socket removed/stopped explicitly: do not hold forever if never running
+                    if self._cached_ok_at > 0 and (now_done - self._cached_ok_at) > 300.0:
+                        self._cached_raw = None
                 self._last_error = err
+                out_raw = self._cached_raw
                 ev = self._inflight_event
                 self._inflight_event = None
                 if ev is not None:
                     ev.set()
 
-        return raw, err, fetched_iso
+        return out_raw, err, fetched_iso
+
+    def _enrich_peer_link(self, peer, info, now_iso):
+        """Record last active link type (direct/relay) so link_idle honestly displays historical path without faking live direct."""
+        if not isinstance(info, dict):
+            return info
+        pkey = ""
+        if isinstance(peer, dict):
+            pkey = str(peer.get("ID") or peer.get("PublicKey") or info.get("hostname") or "").strip()
+        if not pkey:
+            pkey = str(info.get("hostname") or "").strip()
+        st = info.get("state") or ""
+        with self._lock:
+            if pkey and st in ("ts_direct", "ts_derp_relay", "ts_peer_relay"):
+                if len(self._last_active_links) >= 128 and pkey not in self._last_active_links:
+                    self._last_active_links.clear()
+                self._last_active_links[pkey] = {
+                    "state": st,
+                    "relay": info.get("relay") or info.get("peerRelay") or "",
+                    "at": now_iso,
+                }
+            prev = self._last_active_links.get(pkey) if pkey else None
+        if prev:
+            info["lastConnectionType"] = prev["state"]
+            info["lastRelay"] = prev["relay"]
+            info["lastActiveAt"] = prev["at"]
+        else:
+            info.setdefault("lastConnectionType", "")
+            info.setdefault("lastRelay", "")
+            info.setdefault("lastActiveAt", "")
+        return info
 
     def analyze(self, client_ip, config, force=False):
         raw, err, fetched_iso = self.fetch_raw_status(force=force)
+        now_m = time.monotonic()
+        with self._lock:
+            ok_at = self._cached_ok_at
+            ok_iso = self._cached_ok_iso
+        age_sec = max(0, int(now_m - ok_at)) if ok_at > 0 else None
+        stale = bool(raw is not None and (bool(err) or (age_sec is not None and age_sec > max(60.0, self.cache_ttl * 6))))
         peers = (raw.get("Peer") or {}) if raw else {}
         self_node = (raw.get("Self") or {}) if raw else {}
         backend_state = (raw.get("BackendState") or "") if raw else ""
@@ -275,12 +323,12 @@ class TailscaleCollector:
                     "primaryRoutes": list(self_node.get("PrimaryRoutes") or []),
                 }
             else:
-                info = classify_peer_link(peer)
+                info = self._enrich_peer_link(peer, classify_peer_link(peer), ok_iso or fetched_iso)
                 info["isLocal"] = False
                 site_links[sname] = info
 
         client_peer = find_peer_by_tailscale_ip(peers, client_ip) if is_tailscale_ip(client_ip) else None
-        client_link = classify_peer_link(client_peer) if client_peer else None
+        client_link = self._enrich_peer_link(client_peer, classify_peer_link(client_peer), ok_iso or fetched_iso) if client_peer else None
 
         # Determine client location:
         # 100.64.0.0/10 & fd7a:115c:a1e0::/48 are Tailscale CGNAT addresses — never classify as physical LAN!
@@ -328,7 +376,7 @@ class TailscaleCollector:
         for peer in peers.values():
             routes = list(peer.get("PrimaryRoutes") or [])
             if routes:
-                info = classify_peer_link(peer)
+                info = self._enrich_peer_link(peer, classify_peer_link(peer), ok_iso or fetched_iso)
                 subnet_routers.append({
                     "hostname": info["hostname"],
                     "isSelf": False,
@@ -337,12 +385,20 @@ class TailscaleCollector:
                     "state": info["state"],
                     "relay": info["relay"],
                     "peerRelay": info["peerRelay"],
+                    "lastConnectionType": info.get("lastConnectionType", ""),
+                    "lastRelay": info.get("lastRelay", ""),
+                    "lastActiveAt": info.get("lastActiveAt", ""),
                     "routes": routes,
                 })
 
         return {
             "available": raw is not None,
             "error": err,
+            "stale": stale,
+            "ageSec": age_sec,
+            "ttlSec": self.cache_ttl,
+            "updatedAt": ok_iso or fetched_iso,
+            "lastAttemptAt": fetched_iso,
             "fetchedAt": fetched_iso,
             "backendState": backend_state,
             "selfHost": (self_node.get("HostName") or "").strip(),

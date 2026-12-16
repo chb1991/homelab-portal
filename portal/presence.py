@@ -638,6 +638,8 @@ class PresenceMonitor:
         self._checked_at = ""
         self._results = {}
         self._last_seen = {}  # client_id -> {"mono": float, "iso": str, "ip": str}
+        self._offline_streak = {}  # client_id -> consecutive offline probe count
+        self._next_probe_mono = {}  # client_id -> monotonic time for next active probe
         self._diag = {}
         self._allow_nets = []
         self._clients = []
@@ -682,15 +684,20 @@ class PresenceMonitor:
 
             self._results = new_results
             self._last_seen = new_last_seen
+            self._offline_streak = {}
+            self._next_probe_mono = {}
             self._generation += 1
             self._last_checked_mono = 0.0
 
-    def _run_probe(self, job_gen=None):
+    def _run_probe(self, job_gen=None, force=False):
+        now_start = time.monotonic()
         with self._lock:
             if job_gen is None:
                 job_gen = self._generation
             clients = list(self._clients)
             allow_nets = list(self._allow_nets)
+            prev_results = dict(self._results)
+            next_probe_snap = dict(self._next_probe_mono)
         if not clients:
             with self._lock:
                 if job_gen == self._generation:
@@ -741,8 +748,17 @@ class PresenceMonitor:
                         if not confirmed_ip and hit["state"] in CONFIRMED_ARP_STATES:
                             confirmed_ip = ip
 
+            # Skip active probing for persistently offline clients during exponential backoff (passive ARP check still ran!)
+            backed_off = (
+                not force
+                and not confirmed_ip
+                and cid in prev_results
+                and prev_results[cid].get("online") is False
+                and now_start < float(next_probe_snap.get(cid, 0.0))
+            )
             pre_state[cid] = {
                 "client": c,
+                "backedOff": backed_off,
                 "macs": macs,
                 "macSet": mac_set,
                 "configuredIps": ips,
@@ -750,7 +766,7 @@ class PresenceMonitor:
                 "preArpByIp": pre_arp_by_ip,
                 "confirmedIp": confirmed_ip,
             }
-            if not confirmed_ip:
+            if not confirmed_ip and not backed_off:
                 for ip in cand_ips:
                     nudge_targets.append(((cid, ip), ip))
 
@@ -839,6 +855,8 @@ class PresenceMonitor:
         for c in clients:
             cid = c["id"]
             info = pre_state[cid]
+            if info.get("backedOff"):
+                continue
             pre_conf_valid = bool(info["confirmedIp"] and not is_ip_mac_conflict(info["confirmedIp"], info["macSet"], by_ip_mid))
             if pre_conf_valid or _filter_udp_for_cid(cid, info, by_ip_mid) or _filter_tcp_for_cid(cid, info, by_ip_mid):
                 continue
@@ -926,6 +944,8 @@ class PresenceMonitor:
                 if online:
                     live_ip = active_ip or c["ip"]
                     self._last_seen[cid] = {"mono": now_mono, "iso": now_iso, "ip": live_ip}
+                    self._offline_streak[cid] = 0
+                    self._next_probe_mono[cid] = 0.0
                 else:
                     prev_seen = self._last_seen.get(cid)
                     if prev_seen and (now_mono - prev_seen["mono"]) <= c["graceSec"]:
@@ -939,6 +959,12 @@ class PresenceMonitor:
                         live_ip = ""
                     else:
                         live_ip = c["ip"]
+                        if not info.get("backedOff"):
+                            st_cnt = int(self._offline_streak.get(cid, 0)) + 1
+                            self._offline_streak[cid] = st_cnt
+                            if st_cnt >= 2:
+                                backoff_s = min(300.0, 60.0 * (2 ** min(st_cnt - 1, 2)))
+                                self._next_probe_mono[cid] = now_mono + backoff_s
 
                 method_counts[method] = method_counts.get(method, 0) + 1
                 seen_rec = self._last_seen.get(cid)
@@ -1004,7 +1030,7 @@ class PresenceMonitor:
         if spawn:
             def _bg():
                 try:
-                    self._run_probe(job_gen=job_gen)
+                    self._run_probe(job_gen=job_gen, force=force)
                 finally:
                     with self._lock:
                         self._refreshing = False
@@ -1020,11 +1046,15 @@ class PresenceMonitor:
                 print(f"[WARN] Failed to start portal-presence-bg thread: {type(exc).__name__}", file=sys.stderr, flush=True)
 
         online_count = sum(1 for x in items if x["online"] is True)
+        age_sec = max(0, int(now - self._last_checked_mono)) if self._last_checked_mono > 0 else None
         return {
             "ok": True,
             "total": len(items),
             "onlineCount": online_count,
             "checkedAt": checked_at,
+            "ageSec": age_sec,
+            "ttlSec": self._cache_ttl,
+            "stale": bool(age_sec is not None and age_sec > self._cache_ttl * 3),
             "refreshing": refreshing,
             "diag": diag,
             "items": items,

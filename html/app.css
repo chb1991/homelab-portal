@@ -6061,6 +6061,10 @@ html.theme-switching *::after {
     color: var(--st-ts);
   }
 
+  .u-card > .st-inline.ok.route-ts-idle {
+    color: var(--text-sub);
+  }
+
   .u-card > .st-inline.ok.route-ts-relay {
     color: var(--st-relay);
   }
@@ -7426,6 +7430,13 @@ body[data-motion="off"] .view-pane.active {
   body[data-card-size="md"] .u-card > .st-inline.ok.route-ts-direct,
   body[data-card-size="md"] #pinnedHost .u-card > .st-inline.ok.route-ts-direct {
     color: var(--st-ts);
+  }
+
+  body[data-card-size="lg"] .u-card > .st-inline.ok.route-ts-idle,
+  body[data-card-size="lg"] #pinnedHost .u-card > .st-inline.ok.route-ts-idle,
+  body[data-card-size="md"] .u-card > .st-inline.ok.route-ts-idle,
+  body[data-card-size="md"] #pinnedHost .u-card > .st-inline.ok.route-ts-idle {
+    color: var(--text-sub);
   }
 
   body[data-card-size="lg"] .u-card > .st-inline.ok.route-ts-relay,
@@ -13240,6 +13251,17 @@ body[data-motion="off"] .ios-sheet {
   min-height: 20px;
 }
 
+.infra-card-fresh {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.infra-card-fresh.is-stale {
+  color: var(--st-relay);
+}
+
 .infra-chip {
   display: inline-flex;
   align-items: center;
@@ -13561,6 +13583,13 @@ body[data-motion="off"] .ios-sheet {
 .infra-svg-line.is-temp { stroke: var(--infra-warn); }
 .infra-svg-line.is-up { stroke: var(--infra-up); }
 .infra-svg-line.is-down { stroke: var(--infra-down); }
+
+.infra-svg-dot.is-cpu { fill: var(--infra-cpu); }
+.infra-svg-dot.is-mem { fill: var(--infra-mem); }
+.infra-svg-dot.is-disk { fill: var(--infra-disk); }
+.infra-svg-dot.is-temp { fill: var(--infra-warn); }
+.infra-svg-dot.is-up { fill: var(--infra-up); }
+.infra-svg-dot.is-down { fill: var(--infra-down); }
 
 .infra-chart-empty {
   position: absolute;

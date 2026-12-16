@@ -436,6 +436,8 @@ class InternetMonitor:
         self._remote_sites_cfg = []
         self._remote_cache = {}
         self._remote_at = 0.0
+        self._remote_fail_streak = {}
+        self._remote_due_mono = {}
 
         # NIC counters
         self._iface = ""
@@ -444,6 +446,7 @@ class InternetMonitor:
         self._last_rx = None
         self._last_tx = None
         self._last_nic_ts = 0.0
+        self._last_nic_wall = 0.0
         self._traffic_series = collections.deque(maxlen=40)
         self._current_rx_mbps = None
         self._current_tx_mbps = None
@@ -465,6 +468,7 @@ class InternetMonitor:
 
         self._netcheck = {"available": False, "error": "pending", "checkedAt": ""}
         self._netcheck_at = 0.0
+        self._netcheck_fail_streak = 0
 
         self._speedtest_state = {
             "running": False,
@@ -640,6 +644,7 @@ class InternetMonitor:
         iface, gw = _read_linux_default_gateway()
         nic, rx, tx = _read_linux_nic_bytes(iface)
         now = time.monotonic()
+        wall_now = time.time()
         with self._lock:
             if gw:
                 self._gateway_ip = gw
@@ -666,16 +671,20 @@ class InternetMonitor:
                 self._last_rx = rx
                 self._last_tx = tx
                 self._last_nic_ts = now
+                self._last_nic_wall = wall_now
                 self._last_iface = nic
                 self._current_rx_mbps = None
                 self._current_tx_mbps = None
             else:
                 dt = now - self._last_nic_ts
-                if dt <= 0 or dt > 60.0 or rx < self._last_rx or tx < self._last_tx:
-                    # Stale gap (>60s), clock anomaly, or counter reset/wrap/reboot: reset baseline cleanly
+                wall_dt = (wall_now - self._last_nic_wall) if self._last_nic_wall > 0 else dt
+                suspend_jump = (wall_dt < -5.0) or (abs(wall_dt - dt) > 15.0)
+                if dt <= 0 or dt > 60.0 or suspend_jump or rx < self._last_rx or tx < self._last_tx:
+                    # Stale gap (>60s), host suspend/wake clock jump, or counter reset/wrap: reset baseline cleanly
                     self._last_rx = rx
                     self._last_tx = tx
                     self._last_nic_ts = now
+                    self._last_nic_wall = wall_now
                     self._last_iface = nic
                     self._current_rx_mbps = None
                     self._current_tx_mbps = None
@@ -684,16 +693,22 @@ class InternetMonitor:
                     dtx = tx - self._last_tx
                     down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 2)
                     up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 2)
-                    self._current_rx_mbps = down_mbps
-                    self._current_tx_mbps = up_mbps
-                    self._traffic_series.append({
-                        "ts": _now_iso(),
-                        "downMbps": down_mbps,
-                        "upMbps": up_mbps,
-                    })
+                    if down_mbps > 100000.0 or up_mbps > 100000.0:
+                        # Implausible (>100 Gbps) spike from 32-bit wrap or virtual counter glitch -> recalibrate
+                        self._current_rx_mbps = None
+                        self._current_tx_mbps = None
+                    else:
+                        self._current_rx_mbps = down_mbps
+                        self._current_tx_mbps = up_mbps
+                        self._traffic_series.append({
+                            "ts": _now_iso(),
+                            "downMbps": down_mbps,
+                            "upMbps": up_mbps,
+                        })
                     self._last_rx = rx
                     self._last_tx = tx
                     self._last_nic_ts = now
+                    self._last_nic_wall = wall_now
                     self._last_iface = nic
                 # else 0 < dt < 0.8: retain prior baseline & cached rate to prevent sub-second noise spikes
 
@@ -853,7 +868,10 @@ class InternetMonitor:
         with self._lock:
             if self._netcheck_running:
                 return
-            ttl = 480.0 if self._netcheck.get("available") else 60.0
+            if self._netcheck.get("available"):
+                ttl = 480.0
+            else:
+                ttl = min(600.0, 60.0 * (2 ** min(self._netcheck_fail_streak, 3)))
             if not force and self._netcheck_at > 0 and (now - self._netcheck_at) < ttl:
                 return
             self._netcheck_running = True
@@ -862,8 +880,18 @@ class InternetMonitor:
             try:
                 nc = _run_tailscale_netcheck(timeout=12.0)
                 with self._lock:
-                    if nc.get("available") or not self._netcheck.get("available"):
+                    if nc.get("available"):
+                        self._netcheck_fail_streak = 0
+                        nc["stale"] = False
                         self._netcheck = nc
+                    else:
+                        self._netcheck_fail_streak += 1
+                        if self._netcheck.get("available"):
+                            # Preserve prior valid netcheck values while honestly flagging stale + last error
+                            self._netcheck["stale"] = True
+                            self._netcheck["lastError"] = nc.get("error") or "netcheck_failed"
+                        else:
+                            self._netcheck = nc
                     if nc.get("globalV4") and not self._public_v4:
                         self._public_v4 = _strip_host_port(nc.get("globalV4"))
                         self._public_v4_err = ""
@@ -903,10 +931,17 @@ class InternetMonitor:
             allow_nets = list(self._allow_probe_nets)
             if not cfgs or self._remote_running:
                 return
-            if not force and self._remote_at > 0 and (now - self._remote_at) < 25.0:
+            due_cfgs = [
+                c for c in cfgs
+                if force or now >= float(self._remote_due_mono.get(c["name"], 0.0))
+            ]
+            if not due_cfgs:
+                return
+            if not force and self._remote_at > 0 and (now - self._remote_at) < 25.0 and len(due_cfgs) == len(cfgs):
                 return
             self._remote_running = True
             job_gen = self._remote_gen
+            cfgs = due_cfgs
 
         def _job():
             retrigger = False
@@ -970,10 +1005,17 @@ class InternetMonitor:
                     if job_gen != self._remote_gen:
                         retrigger = True
                     else:
+                        done_m = time.monotonic()
                         for k, v in updated.items():
                             if v.get("ok"):
+                                self._remote_fail_streak[k] = 0
+                                self._remote_due_mono[k] = done_m + 25.0
                                 self._remote_cache[k] = v
                             else:
+                                streak = int(self._remote_fail_streak.get(k, 0)) + 1
+                                self._remote_fail_streak[k] = streak
+                                backoff = min(300.0, 25.0 * (2 ** min(streak, 3)))
+                                self._remote_due_mono[k] = done_m + backoff
                                 prev = self._remote_cache.get(k)
                                 if prev and (prev.get("lastSuccessAt") or prev.get("publicIpv4") or prev.get("targets")):
                                     # Preserve last good values while honestly marking ok=False & stale=True
@@ -986,7 +1028,7 @@ class InternetMonitor:
                                     self._remote_cache[k] = merged
                                 else:
                                     self._remote_cache[k] = v
-                        self._remote_at = time.monotonic()
+                        self._remote_at = done_m
             finally:
                 with self._lock:
                     self._remote_running = False
@@ -1093,8 +1135,17 @@ class InternetMonitor:
                 k: {rk: rv for rk, rv in v.items() if rk != "_agentUrl"}
                 for k, v in self._remote_cache.items()
             }
+            now_m = time.monotonic()
+            t_age = max(0, int(now_m - self._targets_at)) if self._targets_at > 0 else None
+            p_age = max(0, int(now_m - self._public_ip_at)) if self._public_ip_at > 0 else None
+            n_age = max(0, int(now_m - self._netcheck_at)) if self._netcheck_at > 0 else None
             return {
                 "collectedAt": _now_iso(),
+                "freshness": {
+                    "targets": {"updatedAt": self._targets_iso, "ageSec": t_age, "ttlSec": 45, "stale": bool(t_age is not None and t_age > 135)},
+                    "publicIp": {"updatedAt": self._public_ip_iso, "ageSec": p_age, "ttlSec": 360, "stale": bool(p_age is not None and p_age > 1080), "error": self._public_v4_err or ""},
+                    "netcheck": {"updatedAt": self._netcheck.get("checkedAt", ""), "ageSec": n_age, "ttlSec": 480, "stale": bool(self._netcheck.get("stale") or (n_age is not None and n_age > 1440)), "error": self._netcheck.get("lastError") or self._netcheck.get("error") or ""},
+                },
                 "refreshing": {
                     "targets": self._targets_running,
                     "publicIp": self._pubip_running,

@@ -2062,17 +2062,17 @@ await test("v2.33.1: Unified Light/Dark scrollbar width, zero dark thumbnail siz
   assert.ok(APP_JS.includes("if (!lowPower || isInternetVisible())"), "boot must load proxy egress when Internet panel is visible even in remote mode");
 });
 
-/* ==================== 32. v2.33.2: Continuous On-Demand Charts & Happy Eyeballs Google Probe ==================== */
-await test("v2.33.2: Continuous sample-index charts (zero on-demand gaps) & Happy Eyeballs Google client probe", async () => {
-  // 1. All 3 on-demand chart renderers must render continuous curves without blank gap canyons
+/* ==================== 32. v2.33.2 -> v3.1.5 P0-03: Real-Timestamp Proportional Charts & Happy Eyeballs Google Probe ==================== */
+await test("v2.33.2/v3.1.5: Real-timestamp proportional charts with gap breaking & Happy Eyeballs Google client probe", async () => {
+  // 1. All 3 chart renderers use real-timestamp proportional X-axis + gap breaking (P0-03)
   const homeSummaryFn = extractFn(APP_JS, "renderHomeNetworkSummary");
-  assert.ok(!homeSummaryFn.includes("splitRunsByGap("), "Mobile hero sparkline must not chop on-demand series into broken gaps");
+  assert.ok(homeSummaryFn.includes("computeProportionalTimeX(") && homeSummaryFn.includes("splitRunsByGap("), "Mobile hero sparkline uses real-timestamp proportional X-axis + gap breaking");
   const trafficSvgFn = extractFn(APP_JS, "renderTrafficSeriesSvg");
-  assert.ok(!trafficSvgFn.includes("splitRunsByGap("), "Internet traffic chart must not chop on-demand series into broken gaps");
-  assert.ok(trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart uses continuous sample-index path builder");
+  assert.ok(trafficSvgFn.includes("computeProportionalTimeX(") && trafficSvgFn.includes("splitRunsByGap("), "Internet traffic chart uses real-timestamp proportional X-axis + gap breaking");
+  assert.ok(trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart keeps monotone cubic spline path builder");
   const overviewFn = extractFn(APP_JS, "renderOverview");
-  assert.ok(!overviewFn.includes("splitRunsByGap("), "Response trend chart must not fragment on-demand history into isolated dots");
-  assert.ok(overviewFn.includes("drawSeriesContinuous"), "Response trend chart uses continuous monotone cubic curve");
+  assert.ok(overviewFn.includes("computeProportionalTimeX(") && overviewFn.includes("splitRunsByGap("), "Response trend chart uses real-timestamp proportional X-axis + gap breaking");
+  assert.ok(overviewFn.includes("drawSeriesTrend"), "Response trend chart uses gap-aware monotone cubic curve");
 
   // 2. Google probe contract: strict *.google.com only (no gstatic China CN false positives) & adaptive TTL
   assert.ok(APP_JS.includes("https://www.google.com/generate_204"), "Primary Google 204 endpoint present");
@@ -2778,6 +2778,68 @@ await test("v3.1.3: Native target=_blank links across mobile device list, Action
   const openFn = extractFn(APP_JS, "openExternalInNewTab");
   assert.ok(openFn.includes('window.open(url, "_blank")') && openFn.includes("win.opener = null") && openFn.includes('a.target = "_blank"'), "openExternalInNewTab avoids WebKit features-string quirk, detaches opener, and provides strict-CSP anchor fallback");
   assert.ok(!APP_JS.includes('window.open(curL.url, "_blank", "noopener,noreferrer")') && !APP_JS.includes('window.open(res.url, "_blank", "noopener,noreferrer")'), "All legacy window.open(..., noopener,noreferrer) device/plugin calls migrated");
+});
+
+await test("v3.1.5: P0 status unification, clock-skew-proof freshness, 24h infra chart gap fix, token zero-echo & dead-timer cleanup", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
+
+  // P0-01: formatLink handles socks5 & lastConnectionType on link_idle
+  const fmtLink = vm.runInNewContext(extractFn(APP_JS, "formatLink") + "\nformatLink", {});
+  assert.equal(fmtLink({ state: "socks5" }).label, "SOCKS5 代理");
+  assert.equal(fmtLink({ state: "link_idle", lastConnectionType: "ts_direct" }).label, "最近直连 · 空闲");
+  assert.equal(fmtLink({ state: "link_idle", lastConnectionType: "ts_derp_relay", lastRelay: "hkg" }).label, "最近中继(hkg) · 空闲");
+  assert.equal(fmtLink({ state: "link_idle" }).label, "链路待机");
+
+  // P0-01: Outdoor mode with unmatched second hop (!hop) must NOT claim TS直连 在线
+  const routeBlock = extractFn(APP_JS, "ipv4ToUint") + "\n"
+    + extractFn(APP_JS, "matchSubnetRouterForHost") + "\n"
+    + extractFn(APP_JS, "isTailscaleHostStr") + "\n"
+    + extractFn(APP_JS, "isPrivateLanHostStr") + "\n"
+    + extractFn(APP_JS, "detectPortalEntry") + "\n"
+    + extractFn(APP_JS, "getDeviceCardStatusInfo");
+  const runRoute = (statusPayload, dev, svc = { tone: "ok", label: "正常" }) => {
+    const sb = { URL, window: { location: { hostname: "100.90.1.1", origin: "http://100.90.1.1:5005" } }, statusPayload };
+    vm.runInNewContext(`${routeBlock}\n__r = getDeviceCardStatusInfo(__d, __s);`, Object.assign(sb, { __d: dev, __s: svc }));
+    return sb.__r;
+  };
+  const spNoHop = {
+    entry: { accessType: "remote", clientIsTailscale: true },
+    tailscale: { localSite: "站点 A", location: "remote", isTailscaleClient: true, clientToServer: { state: "ts_direct" }, siteLinks: {}, subnetRouters: [] }
+  };
+  const resNoHop = runRoute(spNoHop, { site: "站点 C", url: "http://10.88.1.2" });
+  assert.equal(resNoHop.label, "在线 · 链路待确认", "Unmatched second hop must never claim active TS direct");
+  assert.equal(resNoHop.routeCls, "route-ts-idle");
+
+  // Idle hop with lastConnectionType preserves honest idle label
+  const spIdleLastDirect = {
+    entry: { accessType: "local" },
+    tailscale: { localSite: "站点 A", location: "站点 A", siteLinks: { "站点 B": { state: "link_idle", lastConnectionType: "ts_direct" } }, subnetRouters: [] }
+  };
+  const resIdle = runRoute(spIdleLastDirect, { site: "站点 B", url: "http://192.168.20.2" });
+  assert.equal(resIdle.label, "最近直连 · 空闲");
+  assert.equal(resIdle.routeCls, "route-ts-idle");
+
+  // P0-01: Diagnostics fixes (device_offline, sl.hostname, 客户端未检测)
+  const diagFn = extractFn(APP_JS, "renderDiagnostics");
+  assert.ok(diagFn.includes('sl.state === "device_offline"'), "Diagnostics catches backend device_offline site router state");
+  assert.ok(diagFn.includes("l.hostname || l.peerHost") && diagFn.includes("客户端未检测"), "Diagnostics shows hostname and honest unprobed client text");
+  assert.ok(topoJs.includes("resolveSiteLink") && topoJs.includes("ts.subnetRouters"), "Topology resolves remote CIDR client link & subnetRouters fallback");
+
+  // P0-02 & P0-03: Infra 24h bucketSec gap threshold prevents blank 24h chart
+  assert.ok(infraJs.includes("const stepSec = Number(opts.bucketSec)") && infraJs.includes("opts.rangeKey === \"24h\" ? 750000"), "Infra SVG chart uses bucketSec-aware gapMs >= 750s for 24h rollup");
+  assert.ok(infraJs.includes("infra-card-fresh") && infraJs.includes("clearFollowup") && infraJs.includes("getLastReceivedAt"), "Infra module exposes per-node freshness, clearFollowup, and receivedAtMs");
+  assert.ok(tvJs.includes('addEventListener("pagehide"') && tvJs.includes("inet.publicIpv4"), "TV pauses polling on pagehide and reads real internet diagnostic fields");
+
+  // P0-04: Never echo saved admin token back into #adminTokenInput.value
+  const loadSetFn = extractFn(APP_JS, "loadSettingsView");
+  assert.ok(!loadSetFn.includes('getElementById("adminTokenInput").value = getAdminToken()'), "Saved admin token is never echoed into input DOM value");
+  assert.ok(HTML.includes('id="clearTokenBtn"') && APP_JS.includes("syncAdminTokenFieldUi"), "Clear token button and safe placeholder sync present");
+
+  // P0-05: Dead timers removed & infra followup cleared on hide
+  assert.ok(!APP_JS.includes("let pollTimer =") && !APP_JS.includes("let proxyClientTimer ="), "Dead pollTimer/proxyClientTimer variables removed");
+  assert.ok(extractFn(APP_JS, "suspendBackgroundTasks").includes("infraModule.clearFollowup()"), "Background suspend cancels pending infra followup timer");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

@@ -269,9 +269,32 @@
       };
 
       // Client -> Portal Link (honest: 100.64.0.0/10 is never labeled physical LAN)
-      let c2s = { tone: "unk", label: "路径未知", dashed: true, flowKind: "none" };
+      const resolveSiteLink = (siteName, cfgSite) => {
+        if (ts.siteLinks && ts.siteLinks[siteName]) return ts.siteLinks[siteName];
+        if (siteName && siteName === ts.localSite) return { state: "lan" };
+        const cidrs = (cfgSite && Array.isArray(cfgSite.cidrs)) ? cfgSite.cidrs : [];
+        if (cidrs.length && Array.isArray(ts.subnetRouters)) {
+          for (const r of ts.subnetRouters) {
+            if (!r || !Array.isArray(r.routes)) continue;
+            if (r.routes.some((rt) => cidrs.includes(rt))) return r;
+          }
+        }
+        return null;
+      };
+
+      let c2s = { tone: "unk", label: "链路待确认", dashed: true, flowKind: "none" };
       if (ts.locationSource === "cidr" || ts.locationSource === "loopback") {
-        if (ts.location === ts.localSite) c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "lan" };
+        if (ts.location === ts.localSite) {
+          c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "lan" };
+        } else {
+          const remoteSiteCfg = (publicConfig && publicConfig.sites || []).find((x) => x.name === ts.location);
+          const remoteLink = resolveSiteLink(ts.location, remoteSiteCfg) || ts.clientToServer || null;
+          if (remoteLink && remoteLink.state !== "link_unknown") {
+            const f = ctx.formatLink(remoteLink);
+            const fk = resolveFlowKind(remoteLink.state);
+            c2s = { tone: f.tone, label: f.label, dashed: fk === "none" && remoteLink.state !== "lan", flowKind: fk };
+          }
+        }
       } else if (ts.clientToServer && ts.clientToServer.state !== "link_unknown") {
         const f = ctx.formatLink(ts.clientToServer);
         const fk = resolveFlowKind(ts.clientToServer.state);
@@ -323,7 +346,8 @@
         const devW = topNodeW - 26;
         siteList.forEach((siteName, idx) => {
           const siteId = `site_${idx}`;
-          const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
+          const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
+          const sl = resolveSiteLink(siteName, cfgSite);
           const slFmt = ctx.formatLink(sl);
           const slFlow = resolveFlowKind(sl && sl.state);
           const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
@@ -354,7 +378,6 @@
             });
           }
 
-          const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
           const allCidrs = (cfgSite && cfgSite.cidrs) || [];
           const siteSub = allCidrs.length ? allCidrs.join(" · ") : "站点网络";
           addNode(siteId, sx, siteTopY, topNodeW, 48, `站点 · ${siteName}`, siteSub, slFmt.tone, "", () => {
@@ -392,7 +415,8 @@
           const siteId = `site_${idx}`;
           const sx = startX + idx * colW;
           const scx = sx + 124;
-          const sl = (ts.siteLinks && ts.siteLinks[siteName]) || (siteName === ts.localSite ? { state: "lan" } : null);
+          const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
+          const sl = resolveSiteLink(siteName, cfgSite);
           const slFmt = ctx.formatLink(sl);
           const slFlow = resolveFlowKind(sl && sl.state);
           const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
@@ -401,7 +425,6 @@
             dashed: isLogical, flowKind: slFlow, label: slFmt.label, lx: (cx + scx) / 2, ly: 252
           });
 
-          const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === siteName);
           const allCidrs = (cfgSite && cfgSite.cidrs) || [];
           const firstCidr = allCidrs[0] || "";
           const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (allCidrs.join(" · ") || "站点网络");
@@ -424,7 +447,7 @@
             const svc = ctx.getServiceStatus(dev);
             const p = probes[dev.id] || {};
             const subNet = getDeviceSubnetLabel(dev, cfgSite);
-            const subTxt = subNet ? `子网 ${subNet} · ${svc.label}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
+            const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${ctx.getLatencyText(dev)}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
             addEdge(siteId, devId, `M ${busX} 326 L ${busX} ${midY} L ${sx + 28} ${midY}`, toneStroke(svc.tone), {
               dashed: !p.healthy || Boolean(subNet), flowKind: "none"
             });

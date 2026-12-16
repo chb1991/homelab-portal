@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "3.1.4";
+  var TV_ASSET_VERSION   = "3.1.5";
   var STORAGE_THEME      = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY    = "homelab_tv_density_v1";
@@ -1871,6 +1871,7 @@
           if (typeof im.cpuPct === "number") parts.push({ cls: "tv-inf-cpu", val: Math.round(im.cpuPct) + "%" });
           if (typeof im.memPct === "number") parts.push({ cls: "tv-inf-mem", val: Math.round(im.memPct) + "%" });
           if (typeof im.tempC === "number") parts.push({ cls: "tv-inf-tmp", val: Math.round(im.tempC) + "°C" });
+          if (nd.stale) parts.push({ cls: "tv-inf-err", val: "缓存" });
         } else {
           var errTxt = nd.status === "timeout" ? "超时" : (nd.status === "checking" ? "检测中" : "离线");
           parts.push({ cls: "tv-inf-err", val: errTxt });
@@ -2562,11 +2563,15 @@
     addLine("设备探测: probedAt=" + (state.lastProbedIso || "无") + " | 距今=" + d.probeAgeSec + "s (阈值 " + STALE_THRESHOLD_SEC + "s) | 过期=" + (d.probeStale ? "是" : "否"), d.probeStale ? "is-warn" : "is-ok");
 
     addSec("[2. 低频网络技术信息（公网 / 网关 / NAT / Tailscale）]");
-    var pub = (state.internet && state.internet.publicIp) || {};
-    var nat = (state.internet && state.internet.nat) || {};
+    var inet = state.internet || {};
+    var nc = inet.netcheck || {};
     var ts = (state.status && state.status.tailscale) || {};
-    addLine("公网 IPv4: " + maskIp(pub.ipv4 || "") + " | 默认网关: " + maskIp(pub.gateway || ""));
-    addLine("NAT: " + (nat.type || "--") + (nat.mapping ? (" · " + nat.mapping) : "") + " | Tailscale: " + (ts.backendState || "未知") + (ts.selfNode && ts.selfNode.hostName ? (" (" + ts.selfNode.hostName + ")") : ""));
+    var natTypeStr = nc.available
+      ? (nc.mappingVariesByDestIP === false ? "锥形 NAT" : (nc.mappingVariesByDestIP === true ? "对称 NAT" : "未知"))
+      : "--";
+    var selfHostStr = ts.selfHost || "";
+    addLine("公网 IPv4: " + maskIp(inet.publicIpv4 || "") + " | 默认网关: " + maskIp(inet.gatewayDetected || ""));
+    addLine("NAT: " + natTypeStr + (nc.preferredDERP ? (" · DERP " + nc.preferredDERP) : "") + " | Tailscale: " + (ts.backendState || "未知") + (selfHostStr ? (" (" + selfHostStr + ")") : ""));
 
     addSec("[3. 零动画性能与资源遥测]");
     var heapTxt = "";
@@ -2830,6 +2835,10 @@
         fetchInternet(false);
         startPolling();
       }
+    }, false);
+
+    window.addEventListener("pagehide", function () {
+      stopPolling();
     }, false);
   }
 

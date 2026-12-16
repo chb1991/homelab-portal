@@ -334,6 +334,7 @@ class ProxyEgressMonitor:
         self._node_checked_at = 0.0
         self._egress_checked_at = 0.0
         self._last_error_at = 0.0
+        self._error_streak = 0
 
         self._geo_cache = {}  # ip -> (monotonic_ts, geo_dict)
         self._geo_rate_window = []
@@ -767,6 +768,8 @@ class ProxyEgressMonitor:
                     ctrl_failed_now = bool(cfg.get("controllerUrl") and not ctrl_ok)
 
                     if ctrl_failed_now and (egress_failed_now or not cfg.get("proxyUrl")):
+                        self._error_streak += 1
+                        self._last_error_at = time.monotonic()
                         if prev_has_valid:
                             st["status"] = "stale"
                             st["statusLabel"] = "数据过期（保留上次有效结果）"
@@ -777,6 +780,8 @@ class ProxyEgressMonitor:
                             st["stale"] = False
                         st["lastError"] = ctrl_err or (egress_res.get("error") if egress_res else "unreachable")
                     elif egress_failed_now and not ctrl_ok:
+                        self._error_streak += 1
+                        self._last_error_at = time.monotonic()
                         if prev_has_valid:
                             st["status"] = "stale"
                             st["statusLabel"] = "数据过期（保留上次有效结果）"
@@ -787,6 +792,7 @@ class ProxyEgressMonitor:
                             st["stale"] = False
                         st["lastError"] = egress_res.get("error", "proxy_unreachable")
                     else:
+                        self._error_streak = 0
                         is_direct_node = bool(st["controller"].get("isDirect"))
                         same_as_wan = bool(
                             local_wan_ipv4 and st["egress"].get("ipv4") and st["egress"]["ipv4"] == local_wan_ipv4
@@ -830,13 +836,19 @@ class ProxyEgressMonitor:
                 egress_stale = bool(cfg.get("proxyUrl")) and (
                     (self._egress_checked_at == 0.0) or ((now - self._egress_checked_at) >= EGRESS_TTL_SEC)
                 )
-                error_cooldown_ok = (now - self._last_error_at) >= STALE_RETRY_SEC
+                retry_cd = min(240.0, STALE_RETRY_SEC * (2 ** min(self._error_streak, 3)))
+                error_cooldown_ok = (now - self._last_error_at) >= retry_cd
                 if force or (error_cooldown_ok and (node_stale or egress_stale)):
                     self._refreshing = True
                     job_gen = self._config_gen
                     start_bg = True
             snap = json.loads(json.dumps(self._state))
             refreshing = self._refreshing
+            latest_ok_m = max(self._node_checked_at, self._egress_checked_at)
+            age_sec = max(0, int(now - latest_ok_m)) if latest_ok_m > 0 else None
+            ttl_sec = EGRESS_TTL_SEC if cfg.get("proxyUrl") else NODE_TTL_SEC
+            if age_sec is not None and age_sec > ttl_sec * 3 and (snap.get("updatedAt") or snap.get("egressUpdatedAt")):
+                snap["stale"] = True
 
         if start_bg:
             try:
@@ -859,5 +871,7 @@ class ProxyEgressMonitor:
         snap["enabled"] = enabled
         snap["name"] = cfg.get("name", "OpenWrt 代理")
         snap["refreshing"] = refreshing
+        snap["ageSec"] = age_sec
+        snap["ttlSec"] = ttl_sec
         snap["clientAccess"] = det
         return snap
