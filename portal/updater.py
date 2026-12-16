@@ -256,6 +256,7 @@ class PortalUpdater:
 
         if not latest_tag:
             raw_urls = [
+                f"https://gcore.jsdelivr.net/gh/{self.repo}@main/VERSION",
                 f"https://cdn.jsdelivr.net/gh/{self.repo}@main/VERSION",
                 f"https://fastly.jsdelivr.net/gh/{self.repo}@main/VERSION",
             ]
@@ -275,6 +276,7 @@ class PortalUpdater:
 
         if latest_tag and is_newer_version(latest_tag, self.current_version):
             cl_urls = [
+                f"https://gcore.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
                 f"https://cdn.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
                 f"https://fastly.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
             ]

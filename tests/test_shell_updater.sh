@@ -241,6 +241,13 @@ else
   fail "P1-15: install.sh verification flags missing"
 fi
 
+# ---------- 9. v3.2.1: Multi-mirror resilience (gcore-jsdelivr, --compressed, dl-cache, .html fastly skip) ----------
+if grep -q 'gcore-jsdelivr' "$INSTALL_SH" && grep -q -- '--compressed' "$INSTALL_SH" && grep -q 'dl-cache' "$INSTALL_SH" && grep -q 'gcore\.jsdelivr\.net' "$SELF_UPD_SH"; then
+  pass "v3.2.1: install.sh & self-update.sh include gcore-jsdelivr, --compressed, and verified dl-cache"
+else
+  fail "v3.2.1: updater resilience contracts missing"
+fi
+
 echo ""
 echo "Shell updater tests summary: ${PASSED} passed, ${FAILED} failed."
 [ "$FAILED" -eq 0 ]

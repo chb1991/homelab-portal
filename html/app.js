@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.0";
+  const CLIENT_APP_VERSION = "3.2.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9386,6 +9386,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.1", "修复国内网络环境下网页一键升级偶发失败：新增 gcore.jsdelivr.net 下载节点并保留 gh-proxy.com 独立兜底，规避部分地区 fastly.jsdelivr.net 对 .html 返回 301 重定向导致的下载中断；curl 开启 --compressed 压缩传输（app.js 传输体积减少约 80%）；新增基于 SHA-256 的断点续传缓存与失败原因明细日志。"],
         ["v3.2.0", "全平台体验、视觉与宽屏布局升级（P1-01～P1-11）：完善深浅双主题语义与数据配色变量；建立 1366px～3840px 容器自适应与宽屏最大容器收敛（大/中/小设备卡片严格控制黄金宽度，基础设施支持 4 列平滑排布）；左侧 Internet 面板支持 8 模块独立持久化折叠（测速默认折叠、子网路由刷新不重置）及紧凑/宽适双宽度切换；在线终端默认改为固定配置顺序并新增持久化排序器，视觉清晰区分「未观测（仅MAC）」与「确认离线」；网络概览响应耗时重构为紧凑表格双条对比与 P95 异常值截断刻度；导航页新增「新标签页 / 当前窗口」打开方式设置；链路拓扑新增「访问链路 / 逻辑拓扑」双视图切换、连线点击详情、100% 居中重置与首绘自适应；设置页桌面端升级 macOS 双栏分类导航与全站实时设置搜索；升级四档动画能力矩阵（新设备默认 PC 标准 / 移动轻量）。"],
         ["v3.1.5", "数据准确性与运行稳定性专项升级（P0-01～P0-05）：统一设备与 Tailscale 链路状态语义（新增最近直连/中继空闲态与 socks5 映射、修复离线站点路由与客户端未检测口径、修正户外双跳与未探测圆环展示）；建立全模块时钟漂移无关的数据新鲜度与后台恢复刷新；所有历史趋势图全面切换真实时间戳比例 X 轴与长断档断线（修复基础设施 24h 图表 5 分钟聚合空白缺陷，增加系统休眠/计数器回绕防尖峰）；加固口令防爆破限频、测试通知限流、SSH 安全选项与输入框零回显；全后台采集引擎接入离线/异常指数退避并清理冗余定时器。"],
         ["v3.1.4", "修正同站点二级子网设备（如嘉森局域网内的 OpenWrt 路由）在线状态识别：当用户身处本地家庭站点（含经二级路由 NAT 访问面板）时，同站点二级子网设备优先显示「局域网在线」（悬停保留服务端内网 TS 探测说明），跨站点与户外访问依然按真实隧道显示「TS直连 在线 / TS中转 在线 / TS远程 在线」；手机端列表模式同步对齐统一口径。"],

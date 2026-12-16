@@ -282,6 +282,7 @@ if [ -n "$PINNED_SHA" ]; then
   PIN_URLS=(
     "https://github.com/${REPO}/releases/download/${TARGET_VER}/SHA256SUMS"
     "https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+    "https://gcore.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
@@ -330,6 +331,7 @@ fi
 if [ "$MANIFEST_OK" -ne 1 ] && [ "$ALLOW_MIRROR_QUORUM" = "1" ]; then
   write_status "running" "$TARGET_VER" "GitHub 直连超时，正在执行多提供方独立交叉校验 ${TARGET_VER} 清单..." ""
   QUORUM_URLS=(
+    "https://gcore.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
@@ -347,7 +349,7 @@ if [ "$MANIFEST_OK" -ne 1 ] && [ "$ALLOW_MIRROR_QUORUM" = "1" ]; then
     [ "$mt" -gt 0 ] || break
     q_idx=$((q_idx + 1))
     qf="${Q_DIR}/m_${q_idx}.txt"
-    if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$qu" -o "$qf" 2>/dev/null && is_valid_manifest_file "$qf"; then
+    if curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" "$qu" -o "$qf" 2>/dev/null && is_valid_manifest_file "$qf"; then
       printf '%s\t%s\n' "$qu" "$qf" >> "$Q_INDEX"
     else
       rm -f "$qf"
@@ -427,6 +429,7 @@ write_status "running" "$TARGET_VER" "完整性清单已确认 (${MANIFEST_SOURC
 RAW_SCRIPT_URL="https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/install.sh"
 SCRIPT_URLS=(
   "$RAW_SCRIPT_URL"
+  "https://gcore.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
   "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
   "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/install.sh"
   "https://gh-proxy.com/${RAW_SCRIPT_URL}"
@@ -437,9 +440,9 @@ fi
 
 DOWNLOADED=0
 for su in "${SCRIPT_URLS[@]}"; do
-  mt="$(calc_curl_max_time 15 55 || echo 0)"
+  mt="$(calc_curl_max_time 18 55 || echo 0)"
   [ "$mt" -gt 0 ] || break
-  if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$su" -o "$TMP_INSTALL" 2>/dev/null && [ -s "$TMP_INSTALL" ]; then
+  if curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" "$su" -o "$TMP_INSTALL" 2>/dev/null && [ -s "$TMP_INSTALL" ]; then
     if python3 - "$TMP_MANIFEST" "$TMP_INSTALL" <<'PY'
 import hashlib, sys
 expected = None

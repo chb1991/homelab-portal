@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 
 # =====================================================================
-# Homelab Portal v3.2.0 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
+# Homelab Portal v3.2.1 原子部署 / 无损升级 / 校验发布 / 数据安全回滚脚本
 # 支持: Debian / Ubuntu / Armbian / fnOS / PVE LXC
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.2.0}"
+REF="${REF:-v3.2.1}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -540,6 +540,9 @@ build_file_url() {
     jsdelivr)
       printf 'https://cdn.jsdelivr.net/gh/%s@%s/%s' "$REPO" "$REF" "$rel"
       ;;
+    gcore-jsdelivr)
+      printf 'https://gcore.jsdelivr.net/gh/%s@%s/%s' "$REPO" "$REF" "$rel"
+      ;;
     fastly-jsdelivr)
       printf 'https://fastly.jsdelivr.net/gh/%s@%s/%s' "$REPO" "$REF" "$rel"
       ;;
@@ -596,6 +599,7 @@ PY
     PIN_URLS=(
       "https://github.com/${REPO}/releases/download/${REF}/SHA256SUMS"
       "https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
+      "https://gcore.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://cdn.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://fastly.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
@@ -648,6 +652,7 @@ PY
     Q_INDEX="${Q_DIR}/index.tsv"
     : > "$Q_INDEX"
     Q_URLS=(
+      "https://gcore.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://cdn.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://fastly.jsdelivr.net/gh/${REPO}@${REF}/SHA256SUMS"
       "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${REF}/SHA256SUMS"
@@ -779,11 +784,14 @@ if [ "$REUSED_COUNT" -gt 0 ]; then
 fi
 
 if [ "${#NEED_FILES[@]}" -gt 0 ]; then
+  DL_CACHE_DIR="${STATE_DIR}/dl-cache"
+  mkdir -p "$DL_CACHE_DIR" 2>/dev/null || DL_CACHE_DIR=""
+
   CANDIDATE_MIRRORS=()
   if [ -n "$GH_PROXY" ]; then
-    CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "jsdelivr" "fastly-jsdelivr")
+    CANDIDATE_MIRRORS+=("$GH_PROXY" "direct" "gcore-jsdelivr" "fastly-jsdelivr" "jsdelivr")
   else
-    CANDIDATE_MIRRORS+=("direct" "jsdelivr" "fastly-jsdelivr")
+    CANDIDATE_MIRRORS+=("direct" "gcore-jsdelivr" "fastly-jsdelivr" "jsdelivr")
   fi
   if [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ]; then
     CANDIDATE_MIRRORS+=("https://gh-proxy.com/")
@@ -805,14 +813,28 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
 
   ORDERED_MIRRORS=()
   for m in "${MIRRORS[@]}"; do
-    mt="$(calc_curl_max_time 8 50 || echo 0)"
+    mt="$(calc_curl_max_time 12 50 || echo 0)"
     [ "$mt" -gt 0 ] || break
     probe_url="$(build_file_url "$m" "VERSION")"
-    got_ver="$(curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 4 --max-time "$mt" "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
+    got_ver="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
     if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
       ORDERED_MIRRORS+=("$m")
     fi
   done
+
+  # When SHA256SUMS verification is active, keep independent gh-proxy fallback even if its brief preflight timed out
+  # (e.g. fastly-jsdelivr 301-redirects *.html on some Asia POPs while gh-proxy & gcore serve HTTP 200 directly).
+  if [ "${#ORDERED_MIRRORS[@]}" -gt 0 ] && [ -n "$EFFECTIVE_MANIFEST" ] && [ -s "$EFFECTIVE_MANIFEST" ]; then
+    has_non_fastly=0
+    has_ghproxy=0
+    for ex in "${ORDERED_MIRRORS[@]}"; do
+      [ "$ex" != "fastly-jsdelivr" ] && has_non_fastly=1
+      [ "$ex" = "https://gh-proxy.com/" ] && has_ghproxy=1
+    done
+    if [ "$has_non_fastly" -eq 0 ] && [ "$has_ghproxy" -eq 0 ]; then
+      ORDERED_MIRRORS+=("https://gh-proxy.com/")
+    fi
+  fi
 
   if [ "${#ORDERED_MIRRORS[@]}" -eq 0 ]; then
     write_outcome "not_switched" "无可用且版本匹配的下载镜像源"
@@ -825,42 +847,66 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     local dst="${STAGING_DIR}/${rel}"
     local part="${dst}.part"
     local want_sha=""
+    local cache_file=""
+    local last_err="unknown"
     mkdir -p "$(dirname "$dst")"
     if [ -n "${EFFECTIVE_MANIFEST:-}" ] && [ -s "${EFFECTIVE_MANIFEST:-}" ]; then
       want_sha="$(awk -v target="$rel" 'NF==2 && $2==target { print tolower($1); exit }' "$EFFECTIVE_MANIFEST" 2>/dev/null || true)"
     fi
-    local round m url got_sha mt
-    for round in 1 2; do
+    # Reuse SHA-256 verified file cached from an interrupted earlier attempt
+    if [ -n "$want_sha" ] && [ -n "${DL_CACHE_DIR:-}" ] && [ -f "${DL_CACHE_DIR}/${want_sha}" ] && command -v sha256sum >/dev/null 2>&1; then
+      cache_file="${DL_CACHE_DIR}/${want_sha}"
+      if [ "$(sha256sum "$cache_file" | awk '{print tolower($1)}')" = "$want_sha" ]; then
+        cp -f "$cache_file" "$dst" && return 0
+      else
+        rm -f "$cache_file" 2>/dev/null || true
+      fi
+    fi
+    local round m url got_sha mt curl_rc http_code
+    for round in 1 2 3; do
       for m in "${ORDERED_MIRRORS[@]}"; do
-        mt="$(calc_curl_max_time 18 45 || echo 0)"
+        # fastly.jsdelivr.net returns HTTP 301 on *.html on some mainland China POPs; prefer other mirrors first
+        if [ "$round" -eq 1 ] && [ "$m" = "fastly-jsdelivr" ] && [ "${#ORDERED_MIRRORS[@]}" -gt 1 ]; then
+          case "$rel" in
+            *.html) continue ;;
+          esac
+        fi
+        mt="$(calc_curl_max_time 28 45 || echo 0)"
         if [ "$mt" -le 0 ]; then
           warn "总时间预算耗尽，停止下载: ${rel}"
           return 1
         fi
         url="$(build_file_url "$m" "$rel")"
         rm -f "$part"
-        if curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 5 --max-time "$mt" "$url" -o "$part" 2>/dev/null && [ -s "$part" ]; then
+        curl_rc=0
+        http_code="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" -w '%{http_code}' "$url" -o "$part" 2>/dev/null)" || curl_rc=$?
+        if [ "$curl_rc" -eq 0 ] && [ -s "$part" ]; then
           if [ -n "$want_sha" ] && command -v sha256sum >/dev/null 2>&1; then
             got_sha="$(sha256sum "$part" | awk '{print tolower($1)}')"
             if [ "$got_sha" != "$want_sha" ]; then
+              last_err="${m}:sha256_mismatch(http=${http_code:-?})"
               rm -f "$part"
               continue
             fi
           fi
+          if [ -n "$want_sha" ] && [ -n "${DL_CACHE_DIR:-}" ] && [ -d "$DL_CACHE_DIR" ]; then
+            cp -f "$part" "${DL_CACHE_DIR}/${want_sha}.tmp.$$" 2>/dev/null && mv -f "${DL_CACHE_DIR}/${want_sha}.tmp.$$" "${DL_CACHE_DIR}/${want_sha}" 2>/dev/null || true
+          fi
           mv -f "$part" "$dst"
           return 0
         fi
+        last_err="${m}:curl_rc=${curl_rc}(http=${http_code:-000})"
         rm -f "$part"
       done
-      if [ "$round" -eq 1 ]; then
+      if [ "$round" -lt 3 ]; then
         sleep 1
       fi
     done
-    warn "文件下载失败: ${rel}"
+    warn "文件下载失败: ${rel} (${last_err})"
     return 1
   }
 
-  info "正在下载变更源码与静态资源 (${#NEED_FILES[@]} 个文件，2 并发，自动双轮重试)..."
+  info "正在下载变更源码与静态资源 (${#NEED_FILES[@]} 个文件，2 并发，压缩传输 + 多源三轮重试)..."
   DL_PIDS=()
   DL_FAIL=0
   MAX_JOBS=2
@@ -1152,7 +1198,8 @@ fi
 
 write_outcome "succeeded" "v${EXPECTED_VER} 健康检查通过" "${PERSISTED_DATA_BACKUP}"
 
-# 仅保留最近 3 个发布目录
+# 清理升级成功后的断点下载缓存，仅保留最近 3 个发布目录
+rm -rf "${STATE_DIR}/dl-cache" 2>/dev/null || true
 ls -1dt "${INSTALL_DIR}/releases/"* 2>/dev/null | tail -n +4 | xargs -r rm -rf || true
 
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
