@@ -660,8 +660,11 @@
     var probes = (state.status && state.status.probes) || {};
     var p = probes[dev.id];
     var stale = isStatusDataStale();
-    if (!p) {
+    if (!p || p.serviceState === "unknown" || typeof p.healthy !== "boolean") {
       return { dotOnly: false, label: "待检测", tone: "unk", cls: "is-unk", healthy: false, abnormal: false, standby: false };
+    }
+    if (p.serviceState === "shortcut_only") {
+      return { dotOnly: false, label: "免检", tone: "unk", cls: "is-unk", healthy: false, abnormal: false, standby: false };
     }
     if (stale) {
       // Calm muted label when global data is stale (unified amber warning shown in topbar; NO 6 yellow card borders!)
@@ -682,24 +685,68 @@
     return { dotOnly: false, label: "离线", tone: "err", cls: "is-err", healthy: false, abnormal: true, standby: false };
   }
 
-  function getHealthCounts(list) {
-    var total = list.length;
-    var denom = 0;
-    var healthy = 0;
-    var abnormal = 0;
-    var standby = 0;
-    for (var i = 0; i < list.length; i++) {
-      var mode = getDeviceMonitorMode(list[i]);
-      var st = getDeviceStatus(list[i]);
-      if (mode === "always") {
-        denom += 1;
-        if (st.healthy) healthy += 1;
-        else if (st.abnormal) abnormal += 1;
-      } else if (mode === "on_demand" && st.standby) {
-        standby += 1;
+  function getHealthCounts(list, probesOpt, staleOpt) {
+    var arr = list || [];
+    var probes = probesOpt || (state.status && state.status.probes) || {};
+    var stale = (staleOpt !== undefined && staleOpt !== null) ? Boolean(staleOpt) : isStatusDataStale();
+    var total = arr.length;
+    var online = 0;
+    var offline = 0;
+    var onDemandStandby = 0;
+    var shortcutOnly = 0;
+    var unknown = 0;
+    var staleCount = 0;
+    var lastOnline = 0;
+    var lastOffline = 0;
+    for (var i = 0; i < arr.length; i++) {
+      var dev = arr[i];
+      if (!dev) continue;
+      var mode = getDeviceMonitorMode(dev);
+      var p = probes[dev.id];
+      if (mode === "shortcut_only" || (p && p.serviceState === "shortcut_only")) {
+        shortcutOnly += 1;
+        continue;
+      }
+      if (stale) {
+        staleCount += 1;
+        if (p && p.healthy === true) {
+          lastOnline += 1;
+        } else if (p && p.healthy === false && mode === "always") {
+          lastOffline += 1;
+        }
+        continue;
+      }
+      if (!p || p.serviceState === "unknown" || typeof p.healthy !== "boolean") {
+        unknown += 1;
+        continue;
+      }
+      if (p.healthy === true) {
+        online += 1;
+      } else if (mode === "on_demand") {
+        onDemandStandby += 1;
+      } else {
+        offline += 1;
       }
     }
-    return { total: total, denom: denom, healthy: healthy, abnormal: abnormal, standby: standby };
+    var denom = online + offline;
+    var standby = onDemandStandby + shortcutOnly;
+    var lastDenom = lastOnline + lastOffline;
+    return {
+      total: total,
+      denom: denom,
+      healthy: online,
+      abnormal: offline,
+      online: online,
+      offline: offline,
+      onDemandStandby: onDemandStandby,
+      shortcutOnly: shortcutOnly,
+      standby: standby,
+      unknown: unknown,
+      stale: staleCount,
+      lastHealthy: lastOnline,
+      lastAbnormal: lastOffline,
+      lastDenom: lastDenom
+    };
   }
 
   function getConfiguredSites() {
@@ -1081,8 +1128,10 @@
 
     var hc = getHealthCounts(state.devices);
     var countTail = hc.denom > 0
-      ? (hc.healthy + "/" + hc.denom + " 在线" + (hc.standby ? (" · " + hc.standby + " 按需") : ""))
-      : (hc.total + " 台设备");
+      ? (hc.healthy + "/" + hc.denom + " 在线"
+        + (hc.unknown ? (" · " + hc.unknown + " 待检") : "")
+        + (hc.onDemandStandby ? (" · " + hc.onDemandStandby + " 按需") : ""))
+      : (hc.unknown > 0 ? ("待检测 (" + hc.unknown + ")") : (hc.total + " 台免检/按需"));
 
     if (state.statusFailStreak >= 2) {
       dotEl.className = "tv-dot tv-dot-err";
@@ -1095,7 +1144,7 @@
     } else if (isStatusDataStale()) {
       dotEl.className = "tv-dot tv-dot-warn";
       txtEl.className = "tv-global-text tv-c-warn";
-      var lastTail = hc.denom > 0 ? ("上次在线 " + hc.healthy + "/" + hc.denom) : (hc.total + " 台设备");
+      var lastTail = hc.lastDenom > 0 ? ("上次在线 " + hc.lastHealthy + "/" + hc.lastDenom) : (hc.total + " 台设备");
       txtEl.textContent = lastTail + " · 数据过期";
     } else if (hc.abnormal > 0) {
       dotEl.className = "tv-dot tv-dot-err";
@@ -1105,6 +1154,10 @@
       dotEl.className = "tv-dot tv-dot-warn";
       txtEl.className = "tv-global-text tv-c-warn";
       txtEl.textContent = "外网探测异常 · " + countTail;
+    } else if (hc.denom === 0 && hc.unknown > 0) {
+      dotEl.className = "tv-dot tv-dot-unk";
+      txtEl.className = "tv-global-text";
+      txtEl.textContent = "探测中 · " + countTail;
     } else {
       dotEl.className = "tv-dot tv-dot-ok";
       txtEl.className = "tv-global-text";
@@ -1494,14 +1547,18 @@
         if (state.devices[k].site === sn) sDevs.push(state.devices[k]);
       }
       var shc = getHealthCounts(sDevs);
-      var sTone = !state.status ? "unk" : (stale ? "warn" : (shc.abnormal > 0 ? "err" : "ok"));
+      var sTone = !state.status ? "unk" : (stale ? "warn" : (shc.abnormal > 0 ? "err" : (shc.denom > 0 ? "ok" : "unk")));
       var sText;
       if (stale) {
-        sText = sn + " 上次 " + shc.healthy + "/" + shc.denom;
+        sText = shc.lastDenom > 0 ? (sn + " 上次 " + shc.lastHealthy + "/" + shc.lastDenom) : (sn + " " + shc.total + " 台");
       } else if (shc.abnormal > 0) {
         sText = sn + " " + shc.healthy + "/" + shc.denom + " (" + shc.abnormal + " 异常)";
+      } else if (shc.denom > 0) {
+        sText = sn + " " + shc.healthy + "/" + shc.denom + " 在线";
+      } else if (shc.unknown > 0) {
+        sText = sn + " 待检测";
       } else {
-        sText = sn + " " + (shc.denom > 0 ? (shc.healthy + "/" + shc.denom + " 在线") : (shc.total + " 台"));
+        sText = sn + " " + shc.total + " 台免检/按需";
       }
       items.push({ kind: "site", isLocal: (sn === localName), tone: sTone, text: sText });
     }

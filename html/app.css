@@ -10777,16 +10777,29 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
   background: var(--brand-ring);
 }
 
-/* Zero-inline-style Pull-to-Refresh state classes */
+/* Zero-inline-style Pull-to-Refresh 3-stage state classes (M-02) */
 @media (max-width: 959px) {
   .ptr-indicator.pulling {
-    height: 32px;
-    opacity: 1;
+    height: 30px;
+    opacity: 0.86;
+  }
+  .ptr-indicator.pull-s1 {
+    height: 22px;
+    opacity: 0.68;
+  }
+  .ptr-indicator.pull-s2 {
+    height: 34px;
+    opacity: 0.94;
   }
   .ptr-indicator.ready {
-    height: 42px;
+    height: 44px;
     opacity: 1;
     color: var(--brand);
+  }
+  .ptr-indicator.ready .ptr-spinner {
+    border-color: var(--brand);
+    border-top-color: transparent;
+    transform: rotate(180deg) scale(1.06);
   }
   .ptr-indicator.refreshing {
     height: 38px;
@@ -11398,7 +11411,10 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   color: var(--text);
   text-decoration: none;
   touch-action: manipulation;
-  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 120ms var(--ease);
 }
 
 [data-theme="dark"] .nav-pin-tile {
@@ -11841,7 +11857,10 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   color: var(--text);
   text-decoration: none;
   touch-action: manipulation;
-  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease), transform 120ms var(--ease);
 }
 
 .nav-card.is-pinned-item:not(.is-sorting) .nav-card-body {
@@ -12167,7 +12186,14 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   text-decoration: none;
   border-bottom: 1px solid var(--border-subtle);
   touch-action: manipulation;
-  transition: background-color 120ms var(--ease);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.is-long-pressing {
+  transform: scale(0.975);
 }
 
 .nav-list-row:last-child {
@@ -12463,14 +12489,16 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
 /* Motion Reduction Compliance */
 body[data-motion="off"] .nav-card:hover .nav-badge,
 body[data-motion="off"] .nav-card:active,
-body[data-motion="off"] .nav-pin-tile:active {
+body[data-motion="off"] .nav-pin-tile:active,
+body[data-motion="off"] .is-long-pressing {
   transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .nav-card:hover .nav-badge,
   .nav-card:active,
-  .nav-pin-tile:active {
+  .nav-pin-tile:active,
+  .is-long-pressing {
     transform: none;
   }
 }

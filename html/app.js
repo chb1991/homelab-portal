@@ -117,7 +117,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "2.37.1";
+  const CLIENT_APP_VERSION = "2.37.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -281,6 +281,11 @@
   let defaultIcon = localStorage.getItem(DEFAULT_ICON_KEY) || "nas";
 
   let sortMode = false;
+  let devSortSnapshot = null;
+  let devSortBaseRevision = null;
+  let devSortRemoteChanged = false;
+  let pendingSortRollbackSnapshot = null;
+  let pendingSortSubmitSeq = 0;
   let selectedDeviceId = null;
   let editingId = null;
   let editingOriginDevice = null;
@@ -1965,10 +1970,9 @@
       syncUrlHash("devices");
       syncInternetHostForViewport();
       if (prevTab !== "devices") {
-        if (devicesLeftAt && (Date.now() - devicesLeftAt) > 8000) {
-          devicesEntrancePlayed = false;
-          renderDevices(true);
-        }
+        // M-04: Reuse existing device DOM & in-place telemetry when structure is unchanged;
+        // renderDevices(false) still rebuilds automatically on add/delete/sort/layout/sync changes.
+        renderDevices(false);
         renderPresenceSection();
       }
       renderOverview();
@@ -2156,29 +2160,85 @@
     return Boolean(p && !p.healthy);
   }
 
-  function getHealthSummaryCounts(devs, probesMap) {
-    let healthyCount = 0;
-    let abnormalCount = 0;
-    let standbyCount = 0;
-    let healthDenom = 0;
-    for (const d of devs) {
+  function getHealthSummaryCounts(devs, probesMap, opts = null) {
+    const list = Array.isArray(devs) ? devs : [];
+    const stale = Boolean(opts && opts.stale);
+    let onlineCount = 0;
+    let offlineCount = 0;
+    let onDemandStandbyCount = 0;
+    let shortcutOnlyCount = 0;
+    let unknownCount = 0;
+    let staleCount = 0;
+    let lastOnlineCount = 0;
+    let lastOfflineCount = 0;
+
+    for (const d of list) {
+      if (!d) continue;
       const mode = getDeviceMonitorMode(d);
       const p = probesMap && probesMap[d.id];
-      if (mode === "shortcut_only") {
-        standbyCount += 1;
+      if (mode === "shortcut_only" || (p && p.serviceState === "shortcut_only")) {
+        shortcutOnlyCount += 1;
         continue;
       }
-      if (p && p.healthy) {
-        healthyCount += 1;
-        healthDenom += 1;
+      if (stale) {
+        staleCount += 1;
+        if (p && p.healthy === true) {
+          lastOnlineCount += 1;
+        } else if (p && p.healthy === false && mode === "always") {
+          lastOfflineCount += 1;
+        }
+        continue;
+      }
+      if (!p || p.serviceState === "unknown" || typeof p.healthy !== "boolean") {
+        unknownCount += 1;
+        continue;
+      }
+      if (p.healthy === true) {
+        onlineCount += 1;
       } else if (mode === "on_demand") {
-        standbyCount += 1;
+        onDemandStandbyCount += 1;
       } else {
-        healthDenom += 1;
-        if (p && !p.healthy) abnormalCount += 1;
+        offlineCount += 1;
       }
     }
-    return { healthyCount, abnormalCount, standbyCount, healthDenom };
+
+    const healthDenom = onlineCount + offlineCount;
+    const standbyCount = onDemandStandbyCount + shortcutOnlyCount;
+    const lastHealthDenom = lastOnlineCount + lastOfflineCount;
+    return {
+      healthyCount: onlineCount,
+      abnormalCount: offlineCount,
+      onlineCount,
+      offlineCount,
+      onDemandStandbyCount,
+      shortcutOnlyCount,
+      standbyCount,
+      unknownCount,
+      staleCount,
+      healthDenom,
+      totalCount: list.length,
+      lastOnlineCount,
+      lastOfflineCount,
+      lastHealthDenom
+    };
+  }
+
+  function formatHealthCountLabel(hc, opts = null) {
+    const stale = Boolean(opts && opts.stale);
+    if (stale) return "状态已过期";
+    if (!hc || hc.totalCount === 0) return "暂无设备";
+    if (hc.healthDenom > 0) {
+      return `${hc.onlineCount}/${hc.healthDenom} 在线`;
+    }
+    if (hc.unknownCount > 0) {
+      return `待检测 (${hc.unknownCount})`;
+    }
+    if (hc.onDemandStandbyCount > 0 && hc.shortcutOnlyCount > 0) {
+      return `${hc.onDemandStandbyCount} 按需 · ${hc.shortcutOnlyCount} 免检`;
+    }
+    if (hc.onDemandStandbyCount > 0) return `${hc.onDemandStandbyCount} 台按需待机`;
+    if (hc.shortcutOnlyCount > 0) return `${hc.shortcutOnlyCount} 台免检`;
+    return `${hc.totalCount} 台设备`;
   }
 
   function getServiceStatus(dev) {
@@ -2730,6 +2790,10 @@
           return true;
         }
         clearLocalDraft(submitSeq);
+        if (typeof pendingSortSubmitSeq !== "undefined" && pendingSortSubmitSeq && submitSeq >= pendingSortSubmitSeq) {
+          pendingSortRollbackSnapshot = null;
+          pendingSortSubmitSeq = 0;
+        }
         storageDegraded = false;
         setSyncState("ok", `已同步 r${revision}`);
         scheduleViewRefresh({ devices: true, services: true, summary: true, overview: true, drawer: true });
@@ -2743,21 +2807,41 @@
         document.getElementById("conflictModal").classList.add("open");
         return false;
       }
+      const offerSortRollback = Boolean(
+        typeof pendingSortRollbackSnapshot !== "undefined"
+        && pendingSortRollbackSnapshot
+        && typeof pendingSortSubmitSeq !== "undefined"
+        && submitSeq === pendingSortSubmitSeq
+      );
+      const restorePreSort = () => {
+        if (!pendingSortRollbackSnapshot) return;
+        devices = pendingSortRollbackSnapshot.map((d) => ({ ...d }));
+        pendingSortRollbackSnapshot = null;
+        pendingSortSubmitSeq = 0;
+        clearLocalDraft();
+        renderDevices(true);
+        setSyncState("ok", `已同步 r${revision}`);
+        showToast("已恢复排序前顺序");
+      };
       if (res.status === 401) {
         setSyncState("err", "需口令");
-        showToast("保存需要管理员口令，请在设置中填写");
+        showToast("保存需要管理员口令，请在设置中填写", offerSortRollback ? "恢复原顺序" : "", offerSortRollback ? restorePreSort : null);
         return false;
       }
       if (res.status === 403 || (res.status === 503 && data && data.error === "storage_recovery_readonly")) {
         setSyncState("err", "只读");
-        showToast(res.status === 503 ? "服务端处于只读恢复模式（磁盘写入受限），已暂停保存" : "当前服务端为只读模式");
+        showToast(
+          res.status === 503 ? "服务端处于只读恢复模式（磁盘写入受限），已暂停保存" : "当前服务端为只读模式",
+          offerSortRollback ? "恢复原顺序" : "",
+          offerSortRollback ? restorePreSort : null
+        );
         return false;
       }
       if (res.status === 400) {
         // Deterministic validation or payload-size error: stop automatic retry spam until user modifies content (P1-03)
         draftBlockedError = true;
         setSyncState("err", "校验失败");
-        showToast(`保存被拒绝（校验未通过）：${data.error || res.status}`, "重试", () => retryExistingDraft(true));
+        showToast(`保存被拒绝（校验未通过）：${data.error || res.status}`, offerSortRollback ? "恢复原顺序" : "重试", offerSortRollback ? restorePreSort : () => retryExistingDraft(true));
         return false;
       }
       setSyncState("err", "同步失败");
@@ -2853,6 +2937,7 @@
     const mySeq = ++checkSeq;
     isChecking = true;
     document.getElementById("globalRefreshBtn").classList.add("spinning");
+    updateTopbarContext();
 
     try {
       const wasStale = isStale;
@@ -2942,7 +3027,13 @@
       }
 
       // Recover unsynced local draft OR recover stuck offline-cache/err state once server is reachable again
-      if (hasLocalDraft() && !draftBlockedError && !saveQueueRunning && !exclusiveWriteRunning) {
+      if (sortMode) {
+        // P-04 multi-client conflict protection: never overwrite in-progress local drag order
+        if (typeof payload.revision === "number" && payload.revision > revision) {
+          devSortRemoteChanged = true;
+          syncDeviceSortUi();
+        }
+      } else if (hasLocalDraft() && !draftBlockedError && !saveQueueRunning && !exclusiveWriteRunning) {
         retryExistingDraft();
       } else if (
         !hasLocalDraft()
@@ -3018,35 +3109,81 @@
     } finally {
       if (mySeq === checkSeq) {
         isChecking = false;
-        document.getElementById("globalRefreshBtn").classList.remove("spinning");
+        if (!globalRefreshBusy) {
+          document.getElementById("globalRefreshBtn").classList.remove("spinning");
+        }
+        updateTopbarContext();
       }
     }
   }
 
   let globalRefreshBusy = false;
   let globalRefreshSafetyTimer = null;
+  let lowPowerAgeTimer = null;
+
+  function formatLowPowerFreshness({ online = true, isStale = false, isUpdating = false, isLowPower = false, lastSyncAt = 0, nowMs = Date.now() } = {}) {
+    if (isUpdating) {
+      return { kind: "updating", label: "正在更新", shortLabel: "正在更新", ageMin: 0 };
+    }
+    if (!online || isStale) {
+      return { kind: "offline", label: "暂无法连接", shortLabel: "暂无法连接", ageMin: null };
+    }
+    if (isLowPower && lastSyncAt > 0) {
+      const ageMin = Math.floor(Math.max(0, nowMs - lastSyncAt) / 60000);
+      if (ageMin >= 60) {
+        const hr = Math.floor(ageMin / 60);
+        return { kind: "cached", label: `缓存 · ${hr}小时前`, shortLabel: `缓存 · ${hr}h前`, ageMin };
+      }
+      if (ageMin >= 2) {
+        return { kind: "cached", label: `缓存 · ${ageMin}分钟前`, shortLabel: `缓存 · ${ageMin}m前`, ageMin };
+      }
+    }
+    return { kind: "fresh", label: "", shortLabel: "", ageMin: 0 };
+  }
+
+  function stopLowPowerAgeTick() {
+    clearTimeout(lowPowerAgeTimer);
+    lowPowerAgeTimer = null;
+  }
+
+  function reconcileLowPowerAgeTick() {
+    stopLowPowerAgeTick();
+    if (document.hidden || !isRemoteLowPowerMode() || activeTab !== "devices") return;
+    // Purely local UI clock label refresh (ZERO network calls, preserves Loon/Tailscale idle reclamation)
+    lowPowerAgeTimer = setTimeout(() => {
+      lowPowerAgeTimer = null;
+      if (document.hidden || !isRemoteLowPowerMode()) return;
+      updateTopbarContext();
+      reconcileLowPowerAgeTick();
+    }, 60000);
+  }
 
   async function runContextAwareRefresh() {
-    if (globalRefreshBusy) return;
+    if (globalRefreshBusy) return false;
     if (!navigator.onLine) {
       showToast("当前处于离线状态，已保留本地缓存");
-      return;
+      return false;
     }
     const mobBtn = document.getElementById("mobileRefreshBtn");
+    const deskBtn = document.getElementById("globalRefreshBtn");
+    const setBusyUi = (busy) => {
+      if (mobBtn) {
+        mobBtn.classList.toggle("is-spinning", busy);
+        mobBtn.setAttribute("aria-busy", busy ? "true" : "false");
+      }
+      if (deskBtn) {
+        deskBtn.classList.toggle("spinning", busy);
+        deskBtn.setAttribute("aria-busy", busy ? "true" : "false");
+      }
+    };
     globalRefreshBusy = true;
-    if (mobBtn) {
-      mobBtn.classList.add("is-spinning");
-      mobBtn.setAttribute("aria-busy", "true");
-    }
+    setBusyUi(true);
     let timedOut = false;
     clearTimeout(globalRefreshSafetyTimer);
     globalRefreshSafetyTimer = setTimeout(() => {
       timedOut = true;
       globalRefreshBusy = false;
-      if (mobBtn) {
-        mobBtn.classList.remove("is-spinning");
-        mobBtn.setAttribute("aria-busy", "false");
-      }
+      setBusyUi(false);
       showToast("刷新超时，已保留当前页面数据");
     }, 8500);
 
@@ -3078,23 +3215,31 @@
       } else if (!timedOut && activeTab === "nav") {
         showToast("个人导航已同步最新");
       }
+      return !timedOut;
     } catch {
       if (!timedOut) showToast("刷新失败，已保留当前数据");
+      return false;
     } finally {
       clearTimeout(globalRefreshSafetyTimer);
       globalRefreshSafetyTimer = null;
       globalRefreshBusy = false;
-      if (mobBtn) {
-        mobBtn.classList.remove("is-spinning");
-        mobBtn.setAttribute("aria-busy", "false");
-      }
+      setBusyUi(false);
     }
   }
 
   function updateTopbarContext() {
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
-    const healthy = devices.filter((d) => probes[d.id] && probes[d.id].healthy).length;
+    const staleNow = isStale || !navigator.onLine;
+    const lowPower = isRemoteLowPowerMode();
+    const fresh = formatLowPowerFreshness({
+      online: navigator.onLine,
+      isStale,
+      isUpdating: Boolean(isChecking || globalRefreshBusy),
+      isLowPower: lowPower,
+      lastSyncAt: lastSuccessSyncAt || lastProbedMs || 0,
+      nowMs: Date.now()
+    });
 
     const dot = document.getElementById("topbarSiteDot");
     const txt = document.getElementById("topbarSiteText");
@@ -3104,10 +3249,10 @@
     let locLabel = "位置未知";
     let mobLocLabel = "位置未知";
     let mobLocTone = "unk";
-    if (!navigator.onLine || isStale) {
+    if (staleNow) {
       tone = "unk";
-      locLabel = !navigator.onLine ? `离线缓存 (${lastProbedClock})` : "服务端未连接";
-      mobLocLabel = locLabel;
+      locLabel = !navigator.onLine ? `离线缓存 (${lastProbedClock})` : "暂无法连接";
+      mobLocLabel = "暂无法连接";
       mobLocTone = "unk";
     } else if (ts.isTailscaleClient || ts.locationSource === "tailscale_client") {
       tone = "ts";
@@ -3140,12 +3285,15 @@
     dot.className = `dot dot-${tone}`;
     txt.textContent = locLabel;
 
-    const hc = getHealthSummaryCounts(devices, probes);
-    const okCount = isStale ? 0 : hc.healthyCount;
-    const errCount = isStale ? 0 : hc.abnormalCount;
-    const denom = hc.healthDenom || devices.length;
+    const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
+    const okCount = hc.onlineCount;
+    const errCount = hc.offlineCount;
+    const denom = hc.healthDenom;
+    const countBaseLabel = formatHealthCountLabel(hc, { stale: staleNow });
     if (mobSum) {
-      mobSum.textContent = isStale ? `服务端未连接 · 缓存于 ${lastProbedClock}` : `${okCount}/${denom} 可达 · ${lastProbedClock}`;
+      mobSum.textContent = staleNow
+        ? `暂无法连接 · 缓存于 ${lastProbedClock}`
+        : `${countBaseLabel} · ${fresh.label || lastProbedClock}`;
     }
 
     // Update lightweight mobile Devices home status strip (#devBriefBar)
@@ -3158,17 +3306,23 @@
       briefDot.className = `dot dot-${errCount > 0 ? "err" : tone}`;
       briefEnv.textContent = mobLocLabel;
       briefCnt.classList.remove("tone-txt-muted", "tone-txt-ok", "tone-txt-err");
-      if (isStale) {
-        briefCnt.textContent = "状态已过期";
+      if (fresh.kind === "updating" && (!statusPayload || staleNow)) {
+        briefCnt.textContent = "正在更新";
         briefCnt.classList.add("tone-txt-muted");
+      } else if (staleNow) {
+        briefCnt.textContent = "暂无法连接";
+        briefCnt.classList.add("tone-txt-muted");
+      } else if (fresh.kind === "cached" && devices.length) {
+        briefCnt.textContent = `${countBaseLabel} · ${fresh.shortLabel}`;
+        briefCnt.classList.add(errCount > 0 ? "tone-txt-err" : "tone-txt-muted");
       } else if (devices.length) {
-        briefCnt.textContent = `${okCount}/${denom} 在线`;
+        briefCnt.textContent = countBaseLabel;
         briefCnt.classList.add(errCount > 0 ? "tone-txt-err" : (denom > 0 && okCount === denom ? "tone-txt-ok" : "tone-txt-muted"));
       } else {
         briefCnt.textContent = "暂无设备";
       }
       if (briefAlert && briefNet) {
-        if (!isStale && errCount > 0) {
+        if (!staleNow && errCount > 0) {
           briefAlert.hidden = false;
           briefAlert.textContent = `${errCount} 台异常 · 诊断 ▸`;
           briefNet.hidden = true;
@@ -3179,8 +3333,20 @@
       }
     }
 
-    document.getElementById("lastProbedLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
+    const lastProbedEl = document.getElementById("lastProbedLabel");
+    if (lastProbedEl) {
+      if (fresh.kind === "updating") {
+        lastProbedEl.textContent = "正在更新...";
+      } else if (staleNow) {
+        lastProbedEl.textContent = lastProbedClock !== "--:--" ? `暂无法连接 · 缓存于 ${lastProbedClock}` : "暂无法连接";
+      } else if (fresh.kind === "cached") {
+        lastProbedEl.textContent = fresh.label;
+      } else {
+        lastProbedEl.textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
+      }
+    }
     renderHomeNetworkSummary();
+    reconcileLowPowerAgeTick();
   }
 
   function formatCompactRate(mbps) {
@@ -3853,19 +4019,34 @@
 
   function bindLongPress(el, onTrigger) {
     let timer = null;
+    let pressTimer = null;
+    let scrollListening = false;
     let sx = 0;
     let sy = 0;
     const cancel = () => {
       if (timer) { clearTimeout(timer); timer = null; }
+      if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      el.classList.remove("is-long-pressing");
+      if (scrollListening) {
+        window.removeEventListener("scroll", cancel, true);
+        scrollListening = false;
+      }
     };
     el.addEventListener("touchstart", (e) => {
-      if (sortMode || e.touches.length !== 1) return;
+      if (sortMode || navSortMode || e.touches.length !== 1) return;
+      if (e.target && e.target.closest && e.target.closest("button, input, select, textarea")) return;
       sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
       cancel();
+      window.addEventListener("scroll", cancel, { passive: true, capture: true });
+      scrollListening = true;
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        if (timer) el.classList.add("is-long-pressing");
+      }, 120);
       timer = setTimeout(() => {
-        timer = null;
-        suppressNextClickUntil = Date.now() + 550;
+        cancel();
+        suppressNextClickUntil = Date.now() + 750;
         onTrigger();
       }, 450);
     }, { passive: true });
@@ -3877,6 +4058,13 @@
     }, { passive: true });
     el.addEventListener("touchend", cancel, { passive: true });
     el.addEventListener("touchcancel", cancel, { passive: true });
+    // Capture-phase click blocker prevents Safari synthetic tap-through right after long-press
+    el.addEventListener("click", (e) => {
+      if (Date.now() < suppressNextClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
   }
 
   function closeMobSheet() {
@@ -4089,10 +4277,8 @@
         meta: sortMode ? "排序中" : "",
         accent: sortMode,
         action: () => {
-          sortMode = !sortMode;
-          document.getElementById("sortModeBtn").textContent = sortMode ? "完成排序" : "排序";
-          renderDevices();
-          showToast(sortMode ? "点击上下箭头调整顺序" : "已退出排序模式");
+          if (sortMode) finishDeviceSort();
+          else enterDeviceSortMode();
         }
       },
       {
@@ -4614,6 +4800,86 @@
     return svg;
   }
 
+  function syncDeviceSortUi() {
+    const sortBtn = document.getElementById("sortModeBtn");
+    const cancelBtn = document.getElementById("devSortCancelBtn");
+    const banner = document.getElementById("devSortBanner");
+    const bannerTxt = document.getElementById("devSortBannerText");
+    if (sortBtn) {
+      sortBtn.textContent = sortMode ? "完成" : "排序";
+      sortBtn.classList.toggle("active", sortMode);
+    }
+    if (cancelBtn) cancelBtn.hidden = !sortMode;
+    if (banner) banner.hidden = !sortMode;
+    if (bannerTxt) {
+      bannerTxt.textContent = devSortRemoteChanged
+        ? "检测到其他客户端刚更新了设备配置：点击「完成」将触发版本冲突确认，或点击「取消」同步最新"
+        : "设备排序模式：桌面端可直接拖拽卡片/行，或使用上下箭头调整顺序，完成后一次性保存";
+    }
+  }
+
+  function enterDeviceSortMode() {
+    if (publicConfig && publicConfig.readOnly) {
+      showToast("只读模式禁止调整设备排序");
+      return;
+    }
+    if (devices.length < 2) {
+      showToast("至少需要 2 台设备才能调整顺序");
+      return;
+    }
+    if (sortMode) return;
+    devSortSnapshot = devices.map((d) => ({ ...d }));
+    devSortBaseRevision = revision;
+    devSortRemoteChanged = false;
+    sortMode = true;
+    syncDeviceSortUi();
+    renderDevices(true);
+    showToast("设备排序模式已开启，调整完成后点击「完成」保存");
+  }
+
+  function cancelDeviceSort() {
+    if (!sortMode) return;
+    const hadRemoteChange = devSortRemoteChanged;
+    if (Array.isArray(devSortSnapshot)) {
+      devices = devSortSnapshot.map((d) => ({ ...d }));
+    }
+    devSortSnapshot = null;
+    devSortBaseRevision = null;
+    devSortRemoteChanged = false;
+    dragId = null;
+    sortMode = false;
+    syncDeviceSortUi();
+    renderDevices(true);
+    showToast(hadRemoteChange ? "已取消排序并正在同步远端最新配置" : "已取消设备排序更改");
+    if (hadRemoteChange && !hasLocalDraft()) {
+      loadDevicesFromServer(true);
+    }
+  }
+
+  function finishDeviceSort() {
+    if (!sortMode) return;
+    const prevSnapshot = Array.isArray(devSortSnapshot) ? devSortSnapshot.map((d) => ({ ...d })) : null;
+    const prevOrder = prevSnapshot ? prevSnapshot.map((d) => d.id).join(",") : "";
+    const nextOrder = devices.map((d) => d.id).join(",");
+    const hadRemoteChange = devSortRemoteChanged;
+    devSortSnapshot = null;
+    devSortBaseRevision = null;
+    devSortRemoteChanged = false;
+    dragId = null;
+    sortMode = false;
+    syncDeviceSortUi();
+    renderDevices(true);
+    if (prevOrder === nextOrder) {
+      showToast("未更改设备顺序，已退出排序模式");
+      if (hadRemoteChange && !hasLocalDraft()) loadDevicesFromServer(true);
+      return;
+    }
+    pendingSortRollbackSnapshot = prevSnapshot;
+    enqueueSave();
+    pendingSortSubmitSeq = editSeq;
+    showToast("正在保存设备排序...");
+  }
+
   function bindDragEvents(el, id) {
     el.addEventListener("dragstart", (e) => {
       if (!sortMode) { e.preventDefault(); return; }
@@ -4637,9 +4903,7 @@
       if (from < 0 || to < 0) return;
       const [moved] = devices.splice(from, 1);
       devices.splice(to, 0, moved);
-      renderDevices();
-      enqueueSave();
-      showToast("排序已更新");
+      renderDevices(true);
     });
   }
 
@@ -4649,8 +4913,8 @@
     if (idx < 0 || target < 0 || target >= devices.length) return;
     const [moved] = devices.splice(idx, 1);
     devices.splice(target, 0, moved);
-    renderDevices();
-    enqueueSave();
+    renderDevices(true);
+    if (!sortMode) enqueueSave();
   }
 
   /* ==================== Right Device Detail Drawer ==================== */
@@ -4982,14 +5246,15 @@
       }
       const probes = (statusPayload && statusPayload.probes) || {};
       const sites = [...new Set(devices.map((d) => d.site))];
-      const hc = getHealthSummaryCounts(devices, probes);
-      const denom = hc.healthDenom || devices.length;
+      const hc = getHealthSummaryCounts(devices, probes, { stale: isStale || !navigator.onLine });
       animateCountValue(document.getElementById("kpiSites"), sites.length, { duration: 420 });
       animateCountValue(document.getElementById("kpiTotal"), devices.length, { duration: 460 });
-      animateCountValue(document.getElementById("kpiHealthy"), hc.healthyCount, {
-        duration: 500,
-        format: (v) => `${v} / ${denom}`
-      });
+      if (hc.healthDenom > 0) {
+        animateCountValue(document.getElementById("kpiHealthy"), hc.healthyCount, {
+          duration: 500,
+          format: (v) => `${v} / ${hc.healthDenom}`
+        });
+      }
       setTimeout(() => hostEl.classList.add("played"), 620);
       return;
     }
@@ -5002,8 +5267,8 @@
         return;
       }
       const probes = (statusPayload && statusPayload.probes) || {};
-      const hc = getHealthSummaryCounts(devices, probes);
-      const pct = hc.healthDenom ? Math.round((hc.healthyCount / hc.healthDenom) * 100) : 100;
+      const hc = getHealthSummaryCounts(devices, probes, { stale: isStale || !navigator.onLine });
+      const pct = hc.healthDenom > 0 ? Math.round((hc.healthyCount / hc.healthDenom) * 100) : 0;
       svgEl.classList.remove("donut-halo-enter");
       void svgEl.offsetWidth;
       svgEl.classList.add("donut-halo-enter");
@@ -5068,11 +5333,10 @@
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const sites = getOrderedSites();
-    const hc = isStale
-      ? { healthyCount: 0, abnormalCount: 0, standbyCount: 0, healthDenom: devices.length }
-      : getHealthSummaryCounts(devices, probes);
-    const healthy = isStale ? [] : devices.filter((d) => getDeviceMonitorMode(d) !== "shortcut_only" && probes[d.id] && probes[d.id].healthy);
-    const abnormal = isStale ? [] : devices.filter((d) => isDeviceAbnormal(d, probes));
+    const staleNow = isStale || !navigator.onLine;
+    const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
+    const healthy = staleNow ? [] : devices.filter((d) => getDeviceMonitorMode(d) !== "shortcut_only" && probes[d.id] && probes[d.id].healthy === true);
+    const abnormal = staleNow ? [] : devices.filter((d) => isDeviceAbnormal(d, probes));
     const healthDenom = hc.healthDenom;
 
     document.getElementById("kpiSites").textContent = String(sites.length);
@@ -5086,18 +5350,30 @@
     }
     const kpiH = document.getElementById("kpiHealthy");
     const kpiUnEl = document.getElementById("kpiUnhealthy");
-    if (isStale) {
+    if (staleNow) {
       kpiH.textContent = "已过期";
       kpiH.classList.remove("kpi-ok");
       kpiUnEl.classList.remove("kpi-sub-err");
-      kpiUnEl.textContent = `服务端未连接（缓存于 ${lastProbedClock}）`;
+      kpiUnEl.textContent = `暂无法连接（缓存于 ${lastProbedClock}）`;
+    } else if (healthDenom > 0) {
+      kpiH.textContent = `${hc.onlineCount} / ${healthDenom}`;
+      kpiH.classList.toggle("kpi-ok", hc.onlineCount === healthDenom);
+      kpiUnEl.classList.toggle("kpi-sub-err", hc.offlineCount > 0);
+      kpiUnEl.textContent = hc.offlineCount > 0
+        ? `${hc.offlineCount} 台异常`
+        : (hc.unknownCount > 0
+          ? `无异常 · ${hc.unknownCount} 待检`
+          : (hc.standbyCount > 0 ? `无异常 · ${hc.standbyCount} 待机/免检` : "无异常"));
+    } else if (hc.unknownCount > 0) {
+      kpiH.textContent = "待检测";
+      kpiH.classList.remove("kpi-ok");
+      kpiUnEl.classList.remove("kpi-sub-err");
+      kpiUnEl.textContent = `${hc.unknownCount} 台尚未完成探测`;
     } else {
-      kpiH.textContent = `${healthy.length} / ${healthDenom || devices.length}`;
-      kpiH.classList.toggle("kpi-ok", healthDenom > 0 && healthy.length === healthDenom);
-      kpiUnEl.classList.toggle("kpi-sub-err", abnormal.length > 0);
-      kpiUnEl.textContent = abnormal.length > 0
-        ? `${abnormal.length} 台异常`
-        : (hc.standbyCount > 0 ? `无异常 · ${hc.standbyCount} 待机` : "无异常");
+      kpiH.textContent = "免检";
+      kpiH.classList.remove("kpi-ok");
+      kpiUnEl.classList.remove("kpi-sub-err");
+      kpiUnEl.textContent = formatHealthCountLabel(hc, { stale: false });
     }
     const kpiTsEl = document.getElementById("kpiTs");
     kpiTsEl.textContent = "";
@@ -6055,17 +6331,18 @@
     box.textContent = "";
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
-    const hc = getHealthSummaryCounts(devices, probes);
+    const staleNow = isStale || !navigator.onLine;
+    const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
     const healthy = hc.healthyCount;
-    const denom = hc.healthDenom || devices.length;
+    const denom = hc.healthDenom;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
 
     const steps = [
       {
         title: "1. Portal 服务端状态",
         running: isChecking && !statusPayload,
-        tone: !statusPayload ? "unk" : (isStale ? "err" : "ok"),
-        detail: !statusPayload ? "连接中..." : (isStale ? "连接异常" : `已连接 · r${revision}`)
+        tone: !statusPayload ? "unk" : (staleNow ? "err" : "ok"),
+        detail: !statusPayload ? "连接中..." : (staleNow ? "暂无法连接" : `已连接 · r${revision}`)
       },
       {
         title: "2. Tailscale LocalAPI",
@@ -6076,8 +6353,14 @@
       {
         title: "3. 服务端 TCP / HTTP 探测",
         running: isChecking,
-        tone: !statusPayload ? "unk" : (hc.abnormalCount === 0 && healthy >= denom ? "ok" : (healthy > 0 ? "relay" : "err")),
-        detail: !statusPayload ? "等待中" : `${healthy}/${denom} 台常驻正常${hc.standbyCount > 0 ? `（${hc.standbyCount} 台按需/免检）` : ""}`
+        tone: (!statusPayload || staleNow || denom === 0) ? "unk" : (hc.abnormalCount === 0 ? "ok" : (healthy > 0 ? "relay" : "err")),
+        detail: !statusPayload
+          ? "等待中"
+          : (staleNow
+            ? `状态已过期（上次 ${lastProbedClock}）`
+            : (denom > 0
+              ? `${healthy}/${denom} 台正常${hc.unknownCount ? ` · ${hc.unknownCount} 待检` : ""}${hc.standbyCount > 0 ? `（${hc.standbyCount} 台按需/免检）` : ""}`
+              : formatHealthCountLabel(hc, { stale: false })))
       },
       {
         title: "4. 浏览器客户端可达性",
@@ -6144,9 +6427,10 @@
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
-    const hc = getHealthSummaryCounts(devices, probes);
+    const staleNow = isStale || !navigator.onLine;
+    const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
     const srvOk = hc.healthyCount;
-    const srvDenom = hc.healthDenom || devices.length;
+    const srvDenom = hc.healthDenom;
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
     const total = devices.length;
 
@@ -6156,7 +6440,12 @@
       sumStrip.textContent = "";
       const metrics = document.createElement("div");
       metrics.className = "diag-sum-metrics";
-      metrics.textContent = `服务端可达 ${srvOk}/${srvDenom}${hc.standbyCount ? ` (待机 ${hc.standbyCount})` : ""} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
+      const srvSummaryTxt = staleNow
+        ? "服务端状态已过期"
+        : (srvDenom > 0
+          ? `服务端可达 ${srvOk}/${srvDenom}${hc.unknownCount ? ` · 待检 ${hc.unknownCount}` : ""}${hc.standbyCount ? ` · 按需/免检 ${hc.standbyCount}` : ""}`
+          : `服务端 ${formatHealthCountLabel(hc, { stale: false })}`);
+      metrics.textContent = `${srvSummaryTxt} · 客户端确认 ${cliOk}/${total}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
       let vTone = "unk";
       let vText = "等待检测";
       if (isChecking || clientProbesRunning) {
@@ -7572,7 +7861,7 @@
         checkForUpdates(true, false);
       }
     });
-    document.getElementById("globalRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
+    document.getElementById("globalRefreshBtn").addEventListener("click", () => runContextAwareRefresh());
     const ovRefBtn = document.getElementById("ovRefreshBtn");
     if (ovRefBtn) {
       ovRefBtn.addEventListener("click", () => {
@@ -7868,7 +8157,7 @@
         return isStandalone;
       };
       const resetPullClasses = () => {
-        ind.classList.remove("pulling", "ready");
+        ind.classList.remove("pulling", "pull-s1", "pull-s2", "ready");
       };
       document.addEventListener("touchstart", (e) => {
         if (e.touches.length !== 1) return;
@@ -7902,8 +8191,10 @@
         const dist = Math.min(84, (dy - 16) * 0.55);
         ready = dist >= 46;
         ind.classList.add("pulling");
+        ind.classList.toggle("pull-s1", dist > 0 && dist < 24);
+        ind.classList.toggle("pull-s2", dist >= 24 && !ready);
         ind.classList.toggle("ready", ready);
-        txt.textContent = ready ? "松开立即刷新" : "下拉刷新状态";
+        txt.textContent = ready ? "松开立即刷新" : (dist >= 24 ? "继续下拉刷新" : "下拉刷新当前页");
       }, { passive: true });
       const finishPull = () => {
         if (!pulling) return;
@@ -7912,14 +8203,14 @@
           busy = true;
           resetPullClasses();
           ind.classList.add("refreshing");
-          txt.textContent = "正在刷新网络状态...";
-          const jobs = [refreshStatus(true, true)];
-          if (isInternetVisible()) jobs.push(fetchInternetSnapshot(true, false));
-          Promise.allSettled(jobs).finally(() => {
+          txt.textContent = activeTab === "nav"
+            ? "正在同步个人导航..."
+            : (activeTab === "settings" ? "正在刷新系统信息..." : "正在刷新当前状态...");
+          Promise.resolve(runContextAwareRefresh()).finally(() => {
             setTimeout(() => {
               ind.classList.remove("refreshing");
               busy = false;
-            }, 350);
+            }, 300);
           });
         } else {
           resetPullClasses();
@@ -8081,10 +8372,15 @@
     document.getElementById("modeTableBtn").addEventListener("click", () => applyLayoutMode("table"));
     document.getElementById("modeCardBtn").addEventListener("click", () => applyLayoutMode("card"));
     document.getElementById("sortModeBtn").addEventListener("click", () => {
-      sortMode = !sortMode;
-      document.getElementById("sortModeBtn").textContent = sortMode ? "完成排序" : "排序";
-      renderDevices();
+      if (sortMode) finishDeviceSort();
+      else enterDeviceSortMode();
     });
+    const devSortCancel = document.getElementById("devSortCancelBtn");
+    if (devSortCancel) devSortCancel.addEventListener("click", cancelDeviceSort);
+    const devBannerCancel = document.getElementById("devSortBannerCancelBtn");
+    if (devBannerCancel) devBannerCancel.addEventListener("click", cancelDeviceSort);
+    const devBannerDone = document.getElementById("devSortBannerDoneBtn");
+    if (devBannerDone) devBannerDone.addEventListener("click", finishDeviceSort);
 
     const colPop = document.getElementById("colPopover");
     document.getElementById("colPickerBtn").addEventListener("click", (e) => {
@@ -8474,6 +8770,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v2.37.2", "第一批核心逻辑与稳定性专项修复（M-01 / M-02 / M-04 / M-07 / P-01 / P-02 / P-04 / P-06）：① 统一手机、PC 与 TV（保持纯 ES5 独立兼容）三端设备健康统计口径，明确常驻监控、按需待机、免检、未知（未探测）与数据过期状态，严禁将未知或免检设备计入在线/离线分母；② 修复手机导航卡片长按与 iOS Safari 原生链接预览冲突并补齐滚动取消、排序态屏蔽与防点击穿透；③ 统一手机下拉刷新（含三段式无内联样式拉动反馈）、手机/PC 顶栏刷新与快捷键 R 至 runContextAwareRefresh 上下文调度并复用并发去重；④ 移除切回首页超 8 秒的无必要全量设备重建与重复入场闪烁（结构变更仍正常重绘）；⑤ 完善远程低功耗模式下的诚实缓存时效提示（缓存·X分钟前 / 正在更新 / 暂无法连接，零新增网络轮询）；⑥ 修复 PC 单键快捷键误拦截 Ctrl/Cmd/Alt 组合键，并补齐输入法组合态、长按重复键、contenteditable 与弹窗期防护及 Escape 分层关闭；⑦ 统一首页设备排序模式为提示条 + 拖拽/按键调整 + 取消快照回滚 + 完成一次性保存，补齐多客户端并发修改冲突保护与保存失败恢复原顺序。"],
         ["v2.37.1", "Navigation Launchpad 专项优化：重构导航页为基于 CSS Container Queries 的容器自适应多列网格（彻底消除 1280px–1440px 展开侧栏时的 3+1 孤立卡片，并在侧栏收起与 2K/4K 宽屏平滑扩展至 5–6 列）；新增独立持久化的 4 种导航视图模式（大图标启动台 / 中图标主力 / 小图标高密度 / 列表管理，与设备页布局解耦）；全链条脱敏导航地址展示（卡片、列表、提示、首页置顶与 ⌘K 仅展示安全域名与非默认端口，不泄露 token/key 参数，跳转与复制完整保留原链接）；新增安全本地自定义图标上传（客户端 Canvas 压缩 WebP/PNG ≤48KB + 后端严格格式校验，暗色卡片自适应防融底）与分组默认配色推导；优化分组折叠记忆、无 0 噪音分类标签、轻量化空状态、独立右侧置顶按钮、桌面拖拽/移动按键双模排序（含取消与完成一次性保存）以及「移动分类 / 更换图标」快捷菜单。"],
         ["v2.37.0", "升级为个人私有导航入口（四段式导航：首页 · 导航 · 链路 · 设置）：新增独立「导航」页面与首页「常用导航」置顶快捷栏，集中管理 3x-ui、订阅转换、VPS 面板等自建服务及精选高频网站；后端独立持久化 bookmarks.json（乐观锁 + 原子写入 + 10 份滚动备份，手机与电脑多端实时同步，零后台轮询探测功耗、零影响 TV 大屏）；统一采用 Apple / Linear 风格本地矢量分类图标与彩色首字母徽标（零第三方外链图标请求、严守 CSP）；支持自定义分组管理、按键排序、JSON 备份导出导入及 ⌘K 全局联合搜索设备、插件与导航网址。"],
         ["v2.36.2", "清晰拆分「设备后台」与「插件后台」（如路由器上的 rtp2httpd、OpenClash、NAS 容器应用等）：点击设备卡片本体/列表行始终直达硬件设备后台，不再被旧默认服务覆盖；已挂载的插件以精致胶囊独立展示在宿主卡片内（PC 大/中/小图标 6 列、手机大/中/小图标 3 列、PC 列表与手机列表全场景均可见），多插件支持一键弹出快速选择器（PC 浮层 / 手机 iOS 底部 ActionSheet），远程访问自动跟随宿主设备切换 Tailscale/自定义域名；编辑设备与详情抽屉新增「插件后台」专区，支持完整 URL 或快捷输入 :端口 / /路径 自动补全。零额外轮询功耗、零影响 TV 端 6 设备监控大屏。"],
@@ -8713,6 +9010,7 @@
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
     clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
+    stopLowPowerAgeTick();
     clientProbeSeq += 1;
     clientProbesRunning = false;
     abortActiveClientGoogleProbe();
@@ -8754,6 +9052,7 @@
     }
     startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
+    updateTopbarContext();
     const inetShouldFetch = isInternetVisible()
       && (!lowPower || window.innerWidth >= 960 || homeInternetInView)
       && (!internetPayload || fromBfCache || isStale);
@@ -8783,32 +9082,112 @@
     }
   }
 
+  function isEditableKeyboardTarget(target) {
+    if (!target) return false;
+    if (target.isContentEditable) return true;
+    const tag = String(target.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (typeof target.closest === "function") {
+      if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function shouldIgnoreGlobalShortcutEvent(e, uiState = null) {
+    if (!e) return true;
+    if (e.isComposing || e.keyCode === 229) return true;
+    if (e.repeat) return true;
+    if (e.ctrlKey || e.metaKey || e.altKey) return true;
+    if (isEditableKeyboardTarget(e.target)) return true;
+    if (uiState && (uiState.hasOpenModal || uiState.cmdOpen || uiState.sheetOpen)) return true;
+    return false;
+  }
+
   function bindLifecycleEvents() {
     const cmdMask = document.getElementById("cmdPalette");
     document.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (e.isComposing || e.keyCode === 229) return;
+      const keyLower = String(e.key || "").toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && keyLower === "k") {
+        if (e.repeat) return;
         e.preventDefault();
         if (cmdMask.classList.contains("open")) closeCmdPalette();
         else openCmdPalette();
         return;
       }
-      if (e.target && typeof e.target.matches === "function" && e.target.matches("input, textarea, select")) return;
-      if (e.key === "/") { e.preventDefault(); openCmdPalette(); }
-      else if (e.key === "r" || e.key === "R") refreshStatus(true, true);
-      else if (e.key === "1") switchTab("devices");
-      else if (e.key === "2") switchTab("nav");
-      else if (e.key === "3") switchTab("links");
-      else if (e.key === "4") switchTab("settings");
-      else if (e.key === "Escape") {
-        closeContextMenu();
-        closePresenceMoreMenu();
-        if (typeof closeNavMoreMenu === "function") closeNavMoreMenu();
-        closeCmdPalette();
-        editingOriginDevice = null;
-        editingBaseRevision = null;
-        editingConflictConfirmed = false;
-        document.querySelectorAll(".modal-mask.open").forEach((m) => m.classList.remove("open"));
-        closeDrawer();
+      if (e.key === "Escape") {
+        const ctxMenu = document.getElementById("devContextMenu");
+        const navMenu = document.getElementById("navMoreMenu");
+        const presMenu = document.getElementById("presenceMoreMenu");
+        const colPop = document.getElementById("colPopover");
+        const hasOpenPopover = Boolean(
+          (ctxMenu && !ctxMenu.hidden)
+          || (navMenu && !navMenu.hidden)
+          || (presMenu && !presMenu.hidden)
+          || (colPop && !colPop.hidden)
+        );
+        if (hasOpenPopover) {
+          closeContextMenu();
+          closePresenceMoreMenu();
+          if (typeof closeNavMoreMenu === "function") closeNavMoreMenu();
+          if (colPop) colPop.hidden = true;
+          return;
+        }
+        if (cmdMask && cmdMask.classList.contains("open")) {
+          closeCmdPalette();
+          return;
+        }
+        const mobSheet = document.getElementById("mobActionSheet");
+        if (mobSheet && mobSheet.classList.contains("open")) {
+          closeMobSheet();
+          return;
+        }
+        const openModals = document.querySelectorAll(".modal-mask.open");
+        if (openModals.length) {
+          editingOriginDevice = null;
+          editingBaseRevision = null;
+          editingConflictConfirmed = false;
+          openModals.forEach((m) => m.classList.remove("open"));
+          return;
+        }
+        const drawer = document.getElementById("detailDrawer");
+        if (drawer && drawer.classList.contains("open")) {
+          closeDrawer();
+          return;
+        }
+        if (sortMode && typeof cancelDeviceSort === "function") {
+          cancelDeviceSort();
+          return;
+        }
+        if (navSortMode && typeof cancelNavSort === "function") {
+          cancelNavSort();
+          return;
+        }
+        return;
+      }
+
+      const uiState = {
+        hasOpenModal: Boolean(document.querySelector(".modal-mask.open")),
+        cmdOpen: Boolean(cmdMask && cmdMask.classList.contains("open")),
+        sheetOpen: Boolean(document.getElementById("mobActionSheet") && document.getElementById("mobActionSheet").classList.contains("open"))
+      };
+      if (shouldIgnoreGlobalShortcutEvent(e, uiState)) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        openCmdPalette();
+      } else if (keyLower === "r") {
+        runContextAwareRefresh();
+      } else if (e.key === "1") {
+        switchTab("devices");
+      } else if (e.key === "2") {
+        switchTab("nav");
+      } else if (e.key === "3") {
+        switchTab("links");
+      } else if (e.key === "4") {
+        switchTab("settings");
       }
     });
 

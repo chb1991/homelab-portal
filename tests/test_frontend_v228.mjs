@@ -2376,5 +2376,143 @@ await test("v2.37.1: safe URL privacy redaction, group color inference, 4 indepe
   assert.equal(ctx.isValidBookmarkImage("https://example.com/a.png"), false);
 });
 
+/* ==================== 38. v2.37.2 Batch 1: Core Logic & Stability Fixes (M-01/02/04/07, P-01/02/04/06) ==================== */
+await test("v2.37.2 Batch 1: Cross-platform P-06 health parity (Web vs TV ES5), P-01 shortcuts, M-07 freshness, M-01/02/04 & P-02/04 contracts", () => {
+  // 1. P-06 Cross-Platform Parity: execute BOTH html/app.js AND html/tv/tv.js against the exact same 8-scenario matrix
+  const TV_JS = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
+  const webHealthCtx = vm.runInNewContext([
+    extractFn(APP_JS, "getDeviceMonitorMode"),
+    extractFn(APP_JS, "getHealthSummaryCounts"),
+    extractFn(APP_JS, "formatHealthCountLabel"),
+    "({ getHealthSummaryCounts, formatHealthCountLabel })"
+  ].join("\n"), { Array, String, Boolean });
+
+  const tvHealthCtx = vm.runInNewContext([
+    "var state = { status: { probes: {} } };",
+    "function isStatusDataStale() { return false; }",
+    extractFn(TV_JS, "getDeviceMonitorMode"),
+    extractFn(TV_JS, "getHealthCounts"),
+    "({ getHealthCounts: getHealthCounts })"
+  ].join("\n"), { Array, String, Boolean });
+
+  const scenarios = [
+    {
+      name: "Mixed always online/offline, on_demand online/standby, shortcut_only, and unknown probe",
+      stale: false,
+      devs: [
+        { id: "a_ok", monitorMode: "always" },
+        { id: "a_off", monitorMode: "always" },
+        { id: "a_unk", monitorMode: "always" },
+        { id: "od_ok", monitorMode: "on_demand" },
+        { id: "od_off", monitorMode: "on_demand" },
+        { id: "od_unk", monitorMode: "on_demand" },
+        { id: "sc_1", monitorMode: "shortcut_only" }
+      ],
+      probes: {
+        a_ok: { healthy: true, serviceState: "http_ok" },
+        a_off: { healthy: false, serviceState: "timeout" },
+        // a_unk omitted -> unknown
+        od_ok: { healthy: true, serviceState: "http_ok" },
+        od_off: { healthy: false, serviceState: "unreachable" },
+        od_unk: { healthy: null, serviceState: "unknown" },
+        sc_1: { healthy: false, serviceState: "shortcut_only" }
+      },
+      expect: { online: 2, offline: 1, denom: 3, onDemandStandby: 1, shortcutOnly: 1, unknown: 2, stale: 0 }
+    },
+    {
+      name: "All devices unknown (cold boot before first probe) -> never counted online or offline",
+      stale: false,
+      devs: [{ id: "d1", monitorMode: "always" }, { id: "d2", monitorMode: "on_demand" }],
+      probes: {},
+      expect: { online: 0, offline: 0, denom: 0, onDemandStandby: 0, shortcutOnly: 0, unknown: 2, stale: 0 }
+    },
+    {
+      name: "All devices shortcut_only -> denom stays 0, never counted online or offline",
+      stale: false,
+      devs: [{ id: "s1", monitorMode: "shortcut_only" }, { id: "s2", monitorMode: "shortcut_only" }],
+      probes: { s1: { healthy: true }, s2: { healthy: false } },
+      expect: { online: 0, offline: 0, denom: 0, onDemandStandby: 0, shortcutOnly: 2, unknown: 0, stale: 0 }
+    },
+    {
+      name: "Stale global state -> live online/offline/denom are 0 while lastOnline/lastDenom preserved honestly",
+      stale: true,
+      devs: [
+        { id: "d1", monitorMode: "always" },
+        { id: "d2", monitorMode: "always" },
+        { id: "d3", monitorMode: "shortcut_only" }
+      ],
+      probes: { d1: { healthy: true }, d2: { healthy: false } },
+      expect: { online: 0, offline: 0, denom: 0, onDemandStandby: 0, shortcutOnly: 1, unknown: 0, stale: 2, lastOnline: 1, lastDenom: 2 }
+    }
+  ];
+
+  for (const sc of scenarios) {
+    const w = webHealthCtx.getHealthSummaryCounts(sc.devs, sc.probes, { stale: sc.stale });
+    const t = tvHealthCtx.getHealthCounts(sc.devs, sc.probes, sc.stale);
+    // Strict conservation on both Web & TV
+    assert.equal(w.onlineCount + w.offlineCount + w.onDemandStandbyCount + w.shortcutOnlyCount + w.unknownCount + w.staleCount, sc.devs.length, `Web conservation: ${sc.name}`);
+    assert.equal(t.online + t.offline + t.onDemandStandby + t.shortcutOnly + t.unknown + t.stale, sc.devs.length, `TV conservation: ${sc.name}`);
+    // Strict 1:1 Web == TV parity across every bucket
+    assert.equal(w.onlineCount, t.online, `Web vs TV online mismatch: ${sc.name}`);
+    assert.equal(w.offlineCount, t.offline, `Web vs TV offline mismatch: ${sc.name}`);
+    assert.equal(w.healthDenom, t.denom, `Web vs TV denom mismatch: ${sc.name}`);
+    assert.equal(w.onDemandStandbyCount, t.onDemandStandby, `Web vs TV onDemandStandby mismatch: ${sc.name}`);
+    assert.equal(w.shortcutOnlyCount, t.shortcutOnly, `Web vs TV shortcutOnly mismatch: ${sc.name}`);
+    assert.equal(w.unknownCount, t.unknown, `Web vs TV unknown mismatch: ${sc.name}`);
+    assert.equal(w.staleCount, t.stale, `Web vs TV stale mismatch: ${sc.name}`);
+    // Expected values
+    assert.equal(w.onlineCount, sc.expect.online, sc.name);
+    assert.equal(w.offlineCount, sc.expect.offline, sc.name);
+    assert.equal(w.healthDenom, sc.expect.denom, sc.name);
+    assert.equal(w.unknownCount, sc.expect.unknown, sc.name);
+    if (typeof sc.expect.lastOnline === "number") {
+      assert.equal(w.lastOnlineCount, sc.expect.lastOnline, sc.name);
+      assert.equal(t.lastHealthy, sc.expect.lastOnline, sc.name);
+      assert.equal(w.lastHealthDenom, sc.expect.lastDenom, sc.name);
+      assert.equal(t.lastDenom, sc.expect.lastDenom, sc.name);
+    }
+  }
+  // Honest empty-denom display (never falls back to 0/N 在线)
+  assert.equal(webHealthCtx.formatHealthCountLabel(webHealthCtx.getHealthSummaryCounts(scenarios[1].devs, {}, { stale: false })), "待检测 (2)");
+  assert.equal(webHealthCtx.formatHealthCountLabel(webHealthCtx.getHealthSummaryCounts(scenarios[2].devs, {}, { stale: false })), "2 台免检");
+
+  // 2. P-01 Shortcut guards: Ctrl/Cmd/Alt, IME, key repeat, editable/contenteditable, open modal/sheet
+  const kCtx = vm.runInNewContext([
+    extractFn(APP_JS, "isEditableKeyboardTarget"),
+    extractFn(APP_JS, "shouldIgnoreGlobalShortcutEvent"),
+    "({ isEditableKeyboardTarget, shouldIgnoreGlobalShortcutEvent })"
+  ].join("\n"), { String, Boolean });
+  const bodyTarget = { tagName: "DIV", isContentEditable: false, closest: () => null };
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", target: bodyTarget }, {}), false, "Plain R allowed on body");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", ctrlKey: true, target: bodyTarget }, {}), true, "Ctrl+R must NOT be intercepted");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "1", metaKey: true, target: bodyTarget }, {}), true, "Cmd+1 must NOT be intercepted");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "2", altKey: true, target: bodyTarget }, {}), true, "Alt+2 must NOT be intercepted");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", repeat: true, target: bodyTarget }, {}), true, "Repeated keydown ignored");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", isComposing: true, target: bodyTarget }, {}), true, "IME composing ignored");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", keyCode: 229, target: bodyTarget }, {}), true, "IME keyCode 229 ignored");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "r", target: { tagName: "DIV", isContentEditable: true } }, {}), true, "contenteditable ignored");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "1", target: { tagName: "TEXTAREA" } }, {}), true, "textarea ignored");
+  assert.equal(kCtx.shouldIgnoreGlobalShortcutEvent({ key: "2", target: bodyTarget }, { hasOpenModal: true }), true, "Open modal blocks single-key shortcuts");
+
+  // 3. M-07 Low-power freshness formatting (zero extra polling)
+  const fCtx = vm.runInNewContext([
+    extractFn(APP_JS, "formatLowPowerFreshness"),
+    "({ formatLowPowerFreshness })"
+  ].join("\n"), { Math, Date });
+  assert.equal(fCtx.formatLowPowerFreshness({ online: false }).label, "暂无法连接");
+  assert.equal(fCtx.formatLowPowerFreshness({ online: true, isUpdating: true }).label, "正在更新");
+  assert.equal(fCtx.formatLowPowerFreshness({ online: true, isLowPower: true, lastSyncAt: 1000, nowMs: 1000 + 5 * 60000 }).label, "缓存 · 5分钟前");
+  assert.equal(fCtx.formatLowPowerFreshness({ online: true, isLowPower: true, lastSyncAt: 1000, nowMs: 1000 + 125 * 60000 }).label, "缓存 · 2小时前");
+  assert.equal(fCtx.formatLowPowerFreshness({ online: true, isLowPower: false, lastSyncAt: 1000, nowMs: 1000 + 5 * 60000 }).kind, "fresh");
+
+  // 4. Static & behavioral contracts for M-01, M-02+P-02, M-04, P-04
+  assert.ok(CSS.includes(".nav-card {") && CSS.includes("-webkit-touch-callout: none;"), "M-01: nav cards suppress Safari touch callout");
+  assert.ok(APP_JS.includes("if (sortMode || navSortMode || e.touches.length !== 1) return;"), "M-01: bindLongPress blocks during navSortMode");
+  assert.ok(APP_JS.includes('getElementById("globalRefreshBtn").addEventListener("click", () => runContextAwareRefresh())'), "P-02: PC refresh button unified on runContextAwareRefresh");
+  assert.ok(!APP_JS.includes("Date.now() - devicesLeftAt) > 8000"), "M-04: 8-second forced device rebuild removed");
+  assert.ok(HTML.includes('id="devSortCancelBtn"') && HTML.includes('id="devSortBanner"'), "P-04: Device sort banner & cancel button present");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
