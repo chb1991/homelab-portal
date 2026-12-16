@@ -490,9 +490,12 @@
       track.setAttribute("aria-valuemax", "100");
       track.setAttribute("aria-valuenow", "0");
       track.setAttribute("aria-label", defaultLabel);
+      const fillWrap = document.createElement("span");
+      fillWrap.className = "infra-bar-anim";
       const fill = document.createElement("span");
       fill.className = `infra-fill is-${metricKey} infra-p0`;
-      track.appendChild(fill);
+      fillWrap.appendChild(fill);
+      track.appendChild(fillWrap);
 
       const valEl = document.createElement("span");
       valEl.className = "infra-m-val tabular";
@@ -708,17 +711,30 @@
       if (node.status === "checking") {
         badgeTxt = "检测中";
         badgeTone = "unk";
+      } else if (node.status === "ok" || node.status === "warn") {
+        const up = m && m.uptimeSec != null ? fmtUptimeShort(m.uptimeSec) : "";
+        if (up) {
+          badgeTxt = `运行 ${up}`;
+          badgeTone = (node.status === "warn" || staleNow) ? "warn" : "neutral";
+          badgeTitle = staleNow
+            ? `${fmtBootTimeTooltip(m.uptimeSec)} · 当前展示缓存数据`
+            : fmtBootTimeTooltip(m.uptimeSec);
+        } else if (staleNow && liveAge != null) {
+          badgeTxt = `缓存 · ${fmtAgeLabel(liveAge)}`;
+          badgeTone = "warn";
+          badgeTitle = node.errorDetail
+            ? `采集失败（${node.errorDetail}），当前保留最近有效数据`
+            : `缓存数据 · 采集于 ${fmtClockHm(node.updatedAt) || fmtAgeLabel(liveAge)}`;
+        } else {
+          badgeTxt = ti.label;
+          badgeTone = node.status === "warn" ? "warn" : "neutral";
+        }
       } else if (staleNow && liveAge != null) {
         badgeTxt = `缓存 · ${fmtAgeLabel(liveAge)}`;
         badgeTone = "warn";
         badgeTitle = node.errorDetail
           ? `采集失败（${node.errorDetail}），当前保留最近有效数据`
           : `缓存数据 · 采集于 ${fmtClockHm(node.updatedAt) || fmtAgeLabel(liveAge)}`;
-      } else if (node.status === "ok" || node.status === "warn") {
-        const up = m && m.uptimeSec != null ? fmtUptimeShort(m.uptimeSec) : "";
-        badgeTxt = up ? `运行 ${up}` : ti.label;
-        badgeTone = node.status === "warn" ? "warn" : "neutral";
-        badgeTitle = m && m.uptimeSec != null ? fmtBootTimeTooltip(m.uptimeSec) : "";
       }
       const badgeCls = `infra-card-badge tabular is-${badgeTone}`;
       if (h.badge.className !== badgeCls) h.badge.className = badgeCls;
@@ -949,7 +965,7 @@
       if (collapsed) return;
 
       const gridCols = Math.max(1, Math.min(4, nodes.length || 1));
-      const nextGridCls = `infra-grid infra-cols-${gridCols}`;
+      const nextGridCls = `infra-grid infra-cols-${gridCols}` + (infraScrollPlayed ? " played" : "");
       if (host.className !== nextGridCls) host.className = nextGridCls;
 
       if (!nodes.length) {
@@ -986,13 +1002,62 @@
         host.textContent = "";
         host.appendChild(frag);
         mountedOrderKey = orderKey;
+        triggerInfraScrollReveal(host);
       } else {
         // Pure in-place patch: zero DOM add/remove, smooth GPU scaleX transitions!
         for (const node of nodes) {
           const h = cardRegistry.get(node.id);
           if (h) patchCardHandle(h, node, th);
         }
+        if (!infraScrollPlayed) triggerInfraScrollReveal(host);
       }
+    }
+
+    let infraScrollPlayed = false;
+    let infraInView = false;
+    let infraRevealObs = null;
+
+    function shouldPlayInfraMotion() {
+      const m = document.body && document.body.getAttribute("data-motion");
+      if (m === "off" || m === "light") return false;
+      if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      return true;
+    }
+
+    function triggerInfraScrollReveal(hostEl) {
+      if (!hostEl || infraScrollPlayed) return;
+      const bars = hostEl.querySelectorAll(".infra-bar-anim");
+      if (!bars.length) return;
+      if (typeof IntersectionObserver !== "undefined" && !infraInView) {
+        if (!infraRevealObs) {
+          infraRevealObs = new IntersectionObserver((entries) => {
+            for (const ent of entries) {
+              if (ent.isIntersecting) {
+                infraInView = true;
+                triggerInfraScrollReveal(ent.target);
+                if (infraScrollPlayed && infraRevealObs) {
+                  infraRevealObs.unobserve(ent.target);
+                }
+              }
+            }
+          }, { threshold: 0.2 });
+          infraRevealObs.observe(hostEl);
+        }
+        return;
+      }
+      infraScrollPlayed = true;
+      if (!shouldPlayInfraMotion()) {
+        hostEl.classList.add("played");
+        return;
+      }
+      bars.forEach((b) => {
+        b.classList.remove("bar-grow-anim");
+        b.classList.add("bar-grow-anim");
+      });
+      setTimeout(() => {
+        bars.forEach((b) => b.classList.remove("bar-grow-anim"));
+        hostEl.classList.add("played");
+      }, 1050);
     }
 
     // -------------------- Node Detail & Incremental Real-Timestamp SVG Charts --------------------

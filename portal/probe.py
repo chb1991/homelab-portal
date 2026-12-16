@@ -75,7 +75,8 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
         )
         resp = conn.getresponse()
         status = resp.status
-        resp.read(256)
+        # Do NOT block in resp.read(256): embedded routers (e.g. ZTE AX3000) may stall or omit
+        # Content-Length on GET/302 responses after already returning valid HTTP status headers.
         http_ms = max(1, round((time.monotonic() - t_http) * 1000))
         return status, http_ms, ""
     except socket.timeout:
@@ -99,7 +100,7 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
                 pass
 
 
-def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
+def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, prefer_get=False):
     """
     Probe a single http/https URL with strict SSRF & DNS rebinding protection.
     Separates:
@@ -171,11 +172,14 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
             raw_sock.close()
         return {**base_fail, "serviceState": "unreachable", "error": f"net_{exc.errno or 'error'}", "resolvedIp": resolved_ip}
 
-    # 3. HTTP/HTTPS HEAD check with remaining budget; fallback to GET if HEAD unsupported (400/405/501/protocol)
-    rem = max(0.3, deadline - time.monotonic())
-    status, http_ms, http_err = _http_roundtrip(parsed, raw_sock, rem, verify_tls, method="HEAD")
-    if status in (400, 405, 501) or http_err == "http_protocol":
-        rem2 = max(0.3, deadline - time.monotonic())
+    # 3. HTTP/HTTPS check: use GET directly if URL previously failed HEAD; otherwise try HEAD first
+    # and fall back to GET on unsupported status OR embedded-router HEAD drops/stalls (http_protocol / http_io_error / http_timeout).
+    rem = max(0.5, deadline - time.monotonic())
+    used_get = bool(prefer_get)
+    first_method = "GET" if used_get else "HEAD"
+    status, http_ms, http_err = _http_roundtrip(parsed, raw_sock, rem, verify_tls, method=first_method)
+    if (not used_get) and (status in (400, 405, 501) or http_err in ("http_protocol", "http_io_error", "http_timeout")):
+        rem2 = max(1.5, min(float(timeout), 3.0)) if float(timeout) > 0.5 else max(0.3, deadline - time.monotonic())
         retry_sock = None
         try:
             t_retry = time.monotonic()
@@ -183,8 +187,12 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
             retry_sock.settimeout(rem2)
             retry_sock.connect((resolved_ip, port))
             tcp_ms = max(1, round((time.monotonic() - t_retry) * 1000))
-            status, http_ms, http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
+            g_status, g_http_ms, g_http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
             retry_sock = None
+            if g_status is not None or not http_err:
+                status, http_ms, http_err = g_status, g_http_ms, g_http_err
+                if g_status is not None:
+                    used_get = True
         except Exception:
             if retry_sock:
                 retry_sock.close()
@@ -221,6 +229,7 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False):
         "httpStatus": status,
         "error": http_err if not healthy else "",
         "resolvedIp": resolved_ip,
+        "usedGet": used_get,
     }
 
 
@@ -241,6 +250,7 @@ class ProbeEngine:
         self._cached_results = {}
         self._probed_at_iso = ""
         self._history = {}  # (dev_id, url) -> {fails, lastOnlineAt, lastState, nextDueMono}
+        self._prefer_get_urls = set()  # URLs where HEAD failed & GET succeeded (bounded to 256)
         self._events = []
         self._trend = collections.deque(maxlen=240)
         self._trend_seq = 0
@@ -334,6 +344,14 @@ class ProbeEngine:
             self.fail_threshold = max(1, int(probe_cfg.get("fail_threshold", 2)))
             self.verify_tls = bool(probe_cfg.get("verify_tls", False))
             self.allow_probe_nets = parse_networks(sec_cfg.get("allow_probe_cidrs") or [])
+            local_id = str((config or {}).get("local_site") or "").strip()
+            local_keys = {local_id} if local_id else set()
+            for s in (config or {}).get("sites") or []:
+                if isinstance(s, dict) and str(s.get("id") or "").strip() == local_id:
+                    nm = str(s.get("name") or "").strip()
+                    if nm:
+                        local_keys.add(nm)
+            self.local_site_keys = local_keys
             self._generation += 1
             self._cached_key = None
             self._cached_at = 0.0
@@ -628,6 +646,8 @@ class ProbeEngine:
             max_workers = self.max_workers
             fail_threshold = self.fail_threshold
             cache_ttl_sec = self.cache_ttl_sec
+            local_site_keys = set(getattr(self, "local_site_keys", set()) or set())
+            prefer_get_snapshot = set(getattr(self, "_prefer_get_urls", set()) or set())
             prev_results = dict(self._cached_results)
             hist_snapshot = {k: dict(v) for k, v in self._history.items()}
 
@@ -644,6 +664,8 @@ class ProbeEngine:
 
         # Collect unique URLs across monitored devices (skip shortcut_only and backoff-sleeping offline devices)
         unique_urls = set()
+        url_timeouts = {}
+        url_retry_on_transient = set()
         active_history_keys = set()
         backed_off_ids = set()
         for dev in devices:
@@ -666,18 +688,54 @@ class ProbeEngine:
             ):
                 backed_off_ids.add(did)
                 continue
-            unique_urls.add(primary_url)
+            dev_site = str(dev.get("site") or "").strip()
+            is_remote_site = bool(local_site_keys and dev_site and dev_site not in local_site_keys)
+            # Cross-site Tailscale devices get >= 4.0s budget (absorbs idle WireGuard/DERP wakeup without stalling LAN)
+            eff_timeout = min(10.0, max(timeout_sec, 4.0)) if (is_remote_site and timeout_sec > 0.5) else timeout_sec
+            was_healthy = bool(h_prev and h_prev.get("lastState") == "reachable")
+            dev_urls = [primary_url]
             for k in ALLOWED_URL_KEYS:
                 u = (dev.get("urls") or {}).get(k)
                 if u:
-                    unique_urls.add(u)
+                    dev_urls.append(u)
+            for u in dev_urls:
+                unique_urls.add(u)
+                url_timeouts[u] = max(url_timeouts.get(u, timeout_sec), eff_timeout)
+                if was_healthy or is_remote_site:
+                    url_retry_on_transient.add(u)
+
+        def _call_probe_target(u, eff_to, want_get):
+            if want_get:
+                try:
+                    return probe_single_target(u, allow_nets, eff_to, verify_tls, prefer_get=True)
+                except TypeError:
+                    return probe_single_target(u, allow_nets, eff_to, verify_tls)
+            return probe_single_target(u, allow_nets, eff_to, verify_tls)
+
+        def _probe_with_transient_retry(u):
+            eff_to = url_timeouts.get(u, timeout_sec)
+            want_get = u in prefer_get_snapshot
+            res = _call_probe_target(u, eff_to, want_get)
+            # Single fast in-cycle retry for transient cross-site / Tailscale wakeup hiccups on healthy or remote targets
+            if (
+                not res.get("healthy")
+                and u in url_retry_on_transient
+                and res.get("serviceState") in ("timeout", "tcp_only")
+                and res.get("error") not in ("blocked_by_ssrf_policy", "connection_refused", "invalid_url", "invalid_scheme")
+            ):
+                if timeout_sec > 0.5:
+                    time.sleep(0.25)
+                retry_res = _call_probe_target(u, eff_to, want_get or bool(res.get("usedGet")))
+                if retry_res.get("healthy") or (retry_res.get("tcpOk") and not res.get("tcpOk")):
+                    res = retry_res
+            return res
 
         url_results = {}
         if unique_urls:
             workers = min(max_workers, len(unique_urls))
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
                 fut_map = {
-                    pool.submit(probe_single_target, u, allow_nets, timeout_sec, verify_tls): u
+                    pool.submit(_probe_with_transient_retry, u): u
                     for u in unique_urls
                 }
                 for fut in concurrent.futures.as_completed(fut_map):
@@ -706,6 +764,12 @@ class ProbeEngine:
             for stale_key in list(self._history.keys()):
                 if stale_key not in active_history_keys:
                     del self._history[stale_key]
+
+            for u_k, u_res in url_results.items():
+                if u_res.get("healthy") and u_res.get("usedGet"):
+                    if len(self._prefer_get_urls) >= 256:
+                        self._prefer_get_urls.clear()
+                    self._prefer_get_urls.add(u_k)
 
             for dev in devices:
                 did = dev["id"]

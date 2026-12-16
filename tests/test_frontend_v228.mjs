@@ -2062,17 +2062,19 @@ await test("v2.33.1: Unified Light/Dark scrollbar width, zero dark thumbnail siz
   assert.ok(APP_JS.includes("if (!lowPower || isInternetVisible())"), "boot must load proxy egress when Internet panel is visible even in remote mode");
 });
 
-/* ==================== 32. v2.33.2 -> v3.1.5 P0-03: Real-Timestamp Proportional Charts & Happy Eyeballs Google Probe ==================== */
-await test("v2.33.2/v3.1.5: Real-timestamp proportional charts with gap breaking & Happy Eyeballs Google client probe", async () => {
-  // 1. All 3 chart renderers use real-timestamp proportional X-axis + gap breaking (P0-03)
+/* ==================== 32. v2.33.2 / v3.2.2: Continuous On-Demand Charts (Permanent Contract) & Happy Eyeballs Google Probe ==================== */
+await test("v2.33.2/v3.2.2: Continuous even-sample on-demand charts (never gap-crushed) & Happy Eyeballs Google probe", async () => {
+  // 1. All 3 on-demand low-power chart renderers MUST stay continuous even sample-index smooth curves (no wall-clock gap crushing!)
   const homeSummaryFn = extractFn(APP_JS, "renderHomeNetworkSummary");
-  assert.ok(homeSummaryFn.includes("computeProportionalTimeX(") && homeSummaryFn.includes("splitRunsByGap("), "Mobile hero sparkline uses real-timestamp proportional X-axis + gap breaking");
+  assert.ok(!homeSummaryFn.includes("splitRunsByGap(") && homeSummaryFn.includes("buildMonotoneCubicPath("), "Mobile hero sparkline stays continuous smooth curve without gap breaks");
   const trafficSvgFn = extractFn(APP_JS, "renderTrafficSeriesSvg");
-  assert.ok(trafficSvgFn.includes("computeProportionalTimeX(") && trafficSvgFn.includes("splitRunsByGap("), "Internet traffic chart uses real-timestamp proportional X-axis + gap breaking");
-  assert.ok(trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart keeps monotone cubic spline path builder");
+  assert.ok(!trafficSvgFn.includes("splitRunsByGap(") && trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart stays continuous smooth curve without gap breaks");
   const overviewFn = extractFn(APP_JS, "renderOverview");
-  assert.ok(overviewFn.includes("computeProportionalTimeX(") && overviewFn.includes("splitRunsByGap("), "Response trend chart uses real-timestamp proportional X-axis + gap breaking");
-  assert.ok(overviewFn.includes("drawSeriesTrend"), "Response trend chart uses gap-aware monotone cubic curve");
+  assert.ok(!overviewFn.includes("splitRunsByGap(") && overviewFn.includes("drawSeriesContinuous"), "Response trend chart stays continuous even-sample smooth curve (permanent v2.33.2 contract)");
+  // Background-collected infra charts (portal-infra.js) keep real-timestamp gap breaking & v3.2.2 bar-grow-anim parity with #ovBarHost
+  const infraSrc = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  assert.ok(infraSrc.includes("infra-bar-anim") && infraSrc.includes("triggerInfraScrollReveal") && infraSrc.includes("bar-grow-anim"), "Infra resource bars share #ovBarHost scroll-reveal bar-grow-anim & .played lock");
+  assert.ok(CSS.includes("transition: transform 520ms var(--ease-enter)"), "Infra bars match #ovBarHost 520ms var(--ease-enter) transition");
 
   // 2. Google probe contract: strict *.google.com only (no gstatic China CN false positives) & adaptive TTL
   assert.ok(APP_JS.includes("https://www.google.com/generate_204"), "Primary Google 204 endpoint present");

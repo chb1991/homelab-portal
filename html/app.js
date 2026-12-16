@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.1";
+  const CLIENT_APP_VERSION = "3.2.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4087,7 +4087,7 @@
       latEl.textContent = "—";
     }
 
-    // Ultra-thin mini sparkline (P0-03: real-timestamp proportional X-axis + gap-breaking >65s)
+    // Ultra-thin mini sparkline (continuous even sample-index smooth curve for on-demand low-power sampling, v2.33.2 contract)
     if (sparkEl) {
       const rawSeries = (traffic && traffic.available && Array.isArray(traffic.series)) ? traffic.series : [];
       const series = rawSeries.filter((p) => p && (typeof p.downMbps === "number" || typeof p.upMbps === "number"));
@@ -4096,18 +4096,16 @@
         const w = 64, h = 20;
         const tail = series.slice(-24);
         const maxV = Math.max(0.25, ...tail.flatMap((p) => [p.downMbps || 0, p.upMbps || 0])) * 1.12;
-        const scale = computeProportionalTimeX(tail, 1, w - 2);
+        const xAt = (i) => 1 + (i / (tail.length - 1)) * (w - 2);
         const yAt = (v) => (h - 2) - (Math.max(0, v) / maxV) * (h - 4);
         const mkPathD = (k) => {
-          const runs = splitRunsByGap(tail, scale.tsMs, 65000, (p) => (typeof p[k] === "number" && Number.isFinite(p[k]) ? p[k] : null));
-          const segs = [];
-          for (const run of runs) {
-            if (run.length < 2) continue;
-            const coords = run.map((pt) => [scale.xAt(pt.idx), yAt(pt.val)]);
-            const d = buildMonotoneCubicPath(coords, 1.5, h - 1.5);
-            if (d) segs.push(d);
+          const coords = [];
+          for (let i = 0; i < tail.length; i++) {
+            const v = tail[i][k];
+            if (typeof v !== "number" || !Number.isFinite(v)) continue;
+            coords.push([xAt(i), yAt(v)]);
           }
-          return segs.join(" ");
+          return coords.length >= 2 ? buildMonotoneCubicPath(coords, 1.5, h - 1.5) : "";
         };
         let svg = sparkEl.querySelector("svg[data-home-spark='1']");
         if (!svg) {
@@ -6095,23 +6093,10 @@
         const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
         const maxV = yStep * 3;
 
-        const baseScale = computeProportionalTimeX(windowHist, padL, plotW);
-        const tsMs = baseScale.tsMs;
-        let axisStart = baseScale.minTs;
-        let axisEnd = baseScale.maxTs;
-        if (baseScale.isProportional && rangeMin > 0) {
-          axisEnd = Math.max(nowMs, baseScale.maxTs);
-          axisStart = Math.min(baseScale.minTs, axisEnd - rangeMin * 60000);
-        }
-        const axisSpan = (baseScale.isProportional && axisEnd > axisStart) ? (axisEnd - axisStart) : 0;
+        // Continuous even sample-index X-axis (v2.33.2 permanent contract): /api/status probes are on-demand
+        // low-power samples, so wall-clock proportional gaps would crush active sessions into slivers.
         const nPts = windowHist.length;
-        const xAt = (i) => {
-          if (nPts <= 1) return padL;
-          if (axisSpan > 0 && Number.isFinite(tsMs[i])) {
-            return padL + ((tsMs[i] - axisStart) / axisSpan) * plotW;
-          }
-          return baseScale.xAt(i);
-        };
+        const xAt = (i) => (nPts <= 1 ? padL : padL + (i / (nPts - 1)) * plotW);
         const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
         for (let g = 0; g <= 3; g++) {
@@ -6136,41 +6121,24 @@
         };
 
         const maxTicks = W < 340 ? 3 : (W >= 960 ? 6 : (W >= 640 ? 5 : 4));
-        if (axisSpan > 0) {
-          let prevTickLbl = "";
-          for (let k = 0; k < maxTicks; k++) {
-            const frac = maxTicks <= 1 ? 0 : k / (maxTicks - 1);
-            const tVal = axisStart + frac * axisSpan;
-            const lbl = fmtT(tVal);
-            if (k > 0 && k < maxTicks - 1 && lbl && lbl === prevTickLbl) continue;
-            prevTickLbl = lbl;
-            const tx = document.createElementNS(ns, "text");
-            tx.setAttribute("x", String((padL + frac * plotW).toFixed(1))); tx.setAttribute("y", String(H - 6));
-            tx.setAttribute("text-anchor", k === 0 ? "start" : (k === maxTicks - 1 ? "end" : "middle"));
-            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-            tx.textContent = lbl;
-            svg.appendChild(tx);
-          }
-        } else {
-          const tickCount = Math.min(maxTicks, nPts);
-          const tickIdxs = tickCount <= 2
-            ? [...new Set([0, nPts - 1])]
-            : [...new Set(Array.from({ length: tickCount }, (_, k) =>
-                Math.round((k * (nPts - 1)) / (tickCount - 1))
-              ))];
-          let prevTickLbl = "";
-          for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
-            const ti = tickIdxs[idxPos];
-            const lbl = fmtT(windowHist[ti].ts);
-            if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
-            prevTickLbl = lbl;
-            const tx = document.createElementNS(ns, "text");
-            tx.setAttribute("x", String(xAt(ti).toFixed(1))); tx.setAttribute("y", String(H - 6));
-            tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
-            tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
-            tx.textContent = lbl;
-            svg.appendChild(tx);
-          }
+        const tickCount = Math.min(maxTicks, nPts);
+        const tickIdxs = tickCount <= 2
+          ? [...new Set([0, nPts - 1])]
+          : [...new Set(Array.from({ length: tickCount }, (_, k) =>
+              Math.round((k * (nPts - 1)) / (tickCount - 1))
+            ))];
+        let prevTickLbl = "";
+        for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
+          const ti = tickIdxs[idxPos];
+          const lbl = fmtT(windowHist[ti].ts);
+          if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
+          prevTickLbl = lbl;
+          const tx = document.createElementNS(ns, "text");
+          tx.setAttribute("x", String(xAt(ti).toFixed(1))); tx.setAttribute("y", String(H - 6));
+          tx.setAttribute("text-anchor", ti === 0 ? "start" : (ti === nPts - 1 ? "end" : "middle"));
+          tx.setAttribute("fill", "var(--text-muted)"); tx.setAttribute("font-size", "10");
+          tx.textContent = lbl;
+          svg.appendChild(tx);
         }
 
         const mkSmoothSegments = (coords) => buildMonotoneCubicPath(coords, padT, padT + plotH);
@@ -6219,49 +6187,38 @@
           svg.appendChild(c);
         };
 
-        const pollBaseMs = getConfiguredPollMs() || 30000;
-        const trendGapMs = Math.max(180000, Math.round(pollBaseMs * 4));
-
-        const drawSeriesTrend = (key, gradId, colorVar) => {
-          const runs = splitRunsByGap(windowHist, tsMs, trendGapMs, (h) => (typeof h[key] === "number" && Number.isFinite(h[key]) ? h[key] : null));
-          let lastCoord = null;
-          const areaParts = [];
-          const lineParts = [];
-          for (const run of runs) {
-            const coords = run.map((pt) => [xAt(pt.idx), yAt(pt.val)]);
-            lastCoord = coords[coords.length - 1];
-            if (coords.length >= 2) {
-              areaParts.push(mkSmoothAreaPath(coords));
-              lineParts.push(mkSmoothSegments(coords));
-            } else if (coords.length === 1) {
-              const iso = document.createElementNS(ns, "circle");
-              iso.setAttribute("cx", coords[0][0].toFixed(1));
-              iso.setAttribute("cy", coords[0][1].toFixed(1));
-              iso.setAttribute("r", "2.6");
-              iso.setAttribute("fill", colorVar);
-              svg.appendChild(iso);
-            }
+        const drawSeriesContinuous = (key, gradId, colorVar) => {
+          const coords = [];
+          for (let i = 0; i < windowHist.length; i++) {
+            const v = windowHist[i][key];
+            if (typeof v !== "number" || !Number.isFinite(v)) continue;
+            coords.push([xAt(i), yAt(v)]);
           }
-          if (areaParts.length) {
+          if (coords.length >= 2) {
             const area = document.createElementNS(ns, "path");
-            area.setAttribute("d", areaParts.join(" "));
+            area.setAttribute("d", mkSmoothAreaPath(coords));
             area.setAttribute("fill", `url(#${gradId})`);
             svg.appendChild(area);
-          }
-          if (lineParts.length) {
             const linePath = document.createElementNS(ns, "path");
             linePath.setAttribute("pathLength", "100");
             linePath.setAttribute("data-trend-line", "1");
             linePath.setAttribute("fill", "none"); linePath.setAttribute("stroke", colorVar); linePath.setAttribute("stroke-width", "1.8");
             linePath.setAttribute("stroke-linecap", "round"); linePath.setAttribute("stroke-linejoin", "round");
-            linePath.setAttribute("d", lineParts.join(" "));
+            linePath.setAttribute("d", mkSmoothSegments(coords));
             svg.appendChild(linePath);
+          } else if (coords.length === 1) {
+            const iso = document.createElementNS(ns, "circle");
+            iso.setAttribute("cx", coords[0][0].toFixed(1));
+            iso.setAttribute("cy", coords[0][1].toFixed(1));
+            iso.setAttribute("r", "2.6");
+            iso.setAttribute("fill", colorVar);
+            svg.appendChild(iso);
           }
-          if (lastCoord) appendLatestDot(lastCoord, colorVar);
+          if (coords.length) appendLatestDot(coords[coords.length - 1], colorVar);
         };
 
-        if (showSeriesHttp) drawSeriesTrend("avgHttpMs", "trendGradHttp", "var(--data-http, var(--st-ok))");
-        if (showSeriesTcp) drawSeriesTrend("avgTcpMs", "trendGradTcp", "var(--data-tcp, var(--brand))");
+        if (showSeriesHttp) drawSeriesContinuous("avgHttpMs", "trendGradHttp", "var(--data-http, var(--st-ok))");
+        if (showSeriesTcp) drawSeriesContinuous("avgTcpMs", "trendGradTcp", "var(--data-tcp, var(--brand))");
 
         const crosshair = document.createElementNS(ns, "line");
         crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
@@ -9386,6 +9343,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.2", "三项实机体验与跨站点探测稳定性修复：① 响应趋势/实时流量/手机微缩图永久恢复按采样序号均匀排布的连续平滑曲线（消除按需低功耗空闲断层导致的左侧大面积空白与右侧挤压尖刺，并用前端回归测试永久锁定）；② 基础设施进度条对齐响应耗时动效（滚入视口单次错峰弹性展开 + .played 锁 + 520ms 数值平滑过渡），同时消除卡片右上角与底栏重复的缓存标签并保留运行时间展示；③ 修复跨站点 Tailscale 设备（如路由器/NAS）探测抖动：移除 getresponse 后阻塞的响应体读取、扩展 HEAD 异常/超时自动回退 GET 并记忆 GET 优先目标、跨站点探测超时放宽至 4s 并增加单次瞬时重试，消除无故闪现「重试检测 / 仅 TCP 通」。"],
         ["v3.2.1", "修复国内网络环境下网页一键升级偶发失败：新增 gcore.jsdelivr.net 下载节点并保留 gh-proxy.com 独立兜底，规避部分地区 fastly.jsdelivr.net 对 .html 返回 301 重定向导致的下载中断；curl 开启 --compressed 压缩传输（app.js 传输体积减少约 80%）；新增基于 SHA-256 的断点续传缓存与失败原因明细日志。"],
         ["v3.2.0", "全平台体验、视觉与宽屏布局升级（P1-01～P1-11）：完善深浅双主题语义与数据配色变量；建立 1366px～3840px 容器自适应与宽屏最大容器收敛（大/中/小设备卡片严格控制黄金宽度，基础设施支持 4 列平滑排布）；左侧 Internet 面板支持 8 模块独立持久化折叠（测速默认折叠、子网路由刷新不重置）及紧凑/宽适双宽度切换；在线终端默认改为固定配置顺序并新增持久化排序器，视觉清晰区分「未观测（仅MAC）」与「确认离线」；网络概览响应耗时重构为紧凑表格双条对比与 P95 异常值截断刻度；导航页新增「新标签页 / 当前窗口」打开方式设置；链路拓扑新增「访问链路 / 逻辑拓扑」双视图切换、连线点击详情、100% 居中重置与首绘自适应；设置页桌面端升级 macOS 双栏分类导航与全站实时设置搜索；升级四档动画能力矩阵（新设备默认 PC 标准 / 移动轻量）。"],
         ["v3.1.5", "数据准确性与运行稳定性专项升级（P0-01～P0-05）：统一设备与 Tailscale 链路状态语义（新增最近直连/中继空闲态与 socks5 映射、修复离线站点路由与客户端未检测口径、修正户外双跳与未探测圆环展示）；建立全模块时钟漂移无关的数据新鲜度与后台恢复刷新；所有历史趋势图全面切换真实时间戳比例 X 轴与长断档断线（修复基础设施 24h 图表 5 分钟聚合空白缺陷，增加系统休眠/计数器回绕防尖峰）；加固口令防爆破限频、测试通知限流、SSH 安全选项与输入框零回显；全后台采集引擎接入离线/异常指数退避并清理冗余定时器。"],
@@ -10439,25 +10397,23 @@
       const baseY = vh - padB;
       const spanX = Math.max(40, vw - padL - padR);
       const plotH = Math.max(18, baseY - padT);
-      const scale = computeProportionalTimeX(list, padL, spanX);
+      const xOf = (i) => padL + (i / (list.length - 1)) * spanX;
       const yOf = (v) => baseY - (Math.max(0, v || 0) / maxV) * plotH;
       const buildContinuousPath = (k) => {
-        const runs = splitRunsByGap(list, scale.tsMs, 65000, (p) => (typeof p[k] === "number" && Number.isFinite(p[k]) ? p[k] : null));
-        const lineSegs = [];
-        const areaSegs = [];
-        let lastPt = null;
-        for (const run of runs) {
-          const pts = run.map((pt) => [scale.xAt(pt.idx), yOf(pt.val)]);
-          if (pts.length) lastPt = pts[pts.length - 1];
-          if (pts.length < 2) continue;
-          const segD = buildMonotoneCubicPath(pts, padT, baseY);
-          if (!segD) continue;
-          lineSegs.push(segD);
-          const first = pts[0];
-          const last = pts[pts.length - 1];
-          areaSegs.push(`${segD} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`);
+        const pts = [];
+        for (let i = 0; i < list.length; i++) {
+          const v = list[i][k];
+          if (typeof v !== "number" || !Number.isFinite(v)) continue;
+          pts.push([xOf(i), yOf(v)]);
         }
-        return { lineD: lineSegs.join(" "), areaD: areaSegs.join(" "), lastPt };
+        const lastPt = pts.length ? pts[pts.length - 1] : null;
+        if (pts.length < 2) return { lineD: "", areaD: "", lastPt };
+        const lineD = buildMonotoneCubicPath(pts, padT, baseY);
+        if (!lineD) return { lineD: "", areaD: "", lastPt };
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const areaD = `${lineD} L ${last[0].toFixed(1)} ${baseY.toFixed(1)} L ${first[0].toFixed(1)} ${baseY.toFixed(1)} Z`;
+        return { lineD, areaD, lastPt };
       };
       const upP = buildContinuousPath("upMbps");
       const dnP = buildContinuousPath("downMbps");

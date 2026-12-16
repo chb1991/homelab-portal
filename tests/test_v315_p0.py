@@ -267,6 +267,66 @@ class TestV315P0Fixes(unittest.TestCase):
             app.bookmarks._recovery_readonly = True
             self.assertTrue(app.bookmarks.recovery_status()["readOnly"])
 
+    def test_v322_probe_head_drop_fallback_get_and_cross_site_stability(self):
+        from portal.probe import probe_single_target
+        from portal.security import parse_networks
+
+        allow_nets = parse_networks(["192.168.0.0/16"])
+        fake_sock = mock.MagicMock()
+        fake_resp = mock.MagicMock()
+        fake_resp.status = 200
+        # Ensure resp.read() is NOT called (would raise if called, proving embedded-router body stalls cannot timeout!)
+        fake_resp.read.side_effect = AssertionError("resp.read must not block liveness probe")
+
+        calls = []
+
+        def fake_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
+            calls.append((method, timeout))
+            if method == "HEAD":
+                return None, None, "http_io_error"
+            return 200, 28, ""
+
+        with mock.patch("portal.probe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.168.2.1", 80))]), \
+             mock.patch("portal.probe.socket.socket", return_value=fake_sock), \
+             mock.patch("portal.probe._http_roundtrip", side_effect=fake_roundtrip):
+            res = probe_single_target("http://192.168.2.1/", allow_nets, timeout=4.0)
+            self.assertTrue(res["healthy"])
+            self.assertEqual(res["serviceState"], "http_ok")
+            self.assertTrue(res["usedGet"])
+            self.assertEqual([c[0] for c in calls], ["HEAD", "GET"])
+
+        # Cross-site remote device gets >= 4.0s timeout + 1 transient retry before flapping to checking_retry/tcp_only
+        cfg = {
+            "local_site": "site_a",
+            "sites": [
+                {"id": "site_a", "name": "SiteA", "cidrs": ["192.168.10.0/24"]},
+                {"id": "site_b", "name": "SiteB", "cidrs": ["192.168.2.0/24"]},
+            ],
+            "probe": {"timeout_sec": 2.0, "cache_ttl_sec": 0.0, "fail_threshold": 2},
+            "security": {"allow_probe_cidrs": ["192.168.0.0/16"]},
+        }
+        eng = ProbeEngine(cfg)
+        devs = [{"id": "d_rem", "name": "RemoteRouter", "site": "SiteB", "url": "http://192.168.2.1/", "urls": {}}]
+        seen_timeouts = []
+        attempt = {"n": 0}
+
+        def fake_remote_probe(url, allow_nets, timeout, verify_tls, prefer_get=False):
+            seen_timeouts.append((timeout, prefer_get))
+            attempt["n"] += 1
+            if attempt["n"] == 1:
+                return {"healthy": False, "tcpOk": True, "httpOk": False, "serviceState": "tcp_only", "tcpMs": 31, "httpMs": None, "httpStatus": None, "error": "http_timeout", "resolvedIp": "192.168.2.1", "usedGet": False}
+            return {"healthy": True, "tcpOk": True, "httpOk": True, "serviceState": "http_ok", "tcpMs": 29, "httpMs": 55, "httpStatus": 200, "error": "", "resolvedIp": "192.168.2.1", "usedGet": True}
+
+        with mock.patch("portal.probe.probe_single_target", side_effect=fake_remote_probe), \
+             mock.patch("portal.probe.time.sleep"):
+            s1 = eng.get_probes_state(devs, revision=1, force=True, non_blocking=False)
+            self.assertEqual(s1["probes"]["d_rem"]["state"], "reachable")
+            self.assertGreaterEqual(seen_timeouts[0][0], 4.0)
+            # Second cycle remembers prefer_get=True automatically!
+            s2 = eng.get_probes_state(devs, revision=1, force=True, non_blocking=False)
+            self.assertEqual(s2["probes"]["d_rem"]["state"], "reachable")
+            self.assertTrue(seen_timeouts[-1][1])
+
 
 if __name__ == "__main__":
     unittest.main()

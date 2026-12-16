@@ -13117,6 +13117,13 @@ body[data-motion="off"] .ios-sheet {
   overflow: hidden;
 }
 
+.infra-bar-anim {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+}
+
 .infra-fill {
   display: block;
   width: 100%;
@@ -13125,7 +13132,25 @@ body[data-motion="off"] .ios-sheet {
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
-  transition: transform 320ms var(--ease-smooth), background-color 200ms var(--ease);
+  transition: transform 520ms var(--ease-enter), background-color 200ms var(--ease);
+}
+
+.infra-m-row:nth-child(1) .infra-bar-anim.bar-grow-anim { animation-delay: 0ms; }
+.infra-m-row:nth-child(2) .infra-bar-anim.bar-grow-anim { animation-delay: 55ms; }
+.infra-m-row:nth-child(3) .infra-bar-anim.bar-grow-anim { animation-delay: 110ms; }
+.infra-card:nth-child(2) .infra-m-row:nth-child(1) .infra-bar-anim.bar-grow-anim { animation-delay: 60ms; }
+.infra-card:nth-child(2) .infra-m-row:nth-child(2) .infra-bar-anim.bar-grow-anim { animation-delay: 115ms; }
+.infra-card:nth-child(2) .infra-m-row:nth-child(3) .infra-bar-anim.bar-grow-anim { animation-delay: 170ms; }
+.infra-card:nth-child(3) .infra-m-row:nth-child(1) .infra-bar-anim.bar-grow-anim { animation-delay: 120ms; }
+.infra-card:nth-child(3) .infra-m-row:nth-child(2) .infra-bar-anim.bar-grow-anim { animation-delay: 175ms; }
+.infra-card:nth-child(3) .infra-m-row:nth-child(3) .infra-bar-anim.bar-grow-anim { animation-delay: 230ms; }
+.infra-card:nth-child(4) .infra-m-row:nth-child(1) .infra-bar-anim.bar-grow-anim { animation-delay: 180ms; }
+.infra-card:nth-child(4) .infra-m-row:nth-child(2) .infra-bar-anim.bar-grow-anim { animation-delay: 235ms; }
+.infra-card:nth-child(4) .infra-m-row:nth-child(3) .infra-bar-anim.bar-grow-anim { animation-delay: 290ms; }
+
+body[data-motion="off"] .infra-bar-anim.bar-grow-anim,
+body[data-motion="light"] .infra-bar-anim.bar-grow-anim {
+  animation: none !important;
 }
 
 .infra-fill.is-cpu { background: var(--infra-cpu); }
@@ -14041,7 +14066,8 @@ body[data-motion="off"] .infra-ico-btn.spinning svg {
   .modal-box.infra-detail-modal-box {
     transition: none !important;
   }
-  .infra-ico-btn.spinning svg {
+  .infra-ico-btn.spinning svg,
+  .infra-bar-anim.bar-grow-anim {
     animation: none !important;
   }
 }
