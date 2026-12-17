@@ -180,32 +180,62 @@ def _probe_internet_target(target, timeout=2.2):
                 pass
 
 
-def _fetch_public_ip(urls, timeout=3.5, expected_version=None):
+def _probe_single_public_ip(url, timeout, expected_version):
+    try:
+        status, _, raw = safe_http_request(
+            url,
+            policy="public",
+            method="GET",
+            headers={"User-Agent": "curl/8.0.1", "Accept": "text/plain, */*"},
+            timeout=timeout,
+            max_bytes=128,
+            allow_redirects=False,
+        )
+        if not (200 <= status < 300):
+            return "", f"http_{status}"
+        text = raw.decode("utf-8", errors="ignore").strip()
+        if text and len(text) <= 64 and "<" not in text:
+            token = text.split()[0].strip()
+            ip_obj = ipaddress.ip_address(token)
+            if expected_version is None or ip_obj.version == expected_version:
+                return str(ip_obj), ""
+            return "", f"wrong_ip_v{ip_obj.version}"
+    except Exception as exc:
+        return "", type(exc).__name__
+    return "", "empty"
+
+
+def _fetch_public_ip(urls, timeout=2.5, expected_version=None):
+    """Race up to 3 mirrors per batch and return the first valid public IP immediately."""
+    url_list = [u for u in (urls or []) if u]
+    if not url_list:
+        return "", "unreachable"
     last_err = ""
-    for u in urls:
-        try:
-            status, _, raw = safe_http_request(
-                u,
-                policy="public",
-                method="GET",
-                headers={"User-Agent": "curl/8.0.1", "Accept": "text/plain, */*"},
-                timeout=timeout,
-                max_bytes=128,
-                allow_redirects=False,
-            )
-            if not (200 <= status < 300):
-                last_err = f"http_{status}"
-                continue
-            text = raw.decode("utf-8", errors="ignore").strip()
-            if text and len(text) <= 64 and "<" not in text:
-                token = text.split()[0].strip()
-                ip_obj = ipaddress.ip_address(token)
-                if expected_version is None or ip_obj.version == expected_version:
-                    return str(ip_obj), ""
-                last_err = f"wrong_ip_v{ip_obj.version}"
-        except Exception as exc:
-            last_err = type(exc).__name__
+    batch_size = 3
+    for i in range(0, len(url_list), batch_size):
+        batch = url_list[i:i + batch_size]
+        if len(batch) == 1:
+            ip_str, err = _probe_single_public_ip(batch[0], timeout, expected_version)
+            if ip_str:
+                return ip_str, ""
+            last_err = err or last_err
             continue
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=len(batch), thread_name_prefix="portal-pubip")
+        futs = [ex.submit(_probe_single_public_ip, u, timeout, expected_version) for u in batch]
+        try:
+            for fut in concurrent.futures.as_completed(futs, timeout=timeout + 0.5):
+                try:
+                    ip_str, err = fut.result()
+                except Exception as exc:
+                    ip_str, err = "", type(exc).__name__
+                if ip_str:
+                    return ip_str, ""
+                if err:
+                    last_err = err
+        except concurrent.futures.TimeoutError:
+            last_err = "TimeoutError"
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
     return "", last_err or "unreachable"
 
 
@@ -837,12 +867,20 @@ class InternetMonitor:
                     "https://api6.ipify.org",
                 ]
                 t_v4 = time.monotonic()
-                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
-                    f4 = ex.submit(_fetch_public_ip, v4_urls, 3.5, 4)
-                    f6 = ex.submit(_fetch_public_ip, v6_urls, 2.5, 6)
-                    v4, e4 = f4.result()
+                ex = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="portal-pubip-fam")
+                f4 = ex.submit(_fetch_public_ip, v4_urls, 2.5, 4)
+                f6 = ex.submit(_fetch_public_ip, v6_urls, 2.0, 6)
+                try:
+                    v4, e4 = f4.result(timeout=6.0)
                     v4_ms = max(1, int(round((time.monotonic() - t_v4) * 1000))) if v4 else None
-                    v6, e6 = f6.result()
+                except Exception:
+                    v4, e4, v4_ms = "", "TimeoutError", None
+                try:
+                    v6, e6 = f6.result(timeout=3.0)
+                except Exception:
+                    v6, e6 = "", "TimeoutError"
+                finally:
+                    ex.shutdown(wait=False, cancel_futures=True)
                 v6_http_ok = bool(v6)
                 v4_src = "外网 HTTP 查询" if v4 else ""
                 with self._lock:

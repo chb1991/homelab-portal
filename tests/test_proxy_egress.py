@@ -227,6 +227,31 @@ class TestProxyEgress(unittest.TestCase):
         self.assertIn("publicIpv4ProbeMs", snap)
         self.assertIn("publicIpv4Source", snap)
 
+    def test_v328_fetch_public_ip_races_concurrently_for_fastest_winner(self):
+        import time
+        from portal import internet as inet_mod
+
+        def fake_req(url, **kw):
+            if "slow" in url:
+                time.sleep(0.8)
+                return 200, {}, b"8.8.8.8"
+            if "fail" in url:
+                raise TimeoutError("boom")
+            time.sleep(0.03)
+            return 200, {}, b"1.1.1.1"
+
+        t0 = time.monotonic()
+        with patch.object(inet_mod, "safe_http_request", side_effect=fake_req):
+            ip, err = inet_mod._fetch_public_ip(
+                ["https://slow.example/ip", "https://fail.example/ip", "https://fast.example/ip"],
+                timeout=1.5,
+                expected_version=4,
+            )
+        elapsed = time.monotonic() - t0
+        self.assertEqual(ip, "1.1.1.1")
+        self.assertEqual(err, "")
+        self.assertLess(elapsed, 0.5, f"Expected concurrent race to return fast winner without waiting on slow mirror, took {elapsed:.2f}s")
+
 
 if __name__ == "__main__":
     unittest.main()

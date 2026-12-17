@@ -2984,6 +2984,12 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
     assert.ok(CSS.includes(`.site-c-${ck}`) && CSS.includes(`[data-theme="dark"] .site-c-${ck}`), `app.css defines light & dark .site-c-${ck}`);
   }
   assert.ok(CSS.includes(".site-group-sec") && CSS.includes(".site-group-head") && CSS.includes(".site-chip"), "Site group & chip CSS classes defined");
+  // v3.2.8: Follow-up polls bypass 3s auto-debounce, spinners stop when !willFollowup, Overlay unified to 存储
+  assert.ok(APP_JS.includes("fetchInternetSnapshot(false, false, \"internet\", true)") && APP_JS.includes("!isFollowup && channel === \"internet\""), "fetchInternetSnapshot follow-up bypasses 3s debounce");
+  assert.ok(APP_JS.includes("function stopInetPolling(keepPendingFollowup = false)") && APP_JS.includes("stopInetPolling(true);") && APP_JS.includes("function clearInetFollowup("), "stopInetPolling preserves in-flight follow-up across mode switch / foreground publicIp wait and clears stale flag on cancel");
+  assert.ok(APP_JS.includes("fetchPresence(false, false, true)") && APP_JS.includes("if (btn && !willFollowup) btn.classList.remove(\"spinning\")"), "fetchPresence follow-up bypasses 3s debounce and stops spinner safely");
+  assert.ok(infraJs.includes("fetchInfra(false, false, true)") && infraJs.includes("if (btn && !willFollowup) btn.classList.remove(\"spinning\")"), "fetchInfra follow-up bypasses 3s debounce and stops spinner safely");
+  assert.ok(!infraJs.includes('"Overlay"') && infraJs.includes('const diskLabel = "存储";'), "Infrastructure storage label unified to Chinese 存储 on cards and detail modal");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

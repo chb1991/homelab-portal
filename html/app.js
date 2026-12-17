@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.7";
+  const CLIENT_APP_VERSION = "3.2.8";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9358,7 +9358,10 @@
           if (vis && window.innerWidth < 960 && activeTab === "devices") {
             renderInternetSidebar();
             requestAnimationFrame(() => renderInternetTrafficOnly());
-            if (!internetPayload && navigator.onLine) fetchInternetSnapshot(false, false);
+            const needPubIpResume = Boolean(internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp && !inetFollowupTimer);
+            if ((!internetPayload || needPubIpResume) && navigator.onLine) {
+              fetchInternetSnapshot(false, false, "internet", needPubIpResume);
+            }
             if (getProxyEgressConfig().enabled) {
               const peCfg = getProxyEgressConfig();
               if ((peCfg.mode || "client") === "client") {
@@ -9821,6 +9824,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.8", "修复异步跟进轮询被 3 秒节流及轮询切换误中断导致的 2 项卡顿问题并统一中文标签：① 修复基础设施（#infraRefreshBtn）与在线终端刷新按钮「一直转圈」——此前跟进定时器（1.8s / 2.2s）小于 3s 自动防抖窗口而被静默丢弃，现改为带 isFollowup 标记穿透防抖并在异常/达上限/离屏/后台挂起时保证停止旋转；② 修复手机端「服务器出口」长期停留在「检测中」——解除跟进请求被 2.6s < 3s 防抖拦截（改为 1.2s/2.0s 有界跟进），修复 stopInetPolling 在轮询模式切换或手机端首屏折叠区域外误杀在途公网 IP 跟进定时器的问题（离屏/切页/超时/达上限时同步安全归零），同时后端公网 IP 查询改为 3 路并发竞速取最快响应（超时 2.5s/2.0s），大幅缩短服务器出口刷新耗时；③ 基础设施卡片与详情弹窗（PC 与手机端同步）将 OpenWrt 的「Overlay」统一为汉字「存储」（悬停与详情副标题仍保留 /overlay 挂载点说明）。"],
         ["v3.2.7", "多站点自动关联区分（方案 A）与 TV 端折线图连续性修复：① 新增纯数据驱动的站点识别色体系（靛蓝/紫罗兰/青蓝/玫红/灰蓝，避开绿/红/黄状态色，零硬编码，支持在「设置 → 站点名称与 CIDR 网段」自定义），自动联动顶部站点筛选 Tab、设备卡片/手机列表/PC 表格微标签、基础设施卡片及 TV 端大屏；② 首页「全部」视图默认按站点分组显示（含可折叠分组头、P-06 真实在线统计及复用的本地/TS 链路标签，零额外请求），PC 工具栏与手机「显示」菜单均可一键切换「分组 / 平铺」；③ 添加设备时输入 IP 自动按 sites[].cidrs 匹配所属站点，并修复修改设备站点后缓存签名未及时刷新的问题；④ 修复 TV 端实时流量折线图在重启/空闲采样间隔后出现断裂的问题，改为按采样序号均匀排布的连续单调三次平滑曲线（与 Web 端 v3.2.2 一致，纯 ES5 / Chromium 56 兼容）。"],
         ["v3.2.6", "两项实机显示精修：① 手机端「IP / 出口」右侧「客户端出口」卡片将长期无法由浏览器检测的 IPv6 / NAT（未检测）替换为真实有效的「ASN」与「查询耗时」（IPv6 / NAT / CGNAT 完整说明仍保留在「更多详情」弹窗中），与左侧「服务器出口」继续保持 4 行等高严格对齐；② 修复手机端设备卡片（含 3 列小图标模式）顶部状态栏因 CSS Grid 轨道内重复减去 34px 宽度导致「TS直连 在线 / TS远程 在线 / 局域网在线」被截断为「TS直...」的问题，并同步微调小卡间距与字号（保持 36px+ 触控热区）。"],
         ["v3.2.5", "重构手机端「IP / 出口」为统一双列出口识别面板：① 左「服务器出口」右「客户端出口」由同一构建器渲染，采用等宽等高无嵌套边框卡片、严格对齐的 4 项核心参数（服务商/协议/IPv6/NAT）、独立状态与更新时间；② 新增本地零请求「出口一致性」状态栏（相同出口/不同出口/地址族不同/待检测/数据已过期/检测异常/检测失败）；③ 新增后台可配置「自定义出口识别规则」（公网 IP / CIDR / ASN，零硬编码）并自动复用动态家宽站点缓存；④ 严格区分 IPv6 公网可用状态（可用/不可用/未检测）、NAT 类型与 CGNAT，支持客户端 IPv6 出口检测（api64.ipify.org）；⑤ 复用底部弹窗新增零额外请求「更多详情」（完整折行 IPv6、网关、路由器、ASN、原始服务商、CGNAT、入站可达性、查询耗时说明、缓存时间、一键复制全部）；⑥ 收紧隐私遮挡（脱敏时复制/提示框/详情均不泄露完整 IP）；⑦ 新增前后端共享 GeoIP 缓存（默认 24 小时可配置、并发单飞去重、失败退避）与折叠/不可见探测门控；基础设施已启用时自动去除重复的「节点运行」展示。"],
@@ -10215,6 +10219,9 @@
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
     clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
+    const presBtn = document.getElementById("presenceRefreshBtn");
+    if (presBtn) presBtn.classList.remove("spinning");
+    if (presencePayload && presencePayload.refreshing) presencePayload.refreshing = false;
     stopLowPowerAgeTick();
     clientProbeSeq += 1;
     clientProbesRunning = false;
@@ -10637,11 +10644,20 @@
     }
   }
 
-  function stopInetPolling() {
+  function clearInetFollowup(clearPendingFlag = false) {
+    clearTimeout(inetFollowupTimer);
+    inetFollowupTimer = null;
+    if (clearPendingFlag && internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) {
+      internetPayload.refreshing = { ...internetPayload.refreshing, publicIp: false };
+      renderIpEgressMobileDual();
+    }
+  }
+
+  function stopInetPolling(keepPendingFollowup = false) {
     inetPollingMode = "off";
     refreshScheduler.stop("inetTraffic");
     refreshScheduler.stop("inetFull");
-    clearTimeout(inetFollowupTimer); inetFollowupTimer = null;
+    if (!keepPendingFollowup) clearInetFollowup(true);
   }
 
   function isSelectedInternetSiteLocal() {
@@ -10653,14 +10669,23 @@
   function reconcileInternetPolling() {
     const mode = getPowerAccessMode();
     if (!isInternetVisible() || document.hidden || mode === "pending") {
-      stopInetPolling();
+      const keepPubIpFollowup = Boolean(
+        !document.hidden
+        && mode !== "pending"
+        && inetFollowupTimer
+        && activeTab === "devices"
+        && internetPayload
+        && internetPayload.refreshing
+        && internetPayload.refreshing.publicIp
+      );
+      stopInetPolling(keepPubIpFollowup);
       return;
     }
     if (mode === "remote") {
       // Remote Tailscale low-power mode: ZERO Internet polling on Devices/Services/Settings/Link-Diagnostics!
       // Gentle 10s serial refresh ONLY while Internet panel is actively visible & viewing local node.
       if (inetPollingMode === "remote10" && refreshScheduler.isActive("inetTraffic")) return;
-      stopInetPolling();
+      stopInetPolling(true);
       inetPollingMode = "remote10";
       refreshScheduler.start("inetTraffic", 10000, () => {
         if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
@@ -10671,7 +10696,7 @@
       return;
     }
     if (inetPollingMode === "live5" && refreshScheduler.isActive("inetTraffic") && refreshScheduler.isActive("inetFull")) return;
-    stopInetPolling();
+    stopInetPolling(true);
     inetPollingMode = "live5";
     refreshScheduler.start("inetTraffic", 5000, () => {
       if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
@@ -10687,22 +10712,22 @@
     }, { maxBackoffMs: 120000 });
   }
 
-  async function fetchInternetSnapshot(force = false, manual = false, channel = "internet") {
-    if (!force && !manual && channel === "internet" && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 3000) {
+  async function fetchInternetSnapshot(force = false, manual = false, channel = "internet", isFollowup = false) {
+    if (!force && !manual && !isFollowup && channel === "internet" && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 3000) {
       return internetPayload;
     }
     const hadPreviousData = Boolean(internetPayload);
     const seq = ++inetReqSeq;
     const btn = document.getElementById("inetRefreshBtn");
     if (btn && channel === "internet") btn.classList.add("spinning");
-    if (force) inetFollowupCount = 0;
+    if (force || manual) inetFollowupCount = 0;
     try {
       const { res, data } = await fetchJsonWithTimeout(
         force ? "/api/internet?force=1" : "/api/internet",
         { cache: "no-store" },
         10000,
         channel,
-        !force
+        !force && !isFollowup
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (seq !== inetReqSeq && channel === "internet") return null;
@@ -10713,20 +10738,43 @@
         probeClientGoogle(force);
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "互联网状态已刷新");
         const ref = data.refreshing || {};
-        // Bounded follow-up ONLY on cold initial load or explicit manual/force refresh (eliminates background double-hits)
-        if ((force || manual || !hadPreviousData) && (ref.targets || ref.publicIp || ref.netcheck || ref.remote) && inetFollowupCount < 2) {
+        const anyRefreshing = Boolean(ref.targets || ref.publicIp || ref.netcheck || ref.remote);
+        // Bounded follow-up (passes isFollowup=true so 3s auto-debounce never drops it, manual=false to avoid duplicate toasts)
+        if ((force || manual || isFollowup || !hadPreviousData) && anyRefreshing && inetFollowupCount < 4) {
           inetFollowupCount += 1;
           clearTimeout(inetFollowupTimer);
+          const delayMs = ref.publicIp && inetFollowupCount <= 2 ? 1200 : 2000;
+          const waitPubIp = Boolean(ref.publicIp);
           inetFollowupTimer = setTimeout(() => {
-            if (isInternetVisible() && !document.hidden && navigator.onLine) fetchInternetSnapshot(false, manual);
-          }, 2600);
+            inetFollowupTimer = null;
+            if (!document.hidden && navigator.onLine && (isInternetVisible() || waitPubIp)) {
+              fetchInternetSnapshot(false, false, "internet", true);
+            } else if (internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) {
+              internetPayload.refreshing = { ...internetPayload.refreshing, publicIp: false };
+              renderIpEgressMobileDual();
+            }
+          }, delayMs);
         } else {
           inetFollowupCount = 0;
+          if (anyRefreshing && internetPayload && internetPayload.refreshing) {
+            internetPayload.refreshing = { targets: false, publicIp: false, netcheck: false, remote: false };
+            renderIpEgressMobileDual();
+          }
         }
         return data;
       }
     } catch (err) {
-      if (err && err.name === "AbortError") return null;
+      if (err && err.name === "AbortError") {
+        if (seq === inetReqSeq && internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) {
+          internetPayload.refreshing = { ...internetPayload.refreshing, publicIp: false };
+          renderIpEgressMobileDual();
+        }
+        return null;
+      }
+      if (internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) {
+        internetPayload.refreshing = { ...internetPayload.refreshing, publicIp: false };
+        renderIpEgressMobileDual();
+      }
       if (manual) showToast("互联网接口请求超时，已保留上次数据");
     } finally {
       if (btn && seq === inetReqSeq) btn.classList.remove("spinning");
@@ -14593,44 +14641,64 @@
 
   function schedulePresenceFollowup() {
     clearTimeout(presenceFollowupTimer);
-    if (activeTab !== "devices" || presenceCollapsed) return;
+    const stopSpin = () => {
+      const btn = document.getElementById("presenceRefreshBtn");
+      if (btn) btn.classList.remove("spinning");
+    };
+    if (activeTab !== "devices" || presenceCollapsed) {
+      stopSpin();
+      return;
+    }
     presenceFollowupTimer = setTimeout(() => {
+      presenceFollowupTimer = null;
       if (!document.hidden && navigator.onLine && activeTab === "devices" && !presenceCollapsed) {
-        fetchPresence(false, false);
+        fetchPresence(false, false, true);
+      } else {
+        stopSpin();
       }
     }, 1800);
   }
 
   let presenceFollowupCount = 0;
 
-  async function fetchPresence(force = false, manual = false) {
-    if (!force && !manual && lastPresenceAutoAt && (Date.now() - lastPresenceAutoAt) < 3000) return;
+  async function fetchPresence(force = false, manual = false, isFollowup = false) {
+    if (!force && !manual && !isFollowup && lastPresenceAutoAt && (Date.now() - lastPresenceAutoAt) < 3000) return;
     const btn = document.getElementById("presenceRefreshBtn");
     if (btn) btn.classList.add("spinning");
     if (force) presenceFollowupCount = 0;
+    let willFollowup = false;
     try {
       const { res, data } = await fetchJsonWithTimeout(
         force ? "/api/presence?force=1" : "/api/presence",
         { cache: "no-store" },
         6500,
         "presence",
-        !force
+        !force && !isFollowup
       );
       if (!res.ok || !data || !data.ok) return;
       lastPresenceAutoAt = Date.now();
       presencePayload = data;
       renderPresenceSection();
-      if (data.refreshing && (force || manual || !isRemoteLowPowerMode()) && presenceFollowupCount < 3) {
+      const canFollowup = Boolean(
+        data.refreshing
+        && (force || manual || isFollowup || !isRemoteLowPowerMode())
+        && presenceFollowupCount < 3
+        && activeTab === "devices"
+        && !presenceCollapsed
+      );
+      if (canFollowup) {
         presenceFollowupCount += 1;
+        willFollowup = true;
         schedulePresenceFollowup();
       } else {
         presenceFollowupCount = 0;
+        if (presencePayload && presencePayload.refreshing) presencePayload.refreshing = false;
       }
       if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "在线终端状态已刷新");
     } catch {
       if (manual) showToast("终端状态刷新失败");
     } finally {
-      if (btn && !(presencePayload && presencePayload.refreshing)) btn.classList.remove("spinning");
+      if (btn && !willFollowup) btn.classList.remove("spinning");
     }
   }
 

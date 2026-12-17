@@ -346,6 +346,8 @@
     function clearFollowup() {
       clearTimeout(followupTimer);
       followupTimer = null;
+      const btn = document.getElementById("infraRefreshBtn");
+      if (btn) btn.classList.remove("spinning");
     }
 
     function getLiveAgeSec(node) {
@@ -387,27 +389,37 @@
 
     function scheduleFollowup() {
       clearTimeout(followupTimer);
-      if (ctx.getActiveTab() !== "devices" || collapsed || !isEnabledByConfig()) return;
+      const stopSpin = () => {
+        const btn = document.getElementById("infraRefreshBtn");
+        if (btn) btn.classList.remove("spinning");
+      };
+      if (ctx.getActiveTab() !== "devices" || collapsed || !isEnabledByConfig()) {
+        stopSpin();
+        return;
+      }
       followupTimer = setTimeout(() => {
         followupTimer = null;
         if (!document.hidden && navigator.onLine && ctx.getActiveTab() === "devices" && !collapsed && isEnabledByConfig()) {
-          fetchInfra(false, false);
+          fetchInfra(false, false, true);
+        } else {
+          stopSpin();
         }
-      }, 2200);
+      }, 1600);
     }
 
-    async function fetchInfra(force = false, manual = false) {
+    async function fetchInfra(force = false, manual = false, isFollowup = false) {
       if (!isEnabledByConfig()) {
         renderSection();
         return false;
       }
-      if (!force && !manual && lastAutoAt && (Date.now() - lastAutoAt) < 3000) return true;
+      if (!force && !manual && !isFollowup && lastAutoAt && (Date.now() - lastAutoAt) < 3000) return true;
       const btn = document.getElementById("infraRefreshBtn");
       if (btn) btn.classList.add("spinning");
       if (force) followupCount = 0;
+      let willFollowup = false;
       try {
         const url = force ? "/api/infrastructure?force=1" : "/api/infrastructure";
-        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force);
+        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force && !isFollowup);
         if (!res.ok || !data || !data.ok) {
           lastFetchFailed = true;
           renderSection();
@@ -422,8 +434,16 @@
           renderDetailModalSnapshot();
           fetchNodeHistory(detailNodeId, detailRange, true);
         }
-        if (data.refreshing && (force || manual || !ctx.isRemoteLowPowerMode()) && followupCount < 3) {
+        const canFollowup = Boolean(
+          data.refreshing
+          && (force || manual || isFollowup || !ctx.isRemoteLowPowerMode())
+          && followupCount < 4
+          && ctx.getActiveTab() === "devices"
+          && !collapsed
+        );
+        if (canFollowup) {
           followupCount += 1;
+          willFollowup = true;
           scheduleFollowup();
         } else {
           followupCount = 0;
@@ -438,7 +458,7 @@
         if (manual) ctx.showToast("基础设施状态刷新失败");
         return false;
       } finally {
-        if (btn && !(payload && payload.refreshing)) btn.classList.remove("spinning");
+        if (btn && !willFollowup) btn.classList.remove("spinning");
       }
     }
 
@@ -770,7 +790,7 @@
         : "内存使用率";
 
       const diskPath = (m && m.diskPath) || "/";
-      const diskLabel = diskPath === "/overlay" ? "Overlay" : "存储";
+      const diskLabel = "存储";
       const diskCap = (m && m.diskTotalKib != null && m.diskUsedKib != null)
         ? ` · ${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}` : "";
       const diskTitle = `挂载点 ${diskPath}${diskCap}`;
@@ -1361,9 +1381,11 @@
             cls: `is-mem is-${metricTone(m ? m.memPct : null, th.memWarn, th.memCrit)}`
           },
           {
-            k: diskPath === "/overlay" ? "Overlay" : "存储",
+            k: "存储",
             v: fmtPctText(m ? m.diskPct : null),
-            sub: (m && m.diskTotalKib != null && m.diskUsedKib != null) ? `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}` : diskPath,
+            sub: (m && m.diskTotalKib != null && m.diskUsedKib != null)
+              ? `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}${diskPath && diskPath !== "/" ? ` · ${diskPath}` : ""}`
+              : diskPath,
             cls: `is-disk is-${metricTone(m ? m.diskPct : null, th.diskWarn, th.diskCrit)}`
           },
         ];
