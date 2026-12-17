@@ -887,6 +887,8 @@ def validate_sites_list(sites, existing_sites=None, allow_probe_nets=None):
             except ValueError:
                 raise ValueError(f"invalid CIDR in sites[{idx}]: {cs}")
         hint = sanitize_text(s.get("router_hostname_hint"), 64)
+        raw_color = str(s.get("color") or "").strip().lower()
+        site_color = raw_color if raw_color in ("blue", "violet", "cyan", "rose", "slate") else ""
         raw_inet = s.get("internet") if isinstance(s.get("internet"), dict) else {}
 
         gateway = sanitize_text(raw_inet.get("gateway"), 64)
@@ -934,6 +936,7 @@ def validate_sites_list(sites, existing_sites=None, allow_probe_nets=None):
             "name": name,
             "cidrs": cidrs,
             "router_hostname_hint": hint,
+            "color": site_color,
             "internet": inet,
         })
     return cleaned

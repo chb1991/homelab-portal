@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "3.2.6";
+  var TV_ASSET_VERSION   = "3.2.7";
   var STORAGE_THEME      = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY    = "homelab_tv_density_v1";
@@ -35,7 +35,6 @@
   var MAX_BACKOFF_MS       = 120000; // 120s bounded disconnect backoff
   var STALE_THRESHOLD_SEC  = 180;    // 3min real probe age threshold (NOT 10s SWR cache TTL!)
   var TRAFFIC_WINDOW_MS    = 300000; // 5-minute rolling traffic trend window
-  var TRAFFIC_GAP_BREAK_MS = 55000;  // Break SVG line on genuine data gaps > 55s
   var MAX_TRAFFIC_POINTS   = 48;     // Peak-preserving bounded point cap
   var MAX_BOOT_CACHE_DEVS  = 12;     // Bounded minimal local device skeleton cache
   var MAX_ERROR_LOG        = 5;      // Bounded client JS error buffer
@@ -1265,9 +1264,6 @@
       if (arr[i].upMbps > rawMax) rawMax = arr[i].upMbps;
     }
     var ceilV = computeChartCeiling(rawMax);
-    var tMin = arr[0].tsMs;
-    var tMax = arr[arr.length - 1].tsMs;
-    var span = Math.max(1000, tMax - tMin);
 
     function smoothSegEs5(seg, minY, maxY) {
       var n = seg.length;
@@ -1317,31 +1313,19 @@
       return out;
     }
 
+    // Continuous even-sample-index smooth curve (matches Web v3.2.2; never breaks on restart/idle pauses)
     function makePath(field) {
-      var segs = [];
-      var cur = [];
-      var prevTs = -1;
+      var pts = [];
+      var denom = arr.length > 1 ? (arr.length - 1) : 1;
       for (var k = 0; k < arr.length; k++) {
         var pt = arr[k];
         var v = pt[field] < 0 ? 0 : pt[field];
-        var x = padL + ((pt.tsMs - tMin) / span) * plotW;
+        var x = padL + (k / denom) * plotW;
         var y = (padT + plotH) - (v / ceilV) * plotH;
         if (y < padT) y = padT;
-        // Break curve cleanly across genuine data gaps (> 55s) without inventing zeros
-        if (prevTs >= 0 && (pt.tsMs - prevTs) > TRAFFIC_GAP_BREAK_MS) {
-          if (cur.length >= 2) segs.push(cur);
-          cur = [];
-        }
-        cur.push([x, y]);
-        prevTs = pt.tsMs;
+        pts.push([x, y]);
       }
-      if (cur.length >= 2) segs.push(cur);
-      var parts = [];
-      for (var s = 0; s < segs.length; s++) {
-        var sd = smoothSegEs5(segs[s], padT, padT + plotH);
-        if (sd) parts.push(sd);
-      }
-      return parts.join(" ");
+      return smoothSegEs5(pts, padT, padT + plotH);
     }
 
     var ymaxTxt = formatAxisRate(ceilV);
@@ -1647,6 +1631,28 @@
     else addClass(im, "tv-photo-boxy");
   }
 
+  var TV_SITE_COLORS = ["blue", "violet", "cyan", "rose", "slate"];
+
+  function getTvSiteColorKey(siteName) {
+    var raw = String(siteName || "").replace(/^\s+|\s+$/g, "");
+    if (!raw) return "slate";
+    var low = raw.toLowerCase();
+    var cfgSites = (state.config && state.config.sites) ? state.config.sites : [];
+    var i, s, ck;
+    for (i = 0; i < cfgSites.length; i++) {
+      s = cfgSites[i];
+      if (!s) continue;
+      if ((s.name && String(s.name).toLowerCase() === low) || (s.id && String(s.id).toLowerCase() === low)) {
+        ck = String(s.color || "").toLowerCase();
+        if (TV_SITE_COLORS.indexOf(ck) >= 0) return ck;
+        return TV_SITE_COLORS[i % TV_SITE_COLORS.length];
+      }
+    }
+    var names = getAllSiteNames();
+    var idx = names.indexOf(raw);
+    return TV_SITE_COLORS[(idx >= 0 ? idx : 0) % TV_SITE_COLORS.length];
+  }
+
   function renderDevicesMatrix() {
     var grid = byId("tvDevicesGrid");
     if (!grid) return;
@@ -1670,7 +1676,7 @@
     var sig = "p" + state.rotPage + ":";
     var i;
     for (i = 0; i < pageItems.length; i++) {
-      sig += pageItems[i].id + "|" + (pageItems[i].name || "") + "|" + (pageItems[i].site || "") + "|" + (pageItems[i].assetKey || "") + "|" + (pageItems[i].icon || "") + ";";
+      sig += pageItems[i].id + "|" + (pageItems[i].name || "") + "|" + (pageItems[i].site || "") + "|" + getTvSiteColorKey(pageItems[i].site) + "|" + (pageItems[i].assetKey || "") + "|" + (pageItems[i].icon || "") + ";";
     }
 
     if (sig !== state.devRenderSig) {
@@ -1707,7 +1713,13 @@
           stWrap.appendChild(dot);
           stWrap.appendChild(stTxt);
           top.appendChild(stWrap);
-          top.appendChild(mkEl("span", "tv-dev-site", dev.site || ""));
+          var sKey = getTvSiteColorKey(dev.site);
+          var siteEl = mkEl("span", "tv-dev-site tv-site-" + sKey);
+          if (dev.site) {
+            siteEl.appendChild(mkEl("span", "tv-site-dot"));
+            siteEl.appendChild(document.createTextNode(dev.site));
+          }
+          top.appendChild(siteEl);
           card.appendChild(top);
 
           var pBox = mkEl("div", "tv-dev-photo-box");
@@ -1845,7 +1857,7 @@
       } else {
         sText = sn + " " + shc.total + " 台免检/按需";
       }
-      items.push({ kind: "site", isLocal: (sn === localName), tone: sTone, text: sText });
+      items.push({ kind: "site", isLocal: (sn === localName), tone: sTone, siteName: sn, siteColor: getTvSiteColorKey(sn), text: sText });
     }
 
     var ts = (state.status && state.status.tailscale) || null;
@@ -1893,7 +1905,7 @@
     }
 
     var sig = "";
-    for (i = 0; i < ordered.length; i++) sig += ordered[i].kind + ":" + ordered[i].tone + ":" + ordered[i].text + "|";
+    for (i = 0; i < ordered.length; i++) sig += ordered[i].kind + ":" + ordered[i].tone + ":" + (ordered[i].siteColor || "") + ":" + ordered[i].text + "|";
     if (state.footerSig === sig) return;
     state.footerSig = sig;
     clearEl(box);
@@ -1909,6 +1921,9 @@
           if (j > 0) seg.appendChild(mkEl("span", "tv-inf-dot", "·"));
           seg.appendChild(mkEl("span", "tv-inf-val " + it.parts[j].cls, it.parts[j].val));
         }
+      } else if (it.kind === "site" && it.siteName && it.text.indexOf(it.siteName) === 0) {
+        seg.appendChild(mkEl("span", "tv-foot-site-name tv-site-" + (it.siteColor || "slate"), it.siteName));
+        seg.appendChild(mkEl("span", "", it.text.slice(it.siteName.length)));
       } else {
         seg.appendChild(mkEl("span", "", it.text));
       }

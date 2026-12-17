@@ -693,9 +693,30 @@
       if (h.stTxt.className !== stCls) h.stTxt.className = stCls;
       if (h.stTxt.textContent !== ti.label) h.stTxt.textContent = ti.label;
 
-      const subStr = buildSubMetaText(node, resolveSiteLabel(node.site));
-      const subFull = subStr ? ` · ${subStr}` : "";
-      if (h.subTxt.textContent !== subFull) h.subTxt.textContent = subFull;
+      const siteLabel = resolveSiteLabel(node.site);
+      const nameLow = String(node.name || "").toLowerCase();
+      const showSite = Boolean(siteLabel && !nameLow.includes(String(siteLabel).toLowerCase()));
+      const showRole = Boolean(node.role && !nameLow.includes(String(node.role).toLowerCase()));
+      const siteColorKey = showSite && typeof ctx.getSiteColorKey === "function" ? ctx.getSiteColorKey(siteLabel) : "";
+      const subSig = `${showSite ? siteLabel : ""}|${siteColorKey}|${showRole ? node.role : (!showSite && node.role ? node.role : "")}`;
+      if (h.subSig !== subSig) {
+        h.subSig = subSig;
+        h.subTxt.textContent = "";
+        if (showSite) {
+          h.subTxt.appendChild(document.createTextNode(" · "));
+          const tag = document.createElement("span");
+          tag.className = `infra-site-tag${siteColorKey ? " site-c-" + siteColorKey : ""}`;
+          const sDot = document.createElement("span");
+          sDot.className = "site-dot";
+          sDot.setAttribute("aria-hidden", "true");
+          tag.append(sDot, document.createTextNode(siteLabel));
+          h.subTxt.appendChild(tag);
+        }
+        const roleTxt = showRole ? node.role : (!showSite && node.role ? node.role : "");
+        if (roleTxt) {
+          h.subTxt.appendChild(document.createTextNode(` · ${roleTxt}`));
+        }
+      }
 
       const ipStr = String(node.displayIp || "").trim();
       if (ipStr) {

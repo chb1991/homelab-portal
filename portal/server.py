@@ -215,6 +215,7 @@ class PortalApp:
                     "name": s.get("name", ""),
                     "cidrs": list(s.get("cidrs") or []),
                     "router_hostname_hint": s.get("router_hostname_hint", ""),
+                    "color": s.get("color", ""),
                     "internet": {
                         **{k: v for k, v in (s.get("internet") or {}).items() if k != "agentToken"},
                         "agentTokenConfigured": bool((s.get("internet") or {}).get("agentToken")),

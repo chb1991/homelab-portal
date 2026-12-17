@@ -811,11 +811,37 @@ body.tv-has-banner .tv-chart-empty {
   font-size: 11px;
   font-weight: 500;
   color: #768698;
-  max-width: 28%;
+  max-width: 34%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.tv-site-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+  background-color: #768698;
+}
+
+.tv-foot-site-name {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.tv-site-blue   { color: #60A5FA; }
+.tv-site-violet { color: #A78BFA; }
+.tv-site-cyan   { color: #22D3EE; }
+.tv-site-rose   { color: #F472B6; }
+.tv-site-slate  { color: #94A3B8; }
+.tv-site-blue .tv-site-dot   { background-color: #60A5FA; }
+.tv-site-violet .tv-site-dot { background-color: #A78BFA; }
+.tv-site-cyan .tv-site-dot   { background-color: #22D3EE; }
+.tv-site-rose .tv-site-dot   { background-color: #F472B6; }
+.tv-site-slate .tv-site-dot  { background-color: #94A3B8; }
 
 .tv-dev-photo-box {
   position: absolute;
@@ -1282,6 +1308,16 @@ body.tv-theme-light .tv-dev-status.is-fault-pill .tv-dot {
   background-color: #FFFFFF;
 }
 body.tv-theme-light .tv-dev-site           { color: #64748B; }
+body.tv-theme-light .tv-site-blue          { color: #2563EB; }
+body.tv-theme-light .tv-site-violet        { color: #7C3AED; }
+body.tv-theme-light .tv-site-cyan          { color: #0891B2; }
+body.tv-theme-light .tv-site-rose          { color: #BE185D; }
+body.tv-theme-light .tv-site-slate         { color: #475569; }
+body.tv-theme-light .tv-site-blue .tv-site-dot   { background-color: #2563EB; }
+body.tv-theme-light .tv-site-violet .tv-site-dot { background-color: #7C3AED; }
+body.tv-theme-light .tv-site-cyan .tv-site-dot   { background-color: #0891B2; }
+body.tv-theme-light .tv-site-rose .tv-site-dot   { background-color: #BE185D; }
+body.tv-theme-light .tv-site-slate .tv-site-dot  { background-color: #475569; }
 body.tv-theme-light .tv-dev-name           { color: #17212B; }
 body.tv-theme-light .tv-dev-type           { color: #526174; }
 body.tv-theme-light .tv-dev-lat            { color: #334155; }

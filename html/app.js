@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.6";
+  const CLIENT_APP_VERSION = "3.2.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4190,6 +4190,26 @@
   }
 
   /* ==================== Devices View (UniFi Table + Mobile List + Card Mode) ==================== */
+  const SITE_GROUP_BY_KEY = "homelab_group_by_site_v1";
+  const SITE_COLLAPSED_KEY = "homelab_collapsed_sites_v1";
+  const SITE_COLOR_PALETTE = ["blue", "violet", "cyan", "rose", "slate"];
+  const SITE_COLOR_OPTIONS = [
+    ["", "自动（按顺序）"],
+    ["blue", "靛蓝"],
+    ["violet", "紫罗兰"],
+    ["cyan", "青蓝"],
+    ["rose", "玫红"],
+    ["slate", "灰蓝"]
+  ];
+  let groupBySite = localStorage.getItem(SITE_GROUP_BY_KEY) !== "0";
+  let collapsedSites = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SITE_COLLAPSED_KEY) || "null");
+      return (raw && typeof raw === "object") ? raw : {};
+    } catch { return {}; }
+  })();
+  let inSiteTouchedByUser = false;
+
   function getOrderedSites() {
     const sites = [...new Set(devices.map((d) => d.site))];
     const loc = statusPayload && statusPayload.tailscale ? statusPayload.tailscale.location : "";
@@ -4199,16 +4219,126 @@
     return sites;
   }
 
+  function getSiteColorKey(siteNameOrId) {
+    const raw = String(siteNameOrId || "").trim();
+    if (!raw) return "slate";
+    const low = raw.toLowerCase();
+    const cfgSites = (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [];
+    for (let i = 0; i < cfgSites.length; i++) {
+      const s = cfgSites[i];
+      if (!s) continue;
+      if ((s.name && String(s.name).trim().toLowerCase() === low) || (s.id && String(s.id).trim().toLowerCase() === low)) {
+        const ck = String(s.color || "").trim().toLowerCase();
+        if (SITE_COLOR_PALETTE.includes(ck)) return ck;
+        return SITE_COLOR_PALETTE[i % SITE_COLOR_PALETTE.length];
+      }
+    }
+    const ordered = getOrderedSites();
+    const idx = ordered.indexOf(raw);
+    return SITE_COLOR_PALETTE[(idx >= 0 ? idx : 0) % SITE_COLOR_PALETTE.length];
+  }
+
+  function getSiteColorsSignature() {
+    const cfgSites = (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [];
+    return cfgSites.map((s) => `${s.id || ""}:${s.name || ""}:${s.color || ""}`).join("|");
+  }
+
+  function makeSiteChipNode(siteName, opts = {}) {
+    const name = String(siteName || "").trim() || "默认";
+    const cKey = getSiteColorKey(name);
+    const chip = document.createElement("span");
+    chip.className = `site-chip site-c-${cKey}${opts.compact ? " is-compact" : ""}`;
+    const dot = document.createElement("span");
+    dot.className = "site-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const txt = document.createElement("span");
+    txt.textContent = name;
+    chip.append(dot, txt);
+    return chip;
+  }
+
+  function matchSiteByAddress(rawInput) {
+    const s = String(rawInput || "").trim();
+    if (!s) return "";
+    let host = "";
+    try {
+      const candidate = /^https?:\/\//i.test(s) ? s : `http://${s}`;
+      host = (new URL(candidate).hostname || "").replace(/^\[|\]$/g, "");
+    } catch {
+      host = s.split("/")[0].split(":")[0].trim();
+    }
+    if (!getIpFamily(host)) return "";
+    const cfgSites = (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [];
+    let bestName = "";
+    let bestPrefix = -1;
+    for (const site of cfgSites) {
+      if (!site || !site.name || !Array.isArray(site.cidrs)) continue;
+      for (const cidr of site.cidrs) {
+        if (!ipMatchesCidr(host, cidr)) continue;
+        const slash = String(cidr).indexOf("/");
+        const pfx = slash > 0 ? Number(String(cidr).slice(slash + 1)) : (getIpFamily(host) === 6 ? 128 : 32);
+        if (pfx > bestPrefix) {
+          bestPrefix = pfx;
+          bestName = String(site.name).trim();
+        }
+      }
+    }
+    return bestName;
+  }
+
+  function getSiteGroupLinkSummary(siteName) {
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const cfgSites = getInternetSites();
+    const sObj = cfgSites.find((s) => s && (s.name === siteName || s.id === siteName));
+    if ((sObj && isLocalSite(sObj, ts)) || (ts.localSite && ts.localSite === siteName)) {
+      if (ts.isTailscaleClient && ts.clientToServer) {
+        const fl = formatLink(ts.clientToServer);
+        return { label: fl.label, tone: fl.tone || "ts" };
+      }
+      return { label: "本地", tone: "local" };
+    }
+    const sl = ts.siteLinks && ts.siteLinks[siteName];
+    if (sl) {
+      const fl = formatLink(sl);
+      return { label: fl.label, tone: fl.tone || "unk" };
+    }
+    return null;
+  }
+
+  function syncGroupBySiteBtn() {
+    const btn = document.getElementById("groupBySiteBtn");
+    if (!btn) return;
+    const multi = getOrderedSites().length >= 2;
+    btn.hidden = !multi;
+    btn.classList.toggle("active", groupBySite);
+    btn.setAttribute("aria-pressed", groupBySite ? "true" : "false");
+  }
+
+  function toggleGroupBySite() {
+    groupBySite = !groupBySite;
+    try { localStorage.setItem(SITE_GROUP_BY_KEY, groupBySite ? "1" : "0"); } catch {}
+    syncGroupBySiteBtn();
+    renderDevices(true);
+    showToast(groupBySite ? "已切换为按站点分组显示" : "已切换为平铺混排显示");
+  }
+
   function renderSiteTabs() {
     const sites = getOrderedSites();
     if (currentSite !== "all" && !sites.includes(currentSite)) currentSite = "all";
     const host = document.getElementById("siteTabs");
     host.textContent = "";
 
-    const addTab = (val, label) => {
+    const addTab = (val, label, siteColorKey = "") => {
       const btn = document.createElement("button");
-      btn.className = "site-tab" + (currentSite === val ? " active" : "");
-      btn.textContent = label;
+      btn.type = "button";
+      btn.className = "site-tab" + (currentSite === val ? " active" : "") + (siteColorKey ? ` site-c-${siteColorKey}` : "");
+      if (siteColorKey) {
+        const dot = document.createElement("span");
+        dot.className = "site-dot";
+        dot.setAttribute("aria-hidden", "true");
+        btn.appendChild(dot);
+      }
+      btn.appendChild(document.createTextNode(label));
       btn.addEventListener("click", () => {
         currentSite = val;
         renderSiteTabs();
@@ -4219,16 +4349,20 @@
 
     addTab("all", `全部 (${devices.length})`);
     for (const s of sites) {
-      addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`);
+      addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`, getSiteColorKey(s));
     }
 
     const dl = document.getElementById("siteOptions");
     dl.textContent = "";
-    for (const s of sites) {
+    const cfgNames = ((publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [])
+      .map((s) => s && String(s.name || "").trim()).filter(Boolean);
+    const allOptionNames = [...new Set([...cfgNames, ...sites])];
+    for (const s of allOptionNames) {
       const opt = document.createElement("option");
       opt.value = s;
       dl.appendChild(opt);
     }
+    syncGroupBySiteBtn();
   }
 
   function getFilteredDevices() {
@@ -4281,12 +4415,13 @@
     // Exclude cardSizeMode & volatile probe telemetry (latency/status) from structural sig -> zero DOM rebuilds on 30s poll!
     const sig = JSON.stringify([
       revision, editSeq, currentSite, searchQuery, layoutMode, sortMode ? 1 : 0,
+      groupBySite ? 1 : 0, getSiteColorsSignature(),
       selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
       list.map((d) => {
         const launch = resolveDeviceAdminUrl(d);
         return [
-          d.id, d.name, d.desc || "", d.note || "", d.icon || "", d.image || "", d.assetKey || "",
+          d.id, d.name, d.site || "", d.desc || "", d.note || "", d.icon || "", d.image || "", d.assetKey || "",
           d.pinned ? 1 : 0, d.preferredUrl || "auto", d.monitorMode || "always",
           launch.url, launch.key, launch.autoFallback ? 1 : 0,
           (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
@@ -4316,12 +4451,96 @@
     const sizeSeg = document.getElementById("cardSizeSeg");
     if (sizeSeg) sizeSeg.hidden = isMobile || layoutMode !== "card";
 
-    if (layoutMode === "card") {
-      renderDeviceCards(host, list);
-    } else if (isMobile) {
-      renderMobileDeviceList(host, list);
+    const orderedSites = getOrderedSites();
+    const groups = [];
+    if (groupBySite && currentSite === "all" && !sortMode && !searchQuery.trim() && orderedSites.length >= 2) {
+      for (const sName of orderedSites) {
+        const sDevs = list.filter((d) => d.site === sName);
+        if (sDevs.length) groups.push([sName, sDevs]);
+      }
+      const listed = new Set(orderedSites);
+      const rest = list.filter((d) => !listed.has(d.site));
+      if (rest.length) groups.push(["其他", rest]);
+    }
+    const useGrouped = groups.length >= 2;
+    host.classList.toggle("is-site-grouped", useGrouped);
+    host.classList.toggle("is-flat-multi-site", !useGrouped && currentSite === "all" && orderedSites.length >= 2);
+
+    const renderGroupBody = (target, items, grouped) => {
+      if (layoutMode === "card") renderDeviceCards(target, items, { deferEntranceMark: useGrouped });
+      else if (isMobile) renderMobileDeviceList(target, items, { grouped });
+      else renderDesktopTable(target, items);
+    };
+
+    if (useGrouped) {
+      const probes = (statusPayload && statusPayload.probes) || {};
+      for (const [sName, sDevs] of groups) {
+        const cKey = getSiteColorKey(sName);
+        const isCollapsed = Boolean(collapsedSites[sName]);
+        const sec = document.createElement("section");
+        sec.className = `site-group-sec site-c-${cKey}${isCollapsed ? " is-collapsed" : ""}`;
+        sec.dataset.siteGroup = sName;
+
+        const headBtn = document.createElement("button");
+        headBtn.type = "button";
+        headBtn.className = "site-group-head";
+        headBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+
+        const left = document.createElement("span");
+        left.className = "site-group-left";
+        const chev = document.createElement("span");
+        chev.className = "site-group-chev";
+        chev.setAttribute("aria-hidden", "true");
+        chev.textContent = "▾";
+        const dot = document.createElement("span");
+        dot.className = "site-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const nm = document.createElement("span");
+        nm.className = "site-group-name";
+        nm.textContent = sName;
+        const hc = getHealthSummaryCounts(sDevs, probes, { stale: isStale });
+        const cnt = document.createElement("span");
+        cnt.className = "site-group-count";
+        cnt.dataset.role = "site-group-count";
+        cnt.textContent = formatHealthCountLabel(hc, { stale: isStale });
+        left.append(chev, dot, nm, cnt);
+        headBtn.appendChild(left);
+
+        const linkSum = getSiteGroupLinkSummary(sName);
+        const lnk = document.createElement("span");
+        lnk.dataset.role = "site-group-link";
+        if (linkSum) {
+          lnk.className = `site-group-link is-${linkSum.tone}`;
+          lnk.textContent = linkSum.label;
+        } else {
+          lnk.className = "site-group-link";
+          lnk.hidden = true;
+        }
+        headBtn.appendChild(lnk);
+
+        const body = document.createElement("div");
+        body.className = "site-group-body";
+        body.hidden = isCollapsed;
+        renderGroupBody(body, sDevs, true);
+
+        headBtn.addEventListener("click", () => {
+          const next = !body.hidden;
+          body.hidden = next;
+          sec.classList.toggle("is-collapsed", next);
+          headBtn.setAttribute("aria-expanded", next ? "false" : "true");
+          if (next) collapsedSites[sName] = true;
+          else delete collapsedSites[sName];
+          try { localStorage.setItem(SITE_COLLAPSED_KEY, JSON.stringify(collapsedSites)); } catch {}
+        });
+
+        sec.append(headBtn, body);
+        host.appendChild(sec);
+      }
+      if (!devicesEntrancePlayed && layoutMode === "card" && list.length && motionLevel !== "off" && motionLevel !== "light") {
+        devicesEntrancePlayed = true;
+      }
     } else {
-      renderDesktopTable(host, list);
+      renderGroupBody(host, list, false);
     }
   }
 
@@ -4361,6 +4580,34 @@
   function patchDeviceDynamicTelemetry(host, list) {
     if (!host || !Array.isArray(list) || !list.length) return;
     const byId = new Map(list.map((d) => [d.id, d]));
+
+    // 0. Update grouped site header health counts & link pills in place
+    const groupSecs = host.querySelectorAll(".site-group-sec[data-site-group]");
+    if (groupSecs.length) {
+      const probes = (statusPayload && statusPayload.probes) || {};
+      for (const sec of groupSecs) {
+        const sName = sec.dataset.siteGroup;
+        const sDevs = list.filter((d) => d.site === sName);
+        const cntEl = sec.querySelector("[data-role='site-group-count']");
+        if (cntEl) {
+          const hc = getHealthSummaryCounts(sDevs, probes, { stale: isStale });
+          const nextTxt = formatHealthCountLabel(hc, { stale: isStale });
+          if (cntEl.textContent !== nextTxt) cntEl.textContent = nextTxt;
+        }
+        const lnkEl = sec.querySelector("[data-role='site-group-link']");
+        if (lnkEl) {
+          const ls = getSiteGroupLinkSummary(sName);
+          if (ls) {
+            lnkEl.hidden = false;
+            const nCls = `site-group-link is-${ls.tone}`;
+            if (lnkEl.className !== nCls) lnkEl.className = nCls;
+            if (lnkEl.textContent !== ls.label) lnkEl.textContent = ls.label;
+          } else {
+            lnkEl.hidden = true;
+          }
+        }
+      }
+    }
 
     // 1. Card mode (in-place status node + live href + recovery animation update)
     const cards = host.querySelectorAll(".u-card[data-dev-id]");
@@ -4602,7 +4849,7 @@
       }
       if (visibleCols.site) {
         const td = document.createElement("td");
-        td.textContent = dev.site;
+        td.appendChild(makeSiteChipNode(dev.site, { compact: true }));
         tr.appendChild(td);
       }
       if (visibleCols.address) {
@@ -4987,6 +5234,12 @@
       },
       { sep: true },
       {
+        label: "按站点分组显示",
+        meta: groupBySite ? "已开启 ✓" : "平铺",
+        accent: groupBySite,
+        action: () => toggleGroupBySite()
+      },
+      {
         label: sortMode ? "完成设备排序" : "调整设备顺序",
         meta: sortMode ? "排序中" : "",
         accent: sortMode,
@@ -5006,9 +5259,10 @@
     openMobSheet("显示与排序设置", "设置将自动保存在本机", items);
   }
 
-  function renderMobileDeviceList(host, list) {
+  function renderMobileDeviceList(host, list, opts = {}) {
     const box = document.createElement("div");
     box.className = "mob-dev-list";
+    const hideSiteTag = Boolean(opts && opts.grouped);
     for (const dev of list) {
       const launch = resolveDeviceAdminUrl(dev);
       const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc)
@@ -5034,7 +5288,11 @@
       name.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
       const meta = document.createElement("div");
       meta.className = "mob-dev-ip mono";
-      meta.textContent = currentSite === "all" ? `${dev.site} · ${displayAddr}` : displayAddr;
+      if (currentSite === "all" && !hideSiteTag) {
+        meta.append(makeSiteChipNode(dev.site, { compact: true }), document.createTextNode(` · ${displayAddr}`));
+      } else {
+        meta.textContent = displayAddr;
+      }
       main.append(name, meta);
 
       if (plugins.length > 0) {
@@ -5210,8 +5468,9 @@
 
     const meta = document.createElement("div");
     meta.className = "u-card-meta";
-    meta.textContent = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
-    meta.title = meta.textContent;
+    meta.append(makeSiteChipNode(dev.site, { compact: true }), document.createTextNode(` · ${ICON_LABELS[dev.icon] || "设备"}`));
+    meta.title = `${dev.site} · ${ICON_LABELS[dev.icon] || "设备"}`;
+    card.dataset.siteColor = getSiteColorKey(dev.site);
 
     const cardSt = getDeviceCardStatusInfo(dev, svc);
     const status = makeStatusInline(cardSt.tone, cardSt.label);
@@ -5335,23 +5594,28 @@
     arrow.title = "打开设备后台";
     arrow.setAttribute("aria-hidden", "true");
     arrow.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 14));
-    foot.append(addrBtn, arrow);
+    const smSiteDot = document.createElement("span");
+    smSiteDot.className = `site-dot site-c-${getSiteColorKey(dev.site)} u-card-site-dot-sm`;
+    smSiteDot.setAttribute("aria-hidden", "true");
+    smSiteDot.title = dev.site || "";
+    foot.append(smSiteDot, addrBtn, arrow);
     card.appendChild(foot);
 
     bindDragEvents(card, dev.id);
     return card;
   }
 
-  function renderDeviceCards(host, list) {
+  function renderDeviceCards(host, list, opts = {}) {
     const grid = document.createElement("div");
     grid.className = "card-grid";
-    const animateEntrance = host.id === "devicesHost" && !devicesEntrancePlayed && motionLevel !== "off" && motionLevel !== "light";
+    const inDevicesHost = host.id === "devicesHost" || Boolean(host.closest && host.closest("#devicesHost"));
+    const animateEntrance = inDevicesHost && !devicesEntrancePlayed && motionLevel !== "off" && motionLevel !== "light";
     for (const dev of list) {
       const card = buildLaunchCard(dev);
       if (animateEntrance) card.classList.add("u-card-enter");
       grid.appendChild(card);
     }
-    if (animateEntrance && list.length) devicesEntrancePlayed = true;
+    if (animateEntrance && list.length && !(opts && opts.deferEntranceMark)) devicesEntrancePlayed = true;
     host.appendChild(grid);
   }
 
@@ -5367,11 +5631,11 @@
     }
     sec.hidden = false;
     const pinSig = JSON.stringify([
-      revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref,
+      revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref, getSiteColorsSignature(),
       pinned.map((d) => {
         const l = resolveDeviceAdminUrl(d);
         return [
-          d.id, d.name, d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url,
+          d.id, d.name, d.site || "", d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url,
           (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
         ];
       })
@@ -5683,6 +5947,7 @@
     ? window.HomelabModules.createInfraModule({
         getPublicConfig: () => publicConfig,
         setPublicConfig: (c) => { publicConfig = c; },
+        getSiteColorKey,
         getActiveTab: () => activeTab,
         isRemoteLowPowerMode,
         refreshScheduler,
@@ -7473,11 +7738,26 @@
     fRouter.append(lRouter, iRouter);
     row1.append(fName, fRouter);
 
+    const rowCidr = document.createElement("div");
+    rowCidr.className = "field-grid field-mb-8";
     const fCidr = document.createElement("div");
-    fCidr.className = "field field-mb-8";
+    fCidr.className = "field";
     const lCidr = document.createElement("label"); lCidr.textContent = "CIDR 网段（逗号分隔）";
     const iCidr = document.createElement("input"); iCidr.type = "text"; iCidr.className = "se-cidrs"; iCidr.value = Array.isArray(site.cidrs) ? site.cidrs.join(", ") : ""; iCidr.placeholder = "192.168.10.0/24";
     fCidr.append(lCidr, iCidr);
+    const fColor = document.createElement("div");
+    fColor.className = "field";
+    const lColor = document.createElement("label"); lColor.textContent = "站点识别色（全站与 TV 同步）";
+    const sColor = document.createElement("select"); sColor.className = "u-select se-color";
+    for (const [val, lbl] of SITE_COLOR_OPTIONS) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      if ((site.color || "") === val) opt.selected = true;
+      sColor.appendChild(opt);
+    }
+    fColor.append(lColor, sColor);
+    rowCidr.append(fCidr, fColor);
 
     const inet = site.internet || {};
     const row2 = document.createElement("div");
@@ -7523,7 +7803,7 @@
     rmBtn.type = "button"; rmBtn.className = "btn btn-danger"; rmBtn.textContent = "移除此站点";
     rmBtn.addEventListener("click", () => wrap.remove());
 
-    wrap.append(row1, fCidr, row2, row3, rmBtn);
+    wrap.append(row1, rowCidr, row2, row3, rmBtn);
     return wrap;
   }
 
@@ -7568,6 +7848,7 @@
       const name = r.querySelector(".se-name").value.trim();
       const cidrs = r.querySelector(".se-cidrs").value.split(",").map((x) => x.trim()).filter(Boolean);
       const router = r.querySelector(".se-router").value.trim();
+      const color = (r.querySelector(".se-color") ? r.querySelector(".se-color").value : "").trim().toLowerCase();
       const ispRaw = (r.querySelector(".se-isp").value || "").trim();
       const gwRaw = (r.querySelector(".se-gw").value || "").trim();
       const ispParts = ispRaw.split(/\s+/).filter(Boolean);
@@ -7590,6 +7871,7 @@
           name,
           cidrs,
           router_hostname_hint: router,
+          color,
           internet: inetObj
         });
       }
@@ -7612,6 +7894,10 @@
       if (res.ok && data.ok) {
         publicConfig = data.config;
         loadSettingsView();
+        renderSiteTabs();
+        renderDevices(true);
+        renderPinnedSection();
+        if (infraModule && typeof infraModule.renderSection === "function") infraModule.renderSection();
         showToast("站点配置已保存");
         refreshStatus(true, false);
       } else {
@@ -7932,7 +8218,9 @@
     document.getElementById("inName").value = dev ? dev.name : "";
     document.getElementById("inUrl").value = dev ? dev.url : "";
     document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
-    document.getElementById("inSite").value = dev ? dev.site : (currentSite !== "all" ? currentSite : "");
+    const initSiteVal = dev ? dev.site : (currentSite !== "all" ? currentSite : "");
+    document.getElementById("inSite").value = initSiteVal;
+    inSiteTouchedByUser = Boolean(initSiteVal);
     document.getElementById("inIcon").value = dev ? (dev.icon || "app") : defaultIcon;
     const monSel = document.getElementById("inMonitorMode");
     if (monSel) monSel.value = dev ? getDeviceMonitorMode(dev) : "always";
@@ -9140,6 +9428,8 @@
 
     document.getElementById("modeTableBtn").addEventListener("click", () => applyLayoutMode("table"));
     document.getElementById("modeCardBtn").addEventListener("click", () => applyLayoutMode("card"));
+    const grpBtn = document.getElementById("groupBySiteBtn");
+    if (grpBtn) grpBtn.addEventListener("click", () => toggleGroupBySite());
     document.getElementById("sortModeBtn").addEventListener("click", () => {
       if (sortMode) finishDeviceSort();
       else enterDeviceSortMode();
@@ -9487,6 +9777,20 @@
     });
     document.getElementById("cancelDeviceBtn").addEventListener("click", requestCloseDeviceModal);
     document.getElementById("saveDeviceBtn").addEventListener("click", saveDeviceFromModal);
+    const inSiteEl = document.getElementById("inSite");
+    const inUrlEl = document.getElementById("inUrl");
+    if (inSiteEl) {
+      inSiteEl.addEventListener("input", () => { inSiteTouchedByUser = Boolean(inSiteEl.value.trim()); });
+    }
+    if (inUrlEl && inSiteEl) {
+      const autoMatchSite = () => {
+        if (inSiteTouchedByUser) return;
+        const matched = matchSiteByAddress(inUrlEl.value);
+        if (matched) inSiteEl.value = matched;
+      };
+      inUrlEl.addEventListener("input", autoMatchSite);
+      inUrlEl.addEventListener("blur", autoMatchSite);
+    }
 
     document.getElementById("conflictUseServerBtn").addEventListener("click", () => {
       if (conflictServerLatest) {
@@ -9517,6 +9821,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.7", "多站点自动关联区分（方案 A）与 TV 端折线图连续性修复：① 新增纯数据驱动的站点识别色体系（靛蓝/紫罗兰/青蓝/玫红/灰蓝，避开绿/红/黄状态色，零硬编码，支持在「设置 → 站点名称与 CIDR 网段」自定义），自动联动顶部站点筛选 Tab、设备卡片/手机列表/PC 表格微标签、基础设施卡片及 TV 端大屏；② 首页「全部」视图默认按站点分组显示（含可折叠分组头、P-06 真实在线统计及复用的本地/TS 链路标签，零额外请求），PC 工具栏与手机「显示」菜单均可一键切换「分组 / 平铺」；③ 添加设备时输入 IP 自动按 sites[].cidrs 匹配所属站点，并修复修改设备站点后缓存签名未及时刷新的问题；④ 修复 TV 端实时流量折线图在重启/空闲采样间隔后出现断裂的问题，改为按采样序号均匀排布的连续单调三次平滑曲线（与 Web 端 v3.2.2 一致，纯 ES5 / Chromium 56 兼容）。"],
         ["v3.2.6", "两项实机显示精修：① 手机端「IP / 出口」右侧「客户端出口」卡片将长期无法由浏览器检测的 IPv6 / NAT（未检测）替换为真实有效的「ASN」与「查询耗时」（IPv6 / NAT / CGNAT 完整说明仍保留在「更多详情」弹窗中），与左侧「服务器出口」继续保持 4 行等高严格对齐；② 修复手机端设备卡片（含 3 列小图标模式）顶部状态栏因 CSS Grid 轨道内重复减去 34px 宽度导致「TS直连 在线 / TS远程 在线 / 局域网在线」被截断为「TS直...」的问题，并同步微调小卡间距与字号（保持 36px+ 触控热区）。"],
         ["v3.2.5", "重构手机端「IP / 出口」为统一双列出口识别面板：① 左「服务器出口」右「客户端出口」由同一构建器渲染，采用等宽等高无嵌套边框卡片、严格对齐的 4 项核心参数（服务商/协议/IPv6/NAT）、独立状态与更新时间；② 新增本地零请求「出口一致性」状态栏（相同出口/不同出口/地址族不同/待检测/数据已过期/检测异常/检测失败）；③ 新增后台可配置「自定义出口识别规则」（公网 IP / CIDR / ASN，零硬编码）并自动复用动态家宽站点缓存；④ 严格区分 IPv6 公网可用状态（可用/不可用/未检测）、NAT 类型与 CGNAT，支持客户端 IPv6 出口检测（api64.ipify.org）；⑤ 复用底部弹窗新增零额外请求「更多详情」（完整折行 IPv6、网关、路由器、ASN、原始服务商、CGNAT、入站可达性、查询耗时说明、缓存时间、一键复制全部）；⑥ 收紧隐私遮挡（脱敏时复制/提示框/详情均不泄露完整 IP）；⑦ 新增前后端共享 GeoIP 缓存（默认 24 小时可配置、并发单飞去重、失败退避）与折叠/不可见探测门控；基础设施已启用时自动去除重复的「节点运行」展示。"],
         ["v3.2.3", "精修手机端与桌面端下拉选择框视觉一致性：解除移动端对原生 <select> 的 16px 强制放大（保留键盘输入框防自动缩放），修复「在线终端」排序下拉在 iPhone Safari 被截断及出现笨重双向箭头的问题；修复 .u-select 下拉箭头被覆盖消失的问题，并将设置页所有下拉框统一为与按钮一致的 13px 字号、高度与对齐宽度。"],

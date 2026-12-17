@@ -306,5 +306,14 @@ test('TV compact device PNG assets stay intact, compact, and strictly ICC-free f
   assert.ok(TV_JS.includes('fname.replace(/\\.webp$/i, ".png")'), 'tv.js must resolve TV device assets to ICC-free .png');
 });
 
+test('v3.2.7: TV traffic chart draws one continuous smooth curve (never gap-broken) & supports data-driven site color classes', () => {
+  assert.equal(TV_JS.includes('TRAFFIC_GAP_BREAK_MS'), false, 'tv.js must not split traffic chart on TRAFFIC_GAP_BREAK_MS');
+  assert.ok(TV_JS.includes('var x = padL + (k / denom) * plotW;'), 'tv.js traffic chart uses even sample-index X layout');
+  assert.ok(TV_JS.includes('function getTvSiteColorKey('), 'tv.js resolves site color dynamically from state.config.sites');
+  for (const ck of ['blue', 'violet', 'cyan', 'rose', 'slate']) {
+    assert.ok(CSS_CODE.includes(`.tv-site-${ck}`) && CSS_CODE.includes(`body.tv-theme-light .tv-site-${ck}`), `tv.css defines dark & light .tv-site-${ck}`);
+  }
+});
+
 console.log(`\nTV 3.0 v${EXPECTED_VERSION} (Batch 4 Reliability & Display / Chromium 56) tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

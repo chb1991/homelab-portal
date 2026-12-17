@@ -2972,5 +2972,19 @@ await test("v3.2.5: Unified mobile twin-card IP/Egress, consistency check, custo
   assert.ok(!CSS.includes("max-width: calc(100% - 34px);") && !CSS.includes("max-width: calc(100% - 28px);"), "Mobile device card status does not double-subtract more-button width inside CSS Grid track");
 });
 
+await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR auto-match & TV/infra sync", () => {
+  assert.ok(HTML.includes('id="groupBySiteBtn"'), "PC toolbar includes #groupBySiteBtn toggle");
+  assert.ok(APP_JS.includes('SITE_GROUP_BY_KEY = "homelab_group_by_site_v1"') && APP_JS.includes('SITE_COLLAPSED_KEY = "homelab_collapsed_sites_v1"'), "Grouping & collapsed site persistence keys defined");
+  assert.ok(APP_JS.includes('d.id, d.name, d.site || "",'), "renderDevices structural signature includes d.site so site edits re-group immediately");
+  assert.ok(APP_JS.includes("function getSiteColorKey(") && APP_JS.includes("function matchSiteByAddress(") && APP_JS.includes("function makeSiteChipNode("), "Site palette, CIDR auto-match & chip helpers present");
+  assert.ok(APP_JS.includes("getSiteColorKey,"), "infraModule receives getSiteColorKey for cross-module site color sync");
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  assert.ok(infraJs.includes("ctx.getSiteColorKey") && infraJs.includes("infra-site-tag"), "portal-infra.js renders color-linked site tag");
+  for (const ck of ["blue", "violet", "cyan", "rose", "slate"]) {
+    assert.ok(CSS.includes(`.site-c-${ck}`) && CSS.includes(`[data-theme="dark"] .site-c-${ck}`), `app.css defines light & dark .site-c-${ck}`);
+  }
+  assert.ok(CSS.includes(".site-group-sec") && CSS.includes(".site-group-head") && CSS.includes(".site-chip"), "Site group & chip CSS classes defined");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
