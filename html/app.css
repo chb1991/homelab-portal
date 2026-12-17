@@ -17831,6 +17831,17 @@ body[data-motion="light"] .topo-detail-card.is-flash {
 }
 
 /* ==================== Phase 05–08: Link Intelligence (L55–L108) ==================== */
+#diagAbnormalCard,
+#topoDetailCard,
+#diagClientCard,
+#tsRouteTableDetails,
+#linkHistoryDetails,
+#linkSnapshotsDetails,
+#diagTechDetails,
+.li-addr-sec,
+.li-diff-sec {
+  scroll-margin-top: 68px;
+}
 .li-caps-details {
   margin-top: 10px;
   border-top: 1px solid var(--border);
@@ -17937,6 +17948,11 @@ body[data-motion="light"] .topo-detail-card.is-flash {
   font-size: 11px;
   color: var(--muted);
   word-break: break-all;
+}
+
+.li-diff-sec .ts-sec-title {
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .li-diff-btns {

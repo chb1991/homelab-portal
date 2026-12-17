@@ -1261,12 +1261,21 @@
     };
   }
 
-  // L86 preview (also reused in Phase 07): strict comparability check between two diagnostic runs
-  function compareDiagnosticRuns(cur, prev) {
-    if (!cur || !prev) return { comparable: false, reason: "缺少可对比的历史记录" };
-    if (cur.scope !== prev.scope) return { comparable: false, reason: `诊断范围不同（上次 ${SCOPE_LABELS[prev.scope] || prev.scope}，本次 ${SCOPE_LABELS[cur.scope] || cur.scope}）` };
-    if ((cur.targetId || "") !== (prev.targetId || "")) return { comparable: false, reason: "诊断目标不同，不可直接对比" };
-    if ((cur.observer || "") !== (prev.observer || "")) return { comparable: false, reason: "观察主体不同，不可直接对比" };
+  // L86: strict comparability check between two diagnostic runs (always ordered chronologically older -> newer)
+  function compareDiagnosticRuns(a, b) {
+    if (!a || !b) return { comparable: false, reason: "缺少可对比的历史记录" };
+    if (a.scope !== b.scope) return { comparable: false, reason: `诊断范围不同（${SCOPE_LABELS[b.scope] || b.scope} vs ${SCOPE_LABELS[a.scope] || a.scope}）` };
+    if ((a.targetId || "") !== (b.targetId || "")) return { comparable: false, reason: "诊断目标不同，不可直接对比" };
+    if ((a.observer || "") !== (b.observer || "")) return { comparable: false, reason: "观察主体不同，不可直接对比" };
+
+    let cur = a;
+    let prev = b;
+    const tA = Date.parse(a.finishedAt || a.startedAt || "");
+    const tB = Date.parse(b.finishedAt || b.startedAt || "");
+    if (Number.isFinite(tA) && Number.isFinite(tB) && tB > tA) {
+      prev = a;
+      cur = b;
+    }
 
     const curAb = Number(cur.confirmedAbnormalCount || 0);
     const prevAb = Number(prev.confirmedAbnormalCount || 0);

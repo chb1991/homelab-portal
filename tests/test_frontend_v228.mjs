@@ -3086,5 +3086,26 @@ await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) 
   assert.equal(createEdgeBody.includes("addEventListener"), false, "createEdgeElement keeps zero per-edge listeners");
 });
 
+await test("v3.4.0: Links Phase 05–08 — Link Intelligence (L55–L108) client diagnostics, RCA, lazy history, reports, CSP & TV isolation", () => {
+  const intelJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-links-intel.js"), "utf8");
+  new vm.Script(intelJs, { filename: "html/js/portal-links-intel.js" });
+  assert.equal(intelJs.includes(".style."), false, "portal-links-intel.js must not mutate inline styles (strict CSP)");
+  assert.equal(/\.innerHTML\b/.test(intelJs), false, "portal-links-intel.js must not assign innerHTML");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
+  assert.ok(HTML.includes(`<script src="js/portal-links-intel.js?v=${CURRENT_VERSION}" defer></script>`), "index.html loads portal-links-intel.js");
+  assert.ok(HTML.includes('id="linkHistoryDetails"') && HTML.includes('id="linkSnapshotsDetails"') && HTML.includes('id="diagReportModal"'), "Phase 07 lazy history, snapshots, and report modal present");
+  assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkHistoryDetails" open'), "L84/L90: History timeline starts collapsed");
+  assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkSnapshotsDetails" open'), "L85/L90: Snapshots panel starts collapsed");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  assert.ok(installSh.includes('"html/js/portal-links-intel.js"') && installSh.includes('"portal/link_history.py"'), "install.sh includes new Phase 05–07 files");
+  assert.ok(SW_JS.includes("`/js/portal-links-intel.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-links-intel.js"'), "sw.js registers portal-links-intel.js");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
+  assert.equal(tvHtml.includes("portal-topology"), false, "L104: TV does not load portal-topology.js");
+  assert.equal(tvHtml.includes("portal-links-intel"), false, "L104: TV does not load portal-links-intel.js");
+  for (const sym of ["detectBrowserCapabilities", "classifyClientEnvironment", "traceAddressSelection", "analyzeCandidateAddresses", "classifyBrowserProbeError", "buildClientServerDiff", "standardizeError", "buildDiagnosticPlan", "analyzeSharedFaults", "runRootCauseRules", "compareDiagnosticRuns", "redactReportConsistently", "buildUnifiedReport", 'credentials: "omit"']) {
+    assert.ok(intelJs.includes(sym), `Phase 05–07 symbol missing: ${sym}`);
+  }
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
