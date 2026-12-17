@@ -489,6 +489,7 @@ FILES=(
   "html/app.css"
   "html/js/portal-drawer.js"
   "html/js/portal-topology.js"
+  "html/js/portal-links-intel.js"
   "html/js/portal-infra.js"
   "html/app.js"
   "html/tv/index.html"

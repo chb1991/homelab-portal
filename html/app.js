@@ -3051,14 +3051,14 @@
     let state = "restricted_or_unknown";
     try {
       // Lightweight HEAD first to avoid downloading management UI HTML bodies on mobile 5G
-      await fetchWithTimeout(url, { method: "HEAD", mode: "no-cors", cache: "no-store" }, 1800);
+      await fetchWithTimeout(url, { method: "HEAD", mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }, 1800);
       state = "reachable";
     } catch (err) {
       if (document.hidden || netGenSnapshot !== networkGen) return "aborted";
       // Fallback to GET only if HEAD failed with a network/method error and page is still foreground
       if (!(err && err.name === "AbortError")) {
         try {
-          await fetchWithTimeout(url, { method: "GET", mode: "no-cors", cache: "no-store" }, 1800);
+          await fetchWithTimeout(url, { method: "GET", mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }, 1800);
           state = "reachable";
         } catch {
           state = "restricted_or_unknown";
@@ -7010,7 +7010,67 @@
         openGenericNodeDrawer,
         authHeaders,
         showToast,
-        getInetMasked: () => Boolean(inetMasked)
+        getInetMasked: () => Boolean(inetMasked),
+        onRenderDeviceDetail: (frag, dev, routeAnalysis, net, viewKey) => {
+          if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.renderDeviceIntelSection === "function") {
+            linksIntelModule.renderDeviceIntelSection(frag, dev, routeAnalysis, net, viewKey);
+          }
+        },
+        onRenderSiteDetail: (frag, se, net) => {
+          if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.renderSiteIntelSection === "function") {
+            linksIntelModule.renderSiteIntelSection(frag, se, net);
+          }
+        }
+      })
+    : null;
+
+  /* ==================== Link Intelligence Controller (js/portal-links-intel.js) ==================== */
+  const linksIntelModule = (typeof window !== "undefined" && window.HomelabModules && window.HomelabModules.LinksIntel && typeof window.HomelabModules.LinksIntel.createController === "function")
+    ? window.HomelabModules.LinksIntel.createController({
+        getDevices: () => devices,
+        getStatusPayload: () => statusPayload,
+        getPublicConfig: () => publicConfig,
+        getNetworkGen: () => networkGen,
+        getAddrPref: () => addrPref,
+        getIsStale: () => Boolean(isStale || !navigator.onLine),
+        getLastProbedClock: () => lastProbedClock,
+        getVersion: () => (publicConfig && publicConfig.version) || CLIENT_APP_VERSION,
+        getOrderedSites,
+        detectPortalEntry,
+        getAddrModeSummary,
+        getDeviceUrlMap,
+        resolveDeviceTarget,
+        resolveDeviceAdminUrl,
+        getServerLinkStatus,
+        getClientProbeEntry,
+        setClientProbeEntry: (devId, rec) => {
+          if (!devId) return;
+          if (!rec) delete clientProbes[devId];
+          else clientProbes[devId] = rec;
+        },
+        getServiceStatus,
+        isDeviceAbnormal,
+        getHealthSummaryCounts,
+        formatLink,
+        ipMatchesCidr,
+        explainErrorZh,
+        URL_KEY_LABELS,
+        makeKvRow,
+        makeStatusInline,
+        authHeaders,
+        copyText,
+        showToast,
+        getTopologyModule: () => topologyModule,
+        focusTopologyNode,
+        openDeviceDrawer,
+        refreshStatus: (force, manual) => refreshStatus(force, manual),
+        getDiagRedactEnabled: () => Boolean(diagRedactEnabled),
+        onStateChange: () => {
+          if (topologyModule && typeof topologyModule.refreshSelectionDetails === "function") {
+            topologyModule.refreshSelectionDetails();
+          }
+          scheduleViewRefresh({ devices: true, diagnostics: true, drawer: true });
+        }
       })
     : null;
 
@@ -7318,16 +7378,20 @@
       techDet.open = true;
     }
 
-    const cKv = document.getElementById("diagClientKv");
-    cKv.textContent = "";
-    cKv.append(
-      makeKvRow("当前入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
-      makeKvRow("客户端来源", ts.clientIp || "未知"),
-      makeKvRow("识别站点", ts.location && ts.location !== "unknown" ? ts.location : "未识别"),
-      makeKvRow("Portal 所属站点", ts.localSite || "未配置"),
-      makeKvRow("已有访问策略", getAddrModeSummary()),
-      makeKvRow("最近检测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "—")
-    );
+    if (linksIntelModule && typeof linksIntelModule.renderClientEnvCard === "function") {
+      linksIntelModule.renderClientEnvCard();
+    } else {
+      const cKv = document.getElementById("diagClientKv");
+      cKv.textContent = "";
+      cKv.append(
+        makeKvRow("当前入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+        makeKvRow("客户端来源", ts.clientIp || "未知"),
+        makeKvRow("识别站点", ts.location && ts.location !== "unknown" ? ts.location : "未识别"),
+        makeKvRow("Portal 所属站点", ts.localSite || "未配置"),
+        makeKvRow("已有访问策略", getAddrModeSummary()),
+        makeKvRow("最近检测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "—")
+      );
+    }
 
     const sKv = document.getElementById("diagSitesKv");
     sKv.textContent = "";
@@ -9763,6 +9827,7 @@
 
     if (drawerModule) drawerModule.bindControls();
     if (topologyModule) topologyModule.bindControls();
+    if (linksIntelModule) linksIntelModule.bindControls();
   }
 
   function bindSettingsEvents() {
@@ -10524,6 +10589,9 @@
     stopInetPolling();
     if (typeof infraModule !== "undefined" && infraModule && typeof infraModule.clearFollowup === "function") {
       infraModule.clearFollowup();
+    }
+    if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.suspendBackground === "function") {
+      linksIntelModule.suspendBackground();
     }
     clearTimeout(inetSpeedPollTimer); inetSpeedPollTimer = null;
     clearTimeout(updatePollTimer); updatePollTimer = null;

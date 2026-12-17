@@ -2635,6 +2635,14 @@
     let netcheckErr = "";
     let netcheckPollTimer = 0;
     let netcheckPollCount = 0;
+    // L75: Read-only diagnostic linkage highlights (never mutates actual node health state)
+    let diagHighlights = {
+      activeNodeId: null,
+      errorNodeIds: new Set(),
+      relatedNodeIds: new Set(),
+      relatedEdgeIds: new Set(),
+      running: false
+    };
 
     // Persistent SVG layers (L36: incremental reconciliation avoids rebuilding #topoViewport)
     let vpEl = null;
@@ -3578,12 +3586,23 @@
         if (hn && hn.groupId) hGroups.add(hn.groupId);
       }
 
+      const diagDim = diagHighlights.running && !active && (diagHighlights.activeNodeId || diagHighlights.relatedNodeIds.size > 0);
+      if (diagDim) {
+        useDim = true;
+        hNodes = new Set(diagHighlights.relatedNodeIds);
+        if (diagHighlights.activeNodeId) hNodes.add(diagHighlights.activeNodeId);
+        for (const eid of diagHighlights.errorNodeIds) hNodes.add(eid);
+        hEdges = new Set(diagHighlights.relatedEdgeIds);
+      }
+
       for (const [nid, ref] of nodeRefs.entries()) {
         const isSel = active && selection.selectedType !== "edge" && selection.selectedId === nid;
         const isRel = useDim && hNodes.has(nid);
         ref.g.classList.toggle("is-selected", isSel);
-        ref.g.classList.toggle("is-related", active && isRel);
+        ref.g.classList.toggle("is-related", (active || diagDim) && isRel);
         ref.g.classList.toggle("topo-dimmed", useDim && !isRel);
+        ref.g.classList.toggle("is-diag-active", Boolean(diagHighlights.running && diagHighlights.activeNodeId === nid));
+        ref.g.classList.toggle("is-diag-error", diagHighlights.errorNodeIds.has(nid));
       }
 
       for (const [eid, ref] of edgeRefs.entries()) {
@@ -4238,10 +4257,13 @@
             makeKvRow("Preferred DERP", `${prefTxt}（仅首选中继，非实际连接）`)
           );
           if (nc.regionLatency && Object.keys(nc.regionLatency).length) {
-            const top = Object.entries(nc.regionLatency).slice(0, 4).map(([rid, ms]) => {
-              const info = tsModel && tsModel.derpById ? tsModel.derpById[rid] : null;
-              return `${info ? info.code : `#${rid}`} ${ms}ms`;
-            }).join(" · ");
+            const top = Object.entries(nc.regionLatency)
+              .sort((a, b) => Number(a[1]) - Number(b[1]))
+              .slice(0, 4)
+              .map(([rid, ms]) => {
+                const info = tsModel && tsModel.derpById ? tsModel.derpById[rid] : null;
+                return `${info ? info.code : `#${rid}`} ${ms}ms`;
+              }).join(" · ");
             kv.appendChild(makeKvRow("DERP 延迟样本", top));
           }
           ncBox.appendChild(kv);
@@ -4900,6 +4922,11 @@
           const osRes = targetIp ? osRouteCache.get(targetIp) : null;
           const routeAnalysis = analyzeTargetIpRoute(targetIp, net.routeTable, tsModel, osRes, dn.probe, dev.site, isLocalSiteDev);
 
+          // Phase 05 / 06 hook: Client access diagnostics, decision trace & single-target diagnosis
+          if (typeof ctx.onRenderDeviceDetail === "function") {
+            ctx.onRenderDeviceDetail(frag, dev, routeAnalysis, net, viewKey);
+          }
+
           const corrSec = document.createElement("div");
           corrSec.className = "ts-sec-box";
           const corrT = document.createElement("div");
@@ -5047,6 +5074,9 @@
           if (rel) {
             const evSec = buildEvidenceSection(rel.evidenceIds, net, true);
             if (evSec) frag.appendChild(evSec);
+          }
+          if (typeof ctx.onRenderSiteDetail === "function") {
+            ctx.onRenderSiteDetail(frag, se, net);
           }
           const note = document.createElement("p");
           note.className = "topo-detail-note";
@@ -5206,126 +5236,25 @@
       if (!hasSelection() || !lastModel || !lastNetModel) return;
       if (selection.selectedType === "route") {
         const cidr = selection.selectedId && selection.selectedId.startsWith("route_") ? selection.selectedId.slice(6) : "";
-        const row = net.routeTable && net.routeTable.byCidr.get(cidr);
-        if (!row) {
-          if (card) card.hidden = true;
-          if (strip) strip.hidden = true;
-          renderPathSummary(null, null);
-          syncSidePanelDedup();
-          return;
+        const row = lastNetModel.routeTable && lastNetModel.routeTable.byCidr.get(cidr);
+        if (!row) return;
+        const tsModel = lastNetModel.tsModel;
+        const rows = [
+          ["目标网段", row.cidr],
+          ["归属站点", row.configuredSites.length ? row.configuredSites.map((s) => s.siteName).join(" / ") : "未配置（仅 Tailscale 路由）"],
+          ["观察主体", `Portal · ${lastNetModel.accessContexts.portalSelfHost}`],
+          ["主路由节点", row.primaryRouter ? row.primaryRouter.peerName : (row.isLocalConfigured ? "本地网络" : "未确认")],
+          ["状态", row.statusBadge ? row.statusBadge.label : "未确认"],
+          ["Portal 接受路由", tsModel && tsModel.acceptRoutes === true ? "已接受" : (tsModel && tsModel.acceptRoutes === false ? "未接受" : "未确认")],
+          ["网段内设备数", `${row.deviceIds.length} 台`]
+        ];
+        if (row.candidates && row.candidates.length) {
+          rows.push(["候选节点", row.candidates.map((c) => `${c.peerName}${c.isPrimary ? "（主）" : ""}`).join(" / ")]);
         }
-        const tsModel = net.tsModel;
-        const primaryPeer = row.primaryRouter && !row.primaryRouter.isSelf && tsModel
-          ? tsModel.peerById.get(row.primaryRouter.peerId) || null
-          : null;
-        headTitle = "子网路由详情";
-        headTag = row.statusBadge.label;
-        summaryTitle = `子网 · ${row.cidr}`;
-        summarySub = `${row.configuredSites.map((s) => s.siteName).join(" / ") || "未配置"} · ${row.statusBadge.label}`;
-        canLocate = false;
-
-        if (primaryPeer) {
-          frag.appendChild(buildDimGrid(primaryPeer, null, null, tsModel));
+        if (row.overlaps && row.overlaps.length) {
+          rows.push(["重叠提示", `${row.overlaps.length} 处`]);
         }
-
-        const kv = document.createElement("div");
-        kv.className = "kv-table";
-        kv.append(
-          makeKvRow("目标网段", row.cidr, { mono: true }),
-          makeKvRow("归属站点", row.configuredSites.length ? row.configuredSites.map((s) => s.siteName).join(" / ") : "未配置（仅 Tailscale 路由）"),
-          makeKvRow("观察主体", `Portal · ${net.accessContexts.portalSelfHost}`),
-          makeKvRow("主路由节点", row.primaryRouter ? row.primaryRouter.peerName : (row.isLocalConfigured ? "本地网络" : "未确认")),
-          makeKvRow("Portal 接受路由", tsModel && tsModel.acceptRoutes === true ? "已接受 (accept-routes=true)" : (tsModel && tsModel.acceptRoutes === false ? "未接受 (accept-routes=false)" : "未确认")),
-          makeKvRow("控制面批准 / ACL", "未确认（LocalAPI 不含控制面批准与授权策略）"),
-          makeKvRow("网段内设备数", `${row.deviceIds.length} 台`),
-          makeKvRow("最近更新", getLastCheckLabel(row.updatedAt, lastModel.statusPayload))
-        );
-        frag.appendChild(kv);
-
-        const laySec = document.createElement("div");
-        laySec.className = "ts-sec-box";
-        const layT = document.createElement("div");
-        layT.className = "ts-sec-title";
-        layT.textContent = "状态分层（不可互相替代）";
-        laySec.append(layT, buildLayeredChips(row.layers, false));
-        frag.appendChild(laySec);
-
-        if (row.candidates.length) {
-          const cSec = document.createElement("div");
-          cSec.className = "ts-sec-box";
-          const cT = document.createElement("div");
-          cT.className = "ts-sec-title";
-          cT.textContent = `候选路由节点（${row.candidates.length}）`;
-          cSec.append(cT, buildCandidateList(row.candidates, tsModel));
-          frag.appendChild(cSec);
-        }
-
-        if (row.overlaps.length) {
-          const oSec = document.createElement("div");
-          oSec.className = "ts-sec-box";
-          const oT = document.createElement("div");
-          oT.className = "ts-sec-title";
-          oT.textContent = "网段重叠与路由提示";
-          oSec.append(oT, buildOverlapItems(row.overlaps));
-          frag.appendChild(oSec);
-        }
-
-        const sampleIp = row.deviceIps[0] || "";
-        if (sampleIp) {
-          const osSec = document.createElement("div");
-          osSec.className = "ts-sec-box";
-          const osT = document.createElement("div");
-          osT.className = "ts-sec-title";
-          const otSpan = document.createElement("span");
-          otSpan.textContent = `Portal 系统路由抽样（${sampleIp}）`;
-          osT.append(otSpan, makeActionBtn(osRouteLoading.has(sampleIp) ? "查询中…" : "查询系统路由", "os-route-check", "btn btn-ghost btn-compact-24", { disabled: osRouteLoading.has(sampleIp), data: { ip: sampleIp } }));
-          osSec.appendChild(osT);
-          const osRes = osRouteCache.get(sampleIp);
-          if (osRes) {
-            const ov = document.createElement("div");
-            ov.className = "ts-diag-caveat mono";
-            ov.textContent = osRes.available ? osRes.raw : `不可用：${osRes.error}`;
-            osSec.appendChild(ov);
-          }
-          frag.appendChild(osSec);
-        }
-
-        const remoteCands = row.candidates.filter((c) => !c.isSelf);
-        frag.appendChild(buildDiagnosisSection({
-          scopeKey: `route_${row.cidr}`,
-          tsModel,
-          candidates: remoteCands,
-          peer: primaryPeer,
-          routeRow: row,
-          osRoute: sampleIp ? osRouteCache.get(sampleIp) : null,
-          targetKind: "subnet_router",
-          isRouterProxy: true,
-          title: row.cidr
-        }));
-
-        if (row.evidence.length) {
-          const det = document.createElement("details");
-          det.className = "topo-ev-details";
-          const sm = document.createElement("summary");
-          sm.className = "topo-ev-summary";
-          sm.textContent = `路由证据（${row.evidence.length} 条）`;
-          det.appendChild(sm);
-          const ul = document.createElement("div");
-          ul.className = "topo-ev-list";
-          for (const evTxt of row.evidence) {
-            const it = document.createElement("div");
-            it.className = "topo-ev-item";
-            it.textContent = evTxt;
-            ul.appendChild(it);
-          }
-          det.appendChild(ul);
-          frag.appendChild(det);
-        }
-
-        const acts = document.createElement("div");
-        acts.className = "topo-detail-acts";
-        acts.appendChild(makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" }));
-        frag.appendChild(acts);
+        ctx.openGenericNodeDrawer(`子网路由 · ${row.cidr}`, "只读子网路由分层详情（不含控制面 ACL 与批准状态）", rows);
       } else if (selection.selectedType === "entry") {
         openEdgeDetail("当前客户端 → Portal 入口", lastNetModel.accessContexts.entryRelation, lastNetModel);
       } else if (selection.selectedType === "edge") {
@@ -6605,6 +6534,7 @@
       pingTasksByScope.clear();
       selectedDiagPeerByScope.clear();
       lastNetInputRef = null;
+      diagHighlights = { activeNodeId: null, errorNodeIds: new Set(), relatedNodeIds: new Set(), relatedEdgeIds: new Set(), running: false };
       if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
       if (resizeObserver) { try { resizeObserver.disconnect(); } catch {} resizeObserver = null; }
       while (cleanupFns.length) {
@@ -6655,6 +6585,18 @@
       toggleSiteCollapse,
       setAllSitesCollapsed,
       syncSidePanelDedup,
+      refreshSelectionDetails: () => { if (!destroyed) renderSelectionDetails(); },
+      setDiagHighlights: (opts = {}) => {
+        if (destroyed) return;
+        diagHighlights = {
+          activeNodeId: opts.activeNodeId || null,
+          errorNodeIds: new Set(opts.errorNodeIds || []),
+          relatedNodeIds: new Set(opts.relatedNodeIds || []),
+          relatedEdgeIds: new Set(opts.relatedEdgeIds || []),
+          running: Boolean(opts.running)
+        };
+        applyVisualStates();
+      },
       scheduleResize,
       isFullscreen,
       enterFullscreen,
