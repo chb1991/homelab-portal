@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.2.14" />
+  <link rel="stylesheet" href="app.css?v=3.3.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -737,32 +737,44 @@
           <div class="net-diag-conn-row" id="netDiagConnRow"></div>
         </div>
 
-        <!-- 2. Side-by-Side Split on Desktop (62% Topology / 38% Diagnostics), Stacked on Mobile -->
+        <!-- 2. Container-Responsive Split on Desktop (~65-70% Topology / ~30-35% Diagnostics), Stacked when Narrow -->
         <div class="net-diag-layout" id="netDiagLayout">
           <div class="net-diag-topo-col">
             <div class="topo-stage" id="topoStage">
-              <div class="topo-toolbar">
-                <div class="ov-mini-seg topo-mode-seg" id="topoModeSeg" role="tablist" aria-label="拓扑视图模式">
-                  <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
-                  <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
+              <div class="topo-header" id="topoHeader">
+                <div class="topo-toolbar" role="toolbar" aria-label="拓扑视图切换与刷新">
+                  <div class="topo-toolbar-left">
+                    <div class="ov-mini-seg topo-mode-seg" id="topoModeSeg" role="tablist" aria-label="拓扑视图模式">
+                      <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
+                      <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
+                    </div>
+                    <span class="topo-logical-note" id="topoLogicalNote" hidden></span>
+                  </div>
+                  <div class="topo-toolbar-actions">
+                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoRefreshBtn" title="刷新拓扑与探测状态">刷新</button>
+                  </div>
                 </div>
-                <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
-                <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
-                <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
-                <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer</span>
-                <span class="legend-chip"><span class="legend-bar st-unk"></span>未知 / 逻辑</span>
-                <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
-                <div class="topo-toolbar-actions">
-                  <button type="button" class="btn btn-ghost btn-compact-26" id="topoRefreshBtn" title="刷新拓扑与探测状态">刷新</button>
+                <div class="topo-subbar">
+                  <div class="topo-legend" aria-label="链路类型图例">
+                    <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
+                    <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
+                    <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer</span>
+                    <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
+                    <span class="legend-chip"><span class="legend-bar st-unk"></span>未确认</span>
+                    <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
+                  </div>
+                  <div class="topo-zoom-ctrls" role="group" aria-label="画布缩放与视图控制">
+                    <button type="button" class="topo-ctrl-icon" id="topoZoomOut" title="缩小" aria-label="缩小画布">−</button>
+                    <button type="button" class="topo-ctrl-pct tabular" id="topoZoomReset" title="重置为 100% 并居中">100%</button>
+                    <button type="button" class="topo-ctrl-icon" id="topoZoomIn" title="放大" aria-label="放大画布">+</button>
+                    <button type="button" class="topo-ctrl-txt" id="topoFitBtn" title="自适应画布">适应画布</button>
+                    <button type="button" class="topo-ctrl-txt" id="topoCenterBtn" title="一键居中（保持当前缩放）">居中</button>
+                    <button type="button" class="topo-ctrl-txt" id="topoFsBtn" title="全屏查看拓扑" aria-pressed="false">全屏</button>
+                  </div>
                 </div>
               </div>
-              <svg class="topo-svg" id="topoSvg" aria-label="家庭网络拓扑图"></svg>
-              <div class="topo-zoom-ctrls">
-                <button type="button" id="topoZoomOut" title="缩小">−</button>
-                <button type="button" id="topoZoomIn" title="放大">+</button>
-                <button type="button" id="topoFitBtn" title="自适应画布">适应</button>
-                <button type="button" id="topoZoomReset" title="重置 100% 并居中">100%</button>
-                <button type="button" id="topoFsBtn" title="全屏查看拓扑">全屏</button>
+              <div class="topo-canvas-wrap" id="topoCanvasWrap">
+                <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
               </div>
             </div>
           </div>
@@ -1819,9 +1831,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.2.14" defer></script>
-  <script src="js/portal-topology.js?v=3.2.14" defer></script>
-  <script src="js/portal-infra.js?v=3.2.14" defer></script>
-  <script src="app.js?v=3.2.14" defer></script>
+  <script src="js/portal-drawer.js?v=3.3.0" defer></script>
+  <script src="js/portal-topology.js?v=3.3.0" defer></script>
+  <script src="js/portal-infra.js?v=3.3.0" defer></script>
+  <script src="app.js?v=3.3.0" defer></script>
 </body>
 </html>

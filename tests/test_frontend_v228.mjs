@@ -3010,5 +3010,21 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
   assert.ok(APP_JS.includes('table.className = "unifi-table dev-list-table"') && APP_JS.includes('col.className = `dev-col-${key}`') && CSS.includes("table-layout: fixed;"), "Grouped device tables share fixed colgroup widths for cross-group alignment");
 });
 
+await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site groups, unified header, Ctrl+wheel, in-place patch, ESC fullscreen & container grid", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js must not mutate inline styles (strict CSP)");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html must keep zero inline styles");
+  assert.ok(HTML.includes('id="topoHeader"') && HTML.includes('id="topoLogicalNote"') && HTML.includes('id="topoCenterBtn"') && HTML.includes('id="topoCanvasWrap"'), "Unified non-overlay topology header, logical note, center button & canvas wrapper present");
+  assert.ok(topoJs.includes("computeCanvasHeight") && topoJs.includes("computeFitTransform") && topoJs.includes("centerTopoView") && topoJs.includes("syncZoomReadout"), "Fit-to-view, dynamic height, one-click center & zoom readout implemented");
+  assert.ok(topoJs.includes("topo-site-group") && topoJs.includes("站点视觉分组"), "Lightweight visual site grouping frame rendered with non-physical-topology tooltip (L05)");
+  assert.ok(topoJs.includes("structSig") && topoJs.includes("patchNodeElement") && topoJs.includes("patchEdgeElement"), "In-place SVG patching keyed by structural signature avoids full rebuild on refresh");
+  assert.ok(topoJs.includes("if (!e.ctrlKey && !e.metaKey) return;"), "Plain wheel preserves native page scroll; Ctrl/Cmd+wheel zooms canvas (L07)");
+  assert.ok(topoJs.includes("DRAG_THRESHOLD_PX") && topoJs.includes("enterFullscreen") && topoJs.includes("exitFullscreen") && topoJs.includes("destroy"), "Drag threshold, fullscreen save/restore & teardown cleanup implemented");
+  assert.ok(topoJs.includes("ResizeObserver") && topoJs.includes("requestAnimationFrame"), "Coalesced ResizeObserver wired on canvas container");
+  assert.ok(APP_JS.includes("topologyModule.isFullscreen()") && APP_JS.includes("topologyModule.exitFullscreen()") && APP_JS.includes("topologyModule.destroy()"), "app.js wires ESC fullscreen exit, tab-leave exit & pagehide teardown");
+  assert.ok(CSS.includes("container-name: links-view;") && CSS.includes("@container links-view (min-width: 940px)") && CSS.includes("body.topo-fs-active .detail-drawer"), "Container-query responsive grid and fullscreen drawer layering present");
+  assert.ok(CSS.includes("backdrop-filter: none;") && CSS.includes(".topo-site-group") && CSS.includes("--topo-group-bg"), "Topology header drops glass blur and defines light/dark site group tokens");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
