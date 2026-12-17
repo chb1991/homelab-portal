@@ -15614,8 +15614,10 @@ progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); b
 }
 
 @container ov-section (min-width: 860px) {
+  /* Strict 50:50 grid aligned with the 4-card KPI row (2+2) centerline above */
   #ovChartsGrid.ov-grid.cols-2.is-trend-bar {
-    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
   }
 
   #ovChartsGrid.is-trend-bar #ovTrendHost {
@@ -15639,23 +15641,42 @@ progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); b
     gap: 8px;
   }
 
+  /* Keep hero numbers (left) & TCP/HTTP toggles (right) pinned on row 1; meta caption cleanly on row 2 */
   #ovChartsGrid.is-trend-bar #modTrend .trend-sub-bar {
-    gap: 6px 10px;
-    align-items: center;
+    position: relative;
+    padding: 10px 16px 2px;
+    gap: 0;
+    align-items: flex-start;
   }
 
   #ovChartsGrid.is-trend-bar #modTrend .trend-cur-val {
-    gap: 12px;
-    font-size: 11px;
-    flex: 1 1 auto;
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 3px 18px;
     min-width: 0;
   }
 
   #ovChartsGrid.is-trend-bar .trend-hero-num {
-    font-size: 22px;
+    font-size: 24px;
+  }
+
+  #ovChartsGrid.is-trend-bar .trend-meta-line {
+    flex: 0 0 100%;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   #ovChartsGrid.is-trend-bar .chart-legend-btns {
+    position: absolute;
+    top: 14px;
+    right: 16px;
     flex-shrink: 0;
     gap: 4px;
   }
@@ -15665,18 +15686,26 @@ progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); b
     font-size: 11px;
   }
 
-  #ovChartsGrid.is-trend-bar .bar-panel-head {
+  #ovChartsGrid.is-trend-bar #modBar .bar-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     flex-wrap: nowrap;
-    gap: 8px;
+    gap: 10px;
   }
 
   #ovChartsGrid.is-trend-bar .bar-panel-head > div:first-child {
+    flex: 1 1 auto;
     min-width: 0;
   }
 
   #ovChartsGrid.is-trend-bar .bar-panel-head .setting-desc {
+    display: block;
     font-size: 11px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 
   #ovChartsGrid.is-trend-bar .ov-mini-seg {
@@ -15685,7 +15714,7 @@ progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); b
 
   #ovChartsGrid.is-trend-bar .bar-tbl-head,
   #ovChartsGrid.is-trend-bar .bar-chart.is-tabular .bar-item {
-    grid-template-columns: minmax(96px, 138px) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(100px, 148px) minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
 
@@ -15694,23 +15723,81 @@ progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); b
   }
 
   #ovChartsGrid.is-trend-bar .bar-metric-cell .bar-track {
-    min-width: 30px;
+    min-width: 34px;
   }
 
   #ovChartsGrid.is-trend-bar .bar-metric-val {
     min-width: 44px;
     font-size: 11.5px;
   }
+
+  /* Bottom row (网络信息 + 异常设备): exact 50:50 when abnormal; full-width 2-col KV when healthy */
+  #ovBottomGrid.bento-bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    align-items: stretch;
+  }
+
+  #ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 44px;
+    position: relative;
+  }
+
+  #ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 50%;
+    width: 1px;
+    background: var(--border-subtle);
+    pointer-events: none;
+  }
+
+  #ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv .kv-row {
+    min-width: 0;
+  }
+
+  #ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv .kv-row:nth-last-child(1),
+  #ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv .kv-row:nth-last-child(2):nth-child(odd) {
+    border-bottom: none;
+  }
+}
+
+/* Slim full-width single-line status strip whenever 异常设备 has no abnormal entries (all widths, incl. 960–1180px) */
+#ovBottomGrid.bento-bottom-grid.is-ab-empty {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovAbnormalPanel {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+
+#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovAbnormalPanel .panel-head {
+  border-bottom: none;
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+}
+
+#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovAbnormalPanel .panel-body {
+  padding: 0;
+  min-height: 0;
 }
 
 @container ov-section (min-width: 1220px) {
-  #ovChartsGrid.ov-grid.cols-2.is-trend-bar {
-    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-  }
-
   #ovChartsGrid.is-trend-bar .bar-tbl-head,
   #ovChartsGrid.is-trend-bar .bar-chart.is-tabular .bar-item {
-    grid-template-columns: minmax(114px, 160px) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(120px, 168px) minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
   }
 }

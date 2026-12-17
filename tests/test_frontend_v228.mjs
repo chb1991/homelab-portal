@@ -2995,6 +2995,9 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
   assert.ok(APP_JS.includes("HOME_LAYOUT_MIG_V329_KEY") && APP_JS.includes('chartsGrid.classList.toggle("is-trend-bar", pairTrendBar)'), "One-time v3.2.9 layout migration & Trend/Bar pairing wired");
   assert.ok(HTML.includes('id="kpiHealthyPct"') && HTML.includes('id="kpiHealthyBar"'), "Service Reachable KPI includes inline pct & native progress bar");
   assert.ok(CSS.includes("container-name: ov-section;") && CSS.includes("#ovChartsGrid.ov-grid.cols-2.is-trend-bar") && CSS.includes("progress.kpi-health-bar"), "Overview container-query pairing & KPI health bar CSS defined");
+  // v3.2.10: Strict 50:50 centerline alignment, 2-col full-width Network Info when healthy, slim abnormal strip, no header collision
+  assert.ok(CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovAbnormalPanel"), "Healthy bottom grid uses 2-col context KV + slim single-line abnormal strip");
+  assert.ok(APP_JS.includes("trend-meta-line") && APP_JS.includes("barHint.title ="), "Trend meta caption line & latency hint tooltip wired");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

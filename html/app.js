@@ -117,7 +117,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.9";
+  const CLIENT_APP_VERSION = "3.2.10";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -6279,7 +6279,7 @@
     const botGrid = document.getElementById("ovBottomGrid");
     const jumpDiagBtn = document.getElementById("ovJumpDiagBtn");
     if (jumpDiagBtn) jumpDiagBtn.hidden = isStale || !abnormal.length;
-    if (botGrid) botGrid.classList.toggle("is-ab-empty", !abnormal.length);
+    if (botGrid) botGrid.classList.toggle("is-ab-empty", !abnormal.length || Boolean(abPanel && abPanel.hidden));
     abBody.textContent = "";
     if (!statusPayload) {
       abPanel.classList.add("ov-abnormal-compact");
@@ -6415,7 +6415,7 @@
       } else {
         const ns = "http://www.w3.org/2000/svg";
         const W = Math.max(240, Math.min(1800, effectiveContentW));
-        const H = isDeskTrend ? (isPairTrendBar ? 204 : 186) : 166;
+        const H = isDeskTrend ? 186 : 166;
         const padL = W < 340 ? 34 : 40, padR = 12, padT = 16, padB = 26;
         const plotW = W - padL - padR, plotH = H - padT - padB;
         const svg = document.createElementNS(ns, "svg");
@@ -6656,7 +6656,7 @@
         const avgHttp = httpVals.length ? Math.round(httpVals.reduce((a, b) => a + b, 0) / httpVals.length) : null;
         const rangeLabel = trendRange === "all" ? "全部" : (rangeMin >= 60 ? `${Math.round(rangeMin / 60)}h` : `${rangeMin}m`);
         const metaSpan = document.createElement("span");
-        metaSpan.className = "setting-desc tabular";
+        metaSpan.className = "setting-desc tabular trend-meta-line";
         const nullCnt = Math.max(0, windowHist.length - validHist.length);
         const avgParts = [];
         if (avgTcp != null) avgParts.push(`TCP均值 ${avgTcp}ms`);
@@ -6691,8 +6691,10 @@
     const barHint = document.getElementById("barSortHint");
     if (barHint) {
       const sortLbl = barSortMode === "desc" ? " · 降序" : (barSortMode === "asc" ? " · 升序" : "");
-      const capLbl = hasOutlier ? ` · 刻度上限 ${scaleCap}ms (异常高值已截断)` : ` · 刻度 0–${scaleCap}ms`;
+      const fullCapLbl = hasOutlier ? ` · 刻度上限 ${scaleCap}ms（异常高值已截断，完整数值见右侧）` : ` · 刻度 0–${scaleCap}ms`;
+      const capLbl = hasOutlier ? ` · 上限 ${scaleCap}ms（已截断）` : ` · 刻度 0–${scaleCap}ms`;
       barHint.textContent = `TCP / HTTP (ms)${sortLbl}${capLbl}`;
+      barHint.title = `TCP / HTTP (ms)${sortLbl}${fullCapLbl}`;
     }
 
     const barHost = document.getElementById("ovBarHost");
@@ -9890,6 +9892,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.10", "网络概览 4 卡网格对齐与防重叠精修：① 统一上排「响应趋势 | 响应耗时」、下排双栏及「网络信息」内部两列为严格 50:50（1fr:1fr），与顶部 4 格 KPI（2+2）共享同一条垂直中轴线；② 当「异常设备」无异常（或已隐藏）时，「网络信息」自动展开为通栏双列（8 行收敛为 4 行并带居中细竖线），「异常设备」收窄为一行 44px 横向状态条，彻底消除右下角大块空洞；出现异常时自动恢复 50:50 等高双栏；③ 重构并排模式下「响应趋势」副标题结构（左侧实时大数字、右侧 TCP/HTTP 开关固定同行，样本与均值独立占第二行），避免小数位或长样本数把开关挤换行；④ 精简并省略截断「响应耗时」副标题（完整说明移至悬停提示），彻底杜绝「刻度上限 … 已截断」与排序按钮重叠。"],
         ["v3.2.9", "网络概览去重与紧凑双栏优化：① 默认收起与顶部「服务可达」KPI 重复的独立「服务健康环形图」大卡（对旧版已保存布局执行一次性默认迁移；仍保留在「设置 → 首页模块自定义」中随时重新开启并永久记住，开启时环图改为纵向居中）；② 为顶部「服务可达」KPI 卡片补充百分比角标与 3px 极简进度细条（纯原生 <progress>，严格遵守 CSP，未探测/过期时诚实隐藏）；③ 当独立环形图隐藏且「响应趋势」「响应耗时」同时开启时，在宽容器下（≥ 860px）自动以约 55:45 左右并排（响应左侧 Internet 面板折叠与窄屏自动回退单列），整页减少一行纵向高度，且两者自然高度基本齐平。"],
         ["v3.2.8", "修复异步跟进轮询被 3 秒节流及轮询切换误中断导致的 2 项卡顿问题并统一中文标签：① 修复基础设施（#infraRefreshBtn）与在线终端刷新按钮「一直转圈」——此前跟进定时器（1.8s / 2.2s）小于 3s 自动防抖窗口而被静默丢弃，现改为带 isFollowup 标记穿透防抖并在异常/达上限/离屏/后台挂起时保证停止旋转；② 修复手机端「服务器出口」长期停留在「检测中」——解除跟进请求被 2.6s < 3s 防抖拦截（改为 1.2s/2.0s 有界跟进），修复 stopInetPolling 在轮询模式切换或手机端首屏折叠区域外误杀在途公网 IP 跟进定时器的问题（离屏/切页/超时/达上限时同步安全归零），同时后端公网 IP 查询改为 3 路并发竞速取最快响应（超时 2.5s/2.0s），大幅缩短服务器出口刷新耗时；③ 基础设施卡片与详情弹窗（PC 与手机端同步）将 OpenWrt 的「Overlay」统一为汉字「存储」（悬停与详情副标题仍保留 /overlay 挂载点说明）。"],
         ["v3.2.7", "多站点自动关联区分（方案 A）与 TV 端折线图连续性修复：① 新增纯数据驱动的站点识别色体系（靛蓝/紫罗兰/青蓝/玫红/灰蓝，避开绿/红/黄状态色，零硬编码，支持在「设置 → 站点名称与 CIDR 网段」自定义），自动联动顶部站点筛选 Tab、设备卡片/手机列表/PC 表格微标签、基础设施卡片及 TV 端大屏；② 首页「全部」视图默认按站点分组显示（含可折叠分组头、P-06 真实在线统计及复用的本地/TS 链路标签，零额外请求），PC 工具栏与手机「显示」菜单均可一键切换「分组 / 平铺」；③ 添加设备时输入 IP 自动按 sites[].cidrs 匹配所属站点，并修复修改设备站点后缓存签名未及时刷新的问题；④ 修复 TV 端实时流量折线图在重启/空闲采样间隔后出现断裂的问题，改为按采样序号均匀排布的连续单调三次平滑曲线（与 Web 端 v3.2.2 一致，纯 ES5 / Chromium 56 兼容）。"],
