@@ -316,6 +316,20 @@ def _run_tailscale_netcheck(timeout=12.0):
         )
         if proc.returncode == 0 and proc.stdout.strip().startswith("{"):
             data = json.loads(proc.stdout)
+            raw_rl = data.get("RegionLatency") if isinstance(data.get("RegionLatency"), dict) else {}
+            region_lat = {}
+            pairs = []
+            for rk, rv in raw_rl.items():
+                try:
+                    # Go tailscale netcheck --format=json serializes time.Duration as int64 nanoseconds
+                    ns = float(rv)
+                    if ns > 0 and ns < 60_000_000_000:
+                        pairs.append((str(rk).strip()[:12], round(ns / 1_000_000.0, 1)))
+                except (TypeError, ValueError):
+                    continue
+            pairs.sort(key=lambda item: item[1])
+            for rk, ms in pairs[:8]:
+                region_lat[rk] = ms
             return {
                 "available": True,
                 "udp": data.get("UDP"),
@@ -328,6 +342,7 @@ def _run_tailscale_netcheck(timeout=12.0):
                 "preferredDerp": data.get("PreferredDERP"),
                 "globalV4": data.get("GlobalV4") or "",
                 "globalV6": data.get("GlobalV6") or "",
+                "regionLatency": region_lat,
                 "checkedAt": _now_iso(),
                 "error": "",
             }
@@ -501,6 +516,7 @@ class InternetMonitor:
 
         self._netcheck = {"available": False, "error": "pending", "checkedAt": ""}
         self._netcheck_at = 0.0
+        self._netcheck_manual_at = 0.0
         self._netcheck_fail_streak = 0
 
         self._speedtest_state = {
@@ -1236,6 +1252,37 @@ class InternetMonitor:
                     "history": list(self._speedtest_state["history"]),
                 },
             }
+
+    def get_netcheck_cached(self):
+        """Pure read-only cached netcheck snapshot (NEVER triggers a background netcheck)."""
+        now_m = time.monotonic()
+        with self._lock:
+            n_age = max(0, int(now_m - self._netcheck_at)) if self._netcheck_at > 0 else None
+            nc = dict(self._netcheck)
+            if isinstance(nc.get("regionLatency"), dict):
+                nc["regionLatency"] = dict(nc["regionLatency"])
+            return {
+                "netcheck": nc,
+                "running": bool(self._netcheck_running),
+                "ageSec": n_age,
+                "ttlSec": 480,
+                "stale": bool(nc.get("stale") or (n_age is not None and n_age > 1440)),
+            }
+
+    def trigger_netcheck_ondemand(self, min_interval=30.0):
+        """User-triggered netcheck reusing the existing single-flight collector with cooldown."""
+        now_m = time.monotonic()
+        with self._lock:
+            if self._netcheck_running:
+                return True, 0, self._netcheck.copy()
+            last_m = float(getattr(self, "_netcheck_manual_at", 0.0) or 0.0)
+            rem = float(min_interval) - (now_m - last_m)
+            if last_m > 0 and rem > 0.25:
+                return False, int(rem + 0.99), self._netcheck.copy()
+            self._netcheck_manual_at = now_m
+        self._trigger_netcheck_async(force=True)
+        with self._lock:
+            return True, 0, self._netcheck.copy()
 
     def start_speedtest(self):
         if not self._speed_lock.acquire(blocking=False):

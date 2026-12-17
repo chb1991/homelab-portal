@@ -13,6 +13,7 @@ import gzip
 import http.server
 import json
 import os
+import re
 import signal
 import socket
 import socketserver
@@ -33,8 +34,10 @@ from .security import (
     check_admin_token,
     check_same_origin,
     classify_portal_entry,
+    is_blocked_special_ip,
     is_private_or_tailscale_ip,
     is_valid_host_header,
+    normalize_ip,
     resolve_client_ip,
     resolve_request_scheme,
 )
@@ -52,7 +55,7 @@ from .storage import (
     validate_and_merge_config,
     _atomic_write_json,
 )
-from .tailscale import TailscaleCollector
+from .tailscale import TailscaleCollector, TailscalePingRunner, query_os_route
 from .updater import PortalUpdater
 
 CSP_POLICY = (
@@ -92,6 +95,7 @@ class PortalApp:
             self.degraded_modules["storage"] = self.store.recovery_status()["reason"]
             _sec_log("storage_recovery_readonly", self.store.recovery_status()["reason"])
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
+        self.ts_ping = TailscalePingRunner(self.ts)
         data_dir = os.path.dirname(os.path.abspath(data_file))
         self.bookmarks = BookmarkStore(os.path.join(data_dir, "bookmarks.json"))
         if self.bookmarks.recovery_status()["readOnly"]:
@@ -193,6 +197,10 @@ class PortalApp:
             pass
         try:
             self.internet.flush()
+        except Exception:
+            pass
+        try:
+            self.ts_ping.shutdown()
         except Exception:
             pass
 
@@ -711,6 +719,56 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/tailscale/route-check":
+                qs = parse_qs(parsed.query)
+                raw_ip = (qs.get("ip", [""])[0] or "").strip()
+                norm = normalize_ip(raw_ip)
+                if not norm or is_blocked_special_ip(norm):
+                    self.send_json(400, {"ok": False, "error": "invalid_or_blocked_ip"})
+                    return
+                # Permit private/Tailscale IPs or IPs configured in current device URLs
+                allowed = is_private_or_tailscale_ip(norm)
+                if not allowed:
+                    snap_dev = app.store.get_snapshot()
+                    for d in snap_dev.get("devices") or []:
+                        urls = [d.get("url")] + list((d.get("urls") or {}).values())
+                        for u in urls:
+                            if not u:
+                                continue
+                            try:
+                                if normalize_ip(urlparse(str(u)).hostname or "") == norm:
+                                    allowed = True
+                                    break
+                            except ValueError:
+                                continue
+                        if allowed:
+                            break
+                if not allowed:
+                    self.send_json(403, {"ok": False, "error": "target_not_allowed"})
+                    return
+                try:
+                    res = query_os_route(norm, timeout=2.0)
+                    self.send_json(200, {"ok": True, **res})
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/tailscale/netcheck":
+                self.send_json(200, {"ok": True, **app.internet.get_netcheck_cached()})
+                return
+
+            if path.startswith("/api/tailscale/ping/"):
+                task_id = path[len("/api/tailscale/ping/"):].strip()
+                if not re.fullmatch(r"[a-f0-9]{12,32}", task_id):
+                    self.send_json(400, {"ok": False, "error": "invalid_task_id"})
+                    return
+                snap_t = app.ts_ping.get_task(task_id)
+                if snap_t is None:
+                    self.send_json(404, {"ok": False, "error": "task_not_found"})
+                else:
+                    self.send_json(200, {"ok": True, "task": snap_t})
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -1014,6 +1072,62 @@ def make_handler(app: PortalApp):
                 raw_hook = payload.get("webhookUrl") if ("webhookUrl" in payload and str(payload.get("webhookUrl") or "").strip()) else None
                 ok, msg = app.notifier.send_test(bark_url=raw_bark, webhook_url=raw_hook)
                 self.send_json(200 if ok else 400, {"ok": ok, "message": msg})
+                return
+
+            if path == "/api/tailscale/ping":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                raw_target = payload.get("target")
+                deep = bool(payload.get("deep", False))
+                target_kind = str(payload.get("targetKind") or "peer").strip()
+                target_label = str(payload.get("targetLabel") or "").strip()
+                try:
+                    snap_dev = app.store.get_snapshot()
+                    outcome, task_snap, retry_after = app.ts_ping.start(
+                        raw_target,
+                        app.config,
+                        snap_dev.get("devices") or [],
+                        deep=deep,
+                        target_kind=target_kind,
+                        target_label=target_label,
+                    )
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                if outcome in ("started", "deduped"):
+                    self.send_json(202, {"ok": True, "outcome": outcome, "deduped": outcome == "deduped", "task": task_snap})
+                elif outcome == "busy":
+                    self.send_json(409, {"ok": False, "error": "diag_busy", "message": "已有另一项链路诊断正在执行，请等待完成或取消", "activeTask": task_snap})
+                elif outcome == "cooldown":
+                    self.send_json(429, {"ok": False, "error": "cooldown", "retryAfterSec": retry_after, "message": f"该目标冷却中，请 {retry_after} 秒后再试", "lastTask": task_snap})
+                return
+
+            if path.startswith("/api/tailscale/ping/") and path.endswith("/cancel"):
+                if not self._guard_write():
+                    return
+                task_id = path[len("/api/tailscale/ping/"):-len("/cancel")].strip()
+                if not re.fullmatch(r"[a-f0-9]{12,32}", task_id):
+                    self.send_json(400, {"ok": False, "error": "invalid_task_id"})
+                    return
+                snap_t = app.ts_ping.cancel(task_id)
+                if snap_t is None:
+                    self.send_json(404, {"ok": False, "error": "task_not_found"})
+                else:
+                    self.send_json(200, {"ok": True, "task": snap_t})
+                return
+
+            if path == "/api/tailscale/netcheck":
+                if not self._guard_write():
+                    return
+                started, retry_after, nc_snap = app.internet.trigger_netcheck_ondemand(min_interval=30.0)
+                if started:
+                    self.send_json(202, {"ok": True, "running": True, "netcheck": nc_snap})
+                else:
+                    self.send_json(429, {"ok": False, "error": "cooldown", "retryAfterSec": retry_after, "message": f"netcheck 冷却中，请 {retry_after} 秒后再试", "netcheck": nc_snap})
                 return
 
             if path == "/api/infrastructure/test":

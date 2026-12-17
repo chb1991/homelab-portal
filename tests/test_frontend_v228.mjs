@@ -3068,5 +3068,23 @@ await test("v3.3.3: Links Phase 03 — Topology & Access Path Model (L23–L36) 
   assert.ok(CSS.includes(".topo-entry-bar") && CSS.includes(".topo-path-summary") && CSS.includes(".topo-compare-box") && CSS.includes("is-dedup-folded"), "Phase 03 CSS rules present");
 });
 
+await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) peer-relay separation, route table, LPM, on-demand ping/netcheck & CSP", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
+  assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
+  assert.equal(HTML.includes("DERP / Peer"), false, "L38: Legend separates DERP 中继 and Peer Relay");
+  assert.ok(HTML.includes("DERP 中继") && HTML.includes("Peer Relay") && HTML.includes("st-peer"), "L38: DERP and Peer Relay legend chips present");
+  assert.ok(HTML.includes('id="tsRouteTableDetails"') && HTML.includes('id="tsRouteTbody"') && HTML.includes('id="diagRedactBtn"'), "L44 & Sec: Collapsible route table and report redaction toggle present");
+  assert.ok(CSS.includes("--st-peer:") && CSS.includes(".ts-route-table") && CSS.includes(".ts-dim-grid") && CSS.includes(".ts-layer-chip"), "Phase 04 CSS tokens & styles present");
+  for (const sym of ["normalizeTailscaleState", "buildSubnetRouteTable", "analyzeTargetIpRoute", "diagnoseTailscaleTarget", "redactDiagnosticsText", "runOsRouteCheck", "startPingDiag", "cancelPingDiag", "loadNetcheckCached", "runNetcheckOndemand", "本次检测将主动建立或唤醒对应的 Tailscale 链路", "当前未观察到活跃链路"]) {
+    assert.ok(topoJs.includes(sym), `Phase 04 symbol missing: ${sym}`);
+  }
+  const createNodeBody = topoJs.slice(topoJs.indexOf("function createNodeElement("), topoJs.indexOf("function patchNodeGeometry("));
+  const createEdgeBody = topoJs.slice(topoJs.indexOf("function createEdgeElement("), topoJs.indexOf("function patchEdgeElement("));
+  assert.equal(createNodeBody.includes("addEventListener"), false, "createNodeElement keeps zero per-node listeners");
+  assert.equal(createEdgeBody.includes("addEventListener"), false, "createEdgeElement keeps zero per-edge listeners");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.3.3" />
+  <link rel="stylesheet" href="app.css?v=3.3.4" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -725,7 +725,10 @@
             <h1 class="view-title">链路</h1>
           </div>
           <div class="view-actions net-head-actions">
-            <button type="button" class="btn btn-secondary" id="diagCopyBtn">复制报告</button>
+            <div class="diag-copy-group">
+              <button type="button" class="btn btn-secondary" id="diagCopyBtn">复制报告</button>
+              <button type="button" class="btn btn-ghost btn-compact-26 diag-redact-btn is-on" id="diagRedactBtn" aria-pressed="true" title="复制诊断报告时隐藏公网端点、节点标识与 *.ts.net 域名">已脱敏</button>
+            </div>
             <button type="button" class="btn btn-secondary" id="diagClientProbeBtn" title="由本机浏览器逐台测试设备可达性（可能唤醒远程 Tailscale 会话）">检测客户端可达</button>
             <button type="button" class="btn btn-primary" id="diagRefreshBtn">一键完整诊断</button>
           </div>
@@ -783,7 +786,8 @@
                   <div class="topo-legend" aria-label="链路类型与关系图例">
                     <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
                     <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
-                    <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer</span>
+                    <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP 中继</span>
+                    <span class="legend-chip"><span class="legend-bar st-peer"></span>Peer Relay</span>
                     <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
                     <span class="legend-chip"><span class="legend-bar st-unk"></span>未确认</span>
                     <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
@@ -862,6 +866,40 @@
             </div>
           </div>
         </div>
+
+        <!-- 2.5 Collapsible Tailscale Subnet Route Intelligence Table (Read-only, L44) -->
+        <details class="panel diag-tech-details ts-route-details mt-14" id="tsRouteTableDetails">
+          <summary class="diag-tech-summary">
+            <div class="diag-tech-summary-left">
+              <span class="panel-title">Tailscale 子网路由表</span>
+              <span class="setting-desc" id="tsRouteTableSummary">只读视图 · 点击行查看分层状态与按需诊断</span>
+            </div>
+            <div class="diag-tech-summary-right">
+              <span class="topo-pill is-unk" id="tsRouteAcceptBadge" hidden></span>
+              <span class="diag-tech-chev" aria-hidden="true">▾</span>
+            </div>
+          </summary>
+          <div class="diag-tech-body ts-route-body">
+            <div class="ts-overlap-list" id="tsRouteOverlapList" hidden></div>
+            <div class="table-scroll ts-route-desk-wrap">
+              <table class="unifi-table ts-route-table" aria-label="Tailscale 子网路由关系表">
+                <thead>
+                  <tr>
+                    <th>目标网段</th>
+                    <th>归属站点</th>
+                    <th>当前视角</th>
+                    <th>候选 / 主路由节点</th>
+                    <th>状态分层</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="tsRouteTbody"></tbody>
+              </table>
+            </div>
+            <div class="ts-route-mob-list" id="tsRouteMobList"></div>
+            <div class="ts-route-foot">只读路由关系展示：路由发布、批准与 accept-routes 修改请通过设置页或 Tailscale 管理工具完成。</div>
+          </div>
+        </details>
 
         <!-- 3. Expandable Full Technical Diagnostic Report (Collapsed by default when healthy) -->
         <details class="panel diag-tech-details mt-14" id="diagTechDetails">
@@ -1894,9 +1932,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.3.3" defer></script>
-  <script src="js/portal-topology.js?v=3.3.3" defer></script>
-  <script src="js/portal-infra.js?v=3.3.3" defer></script>
-  <script src="app.js?v=3.3.3" defer></script>
+  <script src="js/portal-drawer.js?v=3.3.4" defer></script>
+  <script src="js/portal-topology.js?v=3.3.4" defer></script>
+  <script src="js/portal-infra.js?v=3.3.4" defer></script>
+  <script src="app.js?v=3.3.4" defer></script>
 </body>
 </html>

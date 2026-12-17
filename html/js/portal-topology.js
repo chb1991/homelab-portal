@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Homelab Portal · Network Topology & Access Path Model (Phase 03 · v3.3.3)
+   Homelab Portal · Network Topology & Access Path Model (Phase 04 · v3.3.4)
    Layers (L23):
      1. Raw inputs (devices, statusPayload, publicConfig, clientProbes)
      2. Normalized CIDR / IPv4-IPv6 / multi-address analysis (L31)
@@ -111,8 +111,21 @@
   const LAST_CONN_LABELS = Object.freeze({
     ts_direct: "TS 直连",
     ts_derp_relay: "DERP 中继",
-    ts_peer_relay: "Peer 中继"
+    ts_peer_relay: "Peer Relay",
+    direct: "TS 直连",
+    derp: "DERP 中继",
+    "peer-relay": "Peer Relay"
   });
+
+  const TRANSPORT_LABELS = Object.freeze({
+    lan: "局域网",
+    direct: "TS 直连",
+    derp: "DERP 中继",
+    "peer-relay": "Peer Relay",
+    unknown: "连接方式未确认"
+  });
+
+  const HISTORICAL_RECENT_MS = 30 * 60 * 1000;
 
   /* -------------------- Generic Pure Helpers -------------------- */
   function clamp(v, lo, hi) {
@@ -508,14 +521,17 @@
     switch (link.state) {
       case "lan": return { tone: "ok", label: "局域网" };
       case "ts_direct": return { tone: "ts", label: "TS 直连" };
-      case "ts_peer_relay": return { tone: "relay", label: "Peer 中继" };
+      case "ts_peer_relay": return { tone: "peer", label: "Peer Relay" };
       case "ts_derp_relay": return { tone: "relay", label: link.relay ? `DERP(${link.relay})` : "DERP 中继" };
       case "socks5": return { tone: "socks", label: "SOCKS5 代理" };
       case "link_idle":
         if (link.lastConnectionType === "ts_direct") return { tone: "unk", label: "最近直连 · 空闲" };
-        if (link.lastConnectionType === "ts_derp_relay" || link.lastConnectionType === "ts_peer_relay") {
+        if (link.lastConnectionType === "ts_peer_relay") return { tone: "unk", label: "最近 Peer Relay · 空闲" };
+        if (link.lastConnectionType === "ts_derp_relay") {
           return { tone: "unk", label: link.lastRelay ? `最近中继(${link.lastRelay}) · 空闲` : "最近中继 · 空闲" };
         }
+        if (link.idleReason === "normal_idle") return { tone: "unk", label: "当前空闲" };
+        if (link.idleReason === "unobserved_active") return { tone: "unk", label: "未观察到活跃链路" };
         return { tone: "unk", label: "链路待机" };
       case "device_offline": return { tone: "err", label: "节点离线" };
       default: return { tone: "unk", label: "链路待确认" };
@@ -716,21 +732,25 @@
       });
     }
 
-    // Tailscale peer entities (only when actually reported in subnetRouters / siteLinks — never fabricated!)
+    // L37: Unified Tailscale state adapter (stable peerId, independent dimensions, version-tolerant)
+    const tsModel = normalizeTailscaleState(ts, publicConfig, nowMs);
     const routers = Array.isArray(ts.subnetRouters) ? ts.subnetRouters : [];
-    for (const r of routers) {
-      if (!r || !r.hostname || r.isSelf) continue;
-      const pid = `peer_${r.hostname}`;
+    for (const p of tsModel.peers) {
+      if (!p || !p.peerId || p.isSelf) continue;
+      const pid = `peer_${p.peerId}`;
       if (!nodes.has(pid)) {
         nodes.set(pid, {
           id: pid,
+          peerId: p.peerId,
           type: NODE_TYPES.TAILSCALE_PEER,
-          label: r.hostname,
-          hostname: r.hostname,
-          online: Boolean(r.online),
-          active: Boolean(r.active),
-          state: r.state || "link_unknown",
-          routes: Array.isArray(r.routes) ? r.routes.slice() : []
+          label: p.peerName || p.peerId,
+          hostname: p.peerName || "",
+          onlineStatus: p.onlineStatus,
+          activityStatus: p.activityStatus,
+          transportType: p.transportType,
+          online: p.onlineStatus === "online",
+          active: p.activityStatus === "active",
+          routes: p.primaryRoutes.slice()
         });
       }
     }
@@ -919,17 +939,22 @@
           freshness: tsFreshness,
           detail: [
             `对端：${sl.hostname || "未返回"}`,
-            sl.relay ? `中继区域：${sl.relay}` : "",
+            sl.state === "ts_peer_relay" ? `Peer Relay：${sl.peerRelay || "已确认中继节点"}（与 DERP 中继独立）` : "",
+            sl.state === "ts_derp_relay" && sl.relay ? `DERP 区域：${formatDerpLabel(sl.derpRegion || sl.relay, tsModel.derpRegions)}` : "",
             "仅反映 Portal 到该子网路由对端的观察结果，不代表客户端实际转发路径。"
           ].filter(Boolean).join("；")
         }));
       } else if (sl && sl.state === "link_idle") {
         sRelType = RELATION_TYPES.UNKNOWN_RELATION;
         sCertainty = CERTAINTY.UNCONFIRMED;
-        const lastLbl = sl.lastConnectionType ? (LAST_CONN_LABELS[sl.lastConnectionType] || sl.lastConnectionType) : "";
-        sSummary = lastLbl
-          ? `当前链路处于空闲状态（非故障），实时传输方式未确认；历史缓存最近一次有效方式为 ${lastLbl}。`
-          : "当前链路处于空闲状态（控制面在线、无活跃数据流，非故障），实时传输方式未确认。";
+        const lastKey = sl.lastObservedTransport || sl.lastConnectionType;
+        const lastLbl = lastKey ? (LAST_CONN_LABELS[lastKey] || lastKey) : "";
+        const isUnobserved = sl.idleReason === "unobserved_active";
+        sSummary = isUnobserved
+          ? "当前未观察到活跃链路（证据不足以确认为正常空闲，亦不等同于节点离线），实时传输方式未确认。"
+          : (lastLbl
+            ? `当前链路处于空闲状态（非故障），实时传输方式未确认；历史缓存最近一次有效方式为 ${lastLbl}。`
+            : "当前链路处于空闲状态（控制面在线、无活跃数据流，非故障），实时传输方式未确认。");
         siteEvIds.push(addEvidence({
           source: "tailscale_status",
           sourceLabel: "Portal 侧 Tailscale 状态",
@@ -938,10 +963,12 @@
           validUntil: tsValidUntil,
           target: `${siteName}${sl.hostname ? ` (${sl.hostname})` : ""}`,
           relationType: RELATION_TYPES.UNKNOWN_RELATION,
-          observationStatus: "link_idle",
+          observationStatus: isUnobserved ? "unobserved_active" : "link_idle",
           certainty: CERTAINTY.UNCONFIRMED,
           freshness: tsFreshness,
-          detail: "对端 Online=true 且 Active=false：节点在线但当前无活跃隧道，属于正常低功耗空闲状态，非故障。"
+          detail: isUnobserved
+            ? "对端 Online=true、Active=false，且缺少最近握手/上线时间及历史活跃记录，因此标注为「当前未观察到活跃链路」。"
+            : "对端 Online=true 且 Active=false：节点在线但当前无活跃隧道，属于正常低功耗空闲状态，非故障。"
         }));
         if (lastLbl) {
           siteEvIds.push(addEvidence({
@@ -1496,6 +1523,9 @@
       }
     }
 
+    const osRoutesByIp = (input && input.osRoutesByIp instanceof Map) ? input.osRoutesByIp : null;
+    const routeTable = buildSubnetRouteTable(tsModel, sitesCfg, devices, probes, osRoutesByIp, nowMs);
+
     return {
       nodes,
       relations,
@@ -1520,12 +1550,907 @@
         clientLocationSource: ts.locationSource || "unmatched"
       },
       cidrAnalysis,
+      tsModel,
+      routeTable,
       routeCandidates,
       deviceRoles,
       siteOrder,
       siteByKey,
       siteLinkByKey
     };
+  }
+
+  /* -------------------- Phase 04 (L37–L53): Pure Tailscale Route Intelligence -------------------- */
+  function formatRelativeAgeZh(iso, nowMs) {
+    if (!iso) return "";
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return "";
+    const diffSec = Math.max(0, Math.floor(((typeof nowMs === "number" ? nowMs : Date.now()) - t) / 1000));
+    if (diffSec < 60) return diffSec < 10 ? "刚刚" : `${diffSec} 秒前`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} 分钟前`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} 小时前`;
+    return `${Math.floor(diffHr / 24)} 天前`;
+  }
+
+  function formatDerpLabel(code, derpRegions) {
+    const c = String(code || "").trim().toLowerCase();
+    if (!c) return "未确认";
+    const name = derpRegions && typeof derpRegions === "object" ? derpRegions[c] : "";
+    return name ? `${c} · ${name}` : c.toUpperCase();
+  }
+
+  function isRealIsoLocal(val) {
+    const s = String(val || "").trim();
+    return Boolean(s && !s.startsWith("0001-01-01") && s.length >= 10);
+  }
+
+  function isTailscaleIpLocal(ipStr) {
+    const p = ipToBigIntLocal(ipStr);
+    if (!p) return false;
+    if (p.fam === 4) {
+      const c = parseCidr("100.64.0.0/10");
+      return Boolean(c && ipInParsedCidr(p, c));
+    }
+    const c6 = parseCidr("fd7a:115c:a1e0::/48");
+    return Boolean(c6 && ipInParsedCidr(p, c6));
+  }
+
+  function isPrivateLanIpLocal(ipStr) {
+    const p = ipToBigIntLocal(ipStr);
+    if (!p) return false;
+    const nets = p.fam === 4
+      ? ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10"]
+      : ["::1/128", "fc00::/7", "fe80::/10", "fd7a:115c:a1e0::/48"];
+    return nets.some((n) => {
+      const c = parseCidr(n);
+      return Boolean(c && ipInParsedCidr(p, c));
+    });
+  }
+
+  function isHostTailscaleRoute(cidrRaw, peerIps) {
+    const pr = parseCidr(cidrRaw);
+    if (!pr) return true;
+    if (pr.prefix === 0) return true;
+    if (pr.prefix === pr.bits) {
+      const ipOnly = String(cidrRaw).split("/")[0].trim();
+      if (isTailscaleIpLocal(ipOnly)) return true;
+      if (Array.isArray(peerIps) && peerIps.includes(ipOnly)) return true;
+    }
+    return false;
+  }
+
+  function mapStateToTransportLocal(st) {
+    if (st === "ts_direct" || st === "direct") return "direct";
+    if (st === "ts_derp_relay" || st === "derp") return "derp";
+    if (st === "ts_peer_relay" || st === "peer-relay") return "peer-relay";
+    if (st === "lan") return "lan";
+    return "unknown";
+  }
+
+  function normalizeSinglePeer(raw, tsAt, derpRegions, observer, nowMs) {
+    if (!raw || typeof raw !== "object") return null;
+    const ips = Array.isArray(raw.ips) ? raw.ips.filter(Boolean) : (Array.isArray(raw.tailscaleIPs) ? raw.tailscaleIPs.filter(Boolean) : []);
+    const peerName = String(raw.hostname || raw.peerName || "").trim();
+    const peerId = String(raw.peerId || raw.ID || raw.PublicKey || (ips[0] ? `ip:${ips[0]}` : (peerName ? `host:${peerName}` : ""))).trim();
+    if (!peerId) return null;
+
+    let onlineStatus = raw.onlineStatus;
+    if (!["online", "offline", "unknown"].includes(onlineStatus)) {
+      if (typeof raw.online === "boolean") onlineStatus = raw.online ? "online" : "offline";
+      else onlineStatus = "unknown";
+    }
+    let activityStatus = raw.activityStatus;
+    if (!["active", "inactive", "unknown"].includes(activityStatus)) {
+      if (typeof raw.active === "boolean") activityStatus = raw.active ? "active" : "inactive";
+      else activityStatus = "unknown";
+    }
+
+    let transportType = raw.transportType;
+    if (!["direct", "derp", "peer-relay", "lan", "unknown"].includes(transportType)) {
+      transportType = mapStateToTransportLocal(raw.state);
+    }
+    // Strictly never promote inactive peer's home Relay/CurAddr into live transport
+    if (activityStatus !== "active" && transportType !== "lan") {
+      transportType = "unknown";
+    }
+    // Peer Relay and DERP must remain distinct and never be misclassified as direct
+    const peerRelay = transportType === "peer-relay" ? String(raw.peerRelay || "").trim() : "";
+    const endpoint = transportType === "direct" ? String(raw.curAddr || raw.endpoint || "").trim() : "";
+    const homeDerpRegion = String(raw.homeDerpRegion || raw.relay || "").trim().toLowerCase();
+    const derpRegion = transportType === "derp" ? String(raw.derpRegion || raw.relay || "").trim().toLowerCase() : "";
+    const derpRegionName = derpRegion
+      ? String(raw.derpRegionName || (derpRegions && derpRegions[derpRegion]) || "").trim()
+      : "";
+
+    const lastObsRaw = raw.lastObservedTransport || mapStateToTransportLocal(raw.lastConnectionType);
+    const lastObservedTransport = (lastObsRaw && lastObsRaw !== "unknown") ? lastObsRaw : null;
+    const lastTransportObservedAt = String(raw.lastTransportObservedAt || raw.lastActiveAt || "").trim() || null;
+    let lastTransportFreshness = "unknown";
+    if (lastObservedTransport && lastTransportObservedAt) {
+      const t = new Date(lastTransportObservedAt).getTime();
+      if (!Number.isNaN(t)) {
+        lastTransportFreshness = ((typeof nowMs === "number" ? nowMs : Date.now()) - t) <= HISTORICAL_RECENT_MS ? "recent" : "expired";
+      }
+    }
+
+    const lastSeen = isRealIsoLocal(raw.lastSeen) ? String(raw.lastSeen) : null;
+    const lastHandshake = isRealIsoLocal(raw.lastHandshake) ? String(raw.lastHandshake) : null;
+
+    let idleReason = raw.idleReason || "";
+    if (!idleReason && onlineStatus === "online" && activityStatus === "inactive" && transportType === "unknown") {
+      idleReason = (lastSeen || lastHandshake || lastObservedTransport) ? "normal_idle" : "unobserved_active";
+    }
+
+    const primaryRoutes = Array.isArray(raw.primaryRoutes)
+      ? raw.primaryRoutes.filter(Boolean)
+      : (Array.isArray(raw.routes) ? raw.routes.filter(Boolean) : []);
+    const allowedIPs = Array.isArray(raw.allowedIPs) ? raw.allowedIPs.filter(Boolean) : [];
+    const advertisedRoutes = Array.isArray(raw.advertisedRoutes) ? raw.advertisedRoutes.filter(Boolean) : [];
+    const advertisedRoutesKnown = Boolean(raw.advertisedRoutesKnown || raw.advertisedRoutes);
+
+    return {
+      peerId,
+      peerName: peerName || peerId,
+      dnsName: String(raw.dnsName || "").trim(),
+      isSelf: Boolean(raw.isSelf || raw.isLocal),
+      tailscaleIPs: ips,
+      onlineStatus,
+      activityStatus,
+      idleReason,
+      transportType,
+      state: String(raw.state || "link_unknown"),
+      lastObservedTransport,
+      lastRelay: String(raw.lastRelay || "").trim() || null,
+      lastPeerRelay: String(raw.lastPeerRelay || "").trim() || null,
+      lastTransportObservedAt,
+      lastTransportFreshness,
+      lastTransportSource: String(raw.lastTransportSource || (lastObservedTransport ? "localapi_status" : "")).trim() || null,
+      lastTransportObserver: String(raw.lastTransportObserver || observer || "").trim() || null,
+      endpoint: endpoint || null,
+      derpRegion: derpRegion || null,
+      derpRegionName: derpRegionName || null,
+      homeDerpRegion: homeDerpRegion || null,
+      peerRelay: peerRelay || null,
+      advertisedRoutes,
+      advertisedRoutesKnown,
+      approvedRoutes: [], // LocalAPI never returns control-plane approval; stay honest!
+      allowedIPs,
+      primaryRoutes,
+      lastSeen,
+      lastHandshake,
+      exitNode: Boolean(raw.exitNode),
+      exitNodeOption: Boolean(raw.exitNodeOption),
+      collectedAt: tsAt || null
+    };
+  }
+
+  function normalizeTailscaleState(ts, publicConfig, nowMs) {
+    const raw = (ts && typeof ts === "object") ? ts : {};
+    const tsAt = String(raw.updatedAt || raw.fetchedAt || "").trim() || null;
+    const derpRegions = (raw.derpRegions && typeof raw.derpRegions === "object") ? { ...raw.derpRegions } : {};
+    const derpById = (raw.derpById && typeof raw.derpById === "object") ? { ...raw.derpById } : {};
+    const selfHost = String(raw.selfHost || "Portal").trim();
+    const selfIps = Array.isArray(raw.selfIps) ? raw.selfIps.filter(Boolean) : [];
+    const selfPeerId = String(raw.selfPeerId || (selfIps[0] ? `ip:${selfIps[0]}` : `self:${selfHost}`)).trim();
+    const selfPrimary = Array.isArray(raw.selfPrimaryRoutes)
+      ? raw.selfPrimaryRoutes.filter(Boolean)
+      : ((Array.isArray(raw.subnetRouters) && raw.subnetRouters.find((r) => r && r.isSelf)?.routes) || []);
+    const selfAdvertised = Array.isArray(raw.selfAdvertisedRoutes) ? raw.selfAdvertisedRoutes.filter(Boolean) : [];
+
+    const selfObj = {
+      peerId: selfPeerId,
+      peerName: selfHost,
+      dnsName: String(raw.selfDnsName || "").trim(),
+      isSelf: true,
+      tailscaleIPs: selfIps,
+      onlineStatus: raw.available ? "online" : "unknown",
+      activityStatus: raw.available ? "active" : "unknown",
+      idleReason: "",
+      transportType: "lan",
+      state: "lan",
+      homeDerpRegion: String(raw.selfHomeDerp || "").trim().toLowerCase() || null,
+      primaryRoutes: selfPrimary.slice(),
+      advertisedRoutes: selfAdvertised.slice(),
+      advertisedRoutesKnown: raw.acceptRoutesSource === "localapi_prefs",
+      allowedIPs: [],
+      collectedAt: tsAt
+    };
+
+    const peerById = new Map();
+    const peerByIp = new Map();
+    const peerByHost = new Map();
+    const peers = [];
+
+    const registerPeer = (p) => {
+      if (!p || !p.peerId || p.isSelf) return;
+      const existing = peerById.get(p.peerId);
+      if (existing) {
+        for (const rt of p.primaryRoutes) {
+          if (!existing.primaryRoutes.includes(rt)) existing.primaryRoutes.push(rt);
+        }
+        return;
+      }
+      peerById.set(p.peerId, p);
+      for (const ip of p.tailscaleIPs) peerByIp.set(ip, p);
+      if (p.peerName && !peerByHost.has(p.peerName.toLowerCase())) {
+        peerByHost.set(p.peerName.toLowerCase(), p);
+      }
+      peers.push(p);
+    };
+
+    if (Array.isArray(raw.peers) && raw.peers.length) {
+      for (const rp of raw.peers) {
+        const np = normalizeSinglePeer(rp, tsAt, derpRegions, selfHost, nowMs);
+        if (np) registerPeer(np);
+      }
+    } else {
+      // Fallback for older backend / minimal fixture without `peers[]`
+      for (const r of (Array.isArray(raw.subnetRouters) ? raw.subnetRouters : [])) {
+        if (!r || r.isSelf) continue;
+        const np = normalizeSinglePeer(r, tsAt, derpRegions, selfHost, nowMs);
+        if (np) registerPeer(np);
+      }
+      for (const sl of Object.values(raw.siteLinks || {})) {
+        if (!sl || sl.isLocal || (!sl.hostname && !sl.peerId && !(sl.ips && sl.ips.length))) continue;
+        const np = normalizeSinglePeer(sl, tsAt, derpRegions, selfHost, nowMs);
+        if (np) registerPeer(np);
+      }
+    }
+
+    const backendState = String(raw.backendState || "").trim();
+    const running = Boolean(raw.available && (!backendState || backendState === "Running"));
+    const acceptRoutes = typeof raw.acceptRoutes === "boolean" ? raw.acceptRoutes : null;
+
+    return {
+      available: Boolean(raw.available),
+      running,
+      backendState,
+      version: String(raw.version || "").trim(),
+      error: String(raw.error || "").trim(),
+      stale: Boolean(raw.stale),
+      updatedAt: tsAt,
+      localSiteName: String(raw.localSite || "").trim(),
+      localSiteId: String(raw.localSiteId || (publicConfig && publicConfig.localSite) || "").trim(),
+      self: selfObj,
+      peers,
+      peerById,
+      peerByIp,
+      peerByHost,
+      acceptRoutes,
+      acceptRoutesSource: String(raw.acceptRoutesSource || (acceptRoutes !== null ? "localapi_prefs" : "unavailable")),
+      acceptRoutesError: String(raw.acceptRoutesError || ""),
+      derpRegions,
+      derpById
+    };
+  }
+
+  function findPeerForLinkObj(linkObj, tsModel) {
+    if (!linkObj || !tsModel) return null;
+    if (linkObj.isLocal || linkObj.isSelf) return tsModel.self;
+    if (linkObj.peerId && tsModel.peerById.has(linkObj.peerId)) return tsModel.peerById.get(linkObj.peerId);
+    for (const ip of (linkObj.ips || linkObj.tailscaleIPs || [])) {
+      if (tsModel.peerByIp.has(ip)) return tsModel.peerByIp.get(ip);
+    }
+    const host = String(linkObj.hostname || linkObj.peerName || "").trim().toLowerCase();
+    if (host && tsModel.peerByHost.has(host)) return tsModel.peerByHost.get(host);
+    return null;
+  }
+
+  function buildSubnetRouteTable(tsModel, sitesCfg, devices, probes, osRoutesByIp, nowMs) {
+    const map = new Map();
+    const ensure = (cidrRaw) => {
+      const pr = parseCidr(cidrRaw);
+      if (!pr || pr.prefix === 0) return null;
+      const key = pr.raw;
+      if (!map.has(key)) {
+        map.set(key, {
+          cidr: key,
+          parsed: pr,
+          configuredSites: [],
+          isLocalConfigured: false,
+          candidates: [],
+          candByPeerId: new Map(),
+          primaryRouter: null,
+          deviceIds: [],
+          deviceIps: [],
+          serviceSummary: "none",
+          osRoute: null,
+          layers: {},
+          overlaps: [],
+          statusBadge: { tone: "unk", label: "待确认" },
+          updatedAt: tsModel ? tsModel.updatedAt : null,
+          evidence: []
+        });
+      }
+      return map.get(key);
+    };
+
+    const addCand = (row, peer, flags) => {
+      if (!row || !peer) return;
+      let c = row.candByPeerId.get(peer.peerId);
+      if (!c) {
+        c = {
+          peerId: peer.peerId,
+          peerName: peer.peerName,
+          isSelf: Boolean(peer.isSelf),
+          tailscaleIPs: (peer.tailscaleIPs || []).slice(),
+          onlineStatus: peer.onlineStatus,
+          activityStatus: peer.activityStatus,
+          transportType: peer.transportType,
+          idleReason: peer.idleReason || "",
+          derpRegion: peer.derpRegion || null,
+          peerRelay: peer.peerRelay || null,
+          advertised: false,
+          advertisedKnown: Boolean(peer.advertisedRoutesKnown),
+          inAllowed: false,
+          isPrimary: false
+        };
+        row.candByPeerId.set(peer.peerId, c);
+        row.candidates.push(c);
+      }
+      if (flags.advertised) c.advertised = true;
+      if (flags.inAllowed) c.inAllowed = true;
+      if (flags.isPrimary) c.isPrimary = true;
+    };
+
+    const localName = tsModel ? tsModel.localSiteName : "";
+    const localId = tsModel ? tsModel.localSiteId : "";
+
+    for (const s of (sitesCfg || [])) {
+      if (!s) continue;
+      const sName = String(s.name || s.id || "").trim();
+      if (!sName) continue;
+      const sKey = getStableSiteKey(sName, s);
+      const isLocal = Boolean((localName && sName === localName) || (localId && s.id === localId));
+      (s.cidrs || []).forEach((cidrRaw, idx) => {
+        const row = ensure(cidrRaw);
+        if (!row) return;
+        if (!row.configuredSites.some((x) => x.siteKey === sKey)) {
+          row.configuredSites.push({ siteName: sName, siteKey: sKey, isLocal, isPrimary: idx === 0 });
+        }
+        if (isLocal) row.isLocalConfigured = true;
+        row.evidence.push(`站点配置：归属「${sName}」${idx === 0 ? "（主网段）" : "（二级子网）"}`);
+      });
+    }
+
+    if (tsModel && tsModel.self) {
+      for (const rt of tsModel.self.primaryRoutes) {
+        if (isHostTailscaleRoute(rt, tsModel.self.tailscaleIPs)) continue;
+        const row = ensure(rt);
+        if (row) {
+          addCand(row, tsModel.self, { isPrimary: true, advertised: true });
+          row.evidence.push(`Tailscale Self PrimaryRoutes：${tsModel.self.peerName}`);
+        }
+      }
+      for (const rt of tsModel.self.advertisedRoutes) {
+        if (isHostTailscaleRoute(rt, tsModel.self.tailscaleIPs)) continue;
+        const row = ensure(rt);
+        if (row) addCand(row, tsModel.self, { advertised: true });
+      }
+    }
+
+    for (const p of (tsModel ? tsModel.peers : [])) {
+      for (const rt of p.primaryRoutes) {
+        if (isHostTailscaleRoute(rt, p.tailscaleIPs)) continue;
+        const row = ensure(rt);
+        if (row) {
+          addCand(row, p, { isPrimary: true });
+          row.evidence.push(`PrimaryRoutes：${p.peerName}（主路由）`);
+        }
+      }
+      for (const rt of p.advertisedRoutes) {
+        if (isHostTailscaleRoute(rt, p.tailscaleIPs)) continue;
+        const row = ensure(rt);
+        if (row) {
+          addCand(row, p, { advertised: true });
+          row.evidence.push(`AdvertisedRoutes：${p.peerName} 已发布`);
+        }
+      }
+      for (const rt of p.allowedIPs) {
+        if (isHostTailscaleRoute(rt, p.tailscaleIPs)) continue;
+        const row = ensure(rt);
+        if (row) {
+          addCand(row, p, { inAllowed: true });
+          if (!p.primaryRoutes.includes(rt)) {
+            row.evidence.push(`AllowedIPs：${p.peerName}（非主路由候选）`);
+          }
+        }
+      }
+    }
+
+    const rows = [...map.values()];
+    const probeMap = (probes && typeof probes === "object") ? probes : {};
+
+    // Associate devices & probes + compute L43 layered states
+    for (const row of rows) {
+      let okCnt = 0;
+      let badCnt = 0;
+      let unkCnt = 0;
+      for (const dev of (devices || [])) {
+        if (!dev || !dev.id) continue;
+        const host = extractHost(dev.url || (dev.urls && dev.urls.lan) || "");
+        const ipObj = ipToBigIntLocal(host);
+        if (ipObj && ipInParsedCidr(ipObj, row.parsed)) {
+          row.deviceIds.push(dev.id);
+          if (!row.deviceIps.includes(host)) row.deviceIps.push(host);
+          const prb = probeMap[dev.id];
+          if (!prb || !prb.serviceState) unkCnt += 1;
+          else if (prb.healthy) okCnt += 1;
+          else if (prb.serviceState === "shortcut_only") unkCnt += 1;
+          else badCnt += 1;
+          if (!row.osRoute && osRoutesByIp && osRoutesByIp.has(host)) {
+            row.osRoute = osRoutesByIp.get(host);
+          }
+        }
+      }
+      if (!row.deviceIds.length) row.serviceSummary = "none";
+      else if (badCnt > 0 && okCnt === 0) row.serviceSummary = "unhealthy";
+      else if (badCnt > 0) row.serviceSummary = "partial";
+      else if (okCnt > 0) row.serviceSummary = "healthy";
+      else row.serviceSummary = "unknown";
+
+      // Sort candidates: primary first, then self, then online, then name
+      row.candidates.sort((a, b) => (
+        (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0) ||
+        (b.isSelf ? 1 : 0) - (a.isSelf ? 1 : 0) ||
+        ((b.onlineStatus === "online") ? 1 : 0) - ((a.onlineStatus === "online") ? 1 : 0) ||
+        a.peerName.localeCompare(b.peerName)
+      ));
+      const primaries = row.candidates.filter((c) => c.isPrimary);
+      row.primaryRouter = primaries.length ? primaries[0] : null;
+      const remoteCands = row.candidates.filter((c) => !c.isSelf);
+      const hasSelf = row.candidates.some((c) => c.isSelf);
+      const isPureLocal = row.isLocalConfigured && !remoteCands.length;
+
+      const anyAdv = row.candidates.some((c) => c.advertised);
+      const anyAdvUnknownButPresent = row.candidates.some((c) => !c.advertisedKnown && (c.inAllowed || c.isPrimary));
+      const acceptVal = tsModel ? tsModel.acceptRoutes : null;
+
+      let osLayer;
+      if (row.osRoute && row.osRoute.available) {
+        const expectTs = !isPureLocal && Boolean(row.primaryRouter && !row.primaryRouter.isSelf);
+        const matched = expectTs ? Boolean(row.osRoute.isTailscaleDev) : !row.osRoute.isTailscaleDev;
+        osLayer = {
+          state: matched ? "yes" : "partial",
+          label: `系统路由 ${row.osRoute.dev || "已返回"}`,
+          detail: `${row.osRoute.raw || ""}${matched ? "" : "（与预期出口网卡存在差异）"}`
+        };
+      } else if (row.osRoute && row.osRoute.supported === false) {
+        osLayer = { state: "unknown", label: "系统路由不支持", detail: "当前非 Linux 平台不支持 ip route get" };
+      } else {
+        osLayer = { state: "unknown", label: "系统路由待查", detail: "尚未执行 Portal 本地只读路由查询" };
+      }
+
+      row.layers = {
+        configured: {
+          state: row.configuredSites.length ? "yes" : "no",
+          label: row.configuredSites.length ? "已配置" : "未配置",
+          detail: row.configuredSites.length ? row.configuredSites.map((x) => x.siteName).join(" / ") : "仅在 Tailscale 路由表中出现"
+        },
+        advertised: {
+          state: anyAdv ? "yes" : (anyAdvUnknownButPresent ? "unknown" : (isPureLocal ? "na" : "no")),
+          label: anyAdv ? "已发布" : (anyAdvUnknownButPresent ? "发布未确认" : (isPureLocal ? "本地" : "未发布")),
+          detail: anyAdv
+            ? "存在节点通告该网段"
+            : (anyAdvUnknownButPresent ? "仅见 AllowedIPs/PrimaryRoutes，旧版字段未直接包含 AdvertisedRoutes" : "未观察到节点发布")
+        },
+        approved: {
+          state: isPureLocal ? "na" : "unknown",
+          label: isPureLocal ? "本地" : "批准未确认",
+          detail: isPureLocal
+            ? "本地直连网段不依赖控制面路由批准"
+            : "LocalAPI 无法读取控制面批准状态与 ACL/Grant，显示为未确认（不要求管理员 API Token）"
+        },
+        accepted: {
+          state: isPureLocal ? "na" : (acceptVal === true ? "yes" : (acceptVal === false ? "no" : "unknown")),
+          label: isPureLocal ? "本地" : (acceptVal === true ? "已接受" : (acceptVal === false ? "未接受" : "接受未确认")),
+          detail: isPureLocal
+            ? "本地网段"
+            : (acceptVal === true
+              ? "Portal 节点 accept-routes (RouteAll) = true"
+              : (acceptVal === false
+                ? "Portal 节点 accept-routes (RouteAll) = false，未接受远端子网路由"
+                : `无法读取 LocalAPI prefs（${(tsModel && tsModel.acceptRoutesError) || "未确认"}）`))
+        },
+        primary: {
+          state: isPureLocal ? (hasSelf ? "yes" : "na") : (row.primaryRouter ? "yes" : (remoteCands.length ? "no" : "unknown")),
+          label: row.primaryRouter ? `主路由 ${row.primaryRouter.peerName}` : (isPureLocal ? "本地" : "无主路由"),
+          detail: row.primaryRouter ? `PrimaryRoutes 指向 ${row.primaryRouter.peerName}` : "尚未观察到主路由分配"
+        },
+        osMatched: osLayer,
+        serviceReachable: {
+          state: row.serviceSummary === "healthy" ? "yes" : (row.serviceSummary === "partial" ? "partial" : (row.serviceSummary === "unhealthy" ? "no" : (row.serviceSummary === "none" ? "na" : "unknown"))),
+          label: row.serviceSummary === "healthy" ? "服务可达" : (row.serviceSummary === "partial" ? "部分可达" : (row.serviceSummary === "unhealthy" ? "服务异常" : (row.serviceSummary === "none" ? "无设备" : "未探测"))),
+          detail: `网段内 ${row.deviceIds.length} 台设备（正常 ${okCnt} / 异常 ${badCnt} / 待检 ${unkCnt}）`
+        }
+      };
+
+      // Overall compact badge (L44)
+      if (isPureLocal) {
+        row.statusBadge = { tone: "ok", label: "LAN" };
+      } else if (row.primaryRouter && row.primaryRouter.isSelf) {
+        row.statusBadge = remoteCands.length
+          ? { tone: "relay", label: "本地 · 含远端重叠" }
+          : { tone: "ok", label: "LAN" };
+      } else if (acceptVal === false && remoteCands.length) {
+        row.statusBadge = { tone: "relay", label: "未接受" };
+      } else if (row.primaryRouter && !row.primaryRouter.isSelf) {
+        if (row.primaryRouter.onlineStatus === "offline") row.statusBadge = { tone: "err", label: "主路由离线" };
+        else if (row.primaryRouter.transportType === "direct") row.statusBadge = { tone: "ts", label: "已匹配 · 直连" };
+        else if (row.primaryRouter.transportType === "derp") row.statusBadge = { tone: "relay", label: "已匹配 · DERP" };
+        else if (row.primaryRouter.transportType === "peer-relay") row.statusBadge = { tone: "peer", label: "已匹配 · Peer Relay" };
+        else row.statusBadge = { tone: "ts", label: "已匹配" };
+      } else if (remoteCands.length > 0) {
+        row.statusBadge = { tone: "unk", label: "仅候选" };
+      } else if (!tsModel || !tsModel.available) {
+        row.statusBadge = { tone: "unk", label: "TS 未接入" };
+      } else {
+        row.statusBadge = { tone: "unk", label: "待确认" };
+      }
+
+      delete row.candByPeerId;
+    }
+
+    // L47: Overlap & conflict classification (read-only; NEVER auto-mutates!)
+    const overlaps = [];
+    const pushOverlap = (spec) => {
+      overlaps.push(spec);
+      for (const c of (spec.cidrs || [])) {
+        const r = map.get(c);
+        if (r) r.overlaps.push(spec);
+      }
+    };
+
+    for (const row of rows) {
+      const remoteCands = row.candidates.filter((c) => !c.isSelf);
+      const hasSelf = row.candidates.some((c) => c.isSelf);
+      const isPrimaryLocal = row.configuredSites.some((s) => s.isLocal && s.isPrimary);
+
+      if (row.configuredSites.length >= 2) {
+        pushOverlap({
+          kind: "duplicate_site_cidr",
+          category: "潜在路由冲突",
+          tone: "relay",
+          cidrs: [row.cidr],
+          detail: `不同站点配置了相同网段 ${row.cidr}：${row.configuredSites.map((s) => s.siteName).join(" / ")}。`
+        });
+      }
+      if (remoteCands.length >= 2) {
+        pushOverlap({
+          kind: "multi_candidate_ha",
+          category: "多候选路由 / 可能为高可用",
+          tone: "ts",
+          cidrs: [row.cidr],
+          detail: `网段 ${row.cidr} 由 ${remoteCands.length} 个对端通告（${remoteCands.map((c) => c.peerName).join("、")}），${row.primaryRouter ? `当前主路由为 ${row.primaryRouter.peerName}` : "尚未观察到主路由"}；多节点发布可能为正常高可用部署，非错误。`
+        });
+      }
+      if ((hasSelf || isPrimaryLocal) && remoteCands.length >= 1) {
+        const acc = tsModel && tsModel.acceptRoutes === true;
+        pushOverlap({
+          kind: acc ? "self_route_accepted_from_peer" : "local_remote_overlap",
+          category: "潜在路由冲突",
+          tone: "relay",
+          cidrs: [row.cidr],
+          detail: `本机直达/本地主网段 ${row.cidr} 同时存在远端候选路由（${remoteCands.map((c) => c.peerName).join("、")}）${acc ? "，且当前已开启 accept-routes" : ""}，请核对是否可能引发路由覆盖。`
+        });
+      }
+      if (row.osRoute && row.osRoute.available && row.layers.osMatched.state === "partial") {
+        pushOverlap({
+          kind: "route_mismatch",
+          category: "路由选择异常",
+          tone: "err",
+          cidrs: [row.cidr],
+          detail: `网段 ${row.cidr} 系统路由查询返回 ${row.osRoute.dev || "未知网卡"}（表 ${row.osRoute.table || "main"}），与预期路由存在差异。`
+        });
+      }
+      if (remoteCands.length >= 1 && !row.primaryRouter && tsModel && tsModel.acceptRoutes === null) {
+        pushOverlap({
+          kind: "needs_confirmation",
+          category: "需要进一步确认",
+          tone: "unk",
+          cidrs: [row.cidr],
+          detail: `网段 ${row.cidr} 存在远端候选节点但无 PrimaryRoutes 记录，且 accept-routes 状态未确认。`
+        });
+      }
+    }
+
+    for (let i = 0; i < rows.length; i += 1) {
+      for (let j = i + 1; j < rows.length; j += 1) {
+        const a = rows[i];
+        const b = rows[j];
+        if (!cidrsOverlap(a.parsed, b.parsed)) continue;
+        const aHasRemote = a.configuredSites.some((s) => !s.isLocal) || a.candidates.some((c) => !c.isSelf && !a.isLocalConfigured);
+        const bHasRemote = b.configuredSites.some((s) => !s.isLocal) || b.candidates.some((c) => !c.isSelf && !b.isLocalConfigured);
+        const localVsRemote = (a.isLocalConfigured && bHasRemote) || (b.isLocalConfigured && aHasRemote);
+        if (localVsRemote) {
+          pushOverlap({
+            kind: "local_remote_overlap",
+            category: "潜在路由冲突",
+            tone: "relay",
+            cidrs: [a.cidr, b.cidr],
+            detail: `本地网段与远端网段存在重叠：${a.cidr} 与 ${b.cidr}。`
+          });
+        } else if (a.parsed.prefix !== b.parsed.prefix && (cidrContains(a.parsed, b.parsed) || cidrContains(b.parsed, a.parsed))) {
+          const outer = a.parsed.prefix < b.parsed.prefix ? a.cidr : b.cidr;
+          const inner = a.parsed.prefix < b.parsed.prefix ? b.cidr : a.cidr;
+          pushOverlap({
+            kind: "prefix_containment",
+            category: "路由覆盖关系",
+            tone: "ts",
+            cidrs: [a.cidr, b.cidr],
+            detail: `前缀包含关系：${inner} 更具体，位于 ${outer} 范围内（最长前缀匹配仅作理论参考，更具体路由不可用时不保证自动回退）。`
+          });
+        }
+      }
+    }
+
+    // Sort rows: local first, then configured remote, then extra advertised, then prefix length desc
+    rows.sort((a, b) => (
+      (b.isLocalConfigured ? 1 : 0) - (a.isLocalConfigured ? 1 : 0) ||
+      (b.configuredSites.length ? 1 : 0) - (a.configuredSites.length ? 1 : 0) ||
+      a.cidr.localeCompare(b.cidr)
+    ));
+
+    return { rows, byCidr: map, overlaps, nowMs: typeof nowMs === "number" ? nowMs : Date.now() };
+  }
+
+  function analyzeTargetIpRoute(ipStr, routeTable, tsModel, osRoute, probe, configuredSite, isLocalSite) {
+    const ip = String(ipStr || "").trim();
+    const ipObj = ipToBigIntLocal(ip);
+    if (!ipObj) {
+      return {
+        ip, valid: false, theoreticalLpm: [], observedPrimary: null, matchedPeer: null,
+        osRoute: osRoute || null, osComparison: "unqueried",
+        correlation: {
+          peer: { tone: "unk", label: "非 IP 地址，无法匹配" },
+          subnetRoute: { tone: "unk", label: "不适用" },
+          device: { tone: "unk", label: "未确认" },
+          service: defaultServiceStatus({}, probe)
+        },
+        note: "目标地址为域名或非 IP，无法执行 CIDR 最长前缀匹配。"
+      };
+    }
+
+    const matches = [];
+    for (const row of ((routeTable && routeTable.rows) || [])) {
+      if (ipInParsedCidr(ipObj, row.parsed)) {
+        matches.push(row);
+      }
+    }
+    matches.sort((a, b) => b.parsed.prefix - a.parsed.prefix);
+
+    // Observed PrimaryRoutes LPM
+    let observedPrimary = null;
+    for (const row of matches) {
+      if (row.primaryRouter) {
+        observedPrimary = { cidr: row.cidr, router: row.primaryRouter };
+        break;
+      }
+    }
+    const matchedPeer = observedPrimary && !observedPrimary.router.isSelf && tsModel
+      ? (tsModel.peerById.get(observedPrimary.router.peerId) || null)
+      : (isTailscaleIpLocal(ip) && tsModel ? (tsModel.peerByIp.get(ip) || null) : null);
+
+    let osComparison = "unqueried";
+    if (osRoute) {
+      if (osRoute.supported === false) osComparison = "unsupported";
+      else if (!osRoute.available) osComparison = "error";
+      else {
+        const expectTs = Boolean((observedPrimary && !observedPrimary.router.isSelf) || isTailscaleIpLocal(ip));
+        if (expectTs && !osRoute.isTailscaleDev) osComparison = "mismatch";
+        else if (!expectTs && isLocalSite && osRoute.isTailscaleDev) osComparison = "mismatch";
+        else osComparison = "match";
+      }
+    }
+
+    // L50: 4-layer correlation (peer / subnet route / device / app service)
+    const p = probe || {};
+    const peerLayer = isLocalSite && (!observedPrimary || observedPrimary.router.isSelf)
+      ? { tone: "ok", label: "本地网络（无需远端 TS 对端）" }
+      : (matchedPeer
+        ? (matchedPeer.onlineStatus === "offline"
+          ? { tone: "err", label: `${matchedPeer.peerName} · 离线` }
+          : (matchedPeer.transportType === "direct"
+            ? { tone: "ts", label: `${matchedPeer.peerName} · TS 直连` }
+            : (matchedPeer.transportType === "derp"
+              ? { tone: "relay", label: `${matchedPeer.peerName} · DERP(${matchedPeer.derpRegion || "?"})` }
+              : (matchedPeer.transportType === "peer-relay"
+                ? { tone: "peer", label: `${matchedPeer.peerName} · Peer Relay` }
+                : { tone: "unk", label: `${matchedPeer.peerName} · ${matchedPeer.idleReason === "unobserved_active" ? "未观察到活跃链路" : "在线/空闲"}` }))))
+        : { tone: "unk", label: "未匹配 Tailscale 对端" });
+
+    const routeLayer = isLocalSite && (!observedPrimary || observedPrimary.router.isSelf)
+      ? { tone: "ok", label: matches.length ? `本地网段 ${matches[0].cidr}` : "本地直连" }
+      : (observedPrimary
+        ? (tsModel && tsModel.acceptRoutes === false
+          ? { tone: "relay", label: `${observedPrimary.cidr}（Portal 未接受路由）` }
+          : { tone: "ts", label: `${observedPrimary.cidr} → ${observedPrimary.router.peerName}` })
+        : (matches.length ? { tone: "unk", label: `${matches[0].cidr}（仅理论配置，无主路由）` } : { tone: "unk", label: "未命中已知子网路由" }));
+
+    const deviceLayer = p.tcpOk
+      ? { tone: "ok", label: `端口 TCP 可达${p.tcpMs ? ` (${p.tcpMs} ms)` : ""}` }
+      : (p.serviceState ? { tone: "err", label: "TCP 未确认可达" } : { tone: "unk", label: "尚未探测" });
+
+    const serviceLayer = p.healthy
+      ? { tone: "ok", label: p.httpStatus ? `应用响应正常 (HTTP ${p.httpStatus})` : "应用服务可达" }
+      : (p.serviceState === "tcp_only"
+        ? { tone: "relay", label: "仅 TCP 可达，HTTP 未通过" }
+        : (p.serviceState ? { tone: "err", label: `应用服务异常 (${p.serviceState})` } : { tone: "unk", label: "尚未探测" }));
+
+    const note = matches.length > 1
+      ? `命中 ${matches.length} 条重叠前缀，理论最长前缀为 ${matches[0].cidr}；若更具体路由不可用，不保证系统自动回退至更宽泛前缀。`
+      : (matches.length === 1
+        ? `理论最长前缀为 ${matches[0].cidr}；实际路径仍取决于系统路由表、策略路由与主路由选择。`
+        : "未命中任何已配置或已通告子网前缀。");
+
+    return {
+      ip, valid: true,
+      theoreticalLpm: matches.map((r) => ({ cidr: r.cidr, prefix: r.parsed.prefix, isLocal: r.isLocalConfigured, primary: r.primaryRouter ? r.primaryRouter.peerName : "" })),
+      observedPrimary,
+      matchedPeer,
+      osRoute: osRoute || null,
+      osComparison,
+      correlation: { peer: peerLayer, subnetRoute: routeLayer, device: deviceLayer, service: serviceLayer },
+      note
+    };
+  }
+
+  function diagnoseTailscaleTarget(opts) {
+    const o = opts || {};
+    const tsModel = o.tsModel;
+    const peer = o.peer || null;
+    const routeRow = o.routeRow || null;
+    const osRoute = o.osRoute || null;
+    const pingTask = o.pingTask || null;
+    const probe = o.probe || null;
+    const title = String(o.title || "Tailscale 路由").trim();
+    const items = [];
+    let hasIssue = false;
+
+    if (!tsModel || !tsModel.available) {
+      items.push({ status: "warn", symbol: "!", text: `Tailscale LocalAPI 未接入${tsModel && tsModel.error ? `（${tsModel.error}）` : ""}` });
+      return { title, items, conclusion: "无法读取 Portal 本机 Tailscale 状态，暂不推断对端或链路结论。", suggestion: "检查 tailscaled 服务与 socket 权限。" };
+    }
+    if (tsModel.running) {
+      items.push({ status: "ok", symbol: "✓", text: `Tailscale 服务运行正常${tsModel.version ? `（${tsModel.version}）` : ""}` });
+    } else {
+      hasIssue = true;
+      items.push({ status: "err", symbol: "✕", text: `Tailscale 状态非 Running（${tsModel.backendState || "未知"}）` });
+    }
+
+    if (peer) {
+      if (peer.onlineStatus === "offline") {
+        hasIssue = true;
+        items.push({ status: "err", symbol: "✕", text: `对端节点 ${peer.peerName} 当前离线` });
+      } else if (peer.onlineStatus === "online") {
+        items.push({ status: "ok", symbol: "✓", text: `对端节点 ${peer.peerName} 控制面在线` });
+      } else {
+        items.push({ status: "unk", symbol: "—", text: `对端节点 ${peer.peerName} 在线状态未确认` });
+      }
+    } else if (routeRow && !routeRow.isLocalConfigured) {
+      items.push({ status: "warn", symbol: "!", text: `未识别到 ${routeRow.cidr} 的有效子网路由对端` });
+      hasIssue = true;
+    }
+
+    if (routeRow && !routeRow.isLocalConfigured) {
+      if (routeRow.layers.accepted.state === "no") {
+        hasIssue = true;
+        items.push({ status: "warn", symbol: "!", text: "Portal 节点当前未接受子网路由（accept-routes = false）" });
+      } else if (routeRow.layers.accepted.state === "yes") {
+        items.push({ status: "ok", symbol: "✓", text: "Portal 节点已接受子网路由" });
+      } else {
+        items.push({ status: "unk", symbol: "—", text: "accept-routes 状态未确认" });
+      }
+      if (routeRow.primaryRouter) {
+        items.push({ status: "ok", symbol: "✓", text: `已观察到主路由分配：${routeRow.primaryRouter.peerName}` });
+      } else {
+        hasIssue = true;
+        items.push({ status: "warn", symbol: "!", text: `网段 ${routeRow.cidr} 已配置/候选，但未确认主路由节点` });
+      }
+    }
+
+    if (osRoute && osRoute.available) {
+      const expectTs = Boolean((routeRow && !routeRow.isLocalConfigured) || (peer && !peer.isSelf));
+      if (expectTs && !osRoute.isTailscaleDev) {
+        hasIssue = true;
+        items.push({ status: "warn", symbol: "!", text: `Portal 系统路由指向 ${osRoute.dev || "其他网卡"}，未走 tailscale0` });
+      } else {
+        items.push({ status: "ok", symbol: "✓", text: `Portal 系统路由匹配 ${osRoute.dev || "已返回"}（表 ${osRoute.table || "main"}）` });
+      }
+    }
+
+    if (peer) {
+      if (peer.transportType === "direct") {
+        items.push({ status: "ok", symbol: "✓", text: "当前传输方式：TS 直连" });
+      } else if (peer.transportType === "derp") {
+        items.push({ status: "unk", symbol: "—", text: `当前传输方式：DERP 中继（${formatDerpLabel(peer.derpRegion, tsModel.derpRegions)}，中继非故障）` });
+      } else if (peer.transportType === "peer-relay") {
+        items.push({ status: "unk", symbol: "—", text: "当前传输方式：Peer Relay（与 DERP 独立，非故障）" });
+      } else if (peer.idleReason === "unobserved_active") {
+        items.push({ status: "unk", symbol: "—", text: "当前未观察到活跃链路（不等于离线）" });
+      } else if (peer.onlineStatus === "online") {
+        items.push({ status: "unk", symbol: "—", text: `当前链路空闲，实时传输方式未确认${peer.lastObservedTransport ? `（历史：${LAST_CONN_LABELS[peer.lastObservedTransport] || peer.lastObservedTransport}）` : ""}` });
+      }
+    }
+
+    if (pingTask && pingTask.summary) {
+      if (pingTask.summary.reachable) {
+        const tl = TRANSPORT_LABELS[pingTask.summary.transportType] || pingTask.summary.transportType;
+        items.push({ status: "ok", symbol: "✓", text: `按需 ping 收到响应：${tl}${pingTask.summary.avgMs != null ? `（均值 ${pingTask.summary.avgMs} ms）` : ""}` });
+      } else if (pingTask.status === "timeout") {
+        hasIssue = true;
+        items.push({ status: "warn", symbol: "!", text: "按需 ping 超时（仅代表该对端本次未在时限内响应）" });
+      } else if (pingTask.status === "cancelled") {
+        items.push({ status: "unk", symbol: "—", text: "按需 ping 已被用户取消" });
+      } else if (pingTask.status === "error") {
+        items.push({ status: "warn", symbol: "!", text: `按需 ping 未完成：${pingTask.summary.error || "error"}` });
+      }
+    }
+
+    if (probe && probe.serviceState) {
+      if (probe.healthy) items.push({ status: "ok", symbol: "✓", text: "目标服务最近探测可达" });
+      else {
+        hasIssue = true;
+        items.push({ status: "err", symbol: "✕", text: `目标服务最近探测异常（${probe.serviceState}）` });
+      }
+    } else if (routeRow && routeRow.serviceSummary === "healthy") {
+      items.push({ status: "ok", symbol: "✓", text: "网段内目标服务最近检测可达" });
+    } else if (routeRow && (routeRow.serviceSummary === "unhealthy" || routeRow.serviceSummary === "partial")) {
+      hasIssue = true;
+      items.push({ status: "err", symbol: "✕", text: "网段内存在探测异常的目标服务" });
+    }
+
+    let conclusion = "";
+    let suggestion = "";
+    if (hasIssue) {
+      if (routeRow && !routeRow.isLocalConfigured && (!routeRow.primaryRouter || routeRow.layers.accepted.state === "no")) {
+        conclusion = "发现潜在路由问题：目标网段已配置，但当前 Portal 未确认对应生效主路由。";
+        suggestion = "建议检查子网路由发布、控制面批准状态及 Portal 侧 accept-routes 配置（不自动修改）。";
+      } else if (probe && !probe.healthy && peer && peer.onlineStatus === "online") {
+        conclusion = "Tailscale 对端控制面在线，但目标应用服务探测异常；两者已区分，不能将对端在线等同于服务正常。";
+        suggestion = "建议核查目标设备本身服务、端口与 ACL/Grant 策略。";
+      } else {
+        conclusion = "当前观察到部分路由或服务异常信号（仅作本阶段路由与连接专项分析，非完整根因定位）。";
+      }
+    } else if (peer && (peer.transportType === "derp" || peer.transportType === "peer-relay")) {
+      conclusion = "当前未发现服务端访问异常；连接处于中继模式（非故障），可能受 NAT、防火墙或网络策略影响。";
+    } else if (peer && peer.transportType === "unknown") {
+      conclusion = "当前未发现服务端访问异常；链路传输方式尚未确认（可按需点击「检测此链路」主动确认）。";
+    } else {
+      conclusion = "当前观察范围内未发现路由或传输异常（结论仅代表 Portal 视角与已有证据）。";
+    }
+
+    return { title, items, conclusion, suggestion };
+  }
+
+  function redactDiagnosticsText(text) {
+    let out = String(text == null ? "" : text);
+    // 1. Mask nodekey / mkey / discokey / control node IDs
+    out = out.replace(/\b(?:nodekey|mkey|discokey|privkey):[0-9a-fA-F]{12,}/g, (m) => `${m.split(":")[0]}:[REDACTED]`);
+    out = out.replace(/\bn[A-Za-z0-9]{8,}CNTRL\b/g, "n***CNTRL");
+    // 2. Mask *.ts.net tailnet domains (keep host label or mask subdomain)
+    out = out.replace(/\b([a-zA-Z0-9-]+)\.([a-zA-Z0-9.-]+)\.ts\.net\b/g, "$1.[redacted].ts.net");
+    // 3. Mask Bearer / token literals
+    out = out.replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, "$1[REDACTED]");
+    // 4. Mask public IPv4 (with optional :port), preserve RFC 1918 & loopback & RFC 6598 100.64/10
+    out = out.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d{1,5})?\b/g, (full, a, b, c, d, port) => {
+      const ip = `${a}.${b}.${c}.${d}`;
+      if (!isValidIpv4Local(ip)) return full;
+      if (isPrivateLanIpLocal(ip)) return full;
+      return `${a}.${b}.*.*${port ? ":*" : ""}`;
+    });
+    // 5. Mask global IPv6 endpoints (preserve fd7a/fc00/fe80/::1)
+    out = out.replace(/\[?([0-9a-fA-F]{1,4}:[0-9a-fA-F:]{2,35})\]?(:\d{1,5})?/g, (full, ip, port) => {
+      if (!ip.includes(":")) return full;
+      const p = ipToBigIntLocal(ip);
+      if (!p || p.fam !== 6) return full;
+      if (isPrivateLanIpLocal(ip)) return full;
+      const segs = ip.split(":");
+      return `${segs[0]}:${segs[1] || ""}:****${port ? ":*" : ""}`;
+    });
+    return out;
   }
 
   root.TopologyModel = {
@@ -1537,12 +2462,21 @@
     FRESHNESS,
     FRESHNESS_LABELS,
     ROLE_LABELS,
+    TRANSPORT_LABELS,
     parseCidr,
     cidrsOverlap,
     cidrContains,
     extractHost,
     analyzeSiteCidrs,
     classifyFreshness,
+    formatRelativeAgeZh,
+    formatDerpLabel,
+    normalizeTailscaleState,
+    findPeerForLinkObj,
+    buildSubnetRouteTable,
+    analyzeTargetIpRoute,
+    diagnoseTailscaleTarget,
+    redactDiagnosticsText,
     buildNetworkModel
   };
 
@@ -1592,6 +2526,7 @@
       ts: "var(--st-ts)",
       socks: "var(--st-socks)",
       relay: "var(--st-relay)",
+      peer: "var(--st-peer)",
       err: "var(--st-err)"
     })[tone] || "var(--st-unk)";
   }
@@ -1684,6 +2619,22 @@
     let pickerFilteredOptions = [];
     let sitesDedupExpanded = false;
     let detailFlashTimer = 0;
+    let lastNetInputRef = null;
+    let lastRouteTableSig = "";
+    const osRouteCache = new Map();
+    const osRouteLoading = new Set();
+    const pingTasksByScope = new Map();
+    const selectedDiagPeerByScope = new Map();
+    let activePingTask = null;
+    let activePingScope = "";
+    let pingNotice = "";
+    let pingPollTimer = 0;
+    let netcheckOpen = false;
+    let netcheckLoading = false;
+    let netcheckData = null;
+    let netcheckErr = "";
+    let netcheckPollTimer = 0;
+    let netcheckPollCount = 0;
 
     // Persistent SVG layers (L36: incremental reconciliation avoids rebuilding #topoViewport)
     let vpEl = null;
@@ -2070,7 +3021,13 @@
       ];
       const lo = rel.meta && rel.meta.linkObj;
       if (lo && lo.hostname) rows.push(["对端节点", lo.hostname]);
-      if (lo && (lo.relay || lo.lastRelay)) rows.push(["DERP / 中继", lo.relay || lo.lastRelay]);
+      if (lo && lo.state === "ts_peer_relay") {
+        rows.push(["Peer Relay", lo.peerRelay || "已确认（与 DERP 独立）"]);
+      } else if (lo && lo.state === "ts_derp_relay") {
+        rows.push(["DERP 中继", formatDerpLabel(lo.derpRegion || lo.relay, netModel.tsModel && netModel.tsModel.derpRegions)]);
+      } else if (lo && lo.lastRelay) {
+        rows.push(["历史中继（非当前）", lo.lastRelay]);
+      }
       if (lo && lo.lastConnectionType) {
         rows.push(["最近有效方式（历史）", LAST_CONN_LABELS[lo.lastConnectionType] || lo.lastConnectionType]);
       }
@@ -2535,6 +3492,36 @@
         }
       };
 
+      if (type === "route" && model.netModel && model.netModel.routeTable) {
+        const cidr = id.startsWith("route_") ? id.slice(6) : id;
+        const row = model.netModel.routeTable.byCidr.get(cidr);
+        if (!row) return { hNodes, hEdges, hGroups };
+        for (const cs of row.configuredSites) {
+          const sid = `site_${cs.siteKey}`;
+          if (model.nodeById.has(sid)) {
+            hNodes.add(sid);
+            hGroups.add(`grp_${sid}`);
+            addAncestors(sid);
+          }
+          const subId = `sub_${cs.siteKey}_${cidr}`;
+          if (model.nodeById.has(subId)) {
+            hNodes.add(subId);
+            addAncestors(subId);
+            addDescendants(subId);
+          }
+        }
+        for (const did of row.deviceIds) {
+          const dnid = `dev_${did}`;
+          if (model.nodeById.has(dnid)) {
+            hNodes.add(dnid);
+            const dn = model.nodeById.get(dnid);
+            if (dn && dn.groupId) hGroups.add(dn.groupId);
+            addAncestors(dnid);
+          }
+        }
+        return { hNodes, hEdges, hGroups };
+      }
+
       if (type === "edge") {
         const edge = model.edgeById.get(id);
         if (!edge) return { hNodes, hEdges, hGroups };
@@ -2620,6 +3607,7 @@
         rect.classList.toggle("is-related", isRelGrp && !isSelGrp);
         rect.classList.toggle("topo-dimmed", active && !isRelGrp && !isSelGrp);
       }
+      syncRouteTableSelection();
     }
 
     function syncTargetLabelUi() {
@@ -2648,6 +3636,11 @@
       if (selection.selectedType === "device" && selection.targetDeviceId) {
         const d = lastNetModel.nodes.get(`dev_${selection.targetDeviceId}`);
         return d ? d.siteName : "";
+      }
+      if (selection.selectedType === "route" && lastNetModel.routeTable) {
+        const cidr = selection.selectedId.startsWith("route_") ? selection.selectedId.slice(6) : selection.selectedId;
+        const row = lastNetModel.routeTable.byCidr.get(cidr);
+        if (row && row.configuredSites.length === 1) return row.configuredSites[0].siteName;
       }
       if (selection.selectedType === "edge") {
         const e = lastModel.edgeById.get(selection.selectedId);
@@ -2787,7 +3780,681 @@
       b.dataset.topoAct = act;
       if (extra.id) b.id = extra.id;
       if (extra.siteKey) b.dataset.siteKey = extra.siteKey;
+      if (extra.title) b.title = extra.title;
+      if (extra.disabled) b.disabled = true;
+      if (extra.data && typeof extra.data === "object") {
+        for (const [dk, dv] of Object.entries(extra.data)) {
+          if (dv !== undefined && dv !== null) b.dataset[dk] = String(dv);
+        }
+      }
       return b;
+    }
+
+    /* -------------------- Phase 04 (L38–L54): Route Intelligence UI & On-Demand APIs -------------------- */
+    function getAuthHeadersSafe() {
+      if (typeof ctx.authHeaders === "function") return ctx.authHeaders();
+      return { "Content-Type": "application/json" };
+    }
+
+    function notifyUser(msg) {
+      if (typeof ctx.showToast === "function") ctx.showToast(msg);
+    }
+
+    function stopDiagPollers() {
+      if (pingPollTimer) { clearTimeout(pingPollTimer); pingPollTimer = 0; }
+      if (netcheckPollTimer) { clearTimeout(netcheckPollTimer); netcheckPollTimer = 0; }
+    }
+
+    function syncRouteTableSelection() {
+      const box = document.getElementById("tsRouteTableDetails");
+      if (!box) return;
+      const selCidr = (selection.selectedType === "route" && selection.selectedId && selection.selectedId.startsWith("route_"))
+        ? selection.selectedId.slice(6)
+        : "";
+      box.querySelectorAll("[data-route-cidr]").forEach((el) => {
+        el.classList.toggle("is-selected", Boolean(selCidr && el.dataset.routeCidr === selCidr));
+      });
+    }
+
+    function buildLayeredChips(layers, compact) {
+      const wrap = document.createElement("div");
+      wrap.className = "ts-layer-chips";
+      const order = compact
+        ? ["configured", "advertised", "approved", "accepted", "primary"]
+        : ["configured", "advertised", "approved", "accepted", "primary", "osMatched", "serviceReachable"];
+      const sym = { yes: "✓", no: "✕", partial: "!", unknown: "?", na: "—" };
+      for (const k of order) {
+        const it = layers && layers[k];
+        if (!it || (compact && it.state === "na")) continue;
+        const sp = document.createElement("span");
+        sp.className = `ts-layer-chip is-${it.state}`;
+        sp.textContent = `${sym[it.state] || "—"} ${it.label}`;
+        if (it.detail) sp.title = it.detail;
+        wrap.appendChild(sp);
+      }
+      return wrap;
+    }
+
+    function buildOverlapItems(overlaps) {
+      if (!Array.isArray(overlaps) || !overlaps.length) return null;
+      const frag = document.createDocumentFragment();
+      for (const ov of overlaps) {
+        const row = document.createElement("div");
+        row.className = `ts-overlap-item is-${ov.tone || "unk"}`;
+        const badge = makePill(ov.category, `is-${ov.tone || "unk"}`);
+        const txt = document.createElement("span");
+        txt.textContent = ov.detail;
+        row.append(badge, txt);
+        frag.appendChild(row);
+      }
+      return frag;
+    }
+
+    function renderSubnetRouteTable(netModel) {
+      const details = document.getElementById("tsRouteTableDetails");
+      const tbody = document.getElementById("tsRouteTbody");
+      const mobList = document.getElementById("tsRouteMobList");
+      const ovList = document.getElementById("tsRouteOverlapList");
+      const sumEl = document.getElementById("tsRouteTableSummary");
+      const accEl = document.getElementById("tsRouteAcceptBadge");
+      if (!details || !tbody) return;
+      const rt = netModel && netModel.routeTable;
+      const tsModel = netModel && netModel.tsModel;
+      const rows = (rt && rt.rows) || [];
+      const overlaps = (rt && rt.overlaps) || [];
+
+      const sig = JSON.stringify({
+        acc: tsModel ? tsModel.acceptRoutes : null,
+        r: rows.map((x) => `${x.cidr}|${x.statusBadge.label}|${x.candidates.length}|${x.primaryRouter ? x.primaryRouter.peerId : ""}|${x.layers.osMatched.label}|${x.layers.serviceReachable.label}|${x.overlaps.length}`),
+        o: overlaps.length
+      });
+      if (sig === lastRouteTableSig) {
+        syncRouteTableSelection();
+        return;
+      }
+      lastRouteTableSig = sig;
+
+      if (sumEl) {
+        const warnCnt = overlaps.filter((o) => o.tone === "relay" || o.tone === "err").length;
+        const infoCnt = overlaps.length - warnCnt;
+        const parts = [`${rows.length} 条网段`];
+        if (warnCnt) parts.push(`${warnCnt} 处冲突/差异`);
+        else if (infoCnt) parts.push(`${infoCnt} 处多候选/覆盖`);
+        parts.push("只读 · 点击查看详情");
+        setTextIfChanged(sumEl, parts.join(" · "));
+      }
+      if (accEl) {
+        if (!tsModel || !tsModel.available) {
+          accEl.hidden = true;
+        } else {
+          accEl.hidden = false;
+          const lbl = tsModel.acceptRoutes === true ? "accept-routes: 已开启" : (tsModel.acceptRoutes === false ? "accept-routes: 未开启" : "accept-routes: 未确认");
+          accEl.className = `topo-pill ${tsModel.acceptRoutes === true ? "is-ok" : (tsModel.acceptRoutes === false ? "is-relay" : "is-unk")}`;
+          setTextIfChanged(accEl, lbl);
+        }
+      }
+
+      if (ovList) {
+        ovList.textContent = "";
+        if (overlaps.length) {
+          ovList.appendChild(buildOverlapItems(overlaps));
+          ovList.hidden = false;
+        } else {
+          ovList.hidden = true;
+        }
+      }
+
+      const dFrag = document.createDocumentFragment();
+      const mFrag = document.createDocumentFragment();
+      if (!rows.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.className = "muted-12";
+        td.textContent = "暂无已配置或已发现的子网路由。";
+        tr.appendChild(td);
+        dFrag.appendChild(tr);
+      } else {
+        for (const row of rows) {
+          const siteTxt = row.configuredSites.length ? row.configuredSites.map((s) => s.siteName).join(" / ") : "未配置";
+          const candTxt = row.candidates.length
+            ? row.candidates.map((c) => `${c.peerName}${c.isPrimary ? "（主）" : (c.isSelf ? "（本机）" : "")}`).join("、")
+            : (row.isLocalConfigured ? "本地网络" : "未识别");
+          const perspTxt = tsModel && tsModel.self ? `Portal (${tsModel.self.peerName})` : "Portal";
+
+          const tr = document.createElement("tr");
+          tr.className = "ts-route-row";
+          tr.dataset.routeCidr = row.cidr;
+          tr.tabIndex = 0;
+
+          const tdCidr = document.createElement("td");
+          tdCidr.className = "ts-route-cidr-cell mono tabular";
+          tdCidr.textContent = row.cidr;
+          const tdSite = document.createElement("td");
+          tdSite.textContent = siteTxt;
+          const tdPersp = document.createElement("td");
+          tdPersp.textContent = perspTxt;
+          const tdCand = document.createElement("td");
+          tdCand.textContent = candTxt;
+          const tdLayers = document.createElement("td");
+          tdLayers.appendChild(buildLayeredChips(row.layers, true));
+          const tdSt = document.createElement("td");
+          tdSt.appendChild(makeStatusInline(row.statusBadge.tone, row.statusBadge.label));
+          tr.append(tdCidr, tdSite, tdPersp, tdCand, tdLayers, tdSt);
+          dFrag.appendChild(tr);
+
+          if (mobList) {
+            const card = document.createElement("button");
+            card.type = "button";
+            card.className = "ts-route-mob-card";
+            card.dataset.routeCidr = row.cidr;
+            const top = document.createElement("div");
+            top.className = "ts-route-mob-top";
+            const cEl = document.createElement("span");
+            cEl.className = "ts-route-cidr-cell mono tabular";
+            cEl.textContent = row.cidr;
+            top.append(cEl, makeStatusInline(row.statusBadge.tone, row.statusBadge.label));
+            const sub = document.createElement("div");
+            sub.className = "ts-route-mob-sub";
+            sub.textContent = `${siteTxt} · ${candTxt}`;
+            card.append(top, sub, buildLayeredChips(row.layers, true));
+            mFrag.appendChild(card);
+          }
+        }
+      }
+      tbody.textContent = "";
+      tbody.appendChild(dFrag);
+      if (mobList) {
+        mobList.textContent = "";
+        mobList.appendChild(mFrag);
+      }
+      syncRouteTableSelection();
+    }
+
+    function buildDimGrid(peer, linkObj, svc, tsModel) {
+      const grid = document.createElement("div");
+      grid.className = "ts-dim-grid";
+      const addCell = (k, tone, v) => {
+        const c = document.createElement("div");
+        c.className = "ts-dim-cell";
+        const ke = document.createElement("span");
+        ke.className = "ts-dim-k";
+        ke.textContent = k;
+        const ve = document.createElement("span");
+        ve.className = "ts-dim-v";
+        ve.appendChild(makeStatusInline(tone, v));
+        c.append(ke, ve);
+        grid.appendChild(c);
+      };
+
+      const onlineSt = peer ? peer.onlineStatus : (linkObj && linkObj.onlineStatus) || "unknown";
+      const actSt = peer ? peer.activityStatus : (linkObj && linkObj.activityStatus) || "unknown";
+      const idleReason = peer ? peer.idleReason : (linkObj && linkObj.idleReason) || "";
+      const ttype = peer ? peer.transportType : (linkObj && linkObj.transportType) || "unknown";
+
+      addCell("节点状态", onlineSt === "online" ? "ok" : (onlineSt === "offline" ? "err" : "unk"), onlineSt === "online" ? "在线" : (onlineSt === "offline" ? "离线" : "未确认"));
+      addCell("链路活跃", actSt === "active" ? "ok" : "unk", actSt === "active" ? "活跃" : (actSt === "inactive" ? (idleReason === "unobserved_active" ? "未观察到活跃链路" : "当前空闲") : "未确认"));
+
+      let tTone = "unk";
+      let tLbl = TRANSPORT_LABELS[ttype] || "未确认";
+      if (ttype === "lan") tTone = "ok";
+      else if (ttype === "direct") tTone = "ts";
+      else if (ttype === "derp") {
+        tTone = "relay";
+        const reg = (peer && peer.derpRegion) || (linkObj && linkObj.derpRegion);
+        if (reg) tLbl = `DERP (${formatDerpLabel(reg, tsModel && tsModel.derpRegions)})`;
+      } else if (ttype === "peer-relay") {
+        tTone = "peer";
+        tLbl = "Peer Relay";
+      }
+      addCell("传输方式", tTone, tLbl);
+
+      if (svc) {
+        addCell("服务可达", svc.tone || "unk", svc.label || "未探测");
+      } else {
+        addCell("服务可达", "unk", "独立维度（见设备）");
+      }
+      return grid;
+    }
+
+    function buildHistoricalBox(peer, linkObj, tsModel) {
+      const lastT = (peer && peer.lastObservedTransport) || (linkObj && (linkObj.lastObservedTransport || mapStateToTransportLocal(linkObj.lastConnectionType)));
+      if (!lastT || lastT === "unknown") return null;
+      const curT = (peer && peer.transportType) || (linkObj && linkObj.transportType) || "unknown";
+      // Always display when inactive/unconfirmed; also display when source is tailscale_ping
+      const src = (peer && peer.lastTransportSource) || (linkObj && linkObj.lastTransportSource) || "localapi_status";
+      if (curT !== "unknown" && curT !== "lan" && src !== "tailscale_ping") return null;
+      const at = (peer && peer.lastTransportObservedAt) || (linkObj && (linkObj.lastTransportObservedAt || linkObj.lastActiveAt)) || "";
+      const fresh = (peer && peer.lastTransportFreshness) || (at && (Date.now() - new Date(at).getTime()) > HISTORICAL_RECENT_MS ? "expired" : "recent");
+      const expired = fresh === "expired";
+      const box = document.createElement("div");
+      box.className = `ts-hist-box${expired ? " is-expired" : ""}`;
+      const head = document.createElement("div");
+      head.className = "ts-hist-head";
+      const lbl = LAST_CONN_LABELS[lastT] || lastT;
+      const relayTxt = (peer && peer.lastRelay) || (linkObj && linkObj.lastRelay) || "";
+      const tEl = document.createElement("span");
+      tEl.textContent = `${expired ? "历史连接" : "最近连接"}：${lbl}${relayTxt ? ` (${relayTxt})` : ""}`;
+      head.append(tEl, makePill(expired ? "历史已过期" : "历史记录 · 非实时", expired ? "is-relay" : "is-unk"));
+      const meta = document.createElement("div");
+      meta.className = "ts-hist-meta";
+      const age = at ? `${formatRelativeAgeZh(at)}（${formatIsoTime(at)}）` : "时间未知";
+      const obs = (peer && peer.lastTransportObserver) || (tsModel && tsModel.self && tsModel.self.peerName) || "Portal";
+      const srcLbl = src === "tailscale_ping" ? "按需 tailscale ping" : "Tailscale LocalAPI 缓存";
+      meta.textContent = `${expired ? "历史记录" : "最近确认"}：${age} · 观察主体：Portal · ${obs} · 来源：${srcLbl}。不冒充当前实时活跃连接。`;
+      box.append(head, meta);
+      return box;
+    }
+
+    function buildCandidateList(candidates, tsModel) {
+      const wrap = document.createElement("div");
+      wrap.className = "ts-cand-list";
+      for (const c of candidates) {
+        const row = document.createElement("div");
+        row.className = "ts-cand-row";
+        const main = document.createElement("div");
+        main.className = "ts-cand-main";
+        const nm = document.createElement("span");
+        nm.className = "ts-cand-name";
+        nm.textContent = c.peerName;
+        main.appendChild(nm);
+        if (c.isSelf) main.appendChild(makePill("本机", "is-ok"));
+        if (c.isPrimary) main.appendChild(makePill("主路由", "is-ts"));
+        else if (!c.isSelf) main.appendChild(makePill("候选", "is-unk"));
+        const right = document.createElement("span");
+        const rTone = c.isSelf ? "ok" : (c.onlineStatus === "offline" ? "err" : (c.transportType === "direct" ? "ts" : (c.transportType === "derp" ? "relay" : (c.transportType === "peer-relay" ? "peer" : "unk"))));
+        const rLbl = c.isSelf ? "LAN" : (c.onlineStatus === "offline" ? "离线" : (c.transportType === "direct" ? "直连" : (c.transportType === "derp" ? `DERP(${c.derpRegion || "?"})` : (c.transportType === "peer-relay" ? "Peer Relay" : (c.idleReason === "unobserved_active" ? "未观察活跃" : "在线/空闲")))));
+        right.appendChild(makeStatusInline(rTone, rLbl));
+        row.append(main, right);
+        wrap.appendChild(row);
+      }
+      return wrap;
+    }
+
+    function buildDiagnosisSection(scope) {
+      const box = document.createElement("div");
+      box.className = "ts-diag-box";
+      const tsModel = scope.tsModel;
+      const scopeKey = scope.scopeKey;
+      const cands = (scope.candidates || []).filter((c) => c && !c.isSelf && ((c.tailscaleIPs && c.tailscaleIPs.length) || c.peerId));
+      let chosen = null;
+      if (cands.length) {
+        const savedId = selectedDiagPeerByScope.get(scopeKey);
+        chosen = cands.find((c) => c.peerId === savedId) || cands[0];
+        selectedDiagPeerByScope.set(scopeKey, chosen.peerId);
+      }
+
+      const title = document.createElement("div");
+      title.className = "ts-sec-title";
+      const tSpan = document.createElement("span");
+      tSpan.textContent = "Tailscale 专项诊断（按需）";
+      title.append(tSpan, makePill("非自动探测", "is-unk"));
+      box.appendChild(title);
+
+      if (cands.length) {
+        const warn = document.createElement("div");
+        warn.className = "ts-diag-warn";
+        warn.textContent = "本次检测将主动建立或唤醒对应的 Tailscale 链路。" + (scope.isRouterProxy ? "当前测试对象为子网路由节点，不代表目标设备完整业务路径。" : "");
+        box.appendChild(warn);
+
+        if (cands.length > 1) {
+          const trow = document.createElement("div");
+          trow.className = "ts-diag-target-row";
+          const tl = document.createElement("span");
+          tl.textContent = "目标对端";
+          const sel = document.createElement("select");
+          sel.className = "u-select ts-diag-select";
+          sel.dataset.topoDiagSelect = scopeKey;
+          sel.setAttribute("aria-label", "选择要诊断的 Tailscale 对端节点");
+          for (const c of cands) {
+            const opt = document.createElement("option");
+            opt.value = c.peerId;
+            opt.textContent = `${c.peerName}${c.isPrimary ? "（主路由）" : "（候选）"}`;
+            if (chosen && c.peerId === chosen.peerId) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          trow.append(tl, sel);
+          box.appendChild(trow);
+        }
+
+        const isRunning = Boolean(activePingTask && activePingTask.status === "running");
+        const isThisRunning = Boolean(isRunning && chosen && activePingTask.targetPeerId === chosen.peerId);
+        const btns = document.createElement("div");
+        btns.className = "ts-diag-btns";
+        const targetArg = chosen ? chosen.peerId : "";
+        const targetLbl = chosen ? chosen.peerName : "";
+        if (isThisRunning) {
+          btns.appendChild(makeActionBtn("取消检测", "ts-ping-cancel", "btn btn-secondary btn-compact-26", { data: { taskId: activePingTask.taskId } }));
+        } else {
+          btns.append(
+            makeActionBtn("检测此链路", "ts-ping", "btn btn-primary btn-compact-26", {
+              disabled: isRunning || !targetArg,
+              data: { target: targetArg, kind: scope.targetKind || "peer", label: targetLbl, scopeKey }
+            }),
+            makeActionBtn("深度直连检测", "ts-ping-deep", "btn btn-secondary btn-compact-26", {
+              disabled: isRunning || !targetArg,
+              title: "发送最多 5 次 ping 测试是否可建立直连（最长 15 秒，不自动重试）",
+              data: { target: targetArg, kind: scope.targetKind || "peer", label: targetLbl, scopeKey }
+            })
+          );
+        }
+        btns.appendChild(makeActionBtn(netcheckOpen ? "收起 NAT 环境" : "查看 Portal NAT 环境", "ts-netcheck-view", "btn btn-ghost btn-compact-26"));
+        box.appendChild(btns);
+
+        const task = (isThisRunning ? activePingTask : null) || pingTasksByScope.get(`${scopeKey}:${targetArg}`) || (activePingTask && activePingTask.targetPeerId === targetArg ? activePingTask : null);
+        if (pingNotice && activePingScope === scopeKey) {
+          const pn = document.createElement("div");
+          pn.className = "ts-diag-caveat";
+          pn.textContent = pingNotice;
+          box.appendChild(pn);
+        }
+        if (task) {
+          const stBox = document.createElement("div");
+          stBox.className = "ts-diag-status";
+          const sh = document.createElement("div");
+          sh.className = "ts-diag-status-head";
+          const stLabel = task.status === "running"
+            ? `正在检测 ${task.targetLabel}（最多 ${task.count} 次）…`
+            : (task.status === "done"
+              ? `检测完成 · ${task.targetLabel}`
+              : (task.status === "timeout"
+                ? `检测超时 · ${task.targetLabel}`
+                : (task.status === "cancelled" ? "检测已取消" : `检测未完成 · ${task.summary && task.summary.error || "error"}`)));
+          sh.appendChild(document.createTextNode(stLabel));
+          if (task.summary && task.summary.reachable) {
+            const tt = task.summary.transportType;
+            sh.appendChild(makeStatusInline(tt === "direct" ? "ts" : (tt === "derp" ? "relay" : (tt === "peer-relay" ? "peer" : "ok")), TRANSPORT_LABELS[tt] || tt));
+          }
+          stBox.appendChild(sh);
+          if (task.replies && task.replies.length) {
+            const rl = document.createElement("div");
+            rl.className = "ts-ping-replies mono";
+            for (const r of task.replies) {
+              const ln = document.createElement("div");
+              const via = r.transportType === "derp"
+                ? `DERP(${r.derpRegion || "?"})`
+                : (r.transportType === "peer-relay" ? `Peer Relay ${r.peerRelay || ""}` : `直连 ${r.endpoint || ""}`);
+              ln.textContent = `#${r.seq || ""} ${via.trim()} · ${r.latencyMs != null ? `${r.latencyMs} ms` : "—"}`;
+              rl.appendChild(ln);
+            }
+            stBox.appendChild(rl);
+          } else if (task.status === "error" && task.summary && task.summary.error === "permission_denied") {
+            const hint = document.createElement("div");
+            hint.className = "ts-diag-caveat";
+            hint.textContent = "Portal 服务账号缺少 tailscale ping 权限（非 root 运行）。不建议授予 root；如需启用可按需在主机评估 Tailscale operator 权限。";
+            stBox.appendChild(hint);
+          } else if (task.status === "timeout") {
+            const hint = document.createElement("div");
+            hint.className = "ts-diag-caveat";
+            hint.textContent = "本次探测超时并已自动终止（0 次自动重试，无残留进程）。";
+            stBox.appendChild(hint);
+          }
+          const cav = document.createElement("div");
+          cav.className = "ts-diag-caveat";
+          cav.textContent = `仅代表 ${task.targetLabel} 在 ${task.finishedAt ? formatIsoTime(task.finishedAt) : "当前"} 的单次测试结果（并发=1，冷却 30s）。`;
+          stBox.appendChild(cav);
+          box.appendChild(stBox);
+        }
+      } else {
+        const noPeer = document.createElement("div");
+        noPeer.className = "ts-diag-caveat";
+        noPeer.textContent = "当前对象无可诊断的远端 Tailscale 对端节点。";
+        box.appendChild(noPeer);
+        const btns = document.createElement("div");
+        btns.className = "ts-diag-btns";
+        btns.appendChild(makeActionBtn(netcheckOpen ? "收起 NAT 环境" : "查看 Portal NAT 环境", "ts-netcheck-view", "btn btn-ghost btn-compact-26"));
+        box.appendChild(btns);
+      }
+
+      // L52: On-demand netcheck summary (reuses cached portal/internet.py netcheck; never auto-scheduled)
+      if (netcheckOpen) {
+        const ncBox = document.createElement("div");
+        ncBox.className = "ts-netcheck-box";
+        const nch = document.createElement("div");
+        nch.className = "ts-sec-title";
+        const nct = document.createElement("span");
+        nct.textContent = `Portal · ${(tsModel && tsModel.self && tsModel.self.peerName) || "本机"} 网络环境 (netcheck)`;
+        nch.append(nct, makeActionBtn(netcheckLoading ? "检测中…" : "重新检测", "ts-netcheck-run", "btn btn-ghost btn-compact-24", { disabled: netcheckLoading }));
+        ncBox.appendChild(nch);
+        if (netcheckErr) {
+          const er = document.createElement("div");
+          er.className = "ts-diag-caveat";
+          er.textContent = netcheckErr;
+          ncBox.appendChild(er);
+        }
+        const nc = netcheckData && netcheckData.netcheck;
+        if (nc && nc.available) {
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          const pm = [nc.upnp ? "UPnP" : "", nc.pcp ? "PCP" : "", nc.pmp ? "NAT-PMP" : ""].filter(Boolean).join(" / ") || "无";
+          const nat = nc.mappingVariesByDestIP === true ? "MappingVaries=true（受限/对称特征）" : (nc.mappingVariesByDestIP === false ? "MappingVaries=false（端点独立）" : "未知");
+          const prefId = nc.preferredDerp != null ? String(nc.preferredDerp) : "";
+          const prefInfo = prefId && tsModel && tsModel.derpById ? tsModel.derpById[prefId] : null;
+          const prefTxt = prefInfo ? `#${prefId} ${prefInfo.code} · ${prefInfo.name}` : (prefId ? `Region #${prefId}` : "未知");
+          kv.append(
+            makeKvRow("UDP / 协议族", `${nc.udp === true ? "可用" : (nc.udp === false ? "不可用" : "未知")} · IPv4 ${nc.ipv4 ? "✓" : "—"} / IPv6 ${nc.ipv6 ? "✓" : "—"}`),
+            makeKvRow("端口映射", pm),
+            makeKvRow("NAT 特征", nat),
+            makeKvRow("Preferred DERP", `${prefTxt}（仅首选中继，非实际连接）`)
+          );
+          if (nc.regionLatency && Object.keys(nc.regionLatency).length) {
+            const top = Object.entries(nc.regionLatency).slice(0, 4).map(([rid, ms]) => {
+              const info = tsModel && tsModel.derpById ? tsModel.derpById[rid] : null;
+              return `${info ? info.code : `#${rid}`} ${ms}ms`;
+            }).join(" · ");
+            kv.appendChild(makeKvRow("DERP 延迟样本", top));
+          }
+          ncBox.appendChild(kv);
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "ts-diag-caveat";
+          empty.textContent = "尚无缓存 netcheck 数据（不后台定时触发，可点击「重新检测」按需执行）。";
+          ncBox.appendChild(empty);
+        }
+        const ncc = document.createElement("div");
+        ncc.className = "ts-diag-caveat";
+        ncc.textContent = "说明：以上信息仅来自 Portal 所在节点，不代表远端或客户端网络；Preferred DERP 不等同于某条链路实际使用的 DERP。";
+        ncBox.appendChild(ncc);
+        box.appendChild(ncBox);
+      }
+
+      // L53: Lightweight evidence-driven checklist
+      const diag = diagnoseTailscaleTarget({
+        tsModel,
+        peer: scope.peer || (chosen && tsModel && tsModel.peerById.get(chosen.peerId)) || null,
+        routeRow: scope.routeRow || null,
+        osRoute: scope.osRoute || null,
+        pingTask: chosen ? pingTasksByScope.get(`${scopeKey}:${chosen.peerId}`) : null,
+        probe: scope.probe || null,
+        title: scope.title || ""
+      });
+      if (diag && diag.items.length) {
+        const cl = document.createElement("div");
+        cl.className = "ts-check-list";
+        for (const it of diag.items) {
+          const row = document.createElement("div");
+          row.className = `ts-check-item is-${it.status}`;
+          const sym = document.createElement("span");
+          sym.className = "ts-check-sym";
+          sym.textContent = it.symbol;
+          const tx = document.createElement("span");
+          tx.textContent = it.text;
+          row.append(sym, tx);
+          cl.appendChild(row);
+        }
+        box.appendChild(cl);
+        const conc = document.createElement("div");
+        conc.className = "ts-check-conclusion";
+        conc.textContent = `结论：${diag.conclusion}${diag.suggestion ? ` ${diag.suggestion}` : ""}`;
+        box.appendChild(conc);
+      }
+      return box;
+    }
+
+    async function runOsRouteCheck(ip) {
+      const clean = String(ip || "").trim();
+      if (!clean || osRouteLoading.has(clean)) return;
+      osRouteLoading.add(clean);
+      renderSelectionDetails();
+      try {
+        const resp = await fetch(`/api/tailscale/route-check?ip=${encodeURIComponent(clean)}`, { cache: "no-store" });
+        const data = await resp.json();
+        osRouteCache.set(clean, data);
+        lastNetInputRef = null;
+        renderTopology({ reason: "route" });
+      } catch {
+        notifyUser("系统路由查询请求失败");
+      } finally {
+        osRouteLoading.delete(clean);
+        renderSelectionDetails();
+      }
+    }
+
+    function schedulePingPoll(taskId, scopeKey) {
+      if (pingPollTimer) clearTimeout(pingPollTimer);
+      if (destroyed || (typeof document !== "undefined" && document.hidden)) return;
+      pingPollTimer = setTimeout(() => pollPingTask(taskId, scopeKey), 450);
+    }
+
+    async function pollPingTask(taskId, scopeKey) {
+      if (destroyed || (typeof document !== "undefined" && document.hidden)) return;
+      try {
+        const resp = await fetch(`/api/tailscale/ping/${encodeURIComponent(taskId)}`, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.task) {
+          activePingTask = null;
+          renderSelectionDetails();
+          return;
+        }
+        activePingTask = data.task;
+        pingTasksByScope.set(`${scopeKey}:${data.task.targetPeerId}`, data.task);
+        renderSelectionDetails();
+        if (data.task.status === "running") {
+          schedulePingPoll(taskId, scopeKey);
+        }
+      } catch {
+        // Retry once softly unless hidden/destroyed
+        if (activePingTask && activePingTask.status === "running") {
+          schedulePingPoll(taskId, scopeKey);
+        }
+      }
+    }
+
+    async function startPingDiag(target, deep, kind, label, scopeKey) {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (!target) return;
+      activePingScope = scopeKey;
+      pingNotice = "";
+      try {
+        const resp = await fetch("/api/tailscale/ping", {
+          method: "POST",
+          headers: getAuthHeadersSafe(),
+          body: JSON.stringify({ target, deep: Boolean(deep), targetKind: kind || "peer", targetLabel: label || "" })
+        });
+        const data = await resp.json();
+        if (resp.status === 202 && data && data.task) {
+          activePingTask = data.task;
+          pingTasksByScope.set(`${scopeKey}:${data.task.targetPeerId}`, data.task);
+          if (data.deduped) pingNotice = "已有相同目标正在检测，已自动复用当前任务（单飞去重）。";
+          renderSelectionDetails();
+          if (data.task.status === "running") schedulePingPoll(data.task.taskId, scopeKey);
+        } else if (resp.status === 401 || resp.status === 403) {
+          pingNotice = data && data.error === "unauthorized"
+            ? "未授权：请先在设置页输入管理员口令后再执行主动链路诊断。"
+            : `请求被拒绝（${(data && data.error) || resp.status}）。`;
+          notifyUser(pingNotice);
+          renderSelectionDetails();
+        } else if (resp.status === 409) {
+          pingNotice = (data && data.message) || "已有另一项链路诊断正在执行，请稍候或先取消。";
+          if (data && data.activeTask) activePingTask = data.activeTask;
+          renderSelectionDetails();
+        } else if (resp.status === 429) {
+          pingNotice = (data && data.message) || `冷却中，请 ${(data && data.retryAfterSec) || 30} 秒后再试。`;
+          if (data && data.lastTask) pingTasksByScope.set(`${scopeKey}:${data.lastTask.targetPeerId}`, data.lastTask);
+          renderSelectionDetails();
+        } else {
+          pingNotice = `无法启动检测：${(data && (data.message || data.error)) || resp.status}`;
+          renderSelectionDetails();
+        }
+      } catch {
+        pingNotice = "链路诊断请求失败。";
+        renderSelectionDetails();
+      }
+    }
+
+    async function cancelPingDiag(taskId) {
+      if (!taskId) return;
+      try {
+        const resp = await fetch(`/api/tailscale/ping/${encodeURIComponent(taskId)}/cancel`, {
+          method: "POST",
+          headers: getAuthHeadersSafe()
+        });
+        const data = await resp.json();
+        if (resp.ok && data && data.task) {
+          activePingTask = data.task;
+          pingNotice = "已请求取消检测。";
+          renderSelectionDetails();
+          schedulePingPoll(taskId, activePingScope);
+        } else {
+          notifyUser(`取消失败：${(data && data.error) || resp.status}`);
+        }
+      } catch {
+        notifyUser("取消请求失败");
+      }
+    }
+
+    async function loadNetcheckCached() {
+      netcheckErr = "";
+      try {
+        const resp = await fetch("/api/tailscale/netcheck", { cache: "no-store" });
+        const data = await resp.json();
+        if (resp.ok && data) {
+          netcheckData = data;
+          netcheckLoading = Boolean(data.running);
+        }
+      } catch {
+        netcheckErr = "无法读取缓存的 netcheck 数据。";
+      }
+      renderSelectionDetails();
+    }
+
+    function scheduleNetcheckPoll() {
+      if (netcheckPollTimer) clearTimeout(netcheckPollTimer);
+      if (destroyed || (typeof document !== "undefined" && document.hidden) || netcheckPollCount >= 6) {
+        netcheckLoading = false;
+        return;
+      }
+      netcheckPollTimer = setTimeout(async () => {
+        netcheckPollCount += 1;
+        await loadNetcheckCached();
+        if (netcheckLoading) scheduleNetcheckPoll();
+      }, 2500);
+    }
+
+    async function runNetcheckOndemand() {
+      if (typeof document !== "undefined" && document.hidden) return;
+      netcheckErr = "";
+      netcheckLoading = true;
+      netcheckPollCount = 0;
+      renderSelectionDetails();
+      try {
+        const resp = await fetch("/api/tailscale/netcheck", {
+          method: "POST",
+          headers: getAuthHeadersSafe()
+        });
+        const data = await resp.json();
+        if (resp.status === 202) {
+          netcheckData = { ...(netcheckData || {}), netcheck: data.netcheck, running: true };
+          scheduleNetcheckPoll();
+        } else {
+          netcheckLoading = false;
+          netcheckErr = (data && (data.message || data.error)) || `请求失败 (${resp.status})`;
+        }
+      } catch {
+        netcheckLoading = false;
+        netcheckErr = "netcheck 请求失败。";
+      }
+      renderSelectionDetails();
     }
 
     function buildEvidenceSection(evidenceIds, netModel, openByDefault) {
@@ -2892,7 +4559,129 @@
       let canLocate = true;
       let pathAnalysis = null;
 
-      if (selection.selectedType === "entry") {
+      if (selection.selectedType === "route") {
+        const cidr = selection.selectedId && selection.selectedId.startsWith("route_") ? selection.selectedId.slice(6) : "";
+        const row = net.routeTable && net.routeTable.byCidr.get(cidr);
+        if (!row) {
+          if (card) card.hidden = true;
+          if (strip) strip.hidden = true;
+          renderPathSummary(null, null);
+          syncSidePanelDedup();
+          return;
+        }
+        const tsModel = net.tsModel;
+        const primaryPeer = row.primaryRouter && !row.primaryRouter.isSelf && tsModel
+          ? tsModel.peerById.get(row.primaryRouter.peerId) || null
+          : null;
+        headTitle = "子网路由详情";
+        headTag = row.statusBadge.label;
+        summaryTitle = `子网 · ${row.cidr}`;
+        summarySub = `${row.configuredSites.map((s) => s.siteName).join(" / ") || "未配置"} · ${row.statusBadge.label}`;
+        canLocate = false;
+
+        if (primaryPeer) {
+          frag.appendChild(buildDimGrid(primaryPeer, null, null, tsModel));
+        }
+
+        const kv = document.createElement("div");
+        kv.className = "kv-table";
+        kv.append(
+          makeKvRow("目标网段", row.cidr, { mono: true }),
+          makeKvRow("归属站点", row.configuredSites.length ? row.configuredSites.map((s) => s.siteName).join(" / ") : "未配置（仅 Tailscale 路由）"),
+          makeKvRow("观察主体", `Portal · ${net.accessContexts.portalSelfHost}`),
+          makeKvRow("主路由节点", row.primaryRouter ? row.primaryRouter.peerName : (row.isLocalConfigured ? "本地网络" : "未确认")),
+          makeKvRow("Portal 接受路由", tsModel && tsModel.acceptRoutes === true ? "已接受 (accept-routes=true)" : (tsModel && tsModel.acceptRoutes === false ? "未接受 (accept-routes=false)" : "未确认")),
+          makeKvRow("控制面批准 / ACL", "未确认（LocalAPI 不含控制面批准与授权策略）"),
+          makeKvRow("网段内设备数", `${row.deviceIds.length} 台`),
+          makeKvRow("最近更新", getLastCheckLabel(row.updatedAt, lastModel.statusPayload))
+        );
+        frag.appendChild(kv);
+
+        const laySec = document.createElement("div");
+        laySec.className = "ts-sec-box";
+        const layT = document.createElement("div");
+        layT.className = "ts-sec-title";
+        layT.textContent = "状态分层（不可互相替代）";
+        laySec.append(layT, buildLayeredChips(row.layers, false));
+        frag.appendChild(laySec);
+
+        if (row.candidates.length) {
+          const cSec = document.createElement("div");
+          cSec.className = "ts-sec-box";
+          const cT = document.createElement("div");
+          cT.className = "ts-sec-title";
+          cT.textContent = `候选路由节点（${row.candidates.length}）`;
+          cSec.append(cT, buildCandidateList(row.candidates, tsModel));
+          frag.appendChild(cSec);
+        }
+
+        if (row.overlaps.length) {
+          const oSec = document.createElement("div");
+          oSec.className = "ts-sec-box";
+          const oT = document.createElement("div");
+          oT.className = "ts-sec-title";
+          oT.textContent = "网段重叠与路由提示";
+          oSec.append(oT, buildOverlapItems(row.overlaps));
+          frag.appendChild(oSec);
+        }
+
+        const sampleIp = row.deviceIps[0] || "";
+        if (sampleIp) {
+          const osSec = document.createElement("div");
+          osSec.className = "ts-sec-box";
+          const osT = document.createElement("div");
+          osT.className = "ts-sec-title";
+          const otSpan = document.createElement("span");
+          otSpan.textContent = `Portal 系统路由抽样（${sampleIp}）`;
+          osT.append(otSpan, makeActionBtn(osRouteLoading.has(sampleIp) ? "查询中…" : "查询系统路由", "os-route-check", "btn btn-ghost btn-compact-24", { disabled: osRouteLoading.has(sampleIp), data: { ip: sampleIp } }));
+          osSec.appendChild(osT);
+          const osRes = osRouteCache.get(sampleIp);
+          if (osRes) {
+            const ov = document.createElement("div");
+            ov.className = "ts-diag-caveat mono";
+            ov.textContent = osRes.available ? osRes.raw : `不可用：${osRes.error}`;
+            osSec.appendChild(ov);
+          }
+          frag.appendChild(osSec);
+        }
+
+        const remoteCands = row.candidates.filter((c) => !c.isSelf);
+        frag.appendChild(buildDiagnosisSection({
+          scopeKey: `route_${row.cidr}`,
+          tsModel,
+          candidates: remoteCands,
+          peer: primaryPeer,
+          routeRow: row,
+          osRoute: sampleIp ? osRouteCache.get(sampleIp) : null,
+          targetKind: "subnet_router",
+          isRouterProxy: true,
+          title: row.cidr
+        }));
+
+        if (row.evidence.length) {
+          const det = document.createElement("details");
+          det.className = "topo-ev-details";
+          const sm = document.createElement("summary");
+          sm.className = "topo-ev-summary";
+          sm.textContent = `路由证据（${row.evidence.length} 条）`;
+          det.appendChild(sm);
+          const ul = document.createElement("div");
+          ul.className = "topo-ev-list";
+          for (const evTxt of row.evidence) {
+            const it = document.createElement("div");
+            it.className = "topo-ev-item";
+            it.textContent = evTxt;
+            ul.appendChild(it);
+          }
+          det.appendChild(ul);
+          frag.appendChild(det);
+        }
+
+        const acts = document.createElement("div");
+        acts.className = "topo-detail-acts";
+        acts.appendChild(makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" }));
+        frag.appendChild(acts);
+      } else if (selection.selectedType === "entry") {
         const er = net.accessContexts.entryRelation;
         headTitle = "独立入口关系";
         headTag = "管理入口";
@@ -2944,6 +4733,17 @@
         summarySub = `${fmt.label} · ${CERTAINTY_LABELS[rel.certainty]}`;
         canLocate = false;
 
+        const lo = rel.meta && rel.meta.linkObj;
+        const tsModel = net.tsModel;
+        const edgePeer = findPeerForLinkObj(lo, tsModel);
+        const isRemoteTsEdge = Boolean(topoMode !== "logical" && topoPerspective !== "client" && lo && !lo.isLocal);
+
+        if (isRemoteTsEdge) {
+          frag.appendChild(buildDimGrid(edgePeer, lo, null, tsModel));
+          const histBox = buildHistoricalBox(edgePeer, lo, tsModel);
+          if (histBox) frag.appendChild(histBox);
+        }
+
         const kv = document.createElement("div");
         kv.className = "kv-table";
         kv.append(
@@ -2955,17 +4755,47 @@
           makeKvRow("确定程度", makePill(CERTAINTY_LABELS[rel.certainty], certaintyToneClass(rel.certainty))),
           makeKvRow("数据时效", makePill(FRESHNESS_LABELS[rel.freshness], freshnessToneClass(rel.freshness)))
         );
-        const lo = rel.meta && rel.meta.linkObj;
-        if (lo && lo.hostname) kv.appendChild(makeKvRow("对端节点", lo.hostname));
-        if (lo && (lo.relay || lo.lastRelay)) kv.appendChild(makeKvRow("DERP / 中继", lo.relay || lo.lastRelay));
-        if (lo && lo.lastConnectionType) {
-          kv.appendChild(makeKvRow("最近方式（历史）", `${LAST_CONN_LABELS[lo.lastConnectionType] || lo.lastConnectionType}${lo.lastActiveAt ? ` · ${formatIsoTime(lo.lastActiveAt)}` : ""}`));
+        if (edgePeer && !edgePeer.isSelf) {
+          kv.appendChild(makeKvRow("对端节点", edgePeer.peerName));
+          if (edgePeer.transportType === "derp") {
+            kv.appendChild(makeKvRow("中继类型", "DERP 中继（非故障）"));
+            kv.appendChild(makeKvRow("中继区域", formatDerpLabel(edgePeer.derpRegion, tsModel && tsModel.derpRegions)));
+          } else if (edgePeer.transportType === "peer-relay") {
+            kv.appendChild(makeKvRow("中继类型", "Peer Relay（与 DERP 独立）"));
+            kv.appendChild(makeKvRow("中继节点/端点", edgePeer.peerRelay || "未确认"));
+          } else if (edgePeer.transportType === "direct" && edgePeer.endpoint) {
+            kv.appendChild(makeKvRow("直连端点", edgePeer.endpoint, { mono: true }));
+          } else if (edgePeer.homeDerpRegion) {
+            kv.appendChild(makeKvRow("控制面 Home DERP", `${formatDerpLabel(edgePeer.homeDerpRegion, tsModel && tsModel.derpRegions)}（仅元数据，非当前活跃中继）`));
+          }
+          if (edgePeer.lastHandshake) kv.appendChild(makeKvRow("最近握手", `${formatIsoTime(edgePeer.lastHandshake)}（${formatRelativeAgeZh(edgePeer.lastHandshake)}）`));
+        } else {
+          if (lo && lo.hostname) kv.appendChild(makeKvRow("对端节点", lo.hostname));
+          if (lo && lo.state === "ts_peer_relay") kv.appendChild(makeKvRow("Peer Relay", lo.peerRelay || "已确认（与 DERP 独立）"));
+          else if (lo && lo.state === "ts_derp_relay") kv.appendChild(makeKvRow("DERP 中继", formatDerpLabel(lo.derpRegion || lo.relay, tsModel && tsModel.derpRegions)));
         }
         kv.append(
           makeKvRow("数据来源", rel.sourceLabel),
           makeKvRow("最近确认", getLastCheckLabel(net.observations.tsAt, lastModel.statusPayload))
         );
         frag.appendChild(kv);
+
+        if (isRemoteTsEdge) {
+          const siteNameRef = rel.meta && rel.meta.siteName;
+          const siteCidr = rel.meta && rel.meta.cfgSite && rel.meta.cfgSite.cidrs && rel.meta.cfgSite.cidrs[0];
+          const routeRow = siteCidr && net.routeTable ? net.routeTable.byCidr.get(siteCidr) : null;
+          const cands = routeRow ? routeRow.candidates.filter((c) => !c.isSelf) : (edgePeer ? [{ ...edgePeer, isPrimary: true }] : []);
+          frag.appendChild(buildDiagnosisSection({
+            scopeKey: `edge_${rel.id}`,
+            tsModel,
+            candidates: cands,
+            peer: edgePeer,
+            routeRow,
+            targetKind: "site",
+            isRouterProxy: true,
+            title: siteNameRef || toLbl
+          }));
+        }
 
         if (rel.summary) {
           const note = document.createElement("p");
@@ -3062,6 +4892,84 @@
             if (evSec) frag.appendChild(evSec);
           }
 
+          // L45 / L46 / L50 / L51–L53: Target IP route match, 4-layer correlation & on-demand diagnosis
+          const tsModel = net.tsModel;
+          const siteEntityForDev = net.siteByKey.get(node.siteKey);
+          const isLocalSiteDev = Boolean(siteEntityForDev && siteEntityForDev.isLocal);
+          const targetIp = own.primaryFamily ? own.primaryHost : "";
+          const osRes = targetIp ? osRouteCache.get(targetIp) : null;
+          const routeAnalysis = analyzeTargetIpRoute(targetIp, net.routeTable, tsModel, osRes, dn.probe, dev.site, isLocalSiteDev);
+
+          const corrSec = document.createElement("div");
+          corrSec.className = "ts-sec-box";
+          const corrT = document.createElement("div");
+          corrT.className = "ts-sec-title";
+          const ctSpan = document.createElement("span");
+          ctSpan.textContent = "路由匹配与四层关联（Portal 视角）";
+          corrT.appendChild(ctSpan);
+          if (routeAnalysis.valid && targetIp) {
+            corrT.appendChild(makeActionBtn(osRouteLoading.has(targetIp) ? "查询中…" : "查询 Portal 系统路由", "os-route-check", "btn btn-ghost btn-compact-24", { disabled: osRouteLoading.has(targetIp), data: { ip: targetIp } }));
+          }
+          corrSec.appendChild(corrT);
+
+          const corrList = document.createElement("div");
+          corrList.className = "ts-corr-list";
+          const addCorr = (k, obj) => {
+            const r = document.createElement("div");
+            r.className = "ts-corr-row";
+            const ke = document.createElement("span");
+            ke.className = "ts-corr-k";
+            ke.textContent = k;
+            const ve = document.createElement("span");
+            ve.className = "ts-corr-v";
+            ve.appendChild(makeStatusInline(obj.tone, obj.label));
+            r.append(ke, ve);
+            corrList.appendChild(r);
+          };
+          addCorr("Tailscale 对端", routeAnalysis.correlation.peer);
+          addCorr("子网路由", routeAnalysis.correlation.subnetRoute);
+          addCorr("目标设备 (TCP)", routeAnalysis.correlation.device);
+          addCorr("应用服务 (HTTP)", routeAnalysis.correlation.service);
+          corrSec.appendChild(corrList);
+
+          const lpmKv = document.createElement("div");
+          lpmKv.className = "kv-table";
+          lpmKv.append(
+            makeKvRow("理论 LPM 匹配", routeAnalysis.theoreticalLpm.length ? routeAnalysis.theoreticalLpm.map((x) => x.cidr).join(" ⊂ ") : "未命中"),
+            makeKvRow("主路由分配", routeAnalysis.observedPrimary ? `${routeAnalysis.observedPrimary.cidr} → ${routeAnalysis.observedPrimary.router.peerName}` : "未确认"),
+            makeKvRow("系统路由查询", osRes
+              ? (osRes.available ? `${osRes.dev || "?"}${osRes.via ? ` via ${osRes.via}` : ""} (table ${osRes.table || "main"})${routeAnalysis.osComparison === "mismatch" ? " · 与预期存在差异" : ""}` : (osRes.supported === false ? "仅 Linux 支持" : `失败：${osRes.error}`))
+              : "尚未查询（非主动探测）")
+          );
+          corrSec.appendChild(lpmKv);
+          const lpmNote = document.createElement("div");
+          lpmNote.className = "ts-diag-caveat";
+          lpmNote.textContent = routeAnalysis.note + (osRes && osRes.caveat ? ` ${osRes.caveat}` : "");
+          corrSec.appendChild(lpmNote);
+          frag.appendChild(corrSec);
+
+          const bestRow = routeAnalysis.theoreticalLpm.length && net.routeTable
+            ? net.routeTable.byCidr.get(routeAnalysis.theoreticalLpm[0].cidr)
+            : null;
+          const diagCands = bestRow ? bestRow.candidates.filter((c) => !c.isSelf) : [];
+          if (routeAnalysis.matchedPeer && !diagCands.some((c) => c.peerId === routeAnalysis.matchedPeer.peerId)) {
+            diagCands.unshift({ ...routeAnalysis.matchedPeer, isPrimary: true });
+          }
+          if (diagCands.length || !isLocalSiteDev) {
+            frag.appendChild(buildDiagnosisSection({
+              scopeKey: `dev_${dev.id}`,
+              tsModel,
+              candidates: diagCands,
+              peer: routeAnalysis.matchedPeer,
+              routeRow: bestRow,
+              osRoute: osRes,
+              probe: dn.probe,
+              targetKind: "device_router",
+              isRouterProxy: true,
+              title: dev.name
+            }));
+          }
+
           const note = document.createElement("p");
           note.className = "topo-detail-note";
           note.textContent = viewKey === "logical"
@@ -3111,6 +5019,31 @@
           kv.appendChild(makeKvRow("最近确认时间", getLastCheckLabel(net.observations.tsAt, lastModel.statusPayload)));
           frag.appendChild(kv);
 
+          const siteRouteRow = se.cidrs[0] && net.routeTable ? net.routeTable.byCidr.get(se.cidrs[0]) : null;
+          if (siteRouteRow && siteRouteRow.candidates.length > 1) {
+            const cSec = document.createElement("div");
+            cSec.className = "ts-sec-box";
+            const cT = document.createElement("div");
+            cT.className = "ts-sec-title";
+            cT.textContent = `候选 Tailscale 路由节点（${siteRouteRow.candidates.length}）`;
+            cSec.append(cT, buildCandidateList(siteRouteRow.candidates, net.tsModel));
+            frag.appendChild(cSec);
+          }
+          if (!se.isLocal) {
+            const sPeer = findPeerForLinkObj(se.siteLink, net.tsModel);
+            const sCands = siteRouteRow ? siteRouteRow.candidates.filter((c) => !c.isSelf) : (sPeer ? [{ ...sPeer, isPrimary: true }] : []);
+            frag.appendChild(buildDiagnosisSection({
+              scopeKey: `site_${se.siteKey}`,
+              tsModel: net.tsModel,
+              candidates: sCands,
+              peer: sPeer,
+              routeRow: siteRouteRow,
+              targetKind: "site",
+              isRouterProxy: true,
+              title: se.siteName
+            }));
+          }
+
           if (rel) {
             const evSec = buildEvidenceSection(rel.evidenceIds, net, true);
             if (evSec) frag.appendChild(evSec);
@@ -3146,6 +5079,44 @@
             makeKvRow("确定程度", makePill("配置关系", "is-ts"))
           );
           frag.appendChild(kv);
+          const subRouteRow = net.routeTable && net.routeTable.byCidr.get(sn.cidr);
+          if (subRouteRow) {
+            const lSec = document.createElement("div");
+            lSec.className = "ts-sec-box";
+            const lT = document.createElement("div");
+            lT.className = "ts-sec-title";
+            lT.textContent = "状态分层";
+            lSec.append(lT, buildLayeredChips(subRouteRow.layers, false));
+            frag.appendChild(lSec);
+            if (subRouteRow.candidates.length) {
+              const cSec = document.createElement("div");
+              cSec.className = "ts-sec-box";
+              const cT = document.createElement("div");
+              cT.className = "ts-sec-title";
+              cT.textContent = `候选路由节点（${subRouteRow.candidates.length}）`;
+              cSec.append(cT, buildCandidateList(subRouteRow.candidates, net.tsModel));
+              frag.appendChild(cSec);
+            }
+            if (subRouteRow.overlaps.length) {
+              const oSec = document.createElement("div");
+              oSec.className = "ts-sec-box";
+              oSec.appendChild(buildOverlapItems(subRouteRow.overlaps));
+              frag.appendChild(oSec);
+            }
+            const subRemote = subRouteRow.candidates.filter((c) => !c.isSelf);
+            if (subRemote.length || !subRouteRow.isLocalConfigured) {
+              frag.appendChild(buildDiagnosisSection({
+                scopeKey: `sub_${sn.cidr}`,
+                tsModel: net.tsModel,
+                candidates: subRemote,
+                peer: subRouteRow.primaryRouter && !subRouteRow.primaryRouter.isSelf && net.tsModel ? net.tsModel.peerById.get(subRouteRow.primaryRouter.peerId) : null,
+                routeRow: subRouteRow,
+                targetKind: "subnet_router",
+                isRouterProxy: true,
+                title: sn.cidr
+              }));
+            }
+          }
           const acts = document.createElement("div");
           acts.className = "topo-detail-acts";
           acts.append(
@@ -3233,7 +5204,129 @@
 
     function openSelectedDrawer() {
       if (!hasSelection() || !lastModel || !lastNetModel) return;
-      if (selection.selectedType === "entry") {
+      if (selection.selectedType === "route") {
+        const cidr = selection.selectedId && selection.selectedId.startsWith("route_") ? selection.selectedId.slice(6) : "";
+        const row = net.routeTable && net.routeTable.byCidr.get(cidr);
+        if (!row) {
+          if (card) card.hidden = true;
+          if (strip) strip.hidden = true;
+          renderPathSummary(null, null);
+          syncSidePanelDedup();
+          return;
+        }
+        const tsModel = net.tsModel;
+        const primaryPeer = row.primaryRouter && !row.primaryRouter.isSelf && tsModel
+          ? tsModel.peerById.get(row.primaryRouter.peerId) || null
+          : null;
+        headTitle = "子网路由详情";
+        headTag = row.statusBadge.label;
+        summaryTitle = `子网 · ${row.cidr}`;
+        summarySub = `${row.configuredSites.map((s) => s.siteName).join(" / ") || "未配置"} · ${row.statusBadge.label}`;
+        canLocate = false;
+
+        if (primaryPeer) {
+          frag.appendChild(buildDimGrid(primaryPeer, null, null, tsModel));
+        }
+
+        const kv = document.createElement("div");
+        kv.className = "kv-table";
+        kv.append(
+          makeKvRow("目标网段", row.cidr, { mono: true }),
+          makeKvRow("归属站点", row.configuredSites.length ? row.configuredSites.map((s) => s.siteName).join(" / ") : "未配置（仅 Tailscale 路由）"),
+          makeKvRow("观察主体", `Portal · ${net.accessContexts.portalSelfHost}`),
+          makeKvRow("主路由节点", row.primaryRouter ? row.primaryRouter.peerName : (row.isLocalConfigured ? "本地网络" : "未确认")),
+          makeKvRow("Portal 接受路由", tsModel && tsModel.acceptRoutes === true ? "已接受 (accept-routes=true)" : (tsModel && tsModel.acceptRoutes === false ? "未接受 (accept-routes=false)" : "未确认")),
+          makeKvRow("控制面批准 / ACL", "未确认（LocalAPI 不含控制面批准与授权策略）"),
+          makeKvRow("网段内设备数", `${row.deviceIds.length} 台`),
+          makeKvRow("最近更新", getLastCheckLabel(row.updatedAt, lastModel.statusPayload))
+        );
+        frag.appendChild(kv);
+
+        const laySec = document.createElement("div");
+        laySec.className = "ts-sec-box";
+        const layT = document.createElement("div");
+        layT.className = "ts-sec-title";
+        layT.textContent = "状态分层（不可互相替代）";
+        laySec.append(layT, buildLayeredChips(row.layers, false));
+        frag.appendChild(laySec);
+
+        if (row.candidates.length) {
+          const cSec = document.createElement("div");
+          cSec.className = "ts-sec-box";
+          const cT = document.createElement("div");
+          cT.className = "ts-sec-title";
+          cT.textContent = `候选路由节点（${row.candidates.length}）`;
+          cSec.append(cT, buildCandidateList(row.candidates, tsModel));
+          frag.appendChild(cSec);
+        }
+
+        if (row.overlaps.length) {
+          const oSec = document.createElement("div");
+          oSec.className = "ts-sec-box";
+          const oT = document.createElement("div");
+          oT.className = "ts-sec-title";
+          oT.textContent = "网段重叠与路由提示";
+          oSec.append(oT, buildOverlapItems(row.overlaps));
+          frag.appendChild(oSec);
+        }
+
+        const sampleIp = row.deviceIps[0] || "";
+        if (sampleIp) {
+          const osSec = document.createElement("div");
+          osSec.className = "ts-sec-box";
+          const osT = document.createElement("div");
+          osT.className = "ts-sec-title";
+          const otSpan = document.createElement("span");
+          otSpan.textContent = `Portal 系统路由抽样（${sampleIp}）`;
+          osT.append(otSpan, makeActionBtn(osRouteLoading.has(sampleIp) ? "查询中…" : "查询系统路由", "os-route-check", "btn btn-ghost btn-compact-24", { disabled: osRouteLoading.has(sampleIp), data: { ip: sampleIp } }));
+          osSec.appendChild(osT);
+          const osRes = osRouteCache.get(sampleIp);
+          if (osRes) {
+            const ov = document.createElement("div");
+            ov.className = "ts-diag-caveat mono";
+            ov.textContent = osRes.available ? osRes.raw : `不可用：${osRes.error}`;
+            osSec.appendChild(ov);
+          }
+          frag.appendChild(osSec);
+        }
+
+        const remoteCands = row.candidates.filter((c) => !c.isSelf);
+        frag.appendChild(buildDiagnosisSection({
+          scopeKey: `route_${row.cidr}`,
+          tsModel,
+          candidates: remoteCands,
+          peer: primaryPeer,
+          routeRow: row,
+          osRoute: sampleIp ? osRouteCache.get(sampleIp) : null,
+          targetKind: "subnet_router",
+          isRouterProxy: true,
+          title: row.cidr
+        }));
+
+        if (row.evidence.length) {
+          const det = document.createElement("details");
+          det.className = "topo-ev-details";
+          const sm = document.createElement("summary");
+          sm.className = "topo-ev-summary";
+          sm.textContent = `路由证据（${row.evidence.length} 条）`;
+          det.appendChild(sm);
+          const ul = document.createElement("div");
+          ul.className = "topo-ev-list";
+          for (const evTxt of row.evidence) {
+            const it = document.createElement("div");
+            it.className = "topo-ev-item";
+            it.textContent = evTxt;
+            ul.appendChild(it);
+          }
+          det.appendChild(ul);
+          frag.appendChild(det);
+        }
+
+        const acts = document.createElement("div");
+        acts.className = "topo-detail-acts";
+        acts.appendChild(makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" }));
+        frag.appendChild(acts);
+      } else if (selection.selectedType === "entry") {
         openEdgeDetail("当前客户端 → Portal 入口", lastNetModel.accessContexts.entryRelation, lastNetModel);
       } else if (selection.selectedType === "edge") {
         const edge = lastModel.edgeById.get(selection.selectedId);
@@ -3276,7 +5369,7 @@
       applyVisualStates();
       syncTargetLabelUi();
       renderSelectionDetails();
-      if (opts.locate && type !== "edge" && type !== "entry") {
+      if (opts.locate && type !== "edge" && type !== "entry" && type !== "route") {
         locateNode(id, opts.smooth !== false);
       }
     }
@@ -3336,6 +5429,15 @@
       const prevId = selection.selectedId;
       const prevDevId = selection.targetDeviceId;
 
+      if (prevType === "route") {
+        const cidr = prevId && prevId.startsWith("route_") ? prevId.slice(6) : "";
+        if (cidr && model.netModel && model.netModel.routeTable && model.netModel.routeTable.byCidr.has(cidr)) {
+          applySelectionState("route", prevId, null, { locate: false });
+        } else {
+          clearSelection();
+        }
+        return;
+      }
       if (prevType === "entry") {
         if (topoMode === "access") applySelectionState("entry", "entry_client_portal", null, { locate: false });
         else clearSelection();
@@ -3816,12 +5918,23 @@
       const orderedSites = ctx.getOrderedSites() || [];
       const isStale = typeof ctx.getIsStale === "function" ? ctx.getIsStale() : false;
 
-      const netModel = buildNetworkModel({
+      const reasonHint = opts.reason || "";
+      const canReuseNet = Boolean(
+        lastNetModel &&
+        lastNetInputRef &&
+        (reasonHint === "mode" || reasonHint === "perspective" || reasonHint === "collapse" || reasonHint === "resize") &&
+        lastNetInputRef.devices === devices &&
+        lastNetInputRef.statusPayload === statusPayload &&
+        lastNetInputRef.publicConfig === publicConfig &&
+        lastNetInputRef.isStale === isStale
+      );
+      const netModel = canReuseNet ? lastNetModel : buildNetworkModel({
         devices,
         statusPayload,
         publicConfig,
         orderedSites,
         isStale,
+        osRoutesByIp: osRouteCache,
         helpers: {
           formatLink: ctx.formatLink,
           getServiceStatus: ctx.getServiceStatus,
@@ -3835,8 +5948,12 @@
           explainErrorZh: ctx.explainErrorZh
         }
       });
-      lastNetModel = netModel;
+      if (!canReuseNet) {
+        lastNetModel = netModel;
+        lastNetInputRef = { devices, statusPayload, publicConfig, isStale };
+      }
       syncEntryBarUi(netModel);
+      renderSubnetRouteTable(netModel);
 
       const cw = measureContainerWidth();
       const model = buildLayoutModel(cw, netModel, statusPayload, publicConfig, devices);
@@ -4305,7 +6422,7 @@
         if (isTargetPickerOpen() && !e.target.closest("#topoTargetWrap")) closeTargetPicker(false);
       });
 
-      // Detail card & mobile selection strip
+      // Detail card, route table & mobile selection strip (single delegated listeners -> 0 leak)
       on(document.getElementById("topoDetailCard"), "click", (e) => {
         const btn = e.target.closest("[data-topo-act]");
         if (!btn) return;
@@ -4314,6 +6431,44 @@
         else if (act === "drawer") openSelectedDrawer();
         else if (act === "clear") clearSelection();
         else if (act === "toggle-site") toggleSiteCollapse(btn.dataset.siteKey);
+        else if (act === "os-route-check") runOsRouteCheck(btn.dataset.ip);
+        else if (act === "ts-ping") startPingDiag(btn.dataset.target, false, btn.dataset.kind, btn.dataset.label, btn.dataset.scopeKey || "default");
+        else if (act === "ts-ping-deep") startPingDiag(btn.dataset.target, true, btn.dataset.kind, btn.dataset.label, btn.dataset.scopeKey || "default");
+        else if (act === "ts-ping-cancel") cancelPingDiag(btn.dataset.taskId);
+        else if (act === "ts-netcheck-view") {
+          netcheckOpen = !netcheckOpen;
+          if (netcheckOpen && !netcheckData) loadNetcheckCached();
+          else renderSelectionDetails();
+        } else if (act === "ts-netcheck-run") {
+          runNetcheckOndemand();
+        }
+      });
+      on(document.getElementById("topoDetailCard"), "change", (e) => {
+        const sel = e.target.closest("select[data-topo-diag-select]");
+        if (!sel) return;
+        const key = sel.dataset.topoDiagSelect;
+        if (key && sel.value) {
+          selectedDiagPeerByScope.set(key, sel.value);
+          renderSelectionDetails();
+        }
+      });
+      on(document.getElementById("tsRouteTableDetails"), "click", (e) => {
+        const rowEl = e.target.closest("[data-route-cidr]");
+        if (!rowEl) return;
+        const cidr = rowEl.dataset.routeCidr;
+        if (!cidr) return;
+        applySelectionState("route", `route_${cidr}`, null, { locate: false });
+      });
+      on(document.getElementById("tsRouteTableDetails"), "keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const rowEl = e.target.closest("tr[data-route-cidr]");
+        if (!rowEl) return;
+        e.preventDefault();
+        const cidr = rowEl.dataset.routeCidr;
+        if (cidr) applySelectionState("route", `route_${cidr}`, null, { locate: false });
+      });
+      on(document, "visibilitychange", () => {
+        if (document.hidden) stopDiagPollers();
       });
       on(document.getElementById("topoStripDetailBtn"), "click", () => {
         if (isFullscreen()) openSelectedDrawer();
@@ -4443,7 +6598,13 @@
       closeTargetPicker(false);
       if (isFullscreen()) exitFullscreen();
       destroyed = true;
+      stopDiagPollers();
       clearTimeout(detailFlashTimer);
+      osRouteCache.clear();
+      osRouteLoading.clear();
+      pingTasksByScope.clear();
+      selectedDiagPeerByScope.clear();
+      lastNetInputRef = null;
       if (resizeRaf) { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }
       if (resizeObserver) { try { resizeObserver.disconnect(); } catch {} resizeObserver = null; }
       while (cleanupFns.length) {

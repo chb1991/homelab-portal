@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.3.3";
+  const CLIENT_APP_VERSION = "3.3.4";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2589,16 +2589,21 @@
     switch (link.state) {
       case "lan":            return { tone: "ok", label: "局域网" };
       case "ts_direct":      return { tone: "ts", label: "TS 直连" };
-      case "ts_peer_relay":  return { tone: "relay", label: "Peer 中继" };
+      case "ts_peer_relay":  return { tone: "peer", label: "Peer Relay" };
       case "ts_derp_relay":  return { tone: "relay", label: link.relay ? `DERP(${link.relay})` : "DERP 中继" };
       case "socks5":         return { tone: "socks", label: "SOCKS5 代理" };
       case "link_idle":
         if (link.lastConnectionType === "ts_direct") {
           return { tone: "unk", label: "最近直连 · 空闲" };
         }
-        if (link.lastConnectionType === "ts_derp_relay" || link.lastConnectionType === "ts_peer_relay") {
+        if (link.lastConnectionType === "ts_peer_relay") {
+          return { tone: "unk", label: "最近 Peer Relay · 空闲" };
+        }
+        if (link.lastConnectionType === "ts_derp_relay") {
           return { tone: "unk", label: link.lastRelay ? `最近中继(${link.lastRelay}) · 空闲` : "最近中继 · 空闲" };
         }
+        if (link.idleReason === "normal_idle") return { tone: "unk", label: "当前空闲" };
+        if (link.idleReason === "unobserved_active") return { tone: "unk", label: "未观察到活跃链路" };
         return { tone: "unk", label: "链路待机" };
       case "device_offline": return { tone: "err", label: "节点离线" };
       default:               return { tone: "unk", label: "链路待确认" };
@@ -2880,7 +2885,11 @@
     // Helper: pick honest label from a Tailscale link state (never disguises idle/unknown as active direct)
     const tsBadgeFromState = (st, relay, fallbackLabel, linkObj) => {
       if (st === "ts_direct") return { tone: "ok", label: "TS直连 在线", routeCls: "route-ts-direct", title: "Tailscale P2P 直连在线" };
-      if (st === "ts_derp_relay" || st === "ts_peer_relay") {
+      if (st === "ts_peer_relay") {
+        const detail = (linkObj && linkObj.peerRelay) ? `Tailscale Peer Relay 在线 (${linkObj.peerRelay})` : "Tailscale Peer Relay 在线";
+        return { tone: "ok", label: "Peer Relay 在线", routeCls: "route-ts-relay", title: detail };
+      }
+      if (st === "ts_derp_relay") {
         const detail = relay ? `Tailscale 中转在线 (DERP ${relay})` : "Tailscale 中转在线";
         return { tone: "ok", label: "TS中转 在线", routeCls: "route-ts-relay", title: detail };
       }
@@ -6998,7 +7007,10 @@
         MONITOR_MODE_LABELS,
         URL_KEY_LABELS,
         openDeviceDrawer,
-        openGenericNodeDrawer
+        openGenericNodeDrawer,
+        authHeaders,
+        showToast,
+        getInetMasked: () => Boolean(inetMasked)
       })
     : null;
 
@@ -7435,23 +7447,59 @@
     }
   }
 
+  const DIAG_REDACT_KEY = "homelab_diag_redact_v1";
+  let diagRedactEnabled = (() => {
+    try { return localStorage.getItem(DIAG_REDACT_KEY) !== "0"; } catch { return true; }
+  })();
+
+  function syncDiagRedactBtn() {
+    const btn = document.getElementById("diagRedactBtn");
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", diagRedactEnabled ? "true" : "false");
+    btn.classList.toggle("is-on", diagRedactEnabled);
+    btn.textContent = diagRedactEnabled ? "已脱敏" : "原文";
+    btn.title = diagRedactEnabled
+      ? "复制诊断报告时隐藏公网端点、节点标识与 *.ts.net 域名（点击切换）"
+      : "复制诊断报告时保留完整端点与节点标识（点击开启脱敏）";
+  }
+
   function copyDiagnosticsReport() {
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const lines = [
       `=== Homelab Portal 诊断报告 (${new Date().toLocaleString()}) ===`,
-      `版本: ${publicConfig && publicConfig.version ? publicConfig.version : CLIENT_APP_VERSION}`,
+      `版本: ${publicConfig && publicConfig.version ? publicConfig.version : CLIENT_APP_VERSION} | 脱敏: ${diagRedactEnabled ? "是" : "否"}`,
       `客户端 IP: ${ts.clientIp || "未知"} | 识别位置: ${ts.location || "unknown"} | Portal 站点: ${ts.localSite || "-"}`,
-      `Tailscale: ${ts.available ? (ts.backendState || "Running") : "未接入"}`,
-      `--- 设备探测 ---`
+      `Tailscale: ${ts.available ? (ts.backendState || "Running") : "未接入"}${ts.version ? ` (${ts.version})` : ""} | accept-routes: ${ts.acceptRoutes === true ? "已接受" : (ts.acceptRoutes === false ? "未接受" : "未确认")}`,
+      `--- Tailscale 站点与路由对端 ---`
     ];
+    for (const [sName, sl] of Object.entries(ts.siteLinks || {})) {
+      if (!sl) continue;
+      const f = formatLink(sl);
+      const extra = [
+        sl.peerId ? `id=${sl.peerId}` : "",
+        sl.hostname ? `peer=${sl.hostname}` : "",
+        sl.curAddr ? `endpoint=${sl.curAddr}` : "",
+        sl.derpRegion ? `derp=${sl.derpRegion}` : "",
+        sl.peerRelay ? `peerRelay=${sl.peerRelay}` : "",
+        sl.lastObservedTransport ? `last=${sl.lastObservedTransport}${sl.lastTransportObservedAt ? "@" + sl.lastTransportObservedAt : ""}` : ""
+      ].filter(Boolean).join(" ");
+      lines.push(`- ${sName}: ${f.label} [online=${sl.onlineStatus || sl.online} active=${sl.activityStatus || sl.active}] ${extra}`);
+    }
+    if (ts.selfDnsName) lines.push(`- Self DNS: ${ts.selfDnsName}`);
+    lines.push(`--- 设备探测 ---`);
     for (const d of devices) {
       const p = probes[d.id] || {};
       const cp = getClientProbeEntry(d);
       const launch = resolveLaunchUrl(d);
       lines.push(`- ${d.name} [${d.site}] ${launch.url} | 服务端:${p.serviceState || "-"} (${getLatencyText(d)}) | 客户端:${cp ? cp.state : "not_probed"} | err:${p.error || "none"}`);
     }
-    copyText(lines.join("\n")).then((ok) => showToast(ok ? "诊断报告已复制" : "复制失败，请手动复制"));
+    let text = lines.join("\n");
+    const tm = window.HomelabModules && window.HomelabModules.TopologyModel;
+    if (diagRedactEnabled && tm && typeof tm.redactDiagnosticsText === "function") {
+      text = tm.redactDiagnosticsText(text);
+    }
+    copyText(text).then((ok) => showToast(ok ? (diagRedactEnabled ? "已复制脱敏诊断报告" : "诊断报告已复制") : "复制失败，请手动复制"));
   }
 
   /* ==================== Settings View & PWA Diagnostics ==================== */
@@ -8878,6 +8926,15 @@
       });
     }
     document.getElementById("diagCopyBtn").addEventListener("click", copyDiagnosticsReport);
+    const diagRedactBtn = document.getElementById("diagRedactBtn");
+    if (diagRedactBtn) {
+      syncDiagRedactBtn();
+      diagRedactBtn.addEventListener("click", () => {
+        diagRedactEnabled = !diagRedactEnabled;
+        try { localStorage.setItem(DIAG_REDACT_KEY, diagRedactEnabled ? "1" : "0"); } catch {}
+        syncDiagRedactBtn();
+      });
+    }
     document.getElementById("topAddBtn").addEventListener("click", () => openDeviceModal(null));
     document.getElementById("quickThemeBtn").addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
@@ -10065,6 +10122,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.3.4", "链路模块 Phase 04 · Tailscale 专项链路分析与路由诊断（L37–L54）：① 建立统一 Tailscale 状态适配层（稳定 peerId、兼容旧版字段缺失、可选只读缓存 LocalAPI prefs/derpmap 仅提取 accept-routes 与区域名称）；② 彻底拆分传输类型并新增青色 Peer Relay 视觉语义，严格区分节点在线、链路活跃、传输方式与服务可达四个独立维度，并区分「当前空闲」「当前未观察到活跃链路」与历史最近连接记录（过期独立标注，不以 Home DERP 或旧字段冒充实时连接）；③ 新增可折叠只读「Tailscale 子网路由表」，展示已配置/已发布/批准未确认/已接受/主路由/系统路由/服务可达七层状态，支持多候选路由（HA 不误判为错误）、前缀包含与本地-远端重叠分级提示及与拓扑/详情面板双向联动；④ 设备详情新增目标 IP 最长前缀匹配（LPM）、按需 Linux 只读系统路由查询（ip route get，非 Linux 安全降级）与 TS 对端/子网路由/目标设备/应用服务四层关联；⑤ 新增受限按需单目标 tailscale ping 诊断接口（POST + 既有认证/CSRF、严格白名单、参数数组无 Shell、并发=1、单飞去重、30s 冷却、超时看门狗与取消立即清理子进程、0 自动重试）与按需 Portal netcheck 查看及证据驱动诊断清单；⑥ 诊断报告复制默认支持公网端点、节点标识与 *.ts.net 域名脱敏切换。"],
         ["v3.3.3", "链路模块 Phase 03 · 拓扑数据模型与访问路径分析（L23–L36）：① 建立独立纯数据层 NetworkModel（节点类型、关系类型、链路证据、确定程度与数据新鲜度、IPv4/IPv6 CIDR 重叠/不一致/多地址分析、多角色设备去重）；② 访问链路新增「服务端视角 | 客户端视角」切换，并将「当前客户端 → Portal」入口关系独立为顶部入口条，不再将 Portal 错误串联为客户端访问目标设备的转发节点；③ 选中对象展示紧凑可点击的统一路径摘要条，右侧详情新增「预期访问关系 vs 已观察结果」对比与证据来源清单，明确区分配置推演、历史空闲缓存（不冒充实时直连）与实测状态；④ 完善右侧卡片职责与去重（「异常与原因分析」诚实标注检测覆盖范围、「Tailscale 站点路由」自动折叠/弱化重复行、「当前访问环境」精简为路径相关字段）；⑤ 移动端选中路径摘要条升级为底部吸顶且不遮挡导航栏（横屏自动退让）；⑥ 拓扑 SVG 全面改为根级事件委托与增量节点/边复用，消除高频切换模式/视角/折叠产生的游离事件监听器；⑦ 同步修复 test_v315_p0.py 退避阈值键名与 SWR 后台线程竞态。"],
         ["v3.3.2", "链路模块 Phase 02 · 交互式访问路径探索（L11–L22）：① 建立统一拓扑选择与折叠状态（基于稳定设备 ID / 站点 ID，不依赖数组索引），与实际在线状态解耦并在普通刷新时完整保留；② 工具栏新增按站点分组、支持实时搜索与键盘导航的目标设备选择器（移动端自动适配为底部触摸弹窗）；③ 支持单击设备、站点、子网、客户端、Portal 及全部连线高亮相关拓扑关系并柔化无关节点（保留 LAN / TS 直连 / DERP / SOCKS5 / 未确认灰色虚线 / 异常红原有颜色语义，并诚实标注服务端可达视角与逻辑推演边界）；④ 新增每站点折叠/展开胶囊及「展开全部 / 折叠全部」（本地持久化，选中已折叠站点内设备时自动展开）；⑤ 新增「定位节点」（保持当前缩放，已在可视区内不无意义移动）、「清除选择」（不重置缩放/平移/折叠）与右侧动态「访问关系详情」卡片，并与现有完整详情抽屉解耦（关闭抽屉不丢失路径选择，支持 选择器 → 抽屉 → 全屏 → 选择 叠层 ESC）；⑥ 全部交互零新增 API 请求、零内联 style、零持续动画。"],
         ["v3.3.1", "桌面端左侧 Internet 侧栏两处细节打磨：① 为 .inet-desktop-slot 补齐 grid-column: 2; grid-row: 1 / -1; height: 100%，修复侧栏底部 44px 断层留白，浅/深色模式下均完整贯通至视口底边；② 修复 .inet-desk-width-btn 与 .inet-desk-collapse-btn 覆写 display: inline-flex 导致图标未水平居中的问题（改回 display: inline-grid; place-items: center），并统一顶部操作图标圆角（6px）与间距（2px）。"],
