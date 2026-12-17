@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .infrastructure import InfrastructureMonitor
 from .internet import InternetMonitor
+from .link_history import SNAP_ID_RE, LinkHistoryStore
 from .notify import Notifier
 from .presence import PresenceMonitor
 from .probe import ProbeEngine
@@ -95,8 +96,17 @@ class PortalApp:
             self.degraded_modules["storage"] = self.store.recovery_status()["reason"]
             _sec_log("storage_recovery_readonly", self.store.recovery_status()["reason"])
         self.ts = TailscaleCollector(sock_path=ts_sock, cache_ttl=5.0, error_ttl=3.0)
-        self.ts_ping = TailscalePingRunner(self.ts)
         data_dir = os.path.dirname(os.path.abspath(data_file))
+        try:
+            self.link_history = LinkHistoryStore(data_dir)
+            if self.link_history.degraded_reason:
+                self.degraded_modules["link_history"] = self.link_history.degraded_reason
+                _sec_log("module_init_degraded", f"link_history={self.link_history.degraded_reason}")
+        except Exception as exc:
+            self.degraded_modules["link_history"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"link_history={type(exc).__name__}")
+            self.link_history = LinkHistoryStore(data_dir)
+        self.ts_ping = TailscalePingRunner(self.ts, on_complete=self.link_history.observe_ping_task)
         self.bookmarks = BookmarkStore(os.path.join(data_dir, "bookmarks.json"))
         if self.bookmarks.recovery_status()["readOnly"]:
             self.degraded_modules["bookmarks"] = self.bookmarks.recovery_status()["reason"]
@@ -201,6 +211,10 @@ class PortalApp:
             pass
         try:
             self.ts_ping.shutdown()
+        except Exception:
+            pass
+        try:
+            self.link_history.flush(force=True)
         except Exception:
             pass
 
@@ -769,6 +783,45 @@ def make_handler(app: PortalApp):
                     self.send_json(200, {"ok": True, "task": snap_t})
                 return
 
+            if path == "/api/links/history":
+                qs = parse_qs(parsed.query)
+                try:
+                    lim = int(qs.get("limit", ["20"])[0])
+                    off = int(qs.get("offset", ["0"])[0])
+                except ValueError:
+                    self.send_json(400, {"ok": False, "error": "invalid_pagination"})
+                    return
+                cat = qs.get("category", qs.get("type", [""]))[0]
+                site_f = qs.get("site", [""])[0]
+                dev_f = qs.get("device", [""])[0]
+                res = app.link_history.list_events(limit=lim, offset=off, category=cat, site=site_f, device_id=dev_f)
+                self.send_json(200, {"ok": True, **res})
+                return
+
+            if path == "/api/links/snapshots":
+                qs = parse_qs(parsed.query)
+                try:
+                    lim = int(qs.get("limit", ["20"])[0])
+                    off = int(qs.get("offset", ["0"])[0])
+                except ValueError:
+                    self.send_json(400, {"ok": False, "error": "invalid_pagination"})
+                    return
+                res = app.link_history.list_snapshots(limit=lim, offset=off)
+                self.send_json(200, {"ok": True, **res})
+                return
+
+            if path.startswith("/api/links/snapshots/"):
+                snap_id = path[len("/api/links/snapshots/"):].strip()
+                if not SNAP_ID_RE.match(snap_id):
+                    self.send_json(400, {"ok": False, "error": "invalid_snapshot_id"})
+                    return
+                snap_obj = app.link_history.get_snapshot(snap_id)
+                if snap_obj is None:
+                    self.send_json(404, {"ok": False, "error": "snapshot_not_found"})
+                else:
+                    self.send_json(200, {"ok": True, "snapshot": snap_obj})
+                return
+
             if path == "/api/status":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -791,6 +844,17 @@ def make_handler(app: PortalApp):
                         non_blocking=True,
                     )
                 entry_info = classify_portal_entry(self.headers.get("Host", ""), cip)
+                resp_iso = datetime.now(timezone.utc).isoformat()
+                try:
+                    app.link_history.observe_status(
+                        ts_info,
+                        probe_state["probes"],
+                        snap["devices"],
+                        probe_generation=probe_state["generation"],
+                        now_iso=resp_iso,
+                    )
+                except Exception:
+                    pass
                 self.send_json(200, {
                     "ok": True,
                     "app": "homelab-portal",
@@ -803,7 +867,7 @@ def make_handler(app: PortalApp):
                     "probeGeneration": probe_state["generation"],
                     "probeStale": probe_state["stale"],
                     "forceApplied": force,
-                    "respondedAt": datetime.now(timezone.utc).isoformat(),
+                    "respondedAt": resp_iso,
                     "entry": entry_info,
                     "tailscale": ts_info,
                     "probes": probe_state["probes"],
@@ -1118,6 +1182,21 @@ def make_handler(app: PortalApp):
                     self.send_json(404, {"ok": False, "error": "task_not_found"})
                 else:
                     self.send_json(200, {"ok": True, "task": snap_t})
+                return
+
+            if path == "/api/links/snapshots":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    saved = app.link_history.save_snapshot(payload)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                self.send_json(201, {"ok": True, "snapshot": saved})
                 return
 
             if path == "/api/tailscale/netcheck":

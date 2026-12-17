@@ -7071,6 +7071,13 @@
         openDeviceDrawer,
         refreshStatus: (force, manual) => refreshStatus(force, manual),
         getDiagRedactEnabled: () => Boolean(diagRedactEnabled),
+        setDiagRedactEnabled: (val) => {
+          diagRedactEnabled = Boolean(val);
+          try { localStorage.setItem(DIAG_REDACT_KEY, diagRedactEnabled ? "1" : "0"); } catch {}
+          syncDiagRedactBtn();
+        },
+        openModal: (el) => { if (typeof openTrueModal === "function") openTrueModal(el); else if (el) el.classList.add("open"); },
+        closeModal: (el) => { if (typeof closeTrueModal === "function") closeTrueModal(el); else if (el) el.classList.remove("open"); },
         onStateChange: () => {
           if (topologyModule && typeof topologyModule.refreshSelectionDetails === "function") {
             topologyModule.refreshSelectionDetails();
@@ -8996,7 +9003,13 @@
         triggerClientProbesIfNeeded(true);
       });
     }
-    document.getElementById("diagCopyBtn").addEventListener("click", copyDiagnosticsReport);
+    document.getElementById("diagCopyBtn").addEventListener("click", () => {
+      if (linksIntelModule && typeof linksIntelModule.openReportModal === "function") {
+        linksIntelModule.openReportModal();
+      } else {
+        copyDiagnosticsReport();
+      }
+    });
     const diagRedactBtn = document.getElementById("diagRedactBtn");
     if (diagRedactBtn) {
       syncDiagRedactBtn();

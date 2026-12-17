@@ -475,6 +475,7 @@ FILES=(
   "portal/security.py"
   "portal/storage.py"
   "portal/tailscale.py"
+  "portal/link_history.py"
   "portal/probe.py"
   "portal/presence.py"
   "portal/infrastructure.py"

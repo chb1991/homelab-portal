@@ -1158,9 +1158,10 @@ class TailscalePingRunner:
     - Guaranteed subprocess termination & reaping on timeout, cancel, or server shutdown
     """
 
-    def __init__(self, ts_collector, cooldown_sec=PING_COOLDOWN_SEC):
+    def __init__(self, ts_collector, cooldown_sec=PING_COOLDOWN_SEC, on_complete=None):
         self.ts = ts_collector
         self.cooldown_sec = float(cooldown_sec)
+        self._on_complete = on_complete
         self._lock = threading.Lock()
         self._active_task = None
         self._active_proc = None
@@ -1465,6 +1466,7 @@ class TailscalePingRunner:
                     self._active_task = None
                 if final_status != "cancelled":
                     self._cooldowns[(task["targetIp"], task["deep"])] = (time.monotonic(), task["taskId"])
+                done_snap = self._snapshot_task_locked(task)
 
             if final_status == "done" and summary.get("reachable"):
                 self.ts.record_ping_observation(
@@ -1474,6 +1476,11 @@ class TailscalePingRunner:
                     observer=task["observer"],
                     now_iso=finished_iso,
                 )
+            if callable(self._on_complete):
+                try:
+                    self._on_complete(done_snap)
+                except Exception:
+                    pass
 
     @staticmethod
     def _summarize_replies(replies, err_code, err_detail, truncated, final_status):

@@ -332,4 +332,58 @@ await test("L79/L86: diagnostic task runner enforces dedupe, cooldown, cancel, a
   }
 });
 
+/* ==================== Phase 07 Tests (L88–L89) ==================== */
+await test("L89: redactReportConsistently preserves correlation placeholders and ALWAYS strips secrets", () => {
+  const sample = {
+    a: "endpoint 203.0.113.20:41641 and peer nas.tail999.ts.net by user@example.com nodekey:0123456789abcdef0123456789abcdef",
+    b: "same endpoint 203.0.113.20:41641 and lan 192.168.1.50 ts 100.64.0.20",
+    admin_token: "adm_super_secret",
+    raw: "Authorization: Bearer tok_xyz_999 tskey-auth-kABCDEFGH123 password=hunter2 Cookie: sid=secretcookie -----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+  };
+  const r = LinksIntel.redactReportConsistently(sample, { redact: true, redactPrivateLan: false });
+  assert.ok(!r.a.includes("203.0.113.20"));
+  assert.ok(!r.a.includes("tail999.ts.net"));
+  assert.ok(!r.a.includes("user@example.com"));
+  assert.ok(!r.a.includes("0123456789abcdef"));
+  // Consistent mapping for same public IP across fields
+  const ipA = r.a.match(/PUB-IP-\d+/)[0];
+  const ipB = r.b.match(/PUB-IP-\d+/)[0];
+  assert.equal(ipA, ipB, "same IP must receive identical consistent placeholder");
+  // Private LAN preserved unless opted in
+  assert.ok(r.b.includes("192.168.1.50"));
+  assert.ok(r.b.includes("100.64.0.20"));
+
+  const rLan = LinksIntel.redactReportConsistently(sample, { redact: true, redactPrivateLan: true });
+  assert.ok(!rLan.b.includes("192.168.1.50"));
+  assert.ok(!rLan.b.includes("100.64.0.20"));
+
+  // Even with redact: false, ALL credentials/secrets are stripped!
+  const unredacted = LinksIntel.redactReportConsistently(sample, { redact: false });
+  assert.ok(unredacted.a.includes("203.0.113.20"), "public IP kept when unredacted");
+  const dump = JSON.stringify(unredacted);
+  for (const forbidden of ["adm_super_secret", "tok_xyz_999", "tskey-auth-kABCDEFGH123", "hunter2", "secretcookie", "BEGIN RSA PRIVATE KEY"]) {
+    assert.ok(!dump.includes(forbidden), `secret ${forbidden} must be stripped even when redact=false`);
+  }
+});
+
+await test("L88: buildUnifiedReport includes all 14 required fields across brief/full and md/text/json", () => {
+  const rep = LinksIntel.buildUnifiedReport({
+    level: "full",
+    format: "markdown",
+    redact: true,
+    version: "3.4.0",
+    env: { entryBadge: "Local · LAN", envLabel: "本地局域网访问", clientIp: "192.0.2.10", identifiedSite: "Site A", portalSite: "Site A", basis: "CIDR", certainty: "已确认" },
+    ts: { available: true, backendState: "Running", acceptRoutes: true, selfHost: "portal-a", siteLinks: {} },
+    devices: [{ id: "d1", name: "Router Alpha", site: "Site A", url: "http://192.0.2.1" }],
+    probes: { d1: { healthy: true, serviceState: "http_ok", tcpMs: 2, httpMs: 5 } },
+    routeRows: [{ cidr: "198.51.100.0/24", configuredSites: [{ siteName: "Site B" }], primaryRouter: { peerName: "gw-b" }, statusBadge: { label: "已生效" } }],
+  });
+  for (const heading of ["Homelab 版本", "报告生成时间", "当前访问环境", "诊断目标", "实际观察主体", "已知访问路径", "Tailscale 连接信息", "子网路由匹配", "诊断步骤", "已确认异常", "疑似原因", "证据来源", "建议处理", "未确认项目"]) {
+    assert.ok(rep.text.includes(heading), `missing required report field: ${heading}`);
+  }
+  const parsed = JSON.parse(rep.jsonText);
+  assert.equal(parsed.version, "3.4.0");
+  assert.equal(parsed.redacted, true);
+});
+
 console.log(`\nALL ${passed} Phase 05–07 Link Intelligence tests passed.`);

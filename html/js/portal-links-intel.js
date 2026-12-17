@@ -744,14 +744,8 @@
   };
 
   function stripSensitiveErrorDetail(raw) {
-    let s = String(raw || "");
-    if (!s) return "";
-    s = s.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi, "[REDACTED-PRIVATE-KEY]");
-    s = s.replace(/\btskey-[a-zA-Z0-9_-]{8,}\b/g, "[REDACTED-TSKEY]");
-    s = s.replace(/(Authorization|Cookie|Set-Cookie|X-Admin-Token|X-API-Key)\s*[:=]\s*[^\r\n;]+/gi, "$1: [REDACTED]");
-    s = s.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, "Bearer [REDACTED]");
-    s = s.replace(/\b(password|passwd|secret|token|api_?key|webhook_?secret)\s*[:=]\s*['"]?[^\s'",;&]+['"]?/gi, "$1=[REDACTED]");
-    return s.slice(0, 260);
+    const s = alwaysStripSecretsText(raw);
+    return s.length > 260 ? s.slice(0, 260) : s;
   }
 
   // L76: Standardized error mapping
@@ -1303,6 +1297,277 @@
     };
   }
 
+  /* ==================== Phase 07: Unified Reports & Consistent Redaction (L88–L89) ==================== */
+  const CATEGORY_META = {
+    transport: { label: "连接方式", tone: "ts" },
+    route: { label: "路由", tone: "relay" },
+    abnormal: { label: "异常", tone: "err" },
+    recovered: { label: "恢复", tone: "ok" },
+    diag: { label: "诊断", tone: "unk" },
+    collection: { label: "采集状态", tone: "unk" }
+  };
+
+  function alwaysStripSecretsText(raw) {
+    let s = String(raw == null ? "" : raw);
+    s = s.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi, "[REDACTED-PRIVATE-KEY]");
+    s = s.replace(/\btskey-[A-Za-z0-9_-]{8,}\b/g, "[REDACTED-TSKEY]");
+    s = s.replace(/(Authorization|Cookie|Set-Cookie|X-Admin-Token|X-API-Key|Proxy-Authorization)\s*[:=]\s*[^\r\n;"]+/gi, "$1: [REDACTED]");
+    s = s.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, "Bearer [REDACTED]");
+    s = s.replace(/\b(password|passwd|admin_?token|secret|api_?key|auth_?key|session_?token|webhook_?secret|token)\s*[:=]\s*['"]?[^\s'",;&}]+['"]?/gi, "$1=[REDACTED]");
+    return s;
+  }
+
+  // L89: Consistent placeholder redaction preserving cross-node correlation (secrets ALWAYS stripped)
+  function redactReportConsistently(input, opts) {
+    const o = opts || {};
+    const redact = o.redact !== false;
+    const redactPrivate = Boolean(o.redactPrivateLan);
+    const maps = {
+      pubIp: new Map(),
+      lanIp: new Map(),
+      tsIp: new Map(),
+      ipv6: new Map(),
+      domain: new Map(),
+      peer: new Map(),
+      user: new Map(),
+      dev: new Map()
+    };
+    const token = (bucket, prefix, rawVal, suffix = "") => {
+      const k = String(rawVal || "").toLowerCase();
+      if (!maps[bucket].has(k)) {
+        maps[bucket].set(k, `${prefix}-${maps[bucket].size + 1}${suffix}`);
+      }
+      return maps[bucket].get(k);
+    };
+
+    const redactStr = (raw) => {
+      let s = alwaysStripSecretsText(raw);
+      if (!redact) return s;
+
+      // Tailscale node keys & node IDs
+      s = s.replace(/\bnodekey:[a-f0-9]{16,}\b/gi, (m) => token("peer", "PEER-KEY", m));
+      s = s.replace(/\bn[A-Za-z0-9]{10,}CNTRL\b/g, (m) => token("peer", "PEER-ID", m));
+      s = s.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, (m) => token("dev", "UUID", m));
+
+      // Emails / user logins
+      s = s.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (m) => token("user", "USER", m));
+
+      // Sensitive *.ts.net domains (and explicit non-local domain hostnames inside URLs)
+      s = s.replace(/\b[a-z0-9-]+\.[a-z0-9.-]+\.ts\.net\b/gi, (m) => token("domain", "DOMAIN", m, ".ts.net"));
+      s = s.replace(/(https?:\/\/)([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi, (full, scheme, host) => {
+        if (isIpv4(host) || host.toLowerCase().endsWith(".local") || host.toLowerCase().endsWith(".ts.net")) return full;
+        if (host.startsWith("PUB-IP-") || host.startsWith("LAN-IP-") || host.startsWith("TS-IP-") || host.startsWith("DOMAIN-")) return full;
+        return `${scheme}${token("domain", "DOMAIN", host)}`;
+      });
+
+      // IPv6 (public & Tailscale ULA fd7a::)
+      s = s.replace(/\b(?:fd7a:[0-9a-f:]+|(?:2[0-9a-f]{3}|[1-9a-f][0-9a-f]{2,3}):[0-9a-f:]{4,})\b/gi, (m) => token("ipv6", "IPV6", m));
+
+      // IPv4 (public always masked; private/TS masked only when redactPrivateLan is true)
+      s = s.replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, (m, aS, bS, cS, dS) => {
+        const a = Number(aS); const b = Number(bS); const c = Number(cS); const d = Number(dS);
+        if (a > 255 || b > 255 || c > 255 || d > 255) return m;
+        if (isTailscaleIp(m)) return redactPrivate ? token("tsIp", "TS-IP", m) : m;
+        if (isPrivateOrLoopbackHost(m)) return redactPrivate ? token("lanIp", "LAN-IP", m) : m;
+        return token("pubIp", "PUB-IP", m);
+      });
+
+      // Device IDs like dev_xyz
+      s = s.replace(/\bdev_[A-Za-z0-9_-]{3,}\b/g, (m) => token("dev", "DEV", m));
+      return s;
+    };
+
+    const SENSITIVE_KEY_RE = /^(password|passwd|secret|token|admin_?token|api_?key|auth_?key|private_?key|ssh_?key|ssh_?password|cookie|set-cookie|session_?token|webhook_?secret|authorization|x-admin-token|x-api-key)$/i;
+    const walk = (v) => {
+      if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean") return v;
+      if (typeof v === "string") return redactStr(v);
+      if (Array.isArray(v)) return v.map(walk);
+      if (typeof v === "object") {
+        const out = {};
+        for (const [k, val] of Object.entries(v)) {
+          if (SENSITIVE_KEY_RE.test(k)) out[k] = "[REDACTED]";
+          else out[k] = walk(val);
+        }
+        return out;
+      }
+      return redactStr(v);
+    };
+
+    return walk(input);
+  }
+
+  // L88: Unified diagnostic report (all 14 required fields; brief/full × markdown/text/json)
+  function buildUnifiedReport(opts) {
+    const o = opts || {};
+    const level = o.level === "full" ? "full" : "brief";
+    const format = (o.format === "text" || o.format === "json") ? o.format : "markdown";
+    const redact = o.redact !== false;
+    const redactPrivateLan = Boolean(o.redactPrivateLan);
+    const task = o.task || null;
+    const env = o.env || {};
+    const ts = o.ts || {};
+    const devices = Array.isArray(o.devices) ? o.devices : [];
+    const probes = o.probes || {};
+    const clientProbes = o.clientProbes || {};
+    const routeRows = Array.isArray(o.routeRows) ? o.routeRows : [];
+    const version = String(o.version || "3.4.0");
+    const generatedAt = o.generatedAt || new Date().toISOString();
+
+    const targetLabel = (task && task.targetLabel) || (o.selectedLabel) || `全部设备（${devices.length} 台）`;
+    const observer = (task && task.observer) || `Portal · ${ts.selfHost || "本机"} + 当前客户端`;
+
+    const knownPaths = devices.slice(0, level === "full" ? 60 : 12).map((d) => {
+      const p = probes[d.id] || {};
+      const cp = clientProbes[d.id] || null;
+      return {
+        device: d.name,
+        id: `dev_${d.id}`,
+        site: d.site,
+        url: p.probeUrl || d.url || "",
+        serverState: p.serviceState || "unknown",
+        tcpMs: p.tcpMs ?? null,
+        httpMs: p.httpMs ?? null,
+        httpStatus: p.httpStatus ?? null,
+        clientState: cp ? cp.state : "not_probed",
+        error: p.error || ""
+      };
+    });
+
+    const tailscaleInfo = {
+      available: Boolean(ts.available),
+      backendState: ts.backendState || (ts.available ? "Running" : "unavailable"),
+      version: ts.version || "",
+      acceptRoutes: ts.acceptRoutes,
+      selfHost: ts.selfHost || "",
+      selfDnsName: ts.selfDnsName || "",
+      siteLinks: Object.entries(ts.siteLinks || {}).map(([site, sl]) => ({
+        site,
+        state: sl && sl.state || "unknown",
+        peer: sl && (sl.hostname || sl.peerHost) || "",
+        peerId: sl && sl.peerId || "",
+        endpoint: sl && sl.curAddr || "",
+        derpRegion: sl && (sl.derpRegion || sl.relay) || "",
+        peerRelay: sl && sl.peerRelay || "",
+        online: sl && (sl.onlineStatus || sl.online),
+        active: sl && (sl.activityStatus || sl.active),
+        lastObservedTransport: sl && sl.lastObservedTransport || null
+      }))
+    };
+
+    const subnetRoutes = routeRows.slice(0, level === "full" ? 60 : 12).map((r) => ({
+      cidr: r.cidr,
+      sites: (r.configuredSites || []).map((s) => s.siteName),
+      primaryRouter: r.primaryRouter ? r.primaryRouter.peerName : (r.isLocalConfigured ? "local" : "unconfirmed"),
+      status: r.statusBadge ? r.statusBadge.label : "unknown"
+    }));
+
+    const steps = task && Array.isArray(task.steps)
+      ? task.steps.map((s) => ({ title: s.title, status: s.status, detail: s.detail }))
+      : [];
+    const confirmedAbnormal = task
+      ? (task.affectedTargets || []).map((t) => `${t.name} (${t.site})`)
+      : devices.filter((d) => probes[d.id] && probes[d.id].healthy === false).map((d) => `${d.name} (${d.site})`);
+    const suspectedCauses = task && Array.isArray(task.suspectedCauses)
+      ? task.suspectedCauses.map((c) => ({
+        tier: c.tierLabel || c.tier,
+        layer: c.layerLabel || c.layer,
+        title: c.title,
+        summary: c.summary,
+        evidence: level === "full" ? (c.evidence || []) : (c.evidence || []).slice(0, 1)
+      }))
+      : [];
+    const evidenceSources = [];
+    for (const c of suspectedCauses) {
+      for (const ev of (c.evidence || [])) {
+        evidenceSources.push(`[${ev.observer}] ${ev.method} @ ${ev.actualAddress} -> ${ev.rawSummary} (${ev.freshness})`);
+      }
+    }
+    const recommendations = task && Array.isArray(task.recommendations) ? task.recommendations.slice() : [];
+    const unconfirmedItems = task && Array.isArray(task.unconfirmedItems) ? task.unconfirmedItems.slice() : (env.unconfirmable || []).slice();
+
+    const rawDoc = {
+      schema: "homelab-link-diagnostic-report/v1",
+      level,
+      redacted: redact,
+      redactedPrivateLan: redact && redactPrivateLan,
+      version,
+      generatedAt,
+      environment: {
+        entryBadge: env.entryBadge || "Unknown",
+        envLabel: env.envLabel || "未知",
+        clientIp: env.clientIp || "未知",
+        identifiedSite: env.identifiedSite || "未识别",
+        portalSite: env.portalSite || "未配置",
+        basis: env.basis || "",
+        certainty: env.certainty || "",
+        dataSource: env.dataSource || ""
+      },
+      target: targetLabel,
+      observer,
+      knownPaths,
+      tailscale: tailscaleInfo,
+      subnetRoutes,
+      steps,
+      confirmedAbnormal,
+      suspectedCauses,
+      evidenceSources,
+      recommendations,
+      unconfirmedItems
+    };
+
+    const doc = redactReportConsistently(rawDoc, { redact, redactPrivateLan });
+    const jsonText = JSON.stringify(doc, null, 2);
+    if (format === "json") {
+      return { text: jsonText, jsonText, doc };
+    }
+
+    const md = format === "markdown";
+    const h = (lvl, t) => (md ? `${"#".repeat(lvl)} ${t}` : `\n=== ${t} ===`);
+    const lines = [
+      h(1, "Homelab Portal 链路诊断报告"),
+      `- **Homelab 版本**: ${doc.version}`,
+      `- **报告生成时间**: ${doc.generatedAt}`,
+      `- **报告级别 / 脱敏**: ${level === "full" ? "完整报告" : "简明报告"} · ${redact ? (redactPrivateLan ? "已脱敏（含私网）" : "已脱敏") : "原文（认证凭证已自动剔除）"}`,
+      `- **诊断目标**: ${doc.target}`,
+      `- **实际观察主体**: ${doc.observer}`,
+      h(2, "当前访问环境"),
+      `- 入口: ${doc.environment.entryBadge} (${doc.environment.envLabel})`,
+      `- 来源 IP: ${doc.environment.clientIp} | 识别站点: ${doc.environment.identifiedSite} | Portal 站点: ${doc.environment.portalSite}`,
+      `- 识别依据: ${doc.environment.basis || "—"}`,
+      `- 确定程度: ${doc.environment.certainty || "—"}`,
+      h(2, "已知访问路径"),
+      ...(doc.knownPaths.length
+        ? doc.knownPaths.map((p) => `- ${p.device} [${p.site}] ${p.url} | 服务端: ${p.serverState} (TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms) | 客户端: ${p.clientState}${p.error ? ` | err=${p.error}` : ""}`)
+        : ["- 无已配置设备"]),
+      h(2, "Tailscale 连接信息"),
+      `- 状态: ${doc.tailscale.available ? doc.tailscale.backendState : "未接入"}${doc.tailscale.version ? ` (${doc.tailscale.version})` : ""} | accept-routes: ${doc.tailscale.acceptRoutes === true ? "true" : (doc.tailscale.acceptRoutes === false ? "false" : "unknown")}`,
+      ...(doc.tailscale.siteLinks.map((sl) => `- ${sl.site}: ${sl.state} | peer=${sl.peer || "-"} ${sl.peerId ? `(${sl.peerId})` : ""} | endpoint=${sl.endpoint || "-"} | derp=${sl.derpRegion || "-"} | peerRelay=${sl.peerRelay || "-"}`)),
+      h(2, "子网路由匹配"),
+      ...(doc.subnetRoutes.length
+        ? doc.subnetRoutes.map((r) => `- ${r.cidr} [${r.sites.join("/") || "未配置"}] -> ${r.primaryRouter} (${r.status})`)
+        : ["- 暂无子网路由记录"]),
+      h(2, "诊断步骤"),
+      ...(doc.steps.length
+        ? doc.steps.map((s) => `- [${(STEP_STATUS_META[s.status] && STEP_STATUS_META[s.status].label) || s.status}] ${s.title}: ${s.detail}`)
+        : ["- 尚未执行主动分步骤诊断（以上为当前状态快照）"]),
+      h(2, "已确认异常"),
+      ...(doc.confirmedAbnormal.length ? doc.confirmedAbnormal.map((x) => `- ${x}`) : ["- 无"]),
+      h(2, "疑似原因"),
+      ...(doc.suspectedCauses.length
+        ? doc.suspectedCauses.map((c) => `- [${c.tier} / ${c.layer}] ${c.title}: ${c.summary}`)
+        : ["- 未发现异常或尚未执行根因诊断"]),
+      h(2, "证据来源"),
+      ...(doc.evidenceSources.length ? doc.evidenceSources.map((x) => `- ${x}`) : ["- 仅基于当前状态汇总"]),
+      h(2, "建议处理"),
+      ...(doc.recommendations.length ? doc.recommendations.map((x, i) => `${i + 1}. ${x}`) : ["- 当前无需干预"]),
+      h(2, "未确认项目"),
+      ...(doc.unconfirmedItems.length ? doc.unconfirmedItems.map((x) => `- ${x}`) : ["- 无"])
+    ];
+
+    const finalText = md ? lines.join("\n") : lines.map((l) => l.replace(/\*\*/g, "")).join("\n").trim();
+    return { text: finalText, jsonText, doc };
+  }
+
   /* ==================== Phase 05–07 Controller ==================== */
   function createLinksIntelController(ctx) {
     const clientSessionId = makeSessionId();
@@ -1318,6 +1583,21 @@
     const lastCompletedByKey = new Map();
     let diagCooldowns = new Map(); // `${scope}|${targetId}` -> finishedMs
     let showPrevCompare = false;
+    // Phase 07: Lazy history & snapshot state (zero reads until expanded!)
+    let historyLoaded = false;
+    let historyLoading = false;
+    let historyItems = [];
+    let historyTotal = 0;
+    let historyHasMore = false;
+    let snapshotsLoaded = false;
+    let snapshotsLoading = false;
+    let snapshotItems = [];
+    let activeSnapshot = null;
+    let reportLevel = "brief";
+    let reportFormat = "markdown";
+    let reportRedact = true;
+    let reportRedactLan = false;
+    let lastReportBundle = null;
     let controlsBound = false;
     const cleanupFns = [];
 
@@ -2082,7 +2362,14 @@
         setStep(task, "rca", rca.confirmedAbnormalCount > 0 ? "abnormal" : "passed", rca.causes[0] ? rca.causes[0].title : "完成");
 
         diagCooldowns.set(key, Date.now() + DIAG_COOLDOWN_MS);
-        persistSnapshotBestEffort(task);
+        persistSnapshotBestEffort(task).then(() => {
+          if (typeof document !== "undefined") {
+            const hd = document.getElementById("linkHistoryDetails");
+            if (hd && hd.open) loadHistory(true);
+            const sd = document.getElementById("linkSnapshotsDetails");
+            if (sd && sd.open) loadSnapshots();
+          }
+        });
         if (ctx.onDiagComplete) ctx.onDiagComplete(task);
       } catch (err) {
         const isTimeout = err && err.name === "TimeoutError";
@@ -2389,11 +2676,459 @@
       }
     }
 
+    /* -------------------- Phase 07: Lazy History, Snapshots & Report Modal -------------------- */
+    async function loadHistory(reset = false) {
+      if (historyLoading || typeof fetch !== "function" || typeof document === "undefined") return;
+      const listEl = document.getElementById("linkHistoryList");
+      const metaEl = document.getElementById("linkHistoryMeta");
+      const moreBtn = document.getElementById("linkHistoryMoreBtn");
+      const sumEl = document.getElementById("linkHistorySummary");
+      if (!listEl) return;
+
+      const cat = (document.getElementById("linkHistoryCatSel") || {}).value || "";
+      const site = (document.getElementById("linkHistorySiteSel") || {}).value || "";
+      const dev = (document.getElementById("linkHistoryDevSel") || {}).value || "";
+      const offset = reset ? 0 : historyItems.length;
+      historyLoading = true;
+      if (reset) {
+        listEl.textContent = "";
+        listEl.appendChild(el("div", "setting-desc", "正在按需读取链路变化记录..."));
+      }
+      try {
+        const qs = new URLSearchParams({ limit: "20", offset: String(offset) });
+        if (cat) qs.set("category", cat);
+        if (site) qs.set("site", site);
+        if (dev) qs.set("device", dev);
+        const resp = await fetch(`/api/links/history?${qs.toString()}`, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) throw new Error((data && data.error) || "history_load_failed");
+        historyLoaded = true;
+        historyTotal = Number(data.total || 0);
+        historyHasMore = Boolean(data.hasMore);
+        const batch = Array.isArray(data.events) ? data.events : [];
+        historyItems = reset ? batch : historyItems.concat(batch);
+        syncHistoryFacets(data.facets || {});
+        renderHistoryList(listEl);
+        if (metaEl) metaEl.textContent = `已显示 ${historyItems.length} / ${historyTotal} 条（保留 ${data.retentionDays || 30} 天 · 上限 ${data.maxEvents || 5000} 条${data.writeError ? " · 磁盘写入降级" : ""}）`;
+        if (sumEl) sumEl.textContent = `共 ${historyTotal} 条观察记录 · 不触发主动探测`;
+        if (moreBtn) moreBtn.hidden = !historyHasMore;
+      } catch (err) {
+        if (reset) {
+          listEl.textContent = "";
+          listEl.appendChild(el("div", "setting-desc", `读取历史记录失败：${(err && err.message) || "网络异常"}`));
+        }
+      } finally {
+        historyLoading = false;
+      }
+    }
+
+    function syncHistoryFacets(facets) {
+      const sSel = document.getElementById("linkHistorySiteSel");
+      const dSel = document.getElementById("linkHistoryDevSel");
+      if (sSel && Array.isArray(facets.sites)) {
+        const cur = sSel.value;
+        while (sSel.options.length > 1) sSel.remove(1);
+        for (const s of facets.sites) {
+          const opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = s;
+          sSel.appendChild(opt);
+        }
+        sSel.value = cur;
+      }
+      if (dSel && Array.isArray(facets.devices)) {
+        const cur = dSel.value;
+        while (dSel.options.length > 1) dSel.remove(1);
+        for (const d of facets.devices) {
+          const opt = document.createElement("option");
+          opt.value = d.id;
+          opt.textContent = d.name;
+          dSel.appendChild(opt);
+        }
+        dSel.value = cur;
+      }
+    }
+
+    function renderHistoryList(listEl) {
+      listEl.textContent = "";
+      if (!historyItems.length) {
+        listEl.appendChild(el("div", "setting-desc", "暂无匹配的链路变化记录（仅在真实状态变化或诊断完成时被动记录）。"));
+        return;
+      }
+      const liveIds = new Set((ctx.getDevices ? ctx.getDevices() : []).map((d) => d.id));
+      for (const ev of historyItems) {
+        const row = el("div", "li-hist-row");
+        const main = el("div", "li-hist-main");
+        const timeStr = formatShortTime(ev.lastConfirmedAt || ev.firstSeenAt);
+        const cm = CATEGORY_META[ev.category] || { label: ev.category || "事件", tone: "unk" };
+        main.appendChild(el("span", "li-hist-time mono tabular", timeStr));
+        const body = el("div", "li-hist-body");
+        const tl = el("div", "li-hist-title-line");
+        tl.append(pill(cm.label, cm.tone), el("span", "", ev.title || ev.type));
+        if (ev.count > 1) tl.appendChild(pill(`合并 ${ev.count} 次`, "unk"));
+        if (ev.durationSec > 0) tl.appendChild(pill(`持续 ${ev.durationSec}s`, "unk"));
+        if (ev.isCollectionStatus) tl.appendChild(pill("采集层", "unk"));
+        const detTxt = [ev.detail, ev.site ? `站点:${ev.site}` : "", ev.observer ? `主体:${ev.observer}` : ""].filter(Boolean).join(" · ");
+        body.append(tl, el("div", "li-hist-detail", detTxt));
+        main.appendChild(body);
+        row.appendChild(main);
+
+        const acts = el("div", "li-hist-acts");
+        if (ev.snapshotId) {
+          const sb = el("button", "btn btn-ghost btn-compact-24", "查看快照");
+          sb.type = "button";
+          sb.dataset.liHistAct = "view-snap";
+          sb.dataset.snapId = ev.snapshotId;
+          acts.appendChild(sb);
+        }
+        if (ev.deviceId) {
+          if (liveIds.has(ev.deviceId)) {
+            const lb = el("button", "btn btn-ghost btn-compact-24", "定位");
+            lb.type = "button";
+            lb.dataset.liHistAct = "locate-dev";
+            lb.dataset.devId = ev.deviceId;
+            acts.appendChild(lb);
+            if (ev.category === "abnormal" || ev.category === "recovered") {
+              const rb = el("button", "btn btn-ghost btn-compact-24", "复检");
+              rb.type = "button";
+              rb.dataset.liHistAct = "recheck-dev";
+              rb.dataset.devId = ev.deviceId;
+              acts.appendChild(rb);
+            }
+          } else {
+            acts.appendChild(pill("设备已删除", "unk"));
+          }
+        }
+        if (acts.childNodes.length) row.appendChild(acts);
+        listEl.appendChild(row);
+      }
+    }
+
+    async function loadSnapshots() {
+      if (snapshotsLoading || typeof fetch !== "function" || typeof document === "undefined") return;
+      const listEl = document.getElementById("linkSnapshotsList");
+      const sumEl = document.getElementById("linkSnapshotsSummary");
+      if (!listEl) return;
+      snapshotsLoading = true;
+      listEl.textContent = "";
+      listEl.appendChild(el("div", "setting-desc", "正在读取历史诊断快照..."));
+      try {
+        const resp = await fetch("/api/links/snapshots?limit=20", { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) throw new Error((data && data.error) || "snap_load_failed");
+        snapshotsLoaded = true;
+        snapshotItems = Array.isArray(data.snapshots) ? data.snapshots : [];
+        if (sumEl) sumEl.textContent = `已保存 ${data.total || snapshotItems.length} 份只读快照（不会覆盖实时拓扑）`;
+        renderSnapshotList(listEl);
+        syncSnapshotCompareSelect();
+      } catch (err) {
+        listEl.textContent = "";
+        listEl.appendChild(el("div", "setting-desc", `读取快照失败：${(err && err.message) || "网络异常"}`));
+      } finally {
+        snapshotsLoading = false;
+      }
+    }
+
+    function renderSnapshotList(listEl) {
+      listEl.textContent = "";
+      if (!snapshotItems.length) {
+        listEl.appendChild(el("div", "setting-desc", "暂无已保存的诊断快照（完成一次诊断后将自动保存）。"));
+        return;
+      }
+      for (const s of snapshotItems) {
+        const btn = el("button", `li-snap-item${activeSnapshot && activeSnapshot.id === s.id ? " is-active" : ""}`);
+        btn.type = "button";
+        btn.dataset.liSnapView = s.id;
+        const top = el("div", "li-snap-item-top");
+        top.append(
+          el("span", "", `${SCOPE_LABELS[s.scope] || s.scope} · ${s.targetLabel || "全部"}`),
+          pill((s.confirmedAbnormalCount || 0) > 0 ? `${s.confirmedAbnormalCount} 异常` : "无异常", (s.confirmedAbnormalCount || 0) > 0 ? "err" : "ok")
+        );
+        const sub = el("div", "li-snap-item-sub", `${formatShortTime(s.finishedAt || s.savedAt)} · ${s.topCause || s.status}`);
+        btn.append(top, sub);
+        listEl.appendChild(btn);
+      }
+    }
+
+    function syncSnapshotCompareSelect() {
+      const bar = document.getElementById("linkSnapshotCmpBar");
+      const sel = document.getElementById("linkSnapshotCompareSel");
+      if (!bar || !sel) return;
+      if (!activeSnapshot || snapshotItems.length < 2) {
+        bar.hidden = true;
+        return;
+      }
+      sel.textContent = "";
+      for (const s of snapshotItems) {
+        if (s.id === activeSnapshot.id) continue;
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = `${formatShortTime(s.finishedAt || s.savedAt)} · ${SCOPE_LABELS[s.scope] || s.scope} · ${s.targetLabel || "全部"} (${s.confirmedAbnormalCount || 0} 异常)`;
+        sel.appendChild(opt);
+      }
+      bar.hidden = sel.options.length === 0;
+    }
+
+    async function viewSnapshot(snapId) {
+      if (!snapId || typeof fetch !== "function" || typeof document === "undefined") return;
+      const viewer = document.getElementById("linkSnapshotViewer");
+      const cmpOut = document.getElementById("linkSnapshotCompareOut");
+      if (!viewer) return;
+      if (cmpOut) { cmpOut.hidden = true; cmpOut.textContent = ""; }
+      viewer.textContent = "";
+      viewer.appendChild(el("div", "setting-desc", "正在加载快照..."));
+      try {
+        const resp = await fetch(`/api/links/snapshots/${encodeURIComponent(snapId)}`, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok || !data.snapshot) throw new Error((data && data.error) || "not_found");
+        activeSnapshot = data.snapshot;
+        // Read-only viewer: NEVER touches topologyModule or live statusPayload!
+        viewer.textContent = "";
+        viewer.appendChild(el("div", "li-snap-banner", `历史记录 · 保存于 ${formatShortTime(activeSnapshot.savedAt)} · 只读（不影响实时拓扑）`));
+        const kv = el("div", "kv-table");
+        kv.append(
+          ctx.makeKvRow("诊断范围", `${SCOPE_LABELS[activeSnapshot.scope] || activeSnapshot.scope} · ${activeSnapshot.targetLabel || "全部"}`),
+          ctx.makeKvRow("观察主体", activeSnapshot.observer || "—"),
+          ctx.makeKvRow("诊断时间", `${formatShortTime(activeSnapshot.startedAt)} → ${formatShortTime(activeSnapshot.finishedAt)} (${activeSnapshot.durationMs || 0} ms)`),
+          ctx.makeKvRow("结果统计", `异常 ${activeSnapshot.confirmedAbnormalCount || 0} · 待确认 ${activeSnapshot.unconfirmedCount || 0}`),
+          ctx.makeKvRow("访问环境", activeSnapshot.environment ? `${activeSnapshot.environment.entryBadge || "—"} (${activeSnapshot.environment.identifiedSite || "未识别"})` : "—")
+        );
+        viewer.appendChild(kv);
+        if (activeSnapshot.steps && activeSnapshot.steps.length) {
+          const det = el("details", "topo-ev-details");
+          det.open = true;
+          det.appendChild(el("summary", "topo-ev-summary", `快照步骤（${activeSnapshot.steps.length} 步）`));
+          det.appendChild(buildStepsDom(activeSnapshot.steps));
+          viewer.appendChild(det);
+        }
+        if (activeSnapshot.suspectedCauses && activeSnapshot.suspectedCauses.length) {
+          const cDet = el("details", "topo-ev-details");
+          cDet.open = true;
+          cDet.appendChild(el("summary", "topo-ev-summary", `结论与疑似原因（${activeSnapshot.suspectedCauses.length} 项）`));
+          const ul = el("div", "topo-ev-list");
+          for (const c of activeSnapshot.suspectedCauses) {
+            ul.appendChild(el("div", "topo-ev-item", `[${c.tierLabel || c.tier} / ${c.layerLabel || c.layer}] ${c.title}：${c.summary}`));
+          }
+          cDet.appendChild(ul);
+          viewer.appendChild(cDet);
+        }
+        if (activeSnapshot.recommendations && activeSnapshot.recommendations.length) {
+          const rec = el("div", "li-rec-box");
+          rec.appendChild(el("div", "li-rec-title", "当时建议处理"));
+          const ol = el("ol", "li-rec-list");
+          for (const r of activeSnapshot.recommendations) ol.appendChild(el("li", "", r));
+          rec.appendChild(ol);
+          viewer.appendChild(rec);
+        }
+        const listEl = document.getElementById("linkSnapshotsList");
+        if (listEl) renderSnapshotList(listEl);
+        syncSnapshotCompareSelect();
+      } catch (err) {
+        viewer.textContent = "";
+        viewer.appendChild(el("div", "setting-desc", `加载快照失败：${(err && err.message) || "不存在"}`));
+      }
+    }
+
+    async function compareSelectedSnapshot() {
+      const sel = document.getElementById("linkSnapshotCompareSel");
+      const out = document.getElementById("linkSnapshotCompareOut");
+      if (!activeSnapshot || !sel || !sel.value || !out) return;
+      out.hidden = false;
+      out.textContent = "正在对比快照...";
+      try {
+        const resp = await fetch(`/api/links/snapshots/${encodeURIComponent(sel.value)}`, { cache: "no-store" });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.snapshot) throw new Error("load_failed");
+        const cmp = compareDiagnosticRuns(activeSnapshot, data.snapshot);
+        out.textContent = "";
+        const box = el("div", "li-cmp-box");
+        if (!cmp.comparable) {
+          box.textContent = `不可直接对比：${cmp.reason}`;
+        } else {
+          const ch = el("div", "li-cmp-head");
+          ch.append(el("span", "", `历史对比（${formatShortTime(cmp.prevAt)} → ${formatShortTime(cmp.curAt)}）`), pill(cmp.verdict, cmp.verdictTone));
+          box.appendChild(ch);
+          for (const it of cmp.items) box.appendChild(el("div", "li-cmp-row", `${it.label}：${it.prev} → ${it.cur}`));
+        }
+        out.appendChild(box);
+      } catch {
+        out.textContent = "读取对比快照失败。";
+      }
+    }
+
+    // L88 / L89: Unified Report Modal
+    function renderReportPreview() {
+      if (typeof document === "undefined") return;
+      const pre = document.getElementById("diagReportPreview");
+      if (!pre) return;
+      const sp = (ctx.getStatusPayload && ctx.getStatusPayload()) || {};
+      const devs = ctx.getDevices ? ctx.getDevices() : [];
+      const clientMap = {};
+      for (const d of devs) {
+        const cp = ctx.getClientProbeEntry ? ctx.getClientProbeEntry(d) : null;
+        if (cp) clientMap[d.id] = cp;
+      }
+      const tm = ctx.getTopologyModule ? ctx.getTopologyModule() : null;
+      const nm = tm && typeof tm.getNetworkModel === "function" ? tm.getNetworkModel() : null;
+      const selState = tm && typeof tm.getSelectionState === "function" ? tm.getSelectionState() : null;
+      let selectedLabel = "";
+      if (selState && selState.targetDeviceId) {
+        const d = devs.find((x) => x.id === selState.targetDeviceId);
+        if (d) selectedLabel = `${d.name} (${d.site})`;
+      }
+      lastReportBundle = buildUnifiedReport({
+        level: reportLevel,
+        format: reportFormat,
+        redact: reportRedact,
+        redactPrivateLan: reportRedactLan,
+        version: ctx.getVersion ? ctx.getVersion() : "3.4.0",
+        env: getClientEnvInfo(),
+        ts: sp.tailscale || {},
+        devices: devs,
+        probes: sp.probes || {},
+        clientProbes: clientMap,
+        routeRows: (nm && nm.routeTable && nm.routeTable.rows) || [],
+        task: activeDiagTask || lastDiagTask || activeSnapshot,
+        selectedLabel
+      });
+      pre.textContent = lastReportBundle.text;
+    }
+
+    function openReportModal() {
+      if (typeof document === "undefined") return;
+      const modal = document.getElementById("diagReportModal");
+      if (!modal) return;
+      reportRedact = ctx.getDiagRedactEnabled ? ctx.getDiagRedactEnabled() : true;
+      const rChk = document.getElementById("diagReportRedactChk");
+      const lChk = document.getElementById("diagReportRedactLanChk");
+      if (rChk) rChk.checked = reportRedact;
+      if (lChk) { lChk.checked = reportRedactLan; lChk.disabled = !reportRedact; }
+      renderReportPreview();
+      if (ctx.openModal) ctx.openModal(modal);
+      else modal.classList.add("open");
+    }
+
+    function closeReportModal() {
+      if (typeof document === "undefined") return;
+      const modal = document.getElementById("diagReportModal");
+      if (!modal) return;
+      if (ctx.closeModal) ctx.closeModal(modal);
+      else modal.classList.remove("open");
+    }
+
+    function copyReport() {
+      if (!lastReportBundle) renderReportPreview();
+      if (!lastReportBundle || !ctx.copyText) return;
+      ctx.copyText(lastReportBundle.text).then((ok) => {
+        notify(ok ? (reportRedact ? "已复制脱敏诊断报告" : "已复制诊断报告（认证凭证已剔除）") : "复制失败，请手动复制");
+      });
+    }
+
+    function downloadReportJson() {
+      if (!lastReportBundle) renderReportPreview();
+      if (!lastReportBundle || typeof Blob === "undefined" || typeof URL === "undefined") return;
+      const blob = new Blob([lastReportBundle.jsonText], { type: "application/json;charset=utf-8" });
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      a.download = `homelab-link-report-${stamp}${reportRedact ? "-redacted" : ""}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(href); } catch { /* ignore */ } }, 1000);
+      notify("已导出结构化 JSON 诊断报告");
+    }
+
     function bindControls() {
       if (controlsBound || typeof document === "undefined") return;
       controlsBound = true;
       on(document.getElementById("topoDetailBody"), "click", handleDelegatedAction);
       on(document.getElementById("diagAbnormalList"), "click", handleDelegatedAction);
+
+      // History lazy toggle & filters
+      const hDet = document.getElementById("linkHistoryDetails");
+      on(hDet, "toggle", () => { if (hDet && hDet.open && !historyLoaded) loadHistory(true); });
+      on(document.getElementById("linkHistoryCatSel"), "change", () => loadHistory(true));
+      on(document.getElementById("linkHistorySiteSel"), "change", () => loadHistory(true));
+      on(document.getElementById("linkHistoryDevSel"), "change", () => loadHistory(true));
+      on(document.getElementById("linkHistoryRefreshBtn"), "click", () => loadHistory(true));
+      on(document.getElementById("linkHistoryMoreBtn"), "click", () => loadHistory(false));
+      on(document.getElementById("linkHistoryList"), "click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-li-hist-act]") : null;
+        if (!btn) return;
+        const act = btn.dataset.liHistAct;
+        if (act === "view-snap" && btn.dataset.snapId) {
+          const sd = document.getElementById("linkSnapshotsDetails");
+          if (sd) {
+            sd.open = true;
+            const red = global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            sd.scrollIntoView({ behavior: red ? "auto" : "smooth", block: "start" });
+          }
+          if (!snapshotsLoaded) loadSnapshots();
+          viewSnapshot(btn.dataset.snapId);
+        } else if (act === "locate-dev" && btn.dataset.devId) {
+          if (ctx.focusTopologyNode) ctx.focusTopologyNode(`dev_${btn.dataset.devId}`);
+          const stage = document.getElementById("topoStage");
+          if (stage) {
+            const red = global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            stage.scrollIntoView({ behavior: red ? "auto" : "smooth", block: "start" });
+          }
+        } else if (act === "recheck-dev" && btn.dataset.devId) {
+          startDiagnostic("single", { targetId: btn.dataset.devId });
+        }
+      });
+
+      // Snapshots lazy toggle & viewer
+      const sDet = document.getElementById("linkSnapshotsDetails");
+      on(sDet, "toggle", () => { if (sDet && sDet.open && !snapshotsLoaded) loadSnapshots(); });
+      on(document.getElementById("linkSnapshotsRefreshBtn"), "click", () => loadSnapshots());
+      on(document.getElementById("linkSnapshotsList"), "click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-li-snap-view]") : null;
+        if (btn && btn.dataset.liSnapView) viewSnapshot(btn.dataset.liSnapView);
+      });
+      on(document.getElementById("linkSnapshotCompareBtn"), "click", compareSelectedSnapshot);
+
+      // Report modal controls
+      on(document.getElementById("diagReportLevelSeg"), "click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-rep-level]") : null;
+        if (!btn) return;
+        reportLevel = btn.dataset.repLevel === "full" ? "full" : "brief";
+        document.querySelectorAll("#diagReportLevelSeg [data-rep-level]").forEach((b) => {
+          const on_ = b.dataset.repLevel === reportLevel;
+          b.classList.toggle("active", on_);
+          b.setAttribute("aria-checked", on_ ? "true" : "false");
+        });
+        renderReportPreview();
+      });
+      on(document.getElementById("diagReportFmtSeg"), "click", (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("[data-rep-fmt]") : null;
+        if (!btn) return;
+        reportFormat = btn.dataset.repFmt;
+        document.querySelectorAll("#diagReportFmtSeg [data-rep-fmt]").forEach((b) => {
+          const on_ = b.dataset.repFmt === reportFormat;
+          b.classList.toggle("active", on_);
+          b.setAttribute("aria-checked", on_ ? "true" : "false");
+        });
+        renderReportPreview();
+      });
+      on(document.getElementById("diagReportRedactChk"), "change", (e) => {
+        reportRedact = Boolean(e.target.checked);
+        const lChk = document.getElementById("diagReportRedactLanChk");
+        if (lChk) lChk.disabled = !reportRedact;
+        if (ctx.setDiagRedactEnabled) ctx.setDiagRedactEnabled(reportRedact);
+        renderReportPreview();
+      });
+      on(document.getElementById("diagReportRedactLanChk"), "change", (e) => {
+        reportRedactLan = Boolean(e.target.checked);
+        renderReportPreview();
+      });
+      on(document.getElementById("diagReportCloseBtn"), "click", closeReportModal);
+      on(document.getElementById("diagReportXBtn"), "click", closeReportModal);
+      on(document.getElementById("diagReportCopyBtn"), "click", copyReport);
+      on(document.getElementById("diagReportDownloadBtn"), "click", downloadReportJson);
+      const rModal = document.getElementById("diagReportModal");
+      on(rModal, "click", (e) => { if (e.target === rModal) closeReportModal(); });
     }
 
     function suspendBackground() {
@@ -2404,6 +3139,7 @@
     function destroy() {
       cancelSingleClientProbe();
       cancelDiagnostic();
+      closeReportModal();
       sessionUrlProbes.clear();
       prevDiagByKey.clear();
       lastCompletedByKey.clear();
@@ -2428,6 +3164,12 @@
       renderDeviceIntelSection,
       renderSiteIntelSection,
       renderAbnormalRcaPanel,
+      loadHistory,
+      loadSnapshots,
+      viewSnapshot,
+      compareSelectedSnapshot,
+      openReportModal,
+      closeReportModal,
       bindControls,
       suspendBackground,
       destroy
@@ -2453,6 +3195,8 @@
     analyzeSharedFaults,
     runRootCauseRules,
     compareDiagnosticRuns,
+    redactReportConsistently,
+    buildUnifiedReport,
     createController: createLinksIntelController
   };
 

@@ -901,6 +901,78 @@
           </div>
         </details>
 
+        <!-- 2.6 Collapsible Link Change History Timeline (L84, L87, L90: collapsed & lazy-loaded) -->
+        <details class="panel diag-tech-details mt-14" id="linkHistoryDetails">
+          <summary class="diag-tech-summary">
+            <div class="diag-tech-summary-left">
+              <span class="panel-title">链路变化记录</span>
+              <span class="setting-desc" id="linkHistorySummary">默认折叠 · 展开后按需加载（不触发主动探测）</span>
+            </div>
+            <div class="diag-tech-summary-right">
+              <span class="diag-tech-chev" aria-hidden="true">▾</span>
+            </div>
+          </summary>
+          <div class="diag-tech-body">
+            <div class="li-hist-toolbar">
+              <select class="u-select li-hist-sel" id="linkHistoryCatSel" aria-label="按事件类型筛选">
+                <option value="">全部事件</option>
+                <option value="transport">连接方式变化</option>
+                <option value="route">路由变化</option>
+                <option value="abnormal">访问异常</option>
+                <option value="recovered">访问恢复</option>
+                <option value="diag">诊断事件</option>
+                <option value="collection">采集状态</option>
+              </select>
+              <select class="u-select li-hist-sel" id="linkHistorySiteSel" aria-label="按站点筛选">
+                <option value="">全部站点</option>
+              </select>
+              <select class="u-select li-hist-sel" id="linkHistoryDevSel" aria-label="按设备筛选">
+                <option value="">全部设备</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-compact-26" id="linkHistoryRefreshBtn">刷新记录</button>
+            </div>
+            <div class="li-hist-list" id="linkHistoryList"></div>
+            <div class="li-hist-foot">
+              <span class="setting-desc" id="linkHistoryMeta"></span>
+              <button type="button" class="btn btn-secondary btn-compact-26" id="linkHistoryMoreBtn" hidden>加载更多</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- 2.7 Collapsible Diagnostic Snapshots & Comparison (L85, L86: read-only, never overwrites live topology) -->
+        <details class="panel diag-tech-details mt-14" id="linkSnapshotsDetails">
+          <summary class="diag-tech-summary">
+            <div class="diag-tech-summary-left">
+              <span class="panel-title">历史诊断快照</span>
+              <span class="setting-desc" id="linkSnapshotsSummary">默认折叠 · 只读历史记录（不会覆盖当前实时拓扑）</span>
+            </div>
+            <div class="diag-tech-summary-right">
+              <span class="diag-tech-chev" aria-hidden="true">▾</span>
+            </div>
+          </summary>
+          <div class="diag-tech-body">
+            <div class="li-snap-grid">
+              <div class="li-snap-list-col">
+                <div class="li-snap-head">
+                  <span class="diag-sub-heading">已保存快照</span>
+                  <button type="button" class="btn btn-ghost btn-compact-24" id="linkSnapshotsRefreshBtn">刷新</button>
+                </div>
+                <div class="li-snap-list" id="linkSnapshotsList"></div>
+              </div>
+              <div class="li-snap-view-col">
+                <div class="li-snap-viewer" id="linkSnapshotViewer">
+                  <div class="setting-desc">选择左侧任意历史快照查看只读诊断摘要与证据。</div>
+                </div>
+                <div class="li-snap-cmp-bar" id="linkSnapshotCmpBar" hidden>
+                  <select class="u-select li-hist-sel" id="linkSnapshotCompareSel" aria-label="选择用于对比的历史快照"></select>
+                  <button type="button" class="btn btn-secondary btn-compact-26" id="linkSnapshotCompareBtn">对比此快照</button>
+                </div>
+                <div class="li-snap-cmp-out" id="linkSnapshotCompareOut" hidden></div>
+              </div>
+            </div>
+          </div>
+        </details>
+
         <!-- 3. Expandable Full Technical Diagnostic Report (Collapsed by default when healthy) -->
         <details class="panel diag-tech-details mt-14" id="diagTechDetails">
           <summary class="diag-tech-summary">
@@ -1902,6 +1974,48 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
           <span>返回</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Diagnostic Report Modal (L88, L89) -->
+  <div class="modal-mask" id="diagReportModal" role="dialog" aria-modal="true" aria-labelledby="diagReportModalTitle">
+    <div class="modal-box li-report-modal-box">
+      <div class="li-report-head">
+        <h3 id="diagReportModalTitle">导出诊断报告</h3>
+        <button type="button" class="icon-btn" id="diagReportXBtn" aria-label="关闭报告弹窗">×</button>
+      </div>
+      <div class="li-report-opts">
+        <div class="li-report-row">
+          <span class="li-report-lbl">报告内容</span>
+          <div class="ov-mini-seg" id="diagReportLevelSeg" role="radiogroup" aria-label="报告详略程度">
+            <button type="button" class="active" data-rep-level="brief" aria-checked="true">简明报告</button>
+            <button type="button" data-rep-level="full" aria-checked="false">完整报告</button>
+          </div>
+        </div>
+        <div class="li-report-row">
+          <span class="li-report-lbl">输出格式</span>
+          <div class="ov-mini-seg" id="diagReportFmtSeg" role="radiogroup" aria-label="报告输出格式">
+            <button type="button" class="active" data-rep-fmt="markdown" aria-checked="true">Markdown</button>
+            <button type="button" data-rep-fmt="text" aria-checked="false">纯文本</button>
+            <button type="button" data-rep-fmt="json" aria-checked="false">JSON</button>
+          </div>
+        </div>
+        <label class="li-report-chk">
+          <input type="checkbox" id="diagReportRedactChk" checked />
+          <span>开启隐私脱敏（默认推荐：对公网 IP、节点 ID、*.ts.net 域名、用户身份与设备 ID 使用一致性占位符）</span>
+        </label>
+        <label class="li-report-chk">
+          <input type="checkbox" id="diagReportRedactLanChk" />
+          <span>同时脱敏私有内网 IP 与 Tailscale 100.64 地址</span>
+        </label>
+      </div>
+      <div class="li-report-sec-note">安全保障：无论是否开启脱敏，管理员口令、SSH 密码/私钥、Tailscale Auth Key、API Token、Cookie、Session Token、Webhook 密钥与认证请求头都会始终自动剔除。</div>
+      <pre class="li-report-pre mono" id="diagReportPreview"></pre>
+      <div class="modal-actions li-report-acts">
+        <button type="button" class="btn btn-ghost" id="diagReportCloseBtn">关闭</button>
+        <button type="button" class="btn btn-secondary" id="diagReportDownloadBtn">下载 JSON</button>
+        <button type="button" class="btn btn-primary" id="diagReportCopyBtn">复制报告</button>
       </div>
     </div>
   </div>
