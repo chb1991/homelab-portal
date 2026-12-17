@@ -2990,6 +2990,11 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
   assert.ok(APP_JS.includes("fetchPresence(false, false, true)") && APP_JS.includes("if (btn && !willFollowup) btn.classList.remove(\"spinning\")"), "fetchPresence follow-up bypasses 3s debounce and stops spinner safely");
   assert.ok(infraJs.includes("fetchInfra(false, false, true)") && infraJs.includes("if (btn && !willFollowup) btn.classList.remove(\"spinning\")"), "fetchInfra follow-up bypasses 3s debounce and stops spinner safely");
   assert.ok(!infraJs.includes('"Overlay"') && infraJs.includes('const diskLabel = "存储";'), "Infrastructure storage label unified to Chinese 存储 on cards and detail modal");
+  // v3.2.9: Deduplicated overview (default-hidden donut + KPI health meter + Trend/Bar pairing)
+  assert.ok(APP_JS.includes('{ id: "donut", label: "服务健康环形图", visible: false }'), "Standalone donut card defaults to hidden in v3.2.9");
+  assert.ok(APP_JS.includes("HOME_LAYOUT_MIG_V329_KEY") && APP_JS.includes('chartsGrid.classList.toggle("is-trend-bar", pairTrendBar)'), "One-time v3.2.9 layout migration & Trend/Bar pairing wired");
+  assert.ok(HTML.includes('id="kpiHealthyPct"') && HTML.includes('id="kpiHealthyBar"'), "Service Reachable KPI includes inline pct & native progress bar");
+  assert.ok(CSS.includes("container-name: ov-section;") && CSS.includes("#ovChartsGrid.ov-grid.cols-2.is-trend-bar") && CSS.includes("progress.kpi-health-bar"), "Overview container-query pairing & KPI health bar CSS defined");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

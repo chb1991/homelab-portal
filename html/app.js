@@ -105,6 +105,7 @@
   const TOKEN_LOCAL_KEY = "homelab_portal_admin_token_persist";
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
+  const HOME_LAYOUT_MIG_V329_KEY = "homelab_portal_home_layout_mig_v329";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
   const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
   const NAV_VIEW_MODE_LABELS = {
@@ -116,7 +117,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.8";
+  const CLIENT_APP_VERSION = "3.2.9";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -129,7 +130,7 @@
     { id: "presence", label: "在线终端", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
     { id: "kpi", label: "核心统计指标", visible: true },
-    { id: "donut", label: "服务健康环形图", visible: true },
+    { id: "donut", label: "服务健康环形图", visible: false },
     { id: "trend", label: "响应趋势折线图", visible: true },
     { id: "bar", label: "响应耗时柱状图", visible: true },
     { id: "context", label: "当前访问与站点子网", visible: true },
@@ -476,6 +477,15 @@
             }
           }
         }
+        // One-time v3.2.9 migration: hide redundant standalone donut card by default (users can re-enable anytime)
+        if (localStorage.getItem(HOME_LAYOUT_MIG_V329_KEY) !== "1") {
+          localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
+          const dItem = out.find((x) => x.id === "donut");
+          if (dItem && dItem.visible) {
+            dItem.visible = false;
+            localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(out));
+          }
+        }
         return out;
       }
     } catch {}
@@ -632,17 +642,16 @@
       }
     }
     const chartsGrid = document.getElementById("ovChartsGrid");
-    if (chartsGrid) {
-      const visCharts = [modNodes.donut, modNodes.trend].filter((el) => el && !el.hidden);
-      chartsGrid.hidden = visCharts.length === 0;
-      chartsGrid.classList.toggle("cols-2", visCharts.length === 2);
-    }
     const bottomGrid = document.getElementById("ovBottomGrid");
+    const ovSec = document.getElementById("homeOverviewSection");
+    const showDonut = Boolean(modNodes.donut && !modNodes.donut.hidden);
+    const showTrend = Boolean(modNodes.trend && !modNodes.trend.hidden);
+    const showBar = Boolean(modNodes.bar && !modNodes.bar.hidden);
+    const pairTrendBar = !showDonut && showTrend && showBar;
     if (bottomGrid) {
       const visBot = [modNodes.context, modNodes.abnormal].filter((el) => el && !el.hidden);
       bottomGrid.hidden = visBot.length === 0;
     }
-    const ovSec = document.getElementById("homeOverviewSection");
     if (ovSec) {
       const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
       ovSec.hidden = !anyOv;
@@ -677,11 +686,29 @@
     }
     // Reorder overview top-level & paired grid blocks according to user order
     if (chartsGrid) {
-      const cPair = [
-        { el: modNodes.donut, ord: map.get("donut") ? map.get("donut").order : 4 },
-        { el: modNodes.trend, ord: map.get("trend") ? map.get("trend").order : 5 }
-      ].sort((a, b) => a.ord - b.ord);
-      for (const c of cPair) { if (c.el) chartsGrid.appendChild(c.el); }
+      chartsGrid.classList.toggle("is-trend-bar", pairTrendBar);
+      if (pairTrendBar) {
+        const tbPair = [
+          { el: modNodes.trend, ord: map.get("trend") ? map.get("trend").order : 5 },
+          { el: modNodes.bar, ord: map.get("bar") ? map.get("bar").order : 6 }
+        ].sort((a, b) => a.ord - b.ord);
+        for (const c of tbPair) { if (c.el) chartsGrid.appendChild(c.el); }
+        if (modNodes.donut) chartsGrid.appendChild(modNodes.donut);
+        chartsGrid.hidden = false;
+        chartsGrid.classList.add("cols-2");
+      } else {
+        if (modNodes.bar && modNodes.bar.parentElement === chartsGrid && ovSec) {
+          ovSec.appendChild(modNodes.bar);
+        }
+        const cPair = [
+          { el: modNodes.donut, ord: map.get("donut") ? map.get("donut").order : 4 },
+          { el: modNodes.trend, ord: map.get("trend") ? map.get("trend").order : 5 }
+        ].sort((a, b) => a.ord - b.ord);
+        for (const c of cPair) { if (c.el) chartsGrid.appendChild(c.el); }
+        const visCharts = [modNodes.donut, modNodes.trend].filter((el) => el && !el.hidden);
+        chartsGrid.hidden = visCharts.length === 0;
+        chartsGrid.classList.toggle("cols-2", visCharts.length === 2);
+      }
     }
     if (bottomGrid) {
       const bPair = [
@@ -691,12 +718,15 @@
       for (const b of bPair) { if (b.el) bottomGrid.appendChild(b.el); }
     }
     if (ovSec) {
+      const chartsOrd = pairTrendBar
+        ? Math.min(map.get("trend") ? map.get("trend").order : 5, map.get("bar") ? map.get("bar").order : 6)
+        : Math.min(map.get("donut") ? map.get("donut").order : 4, map.get("trend") ? map.get("trend").order : 5);
       const blockOrder = [
         { el: document.getElementById("modKpi"), ord: map.get("kpi") ? map.get("kpi").order : 3 },
-        { el: document.getElementById("ovChartsGrid"), ord: Math.min(map.get("donut") ? map.get("donut").order : 4, map.get("trend") ? map.get("trend").order : 5) },
-        { el: document.getElementById("modBar"), ord: map.get("bar") ? map.get("bar").order : 6 },
+        { el: document.getElementById("ovChartsGrid"), ord: chartsOrd },
+        pairTrendBar ? null : { el: document.getElementById("modBar"), ord: map.get("bar") ? map.get("bar").order : 6 },
         { el: document.getElementById("ovBottomGrid"), ord: Math.min(map.get("context") ? map.get("context").order : 7, map.get("abnormal") ? map.get("abnormal").order : 8) }
-      ].sort((a, b) => a.ord - b.ord);
+      ].filter(Boolean).sort((a, b) => a.ord - b.ord);
       for (const b of blockOrder) {
         if (b.el) ovSec.appendChild(b.el);
       }
@@ -6160,12 +6190,34 @@
     }
     const kpiH = document.getElementById("kpiHealthy");
     const kpiUnEl = document.getElementById("kpiUnhealthy");
+    const kpiPctEl = document.getElementById("kpiHealthyPct");
+    const kpiBarEl = document.getElementById("kpiHealthyBar");
+    const setKpiHealthMeter = (pctVal, tone) => {
+      const show = typeof pctVal === "number" && Number.isFinite(pctVal);
+      if (kpiPctEl) {
+        kpiPctEl.hidden = !show;
+        if (show) {
+          kpiPctEl.textContent = `${pctVal}%`;
+          kpiPctEl.className = `kpi-pct tabular is-${tone}`;
+        }
+      }
+      if (kpiBarEl) {
+        kpiBarEl.hidden = !show;
+        if (show) {
+          kpiBarEl.value = pctVal;
+          kpiBarEl.className = `kpi-health-bar is-${tone}`;
+        }
+      }
+    };
     if (staleNow) {
       kpiH.textContent = "已过期";
       kpiH.classList.remove("kpi-ok");
       kpiUnEl.classList.remove("kpi-sub-err");
       kpiUnEl.textContent = `暂无法连接（缓存于 ${lastProbedClock}）`;
+      setKpiHealthMeter(null, "unk");
     } else if (healthDenom > 0) {
+      const hPct = Math.round((hc.onlineCount / healthDenom) * 100);
+      const hTone = hc.offlineCount === 0 ? "ok" : (hc.onlineCount > 0 ? "warn" : "err");
       kpiH.textContent = `${hc.onlineCount} / ${healthDenom}`;
       kpiH.classList.toggle("kpi-ok", hc.onlineCount === healthDenom);
       kpiUnEl.classList.toggle("kpi-sub-err", hc.offlineCount > 0);
@@ -6174,16 +6226,19 @@
         : (hc.unknownCount > 0
           ? `无异常 · ${hc.unknownCount} 待检`
           : (hc.standbyCount > 0 ? `无异常 · ${hc.standbyCount} 待机/免检` : "无异常"));
+      setKpiHealthMeter(hPct, hTone);
     } else if (hc.unknownCount > 0) {
       kpiH.textContent = "待检测";
       kpiH.classList.remove("kpi-ok");
       kpiUnEl.classList.remove("kpi-sub-err");
       kpiUnEl.textContent = `${hc.unknownCount} 台尚未完成探测`;
+      setKpiHealthMeter(null, "unk");
     } else {
       kpiH.textContent = "免检";
       kpiH.classList.remove("kpi-ok");
       kpiUnEl.classList.remove("kpi-sub-err");
       kpiUnEl.textContent = formatHealthCountLabel(hc, { stale: false });
+      setKpiHealthMeter(null, "unk");
     }
     const kpiTsEl = document.getElementById("kpiTs");
     kpiTsEl.textContent = "";
@@ -6286,8 +6341,11 @@
         );
       }
     };
-    const existingSvg = donutHost.querySelector("svg[data-donut-svg='1']");
-    if (existingSvg) {
+    const modDonutEl = document.getElementById("modDonut");
+    const existingSvg = donutHost ? donutHost.querySelector("svg[data-donut-svg='1']") : null;
+    if (!donutHost || (modDonutEl && modDonutEl.hidden)) {
+      // Skip donut SVG DOM build/patch while hidden; re-enabling triggers renderOverview().
+    } else if (existingSvg) {
       updateDonutArcs(existingSvg, hasProbedDenom ? healthy.length : 0, hasProbedDenom ? abnormal.length : 0, donutDenom, isStale || !hasProbedDenom);
       const pNum = existingSvg.querySelector("text[data-role='pct-num']");
       const pSub = existingSvg.querySelector("text[data-role='pct-sub']");
@@ -6335,11 +6393,13 @@
       return true;
     });
     const validHist = windowHist.filter((h) => h.avgTcpMs != null || h.avgHttpMs != null);
+    const chartsGridEl = document.getElementById("ovChartsGrid");
+    const isPairTrendBar = Boolean(chartsGridEl && chartsGridEl.classList.contains("is-trend-bar"));
     const measuredContentW = getTrendContentWidth(trendHost);
     const isDeskTrend = window.innerWidth >= 960;
-    const effectiveContentW = measuredContentW > 40 ? measuredContentW : (lastTrendContentW > 40 ? lastTrendContentW : (isDeskTrend ? 840 : 320));
+    const effectiveContentW = measuredContentW > 40 ? measuredContentW : (lastTrendContentW > 40 ? lastTrendContentW : (isDeskTrend ? (isPairTrendBar ? 540 : 840) : 320));
     const trendLast = validHist.length ? validHist[validHist.length - 1] : null;
-    const trendSig = `${windowHist.length}|${validHist.length}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}`;
+    const trendSig = `${windowHist.length}|${validHist.length}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}|${isPairTrendBar ? 1 : 0}`;
     const trendWidthChanged = lastTrendContentW === 0 || Math.abs(effectiveContentW - lastTrendContentW) >= 16;
 
     if (trendSig !== lastTrendRenderSig || trendWidthChanged || !trendHost.firstElementChild) {
@@ -6355,7 +6415,7 @@
       } else {
         const ns = "http://www.w3.org/2000/svg";
         const W = Math.max(240, Math.min(1800, effectiveContentW));
-        const H = isDeskTrend ? 186 : 166;
+        const H = isDeskTrend ? (isPairTrendBar ? 204 : 186) : 166;
         const padL = W < 340 ? 34 : 40, padR = 12, padT = 16, padB = 26;
         const plotW = W - padL - padR, plotH = H - padT - padB;
         const svg = document.createElementNS(ns, "svg");
@@ -9322,8 +9382,14 @@
     });
     document.getElementById("layoutSaveBtn").addEventListener("click", () => {
       homeLayout = draftLayout.map((x) => ({ ...x }));
-      localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
+      try {
+        localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
+        localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
+      } catch {}
       applyHomeLayout();
+      lastTrendRenderSig = "";
+      lastTrendContentW = 0;
+      if (isOverviewVisible()) requestAnimationFrame(() => renderOverview());
       renderPinnedSection();
       reconcileInternetPolling();
       closeTrueModal(document.getElementById("layoutModal"));
@@ -9824,6 +9890,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.9", "网络概览去重与紧凑双栏优化：① 默认收起与顶部「服务可达」KPI 重复的独立「服务健康环形图」大卡（对旧版已保存布局执行一次性默认迁移；仍保留在「设置 → 首页模块自定义」中随时重新开启并永久记住，开启时环图改为纵向居中）；② 为顶部「服务可达」KPI 卡片补充百分比角标与 3px 极简进度细条（纯原生 <progress>，严格遵守 CSP，未探测/过期时诚实隐藏）；③ 当独立环形图隐藏且「响应趋势」「响应耗时」同时开启时，在宽容器下（≥ 860px）自动以约 55:45 左右并排（响应左侧 Internet 面板折叠与窄屏自动回退单列），整页减少一行纵向高度，且两者自然高度基本齐平。"],
         ["v3.2.8", "修复异步跟进轮询被 3 秒节流及轮询切换误中断导致的 2 项卡顿问题并统一中文标签：① 修复基础设施（#infraRefreshBtn）与在线终端刷新按钮「一直转圈」——此前跟进定时器（1.8s / 2.2s）小于 3s 自动防抖窗口而被静默丢弃，现改为带 isFollowup 标记穿透防抖并在异常/达上限/离屏/后台挂起时保证停止旋转；② 修复手机端「服务器出口」长期停留在「检测中」——解除跟进请求被 2.6s < 3s 防抖拦截（改为 1.2s/2.0s 有界跟进），修复 stopInetPolling 在轮询模式切换或手机端首屏折叠区域外误杀在途公网 IP 跟进定时器的问题（离屏/切页/超时/达上限时同步安全归零），同时后端公网 IP 查询改为 3 路并发竞速取最快响应（超时 2.5s/2.0s），大幅缩短服务器出口刷新耗时；③ 基础设施卡片与详情弹窗（PC 与手机端同步）将 OpenWrt 的「Overlay」统一为汉字「存储」（悬停与详情副标题仍保留 /overlay 挂载点说明）。"],
         ["v3.2.7", "多站点自动关联区分（方案 A）与 TV 端折线图连续性修复：① 新增纯数据驱动的站点识别色体系（靛蓝/紫罗兰/青蓝/玫红/灰蓝，避开绿/红/黄状态色，零硬编码，支持在「设置 → 站点名称与 CIDR 网段」自定义），自动联动顶部站点筛选 Tab、设备卡片/手机列表/PC 表格微标签、基础设施卡片及 TV 端大屏；② 首页「全部」视图默认按站点分组显示（含可折叠分组头、P-06 真实在线统计及复用的本地/TS 链路标签，零额外请求），PC 工具栏与手机「显示」菜单均可一键切换「分组 / 平铺」；③ 添加设备时输入 IP 自动按 sites[].cidrs 匹配所属站点，并修复修改设备站点后缓存签名未及时刷新的问题；④ 修复 TV 端实时流量折线图在重启/空闲采样间隔后出现断裂的问题，改为按采样序号均匀排布的连续单调三次平滑曲线（与 Web 端 v3.2.2 一致，纯 ES5 / Chromium 56 兼容）。"],
         ["v3.2.6", "两项实机显示精修：① 手机端「IP / 出口」右侧「客户端出口」卡片将长期无法由浏览器检测的 IPv6 / NAT（未检测）替换为真实有效的「ASN」与「查询耗时」（IPv6 / NAT / CGNAT 完整说明仍保留在「更多详情」弹窗中），与左侧「服务器出口」继续保持 4 行等高严格对齐；② 修复手机端设备卡片（含 3 列小图标模式）顶部状态栏因 CSS Grid 轨道内重复减去 34px 宽度导致「TS直连 在线 / TS远程 在线 / 局域网在线」被截断为「TS直...」的问题，并同步微调小卡间距与字号（保持 36px+ 触控热区）。"],

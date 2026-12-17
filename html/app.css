@@ -15525,7 +15525,197 @@ progress.bar-progress.bar-fill-http.is-clamped::-moz-progress-bar {
 /* P1-10: Light Motion Capability Matrix (preserves tactile click/modal/drawer, disables chart & bar transitions) */
 body[data-motion="light"] .infra-fill,
 body[data-motion="light"] .bar-progress,
+body[data-motion="light"] progress.kpi-health-bar::-webkit-progress-value,
+body[data-motion="off"] progress.kpi-health-bar::-webkit-progress-value,
 body[data-motion="light"] .u-card:hover {
   transition: none !important;
   transform: none !important;
+}
+
+/* v3.2.9: Deduplicated Overview (KPI health meter + Trend/Latency 55:45 container pairing) */
+.kpi-val-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kpi-pct {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.kpi-pct.is-ok { color: var(--st-ok); }
+.kpi-pct.is-warn { color: var(--st-relay); }
+.kpi-pct.is-err { color: var(--st-err); }
+
+progress.kpi-health-bar {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 7px;
+  border: none;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+progress.kpi-health-bar[hidden] { display: none; }
+
+progress.kpi-health-bar::-webkit-progress-bar {
+  background: var(--bg-subtle);
+  border-radius: 99px;
+}
+
+progress.kpi-health-bar.is-ok::-webkit-progress-value { background: var(--st-ok); border-radius: 99px; transition: width 360ms var(--ease-enter); }
+progress.kpi-health-bar.is-ok::-moz-progress-bar { background: var(--st-ok); border-radius: 99px; }
+progress.kpi-health-bar.is-warn::-webkit-progress-value { background: var(--st-relay); border-radius: 99px; transition: width 360ms var(--ease-enter); }
+progress.kpi-health-bar.is-warn::-moz-progress-bar { background: var(--st-relay); border-radius: 99px; }
+progress.kpi-health-bar.is-err::-webkit-progress-value { background: var(--st-err); border-radius: 99px; transition: width 360ms var(--ease-enter); }
+progress.kpi-health-bar.is-err::-moz-progress-bar { background: var(--st-err); border-radius: 99px; }
+
+#homeOverviewSection {
+  container-type: inline-size;
+  container-name: ov-section;
+}
+
+/* Keep re-enabled standalone donut card vertically centered against taller Trend chart */
+#ovChartsGrid.cols-2:not(.is-trend-bar) #modDonut {
+  display: flex;
+  flex-direction: column;
+}
+
+#ovChartsGrid.cols-2:not(.is-trend-bar) #ovDonutHost {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Default stacked when paired Trend + Bar sits in a narrow container (< 860px) */
+#ovChartsGrid.ov-grid.cols-2.is-trend-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+#ovChartsGrid.is-trend-bar #modTrend,
+#ovChartsGrid.is-trend-bar #modBar {
+  order: 0;
+  min-width: 0;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@container ov-section (min-width: 860px) {
+  #ovChartsGrid.ov-grid.cols-2.is-trend-bar {
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  }
+
+  #ovChartsGrid.is-trend-bar #ovTrendHost {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  #ovChartsGrid.is-trend-bar #ovBarHost {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding-top: 12px;
+    min-width: 0;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-chart.is-tabular {
+    gap: 8px;
+  }
+
+  #ovChartsGrid.is-trend-bar #modTrend .trend-sub-bar {
+    gap: 6px 10px;
+    align-items: center;
+  }
+
+  #ovChartsGrid.is-trend-bar #modTrend .trend-cur-val {
+    gap: 12px;
+    font-size: 11px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  #ovChartsGrid.is-trend-bar .trend-hero-num {
+    font-size: 22px;
+  }
+
+  #ovChartsGrid.is-trend-bar .chart-legend-btns {
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  #ovChartsGrid.is-trend-bar .legend-toggle {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-panel-head {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-panel-head > div:first-child {
+    min-width: 0;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-panel-head .setting-desc {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  #ovChartsGrid.is-trend-bar .ov-mini-seg {
+    flex-shrink: 0;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-tbl-head,
+  #ovChartsGrid.is-trend-bar .bar-chart.is-tabular .bar-item {
+    grid-template-columns: minmax(96px, 138px) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-metric-cell {
+    gap: 6px;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-metric-cell .bar-track {
+    min-width: 30px;
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-metric-val {
+    min-width: 44px;
+    font-size: 11.5px;
+  }
+}
+
+@container ov-section (min-width: 1220px) {
+  #ovChartsGrid.ov-grid.cols-2.is-trend-bar {
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  }
+
+  #ovChartsGrid.is-trend-bar .bar-tbl-head,
+  #ovChartsGrid.is-trend-bar .bar-chart.is-tabular .bar-item {
+    grid-template-columns: minmax(114px, 160px) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+/* Cap standalone full-width Trend SVG height on very wide viewports */
+#ovChartsGrid:not(.cols-2) #ovTrendHost svg {
+  max-height: 220px;
 }
