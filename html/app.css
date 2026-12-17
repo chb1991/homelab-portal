@@ -11471,6 +11471,87 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
   border-radius: 6px;
 }
 
+/* v3.2.14: Shared fixed-column grid across all grouped/pinned device tables (0px vertical column alignment, zero inline styles) */
+.unifi-table.dev-list-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.unifi-table.dev-list-table[data-cols="9"] { min-width: 1040px; }
+.unifi-table.dev-list-table[data-cols="8"] { min-width: 940px; }
+.unifi-table.dev-list-table[data-cols="7"] { min-width: 840px; }
+
+/* Keeps .dev-col-name >= 274px at all desktop widths >= 960px so 2 plugin chips never wrap onto a second line */
+.unifi-table.dev-list-table .dev-col-name        { width: auto; }
+.unifi-table.dev-list-table .dev-col-type        { width: 78px; }
+.unifi-table.dev-list-table .dev-col-site        { width: 78px; }
+.unifi-table.dev-list-table .dev-col-address     { width: 162px; }
+.unifi-table.dev-list-table .dev-col-service     { width: 84px; }
+.unifi-table.dev-list-table .dev-col-serverLink  { width: 90px; }
+.unifi-table.dev-list-table .dev-col-clientReach { width: 88px; }
+.unifi-table.dev-list-table .dev-col-latency     { width: 100px; }
+.unifi-table.dev-list-table .dev-col-actions     { width: 86px; }
+
+@container (min-width: 1280px) {
+  .unifi-table.dev-list-table .dev-col-type        { width: 104px; }
+  .unifi-table.dev-list-table .dev-col-site        { width: 106px; }
+  .unifi-table.dev-list-table .dev-col-address     { width: 202px; }
+  .unifi-table.dev-list-table .dev-col-service     { width: 110px; }
+  .unifi-table.dev-list-table .dev-col-serverLink  { width: 116px; }
+  .unifi-table.dev-list-table .dev-col-clientReach { width: 116px; }
+  .unifi-table.dev-list-table .dev-col-latency     { width: 126px; }
+  .unifi-table.dev-list-table .dev-col-actions     { width: 92px; }
+}
+
+.unifi-table.dev-list-table .table-plugin-chips {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.unifi-table.dev-list-table .plugin-chip-xs {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.unifi-table.dev-list-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unifi-table.dev-list-table td.u-td-right {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.unifi-table.dev-list-table .dev-cell {
+  min-width: 0;
+}
+
+.unifi-table.dev-list-table .dev-thumb-box {
+  flex-shrink: 0;
+}
+
+.unifi-table.dev-list-table .dev-cell > .u-min-w-0 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.unifi-table.dev-list-table .dev-name-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unifi-table.dev-list-table .addr-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}
+
 .mob-list-plugins {
   display: flex;
   align-items: center;

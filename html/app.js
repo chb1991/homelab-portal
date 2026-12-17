@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.13";
+  const CLIENT_APP_VERSION = "3.2.14";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2821,7 +2821,7 @@
         const isRelayed = matchedRouter.state === "ts_derp_relay" || matchedRouter.state === "ts_peer_relay";
         return {
           tone: isRelayed ? "relay" : "ok",
-          label: isRelayed ? "局域网 · 子网中继" : "局域网 · 子网",
+          label: isRelayed ? "局域网 · 中继" : "局域网",
           title: `${ts.localSite}同站点二级子网（Portal 服务端经内网 ${linkRes.label} 探测）`
         };
       }
@@ -2829,16 +2829,16 @@
     }
     const sl = (ts.siteLinks || {})[dev.site];
     if (ts.localSite && dev.site === ts.localSite) {
-      // Distinguish Portal's own local subnet vs a secondary routed subnet (e.g. OpenWrt)
+      // Distinguish Portal's own primary subnet vs secondary routed subnet in tooltip while keeping display label unified
       const cfgSite = (publicConfig && publicConfig.sites || []).find((s) => s.name === dev.site);
       const cidrs = (cfgSite && cfgSite.cidrs) || [];
       if (cidrs.length > 1 && devHost) {
         const primaryPrefix = cidrs[0].split("/")[0].split(".").slice(0, 3).join(".");
         if (primaryPrefix && !devHost.startsWith(primaryPrefix + ".")) {
-          return { tone: "unk", label: "本地站点路由" };
+          return { tone: "ok", label: "局域网", title: `${ts.localSite}同站点多网段路由` };
         }
       }
-      return { tone: "ok", label: "Portal 局域网" };
+      return { tone: "ok", label: "局域网", title: `${ts.localSite}主网段（Portal 服务端直连）` };
     }
     return formatLink(sl);
   }
@@ -4788,7 +4788,21 @@
     const scroll = document.createElement("div");
     scroll.className = "table-scroll";
     const table = document.createElement("table");
-    table.className = "unifi-table";
+    table.className = "unifi-table dev-list-table";
+    const activeColKeys = ALL_COLUMNS.filter((c) => visibleCols[c.key]).map((c) => c.key);
+    table.dataset.cols = String(activeColKeys.length + 2);
+
+    // Shared fixed <colgroup> so every grouped site table aligns every column vertically to 0px (strict CSP, zero inline styles)
+    const colgroup = document.createElement("colgroup");
+    const addCol = (key) => {
+      const col = document.createElement("col");
+      col.className = `dev-col-${key}`;
+      colgroup.appendChild(col);
+    };
+    addCol("name");
+    for (const key of activeColKeys) addCol(key);
+    addCol("actions");
+    table.appendChild(colgroup);
 
     const thead = document.createElement("thead");
     const hr = document.createElement("tr");
@@ -9979,6 +9993,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.14", "PC 列表视图跨分组列对齐与「服务端链路」文案统一：① 为所有设备列表表格（含按站点分组及常用设备表）增加统一语义化 <colgroup> 与 table-layout: fixed（纯 CSS 类，零内联 style），并按容器宽度（1040px / 1240px+）自适应分配列宽，确保不同站点分组的每一列表头与单元格垂直严格 0px 对齐；② 将同站点本地设备在「服务端链路」列的展示统一为简洁的绿色「局域网」（主网段不再冗余加 Portal 前缀，同站点二级子网统一为「局域网」、仅中继时显示橙色「局域网 · 中继」），并在悬停提示中保留主网段直连 / 同站点二级子网内网 TS 探测的完整真实路径。"],
         ["v3.2.13", "修复 PC 列表视图两项显示问题：① 修复设备行内「插件」前缀标签因沿用 16×16 图标尺寸导致文字挤压并叠压到首个插件胶囊上的问题（改为自适应宽度单行灰字标签，并去除胶囊内重复小图标，与卡片视图保持一致）；② 统一同站点二级子网设备（如本地 OpenWrt）在列表视图与卡片视图中的链路口径：getServerLinkStatus 对同站点非本机子网路由显示绿色「局域网 · 子网」（中继时显示「局域网 · 子网中继」），并在单元格悬停提示中如实保留「同站点二级子网（Portal 服务端经内网 TS 直连/中继 探测）」，与跨站点「TS 直连」清晰区分。"],
         ["v3.2.12", "基础设施资源指标升级为三列圆形进度环（PC / 手机同步）：CPU（绿）、内存（蓝）、存储（紫）改为 12 点钟起顺时针渲染的纯 SVG 圆形环（pathLength=100 + stroke-dashoffset 属性更新，零内联 style / 零 innerHTML，严格遵守 CSP），百分比数字居中显示（保留小数精度与 0% 隐藏圆头、超低负载 2% 最小可见弧段），保留 80% 橙 / 90% 红阈值变色、悬停容量提示及滚入错峰扫弧动画（light/off/系统减少动效自动禁用），并同步移除 101 条已废弃的 scaleX 静态步进样式。"],
         ["v3.2.11", "四项体验与稳定性精修：① 「响应趋势」默认窗口改为 1h 并记住上次选择，新增 P95 纵轴软上限（超限尖峰以橙色圆点与「上限/峰值」标注诚实提示，悬停仍显示真实原始值）及高密度保峰降采样，避免偶发毛刺把日常波动压扁；② 清理剩余两处异步跟进隐患：refreshStatus 新增 isFollowup 标记穿透 2.5s 防抖且不再伪装 manual=true（彻底消除冷启动误弹「状态已刷新」Toast），fetchProxyEgress 同步接入 isFollowup 并在后台挂起/超限时清零 refreshing 防止转圈残留；③ 顶部 KPI「设备」卡片在无置顶设备时自动回退显示各站点设备数拆分（纯数据驱动，零硬编码），拉齐 4 张 KPI 卡视觉重心；④ 优化手机端「IP / 出口」脱敏 IP 字号与复制按钮间距，并补全本地 GeoIP 国内常见地级市与省会中文映射表（同时兼容 City / Shi 后缀）。"],

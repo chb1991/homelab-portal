@@ -3004,9 +3004,10 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
   assert.ok(APP_JS.includes("async function fetchProxyEgress(force = false, manual = false, isFollowup = false)") && APP_JS.includes("fetchProxyEgress(false, false, true)"), "fetchProxyEgress follow-up uses isFollowup=true and clears stale refreshing");
   assert.ok(APP_JS.includes('"changchun": "长春"') && APP_JS.includes('replace(/\\s+(city|shi)$/, "")'), "GEO_CITY_ZH expanded with suffix stripping");
   assert.ok(CSS.includes(".ipe-card-ip.is-masked"), "Mobile masked IP compact typography class defined");
-  // v3.2.13: Desktop table plugin label auto-width (no 16px overlap) & intra-site secondary subnet route consistency
+  // v3.2.13–v3.2.14: Desktop table plugin label auto-width, unified LAN link label & 0px fixed-colgroup cross-group alignment
   assert.ok(CSS.includes(".table-plugin-chips .svc-chips-lbl") && APP_JS.includes('className: "plugin-chip-xs", showIcon: false'), "Table plugin prefix label avoids 16px squeeze and chips drop duplicate icon");
-  assert.ok(APP_JS.includes('label: isRelayed ? "局域网 · 子网中继" : "局域网 · 子网"') && APP_JS.includes("同站点二级子网（Portal 服务端经内网"), "getServerLinkStatus aligns intra-site secondary subnet with LAN while preserving honest TS probe tooltip");
+  assert.ok(APP_JS.includes('label: isRelayed ? "局域网 · 中继" : "局域网"') && APP_JS.includes("同站点二级子网（Portal 服务端经内网"), "getServerLinkStatus unifies local-site LAN label while preserving honest TS probe tooltip");
+  assert.ok(APP_JS.includes('table.className = "unifi-table dev-list-table"') && APP_JS.includes('col.className = `dev-col-${key}`') && CSS.includes("table-layout: fixed;"), "Grouped device tables share fixed colgroup widths for cross-group alignment");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
