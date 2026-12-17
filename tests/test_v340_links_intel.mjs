@@ -203,4 +203,133 @@ await test("L63: single-target client probe uses credentials=omit, no-referrer, 
   }
 });
 
+/* ==================== Phase 06 Tests (L66–L80) ==================== */
+await test("L68: buildDiagnosticPlan skips cross-site subnet/peer steps for local single-target", () => {
+  const localPlan = LinksIntel.buildDiagnosticPlan({ scope: "single", isLocalSingle: true, hasTailscale: true });
+  assert.equal(localPlan.length, 9);
+  assert.equal(localPlan.find((s) => s.id === "subnet_route").status, "skipped");
+  assert.equal(localPlan.find((s) => s.id === "ts_peer").status, "skipped");
+  assert.equal(localPlan.find((s) => s.id === "tcp").status, "waiting");
+
+  const sitePlan = LinksIntel.buildDiagnosticPlan({ scope: "site", isLocalSingle: false, hasTailscale: true });
+  assert.equal(sitePlan.find((s) => s.id === "addr").status, "skipped");
+});
+
+await test("L70/L72/L73: Rule A (TCP ok + HTTP fail), Rule B (same vs mismatched entry), and relay/idle NOT fault", () => {
+  const d5 = { id: "d5", name: "NAS Storage", site: "Site B", url: "http://198.51.100.10" };
+  const rcaA = LinksIntel.runRootCauseRules({
+    scope: "single",
+    targets: [d5],
+    probes: { d5: { healthy: false, tcpOk: true, tcpMs: 12, httpOk: false, serviceState: "tcp_only", error: "http_timeout" } },
+    ts: { available: true, localSite: "Site A", acceptRoutes: true, siteLinks: { "Site B": { state: "ts_derp_relay", relay: "sin" } } },
+  });
+  assert.equal(rcaA.causes[0].layer, "http");
+  assert.equal(rcaA.causes[0].tier, "confirmed");
+  assert.ok(!rcaA.causes.some((c) => c.title.includes("DERP")), "DERP relay must never be flagged as fault");
+  assert.ok(!JSON.stringify(rcaA).includes("%"), "Zero fabricated confidence percentages");
+
+  // Idle link + healthy target -> no fault cause
+  const rcaIdle = LinksIntel.runRootCauseRules({
+    scope: "single",
+    targets: [d5],
+    probes: { d5: { healthy: true, tcpOk: true, httpOk: true, serviceState: "http_ok", httpStatus: 200 } },
+    ts: { available: true, localSite: "Site A", acceptRoutes: true, siteLinks: { "Site B": { state: "link_idle" } } },
+  });
+  assert.equal(rcaIdle.confirmedAbnormalCount, 0);
+  assert.equal(rcaIdle.causes[0].tier, "none");
+  assert.ok(rcaIdle.unconfirmedItems.some((u) => u.includes("正常空闲")));
+
+  // Rule B: Portal ok + client fail on DIFFERENT URL -> insufficient, not client fault
+  const rcaMismatch = LinksIntel.runRootCauseRules({
+    scope: "single",
+    targets: [d5],
+    probes: { d5: { healthy: true, tcpOk: true, httpOk: true, serviceState: "http_ok" } },
+    clientProbes: { d5: { state: "restricted_or_unknown", url: "http://100.64.0.20:5000", title: "failed" } },
+    diffs: { d5: { sameEntry: false, portalProbeUrl: "http://198.51.100.10", selectedUrl: "http://100.64.0.20:5000" } },
+    ts: { available: true, localSite: "Site A", siteLinks: {} },
+  });
+  assert.equal(rcaMismatch.causes[0].tier, "insufficient");
+  assert.match(rcaMismatch.causes[0].title, /入口不同/);
+});
+
+await test("L74: Shared-fault grouping elevates to high with upstream evidence and stays possible without it", () => {
+  const devs = [
+    { id: "d5", name: "NAS Storage", site: "Site B" },
+    { id: "d6", name: "Router Beta", site: "Site B" },
+  ];
+  const withEv = LinksIntel.analyzeSharedFaults({
+    abnormalDevs: devs,
+    ts: { available: true, localSite: "Site A", siteLinks: { "Site B": { state: "device_offline", hostname: "gw-b" } } },
+  });
+  assert.equal(withEv.length, 1);
+  assert.equal(withEv[0].hasUpstreamEvidence, true);
+  assert.equal(withEv[0].tier, "high");
+
+  const noEv = LinksIntel.analyzeSharedFaults({
+    abnormalDevs: devs,
+    ts: { available: true, localSite: "Site A", acceptRoutes: true, siteLinks: { "Site B": { state: "ts_direct", hostname: "gw-b" } } },
+  });
+  assert.equal(noEv.length, 1);
+  assert.equal(noEv[0].hasUpstreamEvidence, false);
+  assert.equal(noEv[0].tier, "possible");
+  assert.match(noEv[0].summary, /相关性不等于/);
+});
+
+await test("L76: standardizeError maps codes cleanly and strips secrets/keys from raw detail", () => {
+  const e1 = LinksIntel.standardizeError("connection_refused", "Authorization: Bearer supersecret123 tskey-auth-abcdef12345");
+  assert.equal(e1.code, "connection_refused");
+  assert.equal(e1.label, "连接拒绝");
+  assert.ok(!e1.rawDetail.includes("supersecret123"));
+  assert.ok(!e1.rawDetail.includes("tskey-auth-abcdef12345"));
+
+  const e2 = LinksIntel.standardizeError("cert_verify", "x509: certificate expired");
+  assert.equal(e2.code, "cert_verify");
+  assert.equal(e2.layer, "tls");
+});
+
+await test("L79/L86: diagnostic task runner enforces dedupe, cooldown, cancel, and comparability", async () => {
+  let refreshCount = 0;
+  let probes = { d1: { healthy: false, tcpOk: true, httpOk: false, serviceState: "tcp_only", error: "http_timeout" } };
+  const ctrl = LinksIntel.createController({
+    getDevices: () => [{ id: "d1", name: "Router Alpha", site: "Site A", url: "http://192.0.2.1" }],
+    getStatusPayload: () => ({ tailscale: { available: true, localSite: "Site A", selfHost: "portal-a", siteLinks: {} }, probes }),
+    getPublicConfig: () => ({ sites: [{ id: "site_a", name: "Site A", cidrs: ["192.0.2.0/25"] }] }),
+    detectPortalEntry: () => ({ accessType: "local", badge: "Local · LAN" }),
+    resolveDeviceTarget: (d) => ({ url: d.url, key: "lan", pref: "auto", reason: "LAN" }),
+    getDeviceUrlMap: (d) => ({ lan: d.url }),
+    refreshStatus: async () => { refreshCount += 1; await new Promise((r) => setTimeout(r, 30)); },
+    showToast: () => {},
+    onStateChange: () => {},
+  });
+  // Disable fetch for snapshot post in unit test
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false });
+  try {
+    const [t1, t2] = await Promise.all([
+      ctrl.startDiagnostic("single", { targetId: "d1" }),
+      ctrl.startDiagnostic("single", { targetId: "d1" }),
+    ]);
+    assert.equal(t1.taskId, t2.taskId, "concurrent duplicate diagnostic must dedupe");
+    assert.equal(refreshCount, 1);
+    assert.equal(t1.status, "done");
+    assert.equal(t1.confirmedAbnormalCount, 1);
+
+    // Cooldown rejects immediate repeat
+    const t3 = await ctrl.startDiagnostic("single", { targetId: "d1" });
+    assert.equal(t3, null, "cooldown must reject immediate repeat");
+
+    // Incomparable comparison check (different scope)
+    const cmpBad = LinksIntel.compareDiagnosticRuns(t1, { ...t1, scope: "full" });
+    assert.equal(cmpBad.comparable, false);
+
+    // Comparable recovered comparison
+    const cmpOk = LinksIntel.compareDiagnosticRuns({ ...t1, confirmedAbnormalCount: 0, suspectedCauses: [{ title: "正常" }] }, t1);
+    assert.equal(cmpOk.comparable, true);
+    assert.equal(cmpOk.verdict, "已恢复");
+    ctrl.destroy();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 console.log(`\nALL ${passed} Phase 05–07 Link Intelligence tests passed.`);

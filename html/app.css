@@ -18048,3 +18048,204 @@ body[data-motion="light"] .topo-detail-card.is-flash {
   stroke: var(--st-err);
   stroke-width: 2.5px;
 }
+
+/* Phase 06: RCA & Step-by-step Diagnostic Panel (L66–L80) */
+.li-rca-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.li-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.li-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.li-step-row.is-running {
+  border-color: color-mix(in srgb, var(--st-ts) 45%, var(--border));
+  background: color-mix(in srgb, var(--st-ts) 6%, var(--panel));
+}
+
+.li-step-row.is-abnormal {
+  border-color: color-mix(in srgb, var(--st-err) 40%, var(--border));
+}
+
+.li-step-glyph {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  width: 14px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.li-step-glyph.is-ok { color: var(--st-ok); }
+.li-step-glyph.is-err { color: var(--st-err); }
+.li-step-glyph.is-ts { color: var(--st-ts); }
+.li-step-glyph.is-relay { color: var(--st-relay); }
+.li-step-glyph.is-unk { color: var(--muted); }
+
+.li-step-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.li-step-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.li-step-detail {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-word;
+  margin-top: 1px;
+}
+
+.li-shared-box {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--st-err) 42%, var(--border));
+  background: color-mix(in srgb, var(--st-err) 6%, var(--panel));
+  margin-bottom: 8px;
+}
+
+.li-shared-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.li-shared-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.li-shared-sum,
+.li-shared-aff {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text);
+  margin-top: 4px;
+}
+
+.li-shared-aff {
+  color: var(--muted);
+}
+
+.li-cause-card {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  margin-bottom: 8px;
+}
+
+.li-cause-card.is-confirmed,
+.li-cause-card.is-high {
+  border-color: color-mix(in srgb, var(--st-err) 35%, var(--border));
+}
+
+.li-cause-card.is-possible {
+  border-color: color-mix(in srgb, var(--st-relay) 38%, var(--border));
+}
+
+.li-cause-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.li-cause-loc {
+  margin-left: auto;
+}
+
+.li-cause-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.li-cause-sum {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.li-rec-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.li-rec-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.li-rec-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.li-cmp-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--st-ts) 35%, var(--border));
+  background: color-mix(in srgb, var(--st-ts) 5%, var(--panel));
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.li-cmp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.li-cmp-row {
+  color: var(--text);
+  margin-top: 2px;
+}
+
+.li-rca-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}

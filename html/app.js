@@ -187,7 +187,13 @@
 
   function explainErrorZh(err) {
     if (!err) return "无";
-    return ERROR_ZH[err] || err;
+    if (ERROR_ZH[err]) return ERROR_ZH[err];
+    const li = typeof window !== "undefined" && window.HomelabModules && window.HomelabModules.LinksIntel;
+    if (li && typeof li.standardizeError === "function") {
+      const s = li.standardizeError(err, err);
+      if (s && s.code !== "unknown_error") return s.label;
+    }
+    return err;
   }
 
   async function flashCopyBtn(btn, textToCopy, toastLabel) {
@@ -7309,48 +7315,43 @@
     const sLinksAll = Object.values(ts.siteLinks || {}).filter((x) => x && !x.isLocal);
     const hasIdleOrUnkLink = sLinksAll.some((x) => x.state === "link_idle" || x.state === "link_unknown");
     const allClientOk = total > 0 && cliTested >= total && cliOk === cliTested;
-    if (abCountEl) {
-      if (issues.length) {
-        abCountEl.textContent = `${issues.length} 项异常`;
-      } else if (!statusPayload) {
-        abCountEl.textContent = "等待同步";
-      } else if (allClientOk && !hasIdleOrUnkLink) {
-        abCountEl.textContent = "双层无异常";
-      } else {
-        abCountEl.textContent = "无服务端异常";
+    const renderHealthyCompact = () => {
+      if (abCountEl) {
+        if (!statusPayload) abCountEl.textContent = "等待同步";
+        else if (allClientOk && !hasIdleOrUnkLink) abCountEl.textContent = "双层无异常";
+        else abCountEl.textContent = "无服务端异常";
       }
-    }
-    if (abCardList) {
+      if (!abCardList) return;
       abCardList.textContent = "";
-      if (!issues.length) {
-        if (!statusPayload) {
-          abCardList.appendChild(makeStatusInline("unk", "等待首次状态同步..."));
-        } else {
-          const scopeWrap = document.createElement("div");
-          scopeWrap.className = "diag-ab-scope";
-          const srvScope = srvDenom > 0 ? `${srvOk}/${srvDenom} 可达` : formatHealthCountLabel(hc, { stale: false });
-          const cliScope = cliTested > 0 ? `${cliOk}/${cliTested} 可达` : "尚未检测";
-          const headline = document.createElement("div");
-          headline.className = "diag-ab-scope-line";
-          headline.appendChild(makeStatusInline("ok", `服务端检测：${srvScope} · 客户端：${cliScope}`));
-          const sub = document.createElement("div");
-          sub.className = "diag-ab-scope-note";
-          const notes = [];
-          if (cliTested === 0) {
-            notes.push("未发现服务端可达性异常（客户端尚未检测，未计入本结论）");
-          } else if (cliOk < cliTested) {
-            notes.push("服务端未发现异常；客户端存在未确认或受限目标");
-          } else {
-            notes.push("当前检测范围内未发现可达性异常");
-          }
-          if (hasIdleOrUnkLink) {
-            notes.push("跨站点链路含空闲或未确认项（非故障）");
-          }
-          sub.textContent = notes.join("；") + "。";
-          scopeWrap.append(headline, sub);
-          abCardList.appendChild(scopeWrap);
-        }
+      if (!statusPayload) {
+        abCardList.appendChild(makeStatusInline("unk", "等待首次状态同步..."));
       } else {
+        const scopeWrap = document.createElement("div");
+        scopeWrap.className = "diag-ab-scope";
+        const srvScope = srvDenom > 0 ? `${srvOk}/${srvDenom} 可达` : formatHealthCountLabel(hc, { stale: false });
+        const cliScope = cliTested > 0 ? `${cliOk}/${cliTested} 可达` : "尚未检测";
+        const headline = document.createElement("div");
+        headline.className = "diag-ab-scope-line";
+        headline.appendChild(makeStatusInline("ok", `服务端检测：${srvScope} · 客户端：${cliScope}`));
+        const sub = document.createElement("div");
+        sub.className = "diag-ab-scope-note";
+        const notes = [];
+        if (cliTested === 0) notes.push("未发现服务端可达性异常（客户端尚未检测，未计入本结论）");
+        else if (cliOk < cliTested) notes.push("服务端未发现异常；客户端存在未确认或受限目标");
+        else notes.push("当前检测范围内未发现可达性异常");
+        if (hasIdleOrUnkLink) notes.push("跨站点链路含空闲或未确认项（非故障）");
+        sub.textContent = notes.join("；") + "。";
+        scopeWrap.append(headline, sub);
+        abCardList.appendChild(scopeWrap);
+      }
+    };
+    const rcaHandled = Boolean(linksIntelModule && typeof linksIntelModule.renderAbnormalRcaPanel === "function" && linksIntelModule.renderAbnormalRcaPanel(renderHealthyCompact));
+    if (!rcaHandled) {
+      if (abCountEl) {
+        if (issues.length) abCountEl.textContent = `${issues.length} 项异常`;
+      }
+      if (abCardList && issues.length) {
+        abCardList.textContent = "";
         for (const it of issues) {
           const row = document.createElement("div");
           row.className = "diag-ab-row";
@@ -7371,6 +7372,8 @@
           row.append(info, locBtn);
           abCardList.appendChild(row);
         }
+      } else if (!linksIntelModule) {
+        renderHealthyCompact();
       }
     }
     const techDet = document.getElementById("diagTechDetails");
@@ -8978,7 +8981,11 @@
       diagFullRequested = true;
       const td = document.getElementById("diagTechDetails");
       if (td) td.open = true;
-      refreshStatus(true, true);
+      if (linksIntelModule && typeof linksIntelModule.startDiagnostic === "function") {
+        linksIntelModule.startDiagnostic("full");
+      } else {
+        refreshStatus(true, true);
+      }
     });
     const diagCliBtn = document.getElementById("diagClientProbeBtn");
     if (diagCliBtn) {
