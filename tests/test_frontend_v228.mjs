@@ -1917,7 +1917,7 @@ await test("v2.33.0 Stage 2 (A07-A10, B02): Zero offscreen mobile polling, in-pl
   assert.ok(APP_JS.includes('netDiagLayout.classList.toggle("has-issues", issues.length > 0)'), "renderDiagnostics toggles .has-issues class (A10)");
   assert.ok(CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col"), "Abnormal-first mobile CSS order present (A10)");
   assert.ok(CSS.includes("#view-links .topo-toolbar") && CSS.includes("position: static;"), "Mobile topology legend & zoom controls moved out of SVG overlay (A10)");
-  assert.ok(CSS.includes(".home-sum-isp") && /max-width:\s*calc\(100%\s*-\s*2[2-8]px\)/.test(CSS), "320px ultra-narrow hardening present (A10)");
+  assert.ok(CSS.includes(".home-sum-isp") && CSS.includes("@media (max-width: 359px)") && CSS.includes("font-size: 9px;"), "320px ultra-narrow hardening present (A10)");
 });
 
 /* ==================== 28. v2.33.0 Stage 3: Cross-Screen Responsive, Touch Targets, Speedtest & Brand Assets (B03-B06, B08-B10, C01) ==================== */
@@ -2966,6 +2966,10 @@ await test("v3.2.5: Unified mobile twin-card IP/Egress, consistency check, custo
   assert.ok(CSS.includes("grid-template-columns: repeat(2, minmax(0, 1fr))"), "Equal-width 2-column mobile grid defined");
   const ruleRowSel = CSS.match(/\.ipe-rule-row input,\s*\.ipe-rule-row select\s*\{[^}]*\}/);
   assert.ok(ruleRowSel && ruleRowSel[0].includes("background-color:") && !/\bbackground\s*:/.test(ruleRowSel[0]), "Custom egress rule select preserves .u-select chevron via background-color");
+  // v3.2.6: Client mobile twin-card shows ASN & 查询耗时 instead of unchecked IPv6/NAT; mobile card status uses full grid track
+  const cardFn = extractFn(APP_JS, "buildEgressCardNode");
+  assert.ok(cardFn.includes('if (m.side === "client")') && cardFn.includes('"ASN"') && cardFn.includes('"查询耗时"'), "Client mobile card displays ASN and 查询耗时");
+  assert.ok(!CSS.includes("max-width: calc(100% - 34px);") && !CSS.includes("max-width: calc(100% - 28px);"), "Mobile device card status does not double-subtract more-button width inside CSS Grid track");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

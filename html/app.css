@@ -6060,7 +6060,7 @@ html.theme-switching *::after {
     font-weight: 500;
     line-height: 1.3;
     color: var(--st-ok);
-    max-width: calc(100% - 34px);
+    max-width: 100%;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -6079,10 +6079,16 @@ html.theme-switching *::after {
     color: var(--st-relay);
   }
 
-  .u-card > .st-inline.ok > span:not(.dot) {
+  .u-card > .st-inline.ok > span:not(.dot),
+  .u-card > .st-inline > span:not(.dot) {
     display: inline;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .u-card > .st-inline .dot {
+    flex-shrink: 0;
   }
 
   .u-card > .st-inline.err,
@@ -7599,27 +7605,43 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
     min-height: 130px;
     padding: 7px 6px 6px;
     border-radius: 10px;
+    column-gap: 2px;
     grid-template-rows: 18px 46px auto auto auto 1fr;
+  }
+
+  body[data-card-size="sm"] .u-card > .st-inline.ok {
+    padding: 1px 2px 1px 1px;
+    gap: 3px;
+    font-size: 9.5px;
+    letter-spacing: -0.015em;
+    max-width: 100%;
   }
 
   body[data-card-size="sm"] .u-card > .st-inline.err,
   body[data-card-size="sm"] .u-card > .st-inline.relay,
   body[data-card-size="sm"] .u-card > .st-inline.unk {
-    padding: 1px 6px;
-    gap: 3.5px;
-    font-size: 10px;
+    padding: 1px 4px;
+    gap: 3px;
+    font-size: 9.5px;
     font-weight: 500;
     line-height: 1.38;
+    max-width: 100%;
   }
 
   body[data-card-size="sm"] .u-card > .st-inline .dot {
     width: 5.5px;
     height: 5.5px;
+    flex-shrink: 0;
   }
 
   body[data-card-size="sm"] .u-card .u-card-actions .icon-btn {
-    width: 20px;
+    width: 18px;
     height: 20px;
+  }
+
+  body[data-card-size="sm"] .u-card .u-card-actions .icon-btn svg {
+    width: 13px;
+    height: 13px;
   }
 
   body[data-card-size="sm"] .u-card .u-card-thumb,
@@ -10208,15 +10230,16 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
     display: none;
   }
 
+  body[data-card-size="sm"] .u-card > .st-inline.ok,
   body[data-card-size="sm"] .u-card > .st-inline.err,
   body[data-card-size="sm"] .u-card > .st-inline.relay,
   body[data-card-size="sm"] .u-card > .st-inline.unk {
-    max-width: calc(100% - 28px);
+    max-width: 100%;
     overflow: hidden;
     white-space: nowrap;
     font-size: 9px;
-    padding: 1px 4px;
-    gap: 2.5px;
+    padding: 1px 3px;
+    gap: 2px;
   }
   body[data-card-size="sm"] .u-card > .st-inline > span:last-child {
     overflow: hidden;

@@ -116,7 +116,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.5";
+  const CLIENT_APP_VERSION = "3.2.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9517,6 +9517,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.6", "两项实机显示精修：① 手机端「IP / 出口」右侧「客户端出口」卡片将长期无法由浏览器检测的 IPv6 / NAT（未检测）替换为真实有效的「ASN」与「查询耗时」（IPv6 / NAT / CGNAT 完整说明仍保留在「更多详情」弹窗中），与左侧「服务器出口」继续保持 4 行等高严格对齐；② 修复手机端设备卡片（含 3 列小图标模式）顶部状态栏因 CSS Grid 轨道内重复减去 34px 宽度导致「TS直连 在线 / TS远程 在线 / 局域网在线」被截断为「TS直...」的问题，并同步微调小卡间距与字号（保持 36px+ 触控热区）。"],
         ["v3.2.5", "重构手机端「IP / 出口」为统一双列出口识别面板：① 左「服务器出口」右「客户端出口」由同一构建器渲染，采用等宽等高无嵌套边框卡片、严格对齐的 4 项核心参数（服务商/协议/IPv6/NAT）、独立状态与更新时间；② 新增本地零请求「出口一致性」状态栏（相同出口/不同出口/地址族不同/待检测/数据已过期/检测异常/检测失败）；③ 新增后台可配置「自定义出口识别规则」（公网 IP / CIDR / ASN，零硬编码）并自动复用动态家宽站点缓存；④ 严格区分 IPv6 公网可用状态（可用/不可用/未检测）、NAT 类型与 CGNAT，支持客户端 IPv6 出口检测（api64.ipify.org）；⑤ 复用底部弹窗新增零额外请求「更多详情」（完整折行 IPv6、网关、路由器、ASN、原始服务商、CGNAT、入站可达性、查询耗时说明、缓存时间、一键复制全部）；⑥ 收紧隐私遮挡（脱敏时复制/提示框/详情均不泄露完整 IP）；⑦ 新增前后端共享 GeoIP 缓存（默认 24 小时可配置、并发单飞去重、失败退避）与折叠/不可见探测门控；基础设施已启用时自动去除重复的「节点运行」展示。"],
         ["v3.2.3", "精修手机端与桌面端下拉选择框视觉一致性：解除移动端对原生 <select> 的 16px 强制放大（保留键盘输入框防自动缩放），修复「在线终端」排序下拉在 iPhone Safari 被截断及出现笨重双向箭头的问题；修复 .u-select 下拉箭头被覆盖消失的问题，并将设置页所有下拉框统一为与按钮一致的 13px 字号、高度与对齐宽度。"],
         ["v3.2.2", "三项实机体验与跨站点探测稳定性修复：① 响应趋势/实时流量/手机微缩图永久恢复按采样序号均匀排布的连续平滑曲线（消除按需低功耗空闲断层导致的左侧大面积空白与右侧挤压尖刺，并用前端回归测试永久锁定）；② 基础设施进度条对齐响应耗时动效（滚入视口单次错峰弹性展开 + .played 锁 + 520ms 数值平滑过渡），同时消除卡片右上角与底栏重复的缓存标签并保留运行时间展示；③ 修复跨站点 Tailscale 设备（如路由器/NAS）探测抖动：移除 getresponse 后阻塞的响应体读取、扩展 HEAD 异常/超时自动回退 GET 并记忆 GET 优先目标、跨站点探测超时放宽至 4s 并增加单次瞬时重试，消除无故闪现「重试检测 / 仅 TCP 通」。"],
@@ -13989,8 +13990,21 @@
       m.isCustomMatch && m.ispRaw ? `${m.ispDisplay}（${m.ispRaw}）` : m.ispDisplay
     );
     addRow("协议", m.protocol, m.protocol === "未检测" || m.protocol === "—" ? "is-muted" : "mono");
-    addRow("IPv6", m.ipv6Status, m.ipv6Tone ? `is-${m.ipv6Tone}` : "");
-    addRow("NAT", m.natType, m.natTone ? `is-${m.natTone}` : "");
+    if (m.side === "client") {
+      const asnVal = m.asn || (m.disabled ? "—" : (m.primaryIp ? "未知" : "—"));
+      addRow("ASN", asnVal, m.asn ? "mono" : "is-muted");
+      const hasMs = typeof m.probeMs === "number";
+      const msVal = hasMs ? `${m.probeMs} ms` : "—";
+      addRow(
+        "查询耗时",
+        msVal,
+        hasMs ? "mono" : "is-muted",
+        hasMs ? `仅表示 IP 查询接口耗时（${m.probeTarget || "api64.ipify.org"}），非实际网络/代理延迟` : "暂未记录查询耗时"
+      );
+    } else {
+      addRow("IPv6", m.ipv6Status, m.ipv6Tone ? `is-${m.ipv6Tone}` : "");
+      addRow("NAT", m.natType, m.natTone ? `is-${m.natTone}` : "");
+    }
     card.appendChild(rows);
 
     // 4. Footer: Update Time + Details Trigger (pinned to bottom via margin-top: auto)
