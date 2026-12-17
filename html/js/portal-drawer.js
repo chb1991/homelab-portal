@@ -19,7 +19,10 @@
 
     function closeDrawer() {
       ctx.setSelectedDeviceId(null);
-      document.body.classList.remove("drawer-open", "drawer-lock");
+      document.body.classList.remove("drawer-open");
+      if (!document.body.classList.contains("topo-fs-active")) {
+        document.body.classList.remove("drawer-lock");
+      }
       document.getElementById("detailDrawer").classList.remove("open");
       document.getElementById("detailDrawer").setAttribute("aria-hidden", "true");
       document.getElementById("drawerBackdrop").classList.remove("open");

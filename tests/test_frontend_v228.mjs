@@ -3029,5 +3029,23 @@ await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site gr
   assert.ok(/\.inet-desk-width-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS) && /\.inet-desk-collapse-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS), "Internet desktop header icon buttons use inline-grid centering");
 });
 
+await test("v3.3.2: Links Phase 02 — Interactive Path Explorer (L11–L22) unified state, target picker, highlight semantics, site collapse, locate, detail panel & drawer decoupling", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const drawerJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-drawer.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
+  assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
+  assert.ok(HTML.includes('id="topoTargetWrap"') && HTML.includes('id="topoTargetSearch"') && HTML.includes('id="topoTargetList"'), "L12: Grouped searchable target device selector present");
+  assert.ok(HTML.includes('id="topoExpandAllBtn"') && HTML.includes('id="topoCollapseAllBtn"') && HTML.includes('id="topoClearSelBtn"'), "L17/L21: Expand/collapse all & clear selection controls present");
+  assert.ok(HTML.includes('id="topoDetailCard"') && HTML.includes('id="topoSelStrip"'), "L19/L20: Right-side dynamic detail card & compact selection strip present");
+  assert.ok(topoJs.includes("getStableSiteKey") && topoJs.includes("getSelectionState") && topoJs.includes("TOPO_COLLAPSED_KEY"), "L11/L17: Stable site IDs, unified selection state & local collapse persistence present");
+  assert.ok(topoJs.includes("computeHighlightSets") && topoJs.includes("reconcileSelection") && topoJs.includes("locateNode"), "L13/L18/L22: Highlight set computation, selection reconciliation & fast locate present");
+  assert.ok(topoJs.includes("不代表客户端访问该设备时流量必然经由 Portal 转发") && topoJs.includes("非真实网络路径追踪"), "L13/L19: Honest semantic boundary disclaimers present");
+  assert.ok(topoJs.includes("toggleSiteCollapse") && topoJs.includes("setAllSitesCollapsed") && topoJs.includes("selectTargetDevice"), "L17: Per-site collapse, global toggle & auto-expand on device select present");
+  assert.ok(APP_JS.includes("topologyModule.isTargetPickerOpen()") && APP_JS.includes("topologyModule.hasSelection()"), "L20: ESC priority covers target picker, drawer, fullscreen & selection");
+  assert.ok(drawerJs.includes('!document.body.classList.contains("topo-fs-active")'), "L20: Closing drawer inside fullscreen keeps body drawer-lock intact");
+  assert.ok(CSS.includes(".topo-target-pop") && CSS.includes(".topo-detail-card") && CSS.includes("prefers-contrast: more"), "Phase 02 CSS defines picker popover/sheet, detail card & high-contrast dim rules");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

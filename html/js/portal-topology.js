@@ -1,7 +1,13 @@
 /* ==========================================================================
-   Homelab Portal · Network Topology Module (Phase 01 · v3.3.0)
-   1:1 CSS-pixel SVG viewport · Dynamic canvas height · In-place DOM patching
-   Zero build step · Strict CSP ('self', zero inline styles) · Coalesced RO
+   Homelab Portal · Interactive Network Topology Module (Phase 02 · v3.3.2)
+   Preserves Phase 01: 1:1 CSS-pixel SVG viewport, dynamic canvas height,
+   geometry bounds, structSig in-place DOM patching, coalesced ResizeObserver,
+   Ctrl/Cmd+wheel zoom, blank-canvas pan, exact 0px fullscreen restore.
+   Adds Phase 02 (L11–L22): unified selection state, grouped searchable target
+   selector, upstream/site/edge highlighting (preserving semantic colors),
+   site collapse/expand (local persistence + auto-expand), fast node locate,
+   dynamic right-side detail panel, drawer coordination & ESC layering.
+   Zero build step · Strict CSP ('self', zero inline styles, zero innerHTML)
    ========================================================================== */
 (function (global) {
   "use strict";
@@ -10,6 +16,7 @@
 
   const SVG_NS = "http://www.w3.org/2000/svg";
   const TOPO_MODE_KEY = "homelab_topo_mode_v1";
+  const TOPO_COLLAPSED_KEY = "homelab_topo_collapsed_sites_v1";
   const LOGICAL_NOTE_TEXT = "逻辑拓扑 · 基于站点网段与路由推演（分组非物理拓扑）";
   const SITE_GROUP_TIP = "站点视觉分组（不代表已确认的物理拓扑关系）";
 
@@ -91,6 +98,13 @@
     return "none";
   }
 
+  function getStableSiteKey(siteName, cfgSite) {
+    if (cfgSite && cfgSite.id && String(cfgSite.id).trim()) {
+      return String(cfgSite.id).trim();
+    }
+    return `s_${String(siteName || "default").trim()}`;
+  }
+
   function getDeviceSubnetLabel(dev, cfgSite) {
     const cidrs = (cfgSite && cfgSite.cidrs) || [];
     if (cidrs.length < 2) return "";
@@ -99,6 +113,13 @@
     const prefix = `${m[1]}.0/24`;
     if (cidrs[0] && !cidrs[0].startsWith(m[1] + ".") && cidrs.includes(prefix)) return prefix;
     return "";
+  }
+
+  function edgeDashSpec(dashed, flowKind) {
+    if (flowKind === "derp") return { isRelay: true, dashArray: "6 4" };
+    if (flowKind === "peer") return { isRelay: true, dashArray: "2 3" };
+    if (dashed) return { isRelay: false, dashArray: "4 4" };
+    return { isRelay: false, dashArray: "" };
   }
 
   function elSvg(tag, attrs) {
@@ -111,6 +132,41 @@
     return el;
   }
 
+  function formatIsoTime(iso) {
+    if (!iso) return "";
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const ss = String(d.getSeconds()).padStart(2, "0");
+      return `${hh}:${mm}:${ss}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function loadCollapsedSites() {
+    try {
+      const raw = localStorage.getItem(TOPO_COLLAPSED_KEY);
+      if (!raw) return new Set();
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? new Set(arr.map((x) => String(x)).filter(Boolean)) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveCollapsedSites(setObj) {
+    try {
+      localStorage.setItem(TOPO_COLLAPSED_KEY, JSON.stringify([...setObj]));
+    } catch {}
+  }
+
+  root.getStableSiteNodeId = function getStableSiteNodeId(siteName, cfgSite) {
+    return `site_${getStableSiteKey(siteName, cfgSite)}`;
+  };
+
   root.createTopology = function createTopology(ctx) {
     let topoScale = 1;
     let topoPanX = 0;
@@ -121,9 +177,9 @@
     let topoUserAdjusted = false;
     let topoDragging = false;
     let pointerPending = null;
-    let selectedNodeId = null;
     let lastStructSig = "";
     let lastBounds = { minX: 0, minY: 0, width: 0, height: 0 };
+    let lastModel = null;
     let lastCanvasW = 0;
     let lastCanvasH = 0;
     let lastObservedW = 0;
@@ -134,6 +190,21 @@
     let resizeRaf = 0;
     let controlsBound = false;
     let destroyed = false;
+    let hoveredNodeId = null;
+    let pickerActiveIdx = -1;
+    let pickerFilteredOptions = [];
+
+    // L11: Unified topology selection & collapse state (independent of actual online status)
+    const selection = {
+      selectedType: null,
+      selectedId: null,
+      targetDeviceId: null,
+      highlightedNodeIds: new Set(),
+      highlightedEdgeIds: new Set(),
+      highlightedGroupIds: new Set(),
+      collapsedSiteIds: loadCollapsedSites(),
+      selectionMode: "all"
+    };
 
     const cleanupFns = [];
     const nodeRefs = new Map();
@@ -159,10 +230,60 @@
       return Boolean(st && st.classList.contains("topo-fullscreen"));
     }
 
+    function hasSelection() {
+      return selection.selectionMode !== "all" && Boolean(selection.selectedId);
+    }
+
+    function isTargetPickerOpen() {
+      const pop = document.getElementById("topoTargetPop");
+      return Boolean(pop && !pop.hidden);
+    }
+
     function isReducedMotion() {
       const lvl = typeof ctx.getMotionLevel === "function" ? ctx.getMotionLevel() : "standard";
       if (lvl === "off" || lvl === "light") return true;
       return Boolean(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+
+    function isCoarsePointer() {
+      return Boolean(global.matchMedia && global.matchMedia("(hover: none) and (pointer: coarse)").matches);
+    }
+
+    function makeKvRow(k, v) {
+      if (typeof ctx.makeKvRow === "function") return ctx.makeKvRow(k, v);
+      const row = document.createElement("div");
+      row.className = "kv-row";
+      const ke = document.createElement("span");
+      ke.className = "kv-k";
+      ke.textContent = k;
+      const ve = document.createElement("span");
+      ve.className = "kv-v";
+      if (v instanceof Node) ve.appendChild(v);
+      else ve.textContent = v == null ? "—" : String(v);
+      row.append(ke, ve);
+      return row;
+    }
+
+    function makeStatusInline(tone, text) {
+      if (typeof ctx.makeStatusInline === "function") return ctx.makeStatusInline(tone, text);
+      const sp = document.createElement("span");
+      sp.className = `status-inline st-${tone || "unk"}`;
+      sp.textContent = text;
+      return sp;
+    }
+
+    function getLastCheckLabel(probeObj, statusPayload) {
+      if (probeObj && probeObj.checkedAt) {
+        const t = formatIsoTime(probeObj.checkedAt);
+        if (t) return t;
+      }
+      if (statusPayload && statusPayload.probedAt) {
+        const t = formatIsoTime(statusPayload.probedAt);
+        if (t) return t;
+      }
+      const clk = typeof ctx.getLastProbedClock === "function" ? ctx.getLastProbedClock() : "";
+      if (clk && clk !== "--:--") return clk;
+      return "未确认";
     }
 
     function syncTopoModeUi() {
@@ -180,6 +301,16 @@
         note.hidden = !show;
         if (show) setTextIfChanged(note, LOGICAL_NOTE_TEXT);
       }
+    }
+
+    function syncCollapseButtonsUi() {
+      const expBtn = document.getElementById("topoExpandAllBtn");
+      const colBtn = document.getElementById("topoCollapseAllBtn");
+      const siteKeys = lastModel ? lastModel.siteKeys : [];
+      const total = siteKeys.length;
+      const collapsedCount = siteKeys.filter((k) => selection.collapsedSiteIds.has(k)).length;
+      if (expBtn) expBtn.disabled = total === 0 || collapsedCount === 0;
+      if (colBtn) colBtn.disabled = total === 0 || collapsedCount === total;
     }
 
     function syncZoomReadout() {
@@ -204,10 +335,11 @@
         const wrap = getWrap();
         const st = getStage();
         const hdr = document.getElementById("topoHeader");
+        const strip = document.getElementById("topoSelStrip");
         const wh = wrap && wrap.clientHeight ? Math.round(wrap.clientHeight) : 0;
         if (wh > 80) return wh;
         const sh = (st && st.clientHeight) || global.innerHeight || 720;
-        const hh = hdr ? hdr.offsetHeight : 76;
+        const hh = (hdr ? hdr.offsetHeight : 76) + (strip && !strip.hidden ? strip.offsetHeight : 0);
         return Math.max(240, Math.round(sh - hh));
       }
       const bw = Math.max(1, bounds.width || 600);
@@ -220,7 +352,7 @@
       if (compact) {
         const fitW = clamp(availW / bw, 0.72, 1.02);
         const desiredH = Math.ceil(bh * fitW + padY * 2);
-        return clamp(desiredH, 320, 960);
+        return clamp(desiredH, 260, 960);
       }
 
       const fitW = clamp(availW / bw, MIN_FIT_SCALE, MAX_FIT_SCALE);
@@ -228,7 +360,7 @@
       const maxDesktopH = vh < 520
         ? 460
         : clamp(Math.round(vh - 210), 480, 740);
-      return clamp(desiredH, 300, maxDesktopH);
+      return clamp(desiredH, 260, maxDesktopH);
     }
 
     function syncCanvasSize(forceFs) {
@@ -335,38 +467,32 @@
       zoomAroundPoint(topoScale + delta, cw / 2, ch / 2, smooth);
     }
 
-    function applyHighlight(nodeId) {
-      if (!nodeId) {
-        for (const ref of edgeRefs.values()) {
-          ref.lineG.classList.remove("topo-dimmed", "topo-highlighted");
-          if (ref.labelG) ref.labelG.classList.remove("topo-dimmed", "topo-highlighted");
-        }
-        for (const ref of nodeRefs.values()) ref.g.classList.remove("topo-dimmed");
-        return;
-      }
-      const related = new Set([nodeId]);
-      for (const ref of edgeRefs.values()) {
-        const hit = ref.fromId === nodeId || ref.toId === nodeId;
-        ref.lineG.classList.toggle("topo-dimmed", !hit);
-        ref.lineG.classList.toggle("topo-highlighted", hit);
-        if (ref.labelG) {
-          ref.labelG.classList.toggle("topo-dimmed", !hit);
-          ref.labelG.classList.toggle("topo-highlighted", hit);
-        }
-        if (hit) {
-          related.add(ref.fromId);
-          related.add(ref.toId);
-        }
-      }
-      for (const [nid, ref] of nodeRefs.entries()) {
-        ref.g.classList.toggle("topo-dimmed", !related.has(nid));
-      }
-    }
+    // L18: Fast locate without changing zoom or moving when already comfortably visible
+    function locateNode(nodeId, smooth = true) {
+      if (!nodeId || !lastModel) return false;
+      const node = lastModel.nodeById.get(nodeId);
+      if (!node) return false;
+      const cw = lastCanvasW || measureContainerWidth();
+      const ch = lastCanvasH || computeCanvasHeight(cw, lastBounds, Boolean(lastCompact), isFullscreen());
+      if (cw <= 40 || ch <= 40) return false;
 
-    function syncSelectedUi() {
-      for (const [nid, ref] of nodeRefs.entries()) {
-        ref.g.classList.toggle("is-selected", nid === selectedNodeId);
+      const sx0 = node.x * topoScale + topoPanX;
+      const sy0 = node.y * topoScale + topoPanY;
+      const sx1 = (node.x + node.w) * topoScale + topoPanX;
+      const sy1 = (node.y + node.h) * topoScale + topoPanY;
+      const marginX = 12;
+      const marginY = 12;
+      if (sx0 >= marginX && sx1 <= cw - marginX && sy0 >= marginY && sy1 <= ch - marginY) {
+        return false;
       }
+
+      const ncx = node.x + node.w / 2;
+      const ncy = node.y + node.h / 2;
+      topoPanX = cw / 2 - ncx * topoScale;
+      topoPanY = ch / 2 - ncy * topoScale;
+      topoUserAdjusted = true;
+      applyTopoTransform(smooth);
+      return true;
     }
 
     function resolveSiteLink(ts, siteName, cfgSite) {
@@ -385,8 +511,8 @@
     function openEdgeDetail(ts, title, fromLbl, toLbl, linkObj, fmt, extraRows = []) {
       const rows = [
         ["起点 → 终点", `${fromLbl} → ${toLbl}`],
-        ["链路状态", fmt ? fmt.label : "未知"],
-        ["对端节点", (linkObj && linkObj.hostname) || "—"],
+        ["链路状态", fmt ? fmt.label : "未确认"],
+        ["对端节点", (linkObj && linkObj.hostname) || "未确认"],
         ["DERP / 中继", (linkObj && (linkObj.relay || linkObj.lastRelay)) || "无"]
       ];
       if (linkObj && linkObj.lastConnectionType) {
@@ -395,14 +521,11 @@
       }
       if (ts.stale) rows.push(["数据时效", "缓存数据（Tailscale LocalAPI 暂不可用）"]);
       for (const r of extraRows) rows.push(r);
-      ctx.openGenericNodeDrawer(title, "点击连线查看的实时链路明细", rows);
+      ctx.openGenericNodeDrawer(title, "已有拓扑数据的链路关联明细", rows);
     }
 
-    function edgeDashSpec(dashed, flowKind) {
-      if (flowKind === "derp") return { isRelay: true, dashArray: "6 4" };
-      if (flowKind === "peer") return { isRelay: true, dashArray: "2 3" };
-      if (dashed) return { isRelay: false, dashArray: "4 4" };
-      return { isRelay: false, dashArray: "" };
+    function findSiteConfig(publicConfig, siteName) {
+      return ((publicConfig && publicConfig.sites) || []).find((x) => x.name === siteName) || null;
     }
 
     function buildLayoutModel(cw) {
@@ -418,6 +541,8 @@
       const groups = [];
       const nodes = [];
       const edges = [];
+      const siteKeys = [];
+      const siteIdsInOrder = [];
 
       const pushEdge = (spec) => {
         const ds = edgeDashSpec(spec.dashed, spec.flowKind);
@@ -433,6 +558,92 @@
       const portalAssetDev = devices.find((d) => String(d.name || "").trim() === "飞牛 OECT")
         || (String(selfName).toLowerCase().includes("oect") ? { name: "飞牛 OECT", icon: "server" } : { name: selfName, icon: "server" });
 
+      const buildSiteEdgeMeta = (siteName, cfgSite, sl, slFmt, isLogicalMode) => {
+        const isUnk = !sl || sl.state === "link_unknown" || sl.state === "link_idle" || slFmt.tone === "unk";
+        const fromLabel = isLogicalMode ? "跨站点互联 / Tailscale 网状层" : `Portal · ${selfName}`;
+        const toLabel = `站点 · ${siteName}`;
+        return {
+          kind: isLogicalMode ? "logical" : "site_link",
+          kindLabel: isLogicalMode ? "逻辑拓扑关联（基于站点网段与路由推演）" : "站点路由关联（Portal → 站点）",
+          fromLabel,
+          toLabel,
+          siteName,
+          linkObj: sl,
+          fmt: slFmt,
+          checkedAt: getLastCheckLabel(null, statusPayload),
+          sourceLabel: ts.stale ? "已有拓扑数据（缓存）" : "已有拓扑数据",
+          note: isLogicalMode
+            ? "逻辑视图中的互联关系基于已配置网段与 Tailscale 子网路由推演，不代表实测路径追踪。"
+            : (isUnk
+              ? "当前链路类型尚未确认或处于空闲状态，仅展示已有拓扑关联，未发起额外探测。"
+              : (sl && sl.state === "lan"
+                ? "Portal 与该站点处于同一本地站点配置范围。"
+                : "状态来自 Portal 侧已采集的 Tailscale 链路记录。")),
+          onOpenDrawer: () => openEdgeDetail(ts, `${isLogicalMode ? "互联链路" : "Portal →"} ${siteName}`, fromLabel, toLabel, sl, slFmt, [
+            ["关联性质", isLogicalMode ? "逻辑拓扑关联" : "站点路由关联"],
+            ["配置网段", ((cfgSite && cfgSite.cidrs) || []).join(", ") || "—"]
+          ])
+        };
+      };
+
+      const buildDeviceEdgeMeta = (siteName, dev, svc, p, subNet, isLogicalMode) => {
+        const fromLabel = subNet && isLogicalMode ? `二级子网 · ${subNet}` : `站点 · ${siteName}`;
+        return {
+          kind: "device_link",
+          kindLabel: isLogicalMode ? "逻辑拓扑归属（非物理链路）" : "站点内服务端探测关联（非物理链路）",
+          fromLabel,
+          toLabel: dev.name,
+          siteName,
+          device: dev,
+          linkObj: null,
+          fmt: { tone: svc.tone, label: svc.label },
+          checkedAt: getLastCheckLabel(p, statusPayload),
+          sourceLabel: "已有拓扑与服务端探测数据",
+          note: subNet
+            ? `该设备位于同站点二级子网 ${subNet}；此连线仅表示配置归属与服务端探测状态，不代表已确认的物理链路。`
+            : "此连线表示设备所属站点分组与 Portal 服务端探测结果，不代表已确认的物理链路或客户端流量路径。",
+          onOpenDrawer: () => ctx.openDeviceDrawer(dev)
+        };
+      };
+
+      const buildSubnetEdgeMeta = (siteName, subCidr, count) => ({
+        kind: "subnet_link",
+        kindLabel: "二级子网逻辑分段（非物理链路）",
+        fromLabel: `站点 · ${siteName}`,
+        toLabel: `二级子网 · ${subCidr}`,
+        siteName,
+        linkObj: null,
+        fmt: { tone: "ts", label: "逻辑分段" },
+        checkedAt: getLastCheckLabel(null, statusPayload),
+        sourceLabel: "已有站点网段配置",
+        note: `基于站点多网段配置推演的子网分段（包含 ${count} 台设备），不代表已确认的物理拓扑连接。`,
+        onOpenDrawer: () => ctx.openGenericNodeDrawer(`二级子网 · ${subCidr}`, `${siteName} 站点内配置的子网分段`, [
+          ["所属站点", siteName],
+          ["子网网段", subCidr],
+          ["设备数", String(count)]
+        ])
+      });
+
+      const makeSiteMeta = (siteName, siteKey, cfgSite, sl, slFmt, siteDevs, isLogicalMode) => {
+        const allCidrs = (cfgSite && cfgSite.cidrs) || [];
+        const gwTxt = (cfgSite && cfgSite.internet && cfgSite.internet.gateway) || "";
+        return {
+          siteName,
+          siteKey,
+          cfgSite,
+          cidrs: allCidrs,
+          gateway: gwTxt,
+          linkObj: sl,
+          linkFmt: slFmt,
+          deviceCount: siteDevs.length,
+          devices: siteDevs,
+          collapsed: selection.collapsedSiteIds.has(siteKey),
+          relationLabel: isLogicalMode ? `跨站点互联层 → ${siteName}` : `Portal · ${selfName} → ${siteName}`,
+          checkedAt: getLastCheckLabel(null, statusPayload),
+          isLogicalMode
+        };
+      };
+
       if (topoMode === "logical") {
         const meshSub = ts.available
           ? `Tailscale ${ts.backendState || "Running"} · ${siteList.length} 个站点`
@@ -445,82 +656,91 @@
             ["已发现子网路由", String((ts.subnetRouters || []).length)]
           ]);
         };
+        const meshMeta = {
+          selfName,
+          localSite: ts.localSite || "未配置",
+          tsAvailable: Boolean(ts.available),
+          backendState: ts.backendState || "Running",
+          siteCount: siteList.length,
+          subnetRouterCount: (ts.subnetRouters || []).length,
+          stale: Boolean(ts.stale)
+        };
+
+        const gPad = compact ? 12 : 14;
+        const siteH = compact ? 56 : 62;
+        const devH = compact ? 54 : 58;
+        const subH = compact ? 44 : 46;
+        const devGap = compact ? 10 : 12;
 
         if (compact) {
-          const padX = 12;
-          const cardW = clamp(cw - 48, 250, 340);
-          const groupW = cardW + padX * 2;
           const hasMulti = siteList.length > 1;
-          const groupX = 0;
-          const innerX = groupX + padX;
-          const centerX = groupX + groupW / 2;
+          const extraRight = hasMulti ? 22 + Math.max(0, siteList.length - 2) * 10 : 0;
+          const cardW = clamp(cw - gPad * 2 - 28 - extraRight, 240, 336);
+          const groupW = cardW + gPad * 2;
+          const innerX = gPad;
+          const centerX = groupW / 2;
           const rootH = 56;
-          const siteH = 56;
-          const devH = 54;
-          const subH = 44;
-          const devGap = 10;
 
           nodes.push({
             id: "mesh_root", kind: "root", x: innerX, y: 0, w: cardW, h: rootH,
             title: "跨站点互联 / Tailscale", sub: meshSub, dotTone: ts.available ? "ts" : "unk",
-            thumbSrc: "", onClick: openMesh
+            thumbSrc: "", meta: meshMeta, onOpenDrawer: openMesh
           });
 
           let curY = rootH + 46;
           siteList.forEach((siteName, idx) => {
-            const siteId = `site_${idx}`;
-            const cfgSite = (publicConfig.sites || []).find((x) => x.name === siteName);
+            const cfgSite = findSiteConfig(publicConfig, siteName);
+            const siteKey = getStableSiteKey(siteName, cfgSite);
+            const siteId = `site_${siteKey}`;
+            const isCollapsed = selection.collapsedSiteIds.has(siteKey);
+            siteKeys.push(siteKey);
+            siteIdsInOrder.push(siteId);
+
             const sl = resolveSiteLink(ts, siteName, cfgSite);
             const slFmt = ctx.formatLink(sl);
             const slFlow = resolveFlowKind(sl && sl.state);
             const isLogEdge = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
-
             const siteDevs = devices.filter((d) => d.site === siteName);
-            const primaryDevs = [];
-            const secGroups = new Map();
-            for (const d of siteDevs) {
-              const subC = getDeviceSubnetLabel(d, cfgSite);
-              if (subC) {
-                if (!secGroups.has(subC)) secGroups.set(subC, []);
-                secGroups.get(subC).push(d);
-              } else {
-                primaryDevs.push(d);
-              }
-            }
-
             const gTop = curY;
-            const siteY = gTop + padX;
+            const siteY = gTop + gPad;
+
+            const edgeMeta = buildSiteEdgeMeta(siteName, cfgSite, sl, slFmt, true);
             if (idx === 0 || !hasMulti) {
               pushEdge({
                 id: `e_mesh_${siteId}`, fromId: "mesh_root", toId: siteId,
                 dPath: `M ${centerX} ${rootH} L ${centerX} ${siteY}`,
                 tone: slFmt.tone, dashed: isLogEdge, flowKind: slFlow,
                 label: slFmt.label, lx: centerX, ly: (rootH + gTop) / 2,
-                onClick: () => openEdgeDetail(ts, `互联链路 · ${siteName}`, "Tailscale 网状层", `站点 · ${siteName}`, sl, slFmt)
+                groupId: null, meta: edgeMeta
               });
             } else {
               const r = 8;
               const rx = innerX + cardW;
               const ry = rootH / 2;
-              const trunkX = groupX + groupW + 14 + (idx - 1) * 10;
+              const trunkX = groupW + 14 + (idx - 1) * 10;
               const entryY = gTop - 22;
               const path = `M ${rx} ${ry} L ${trunkX - r} ${ry} Q ${trunkX} ${ry} ${trunkX} ${ry + r} L ${trunkX} ${entryY - r} Q ${trunkX} ${entryY} ${trunkX - r} ${entryY} L ${centerX + r} ${entryY} Q ${centerX} ${entryY} ${centerX} ${entryY + r} L ${centerX} ${siteY}`;
               pushEdge({
                 id: `e_mesh_${siteId}`, fromId: "mesh_root", toId: siteId,
                 dPath: path, tone: slFmt.tone, dashed: isLogEdge, flowKind: slFlow,
                 label: slFmt.label, lx: centerX, ly: entryY,
-                onClick: () => openEdgeDetail(ts, `互联链路 · ${siteName}`, "Tailscale 网状层", `站点 · ${siteName}`, sl, slFmt)
+                groupId: null, meta: edgeMeta
               });
             }
 
             const allCidrs = (cfgSite && cfgSite.cidrs) || [];
             const gwTxt = (cfgSite && cfgSite.internet && cfgSite.internet.gateway) || "";
             const siteSub = [allCidrs[0] || "主子网", gwTxt ? `网关 ${gwTxt}` : ""].filter(Boolean).join(" · ");
+            const groupId = `grp_${siteId}`;
             nodes.push({
-              id: siteId, kind: "site", x: innerX, y: siteY, w: cardW, h: siteH,
-              title: `站点网关 · ${siteName}`, sub: siteSub, badgeText: `${siteDevs.length} 台`,
+              id: siteId, kind: "site", siteKey, groupId,
+              x: innerX, y: siteY, w: cardW, h: siteH,
+              title: `站点网关 · ${siteName}`, sub: siteSub,
+              badgeText: `${siteDevs.length} 台 ${isCollapsed ? "+" : "−"}`,
+              collapsed: isCollapsed,
               dotTone: slFmt.tone, thumbSrc: "",
-              onClick: () => ctx.openGenericNodeDrawer(`站点网关：${siteName}`, "逻辑拓扑站点入口与网段汇总", [
+              meta: makeSiteMeta(siteName, siteKey, cfgSite, sl, slFmt, siteDevs, true),
+              onOpenDrawer: () => ctx.openGenericNodeDrawer(`站点网关：${siteName}`, "逻辑拓扑站点入口与网段汇总", [
                 ["配置网段", allCidrs.join(", ") || "—"],
                 ["宽带网关", gwTxt || "未配置"],
                 ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? selfName : "未匹配")],
@@ -528,74 +748,96 @@
               ])
             });
 
-            const busX = innerX + 10;
-            const devX = innerX + 22;
-            const devW = cardW - 22;
-            let iy = siteY + siteH + 12;
+            let iy = siteY + siteH;
+            if (!isCollapsed && siteDevs.length > 0) {
+              const primaryDevs = [];
+              const secGroups = new Map();
+              for (const d of siteDevs) {
+                const subC = getDeviceSubnetLabel(d, cfgSite);
+                if (subC) {
+                  if (!secGroups.has(subC)) secGroups.set(subC, []);
+                  secGroups.get(subC).push(d);
+                } else {
+                  primaryDevs.push(d);
+                }
+              }
+              const busX = innerX + 10;
+              const devX = innerX + 22;
+              const devW = cardW - 22;
+              iy += 12;
 
-            primaryDevs.forEach((dev) => {
-              const devId = `dev_${dev.id}`;
-              const svc = ctx.getServiceStatus(dev);
-              const p = probes[dev.id] || {};
-              pushEdge({
-                id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
-                dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
-                tone: svc.tone, dashed: !p.healthy, flowKind: "none"
-              });
-              nodes.push({
-                id: devId, kind: "device", x: devX, y: iy, w: devW, h: devH,
-                title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
-                dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
-                onClick: () => ctx.openDeviceDrawer(dev)
-              });
-              iy += devH + devGap;
-            });
-
-            for (const [subCidr, subDevs] of secGroups.entries()) {
-              const subId = `sub_${idx}_${subCidr}`;
-              pushEdge({
-                id: `e_${siteId}_${subId}`, fromId: siteId, toId: subId,
-                dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + subH / 2} L ${devX} ${iy + subH / 2}`,
-                tone: "ts", dashed: true, flowKind: "none"
-              });
-              nodes.push({
-                id: subId, kind: "subnet", x: devX, y: iy, w: devW, h: subH,
-                title: `二级子网 · ${subCidr}`, sub: `${subDevs.length} 台设备 · 逻辑路由分段`,
-                dotTone: "ts", thumbSrc: "",
-                onClick: () => ctx.openGenericNodeDrawer(`二级子网 · ${subCidr}`, `${siteName} 站点内配置的子网分段`, [
-                  ["所属站点", siteName], ["子网网段", subCidr], ["设备数", String(subDevs.length)]
-                ])
-              });
-              const subBot = iy + subH;
-              iy += subH + devGap;
-              subDevs.forEach((dev) => {
+              primaryDevs.forEach((dev) => {
                 const devId = `dev_${dev.id}`;
                 const svc = ctx.getServiceStatus(dev);
                 const p = probes[dev.id] || {};
-                const sbx = devX + 10;
-                const sdx = devX + 20;
                 pushEdge({
-                  id: `e_${subId}_${devId}`, fromId: subId, toId: devId,
-                  dPath: `M ${sbx} ${subBot} L ${sbx} ${iy + devH / 2} L ${sdx} ${iy + devH / 2}`,
-                  tone: svc.tone, dashed: !p.healthy, flowKind: "none"
+                  id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
+                  dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
+                  tone: svc.tone, dashed: !p.healthy, flowKind: "none",
+                  groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, "", true)
                 });
                 nodes.push({
-                  id: devId, kind: "device", x: sdx, y: iy, w: devW - 20, h: devH,
+                  id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: devH,
                   title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
                   dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
-                  onClick: () => ctx.openDeviceDrawer(dev)
+                  meta: { device: dev, probe: p, svc, subnet: "", siteName, siteKey, selfName, isLogicalMode: true },
+                  onOpenDrawer: () => ctx.openDeviceDrawer(dev)
                 });
                 iy += devH + devGap;
               });
+
+              for (const [subCidr, subDevs] of secGroups.entries()) {
+                const subId = `sub_${siteKey}_${subCidr}`;
+                pushEdge({
+                  id: `e_${siteId}_${subId}`, fromId: siteId, toId: subId,
+                  dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + subH / 2} L ${devX} ${iy + subH / 2}`,
+                  tone: "ts", dashed: true, flowKind: "none",
+                  groupId, meta: buildSubnetEdgeMeta(siteName, subCidr, subDevs.length)
+                });
+                nodes.push({
+                  id: subId, kind: "subnet", siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: subH,
+                  title: `二级子网 · ${subCidr}`, sub: `${subDevs.length} 台设备 · 逻辑路由分段`,
+                  dotTone: "ts", thumbSrc: "",
+                  meta: { siteName, siteKey, cidr: subCidr, deviceCount: subDevs.length },
+                  onOpenDrawer: () => ctx.openGenericNodeDrawer(`二级子网 · ${subCidr}`, `${siteName} 站点内配置的子网分段`, [
+                    ["所属站点", siteName], ["子网网段", subCidr], ["设备数", String(subDevs.length)]
+                  ])
+                });
+                const subBot = iy + subH;
+                iy += subH + devGap;
+                subDevs.forEach((dev) => {
+                  const devId = `dev_${dev.id}`;
+                  const svc = ctx.getServiceStatus(dev);
+                  const p = probes[dev.id] || {};
+                  const sbx = devX + 10;
+                  const sdx = devX + 20;
+                  pushEdge({
+                    id: `e_${subId}_${devId}`, fromId: subId, toId: devId,
+                    dPath: `M ${sbx} ${subBot} L ${sbx} ${iy + devH / 2} L ${sdx} ${iy + devH / 2}`,
+                    tone: svc.tone, dashed: !p.healthy, flowKind: "none",
+                    groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, subCidr, true)
+                  });
+                  nodes.push({
+                    id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                    x: sdx, y: iy, w: devW - 20, h: devH,
+                    title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
+                    dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
+                    meta: { device: dev, probe: p, svc, subnet: subCidr, siteName, siteKey, selfName, isLogicalMode: true },
+                    onOpenDrawer: () => ctx.openDeviceDrawer(dev)
+                  });
+                  iy += devH + devGap;
+                });
+              }
+              iy -= devGap;
             }
 
-            const gBot = Math.max(siteY + siteH, iy - devGap) + padX;
-            groups.push({ id: `grp_${siteId}`, x: groupX, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
+            const gBot = iy + gPad;
+            groups.push({ id: groupId, siteId, siteKey, x: 0, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
             curY = gBot + 42;
           });
         } else {
-          // Desktop Logical Multi-Column with Site Grouping
-          const gPad = 14;
           const siteW = 264;
           const groupW = siteW + gPad * 2;
           const siteGap = 40;
@@ -606,24 +848,26 @@
           const rootCx = totalW / 2;
           const sitesStartX = (totalW - totalSitesW) / 2;
           const gTop = rootH + 54;
-          const siteH = 62;
-          const devH = 58;
-          const subH = 46;
-          const devGap = 12;
 
           nodes.push({
             id: "mesh_root", kind: "root", x: rootCx - rootW / 2, y: 0, w: rootW, h: rootH,
             title: "跨站点互联 / Tailscale 网状层", sub: meshSub,
-            dotTone: ts.available ? "ts" : "unk", thumbSrc: "", onClick: openMesh
+            dotTone: ts.available ? "ts" : "unk", thumbSrc: "", meta: meshMeta, onOpenDrawer: openMesh
           });
 
           siteList.forEach((siteName, idx) => {
-            const siteId = `site_${idx}`;
+            const cfgSite = findSiteConfig(publicConfig, siteName);
+            const siteKey = getStableSiteKey(siteName, cfgSite);
+            const siteId = `site_${siteKey}`;
+            const groupId = `grp_${siteId}`;
+            const isCollapsed = selection.collapsedSiteIds.has(siteKey);
+            siteKeys.push(siteKey);
+            siteIdsInOrder.push(siteId);
+
             const gx = sitesStartX + idx * (groupW + siteGap);
             const sx = gx + gPad;
             const sy = gTop + gPad;
             const scx = sx + siteW / 2;
-            const cfgSite = (publicConfig.sites || []).find((x) => x.name === siteName);
             const sl = resolveSiteLink(ts, siteName, cfgSite);
             const slFmt = ctx.formatLink(sl);
             const slFlow = resolveFlowKind(sl && sl.state);
@@ -635,7 +879,7 @@
               dPath: `M ${rootCx} ${rootH} C ${rootCx} ${midY + 6}, ${scx} ${midY - 6}, ${scx} ${sy}`,
               tone: slFmt.tone, dashed: isLogEdge, flowKind: slFlow,
               label: slFmt.label, lx: (rootCx + scx) / 2, ly: midY,
-              onClick: () => openEdgeDetail(ts, `互联链路 · ${siteName}`, "Tailscale 网状层", `站点 · ${siteName}`, sl, slFmt)
+              groupId: null, meta: buildSiteEdgeMeta(siteName, cfgSite, sl, slFmt, true)
             });
 
             const siteDevs = devices.filter((d) => d.site === siteName);
@@ -643,10 +887,14 @@
             const gwTxt = (cfgSite && cfgSite.internet && cfgSite.internet.gateway) || "";
             const siteSub = [allCidrs[0] || "主子网", gwTxt ? `网关 ${gwTxt}` : ((sl && sl.hostname) || "")].filter(Boolean).join(" · ");
             nodes.push({
-              id: siteId, kind: "site", x: sx, y: sy, w: siteW, h: siteH,
-              title: `站点网关 · ${siteName}`, sub: siteSub, badgeText: `${siteDevs.length} 台`,
+              id: siteId, kind: "site", siteKey, groupId,
+              x: sx, y: sy, w: siteW, h: siteH,
+              title: `站点网关 · ${siteName}`, sub: siteSub,
+              badgeText: `${siteDevs.length} 台 ${isCollapsed ? "+" : "−"}`,
+              collapsed: isCollapsed,
               dotTone: slFmt.tone, thumbSrc: "",
-              onClick: () => ctx.openGenericNodeDrawer(`站点网关：${siteName}`, "逻辑拓扑站点入口与网段汇总", [
+              meta: makeSiteMeta(siteName, siteKey, cfgSite, sl, slFmt, siteDevs, true),
+              onOpenDrawer: () => ctx.openGenericNodeDrawer(`站点网关：${siteName}`, "逻辑拓扑站点入口与网段汇总", [
                 ["配置网段", allCidrs.join(", ") || "—"],
                 ["宽带网关", gwTxt || "未配置"],
                 ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? selfName : "未匹配")],
@@ -654,81 +902,93 @@
               ])
             });
 
-            const primaryDevs = [];
-            const secGroups = new Map();
-            for (const d of siteDevs) {
-              const subC = getDeviceSubnetLabel(d, cfgSite);
-              if (subC) {
-                if (!secGroups.has(subC)) secGroups.set(subC, []);
-                secGroups.get(subC).push(d);
-              } else {
-                primaryDevs.push(d);
+            let iy = sy + siteH;
+            if (!isCollapsed && siteDevs.length > 0) {
+              const primaryDevs = [];
+              const secGroups = new Map();
+              for (const d of siteDevs) {
+                const subC = getDeviceSubnetLabel(d, cfgSite);
+                if (subC) {
+                  if (!secGroups.has(subC)) secGroups.set(subC, []);
+                  secGroups.get(subC).push(d);
+                } else {
+                  primaryDevs.push(d);
+                }
               }
-            }
+              const busX = sx + 10;
+              const devX = sx + 24;
+              const devW = siteW - 24;
+              iy += 14;
 
-            const busX = sx + 10;
-            const devX = sx + 24;
-            const devW = siteW - 24;
-            let iy = sy + siteH + 14;
-
-            primaryDevs.forEach((dev) => {
-              const devId = `dev_${dev.id}`;
-              const svc = ctx.getServiceStatus(dev);
-              const p = probes[dev.id] || {};
-              pushEdge({
-                id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
-                dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
-                tone: svc.tone, dashed: !p.healthy, flowKind: "none"
-              });
-              nodes.push({
-                id: devId, kind: "device", x: devX, y: iy, w: devW, h: devH,
-                title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
-                dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
-                onClick: () => ctx.openDeviceDrawer(dev)
-              });
-              iy += devH + devGap;
-            });
-
-            for (const [subCidr, subDevs] of secGroups.entries()) {
-              const subId = `sub_${idx}_${subCidr}`;
-              pushEdge({
-                id: `e_${siteId}_${subId}`, fromId: siteId, toId: subId,
-                dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + subH / 2} L ${devX} ${iy + subH / 2}`,
-                tone: "ts", dashed: true, flowKind: "none"
-              });
-              nodes.push({
-                id: subId, kind: "subnet", x: devX, y: iy, w: devW, h: subH,
-                title: `二级子网 · ${subCidr}`, sub: `${subDevs.length} 台设备 · 逻辑分段`,
-                dotTone: "ts", thumbSrc: "",
-                onClick: () => ctx.openGenericNodeDrawer(`二级子网 · ${subCidr}`, `${siteName} 站点内配置的子网分段`, [
-                  ["所属站点", siteName], ["子网网段", subCidr], ["设备数", String(subDevs.length)]
-                ])
-              });
-              const subBot = iy + subH;
-              iy += subH + devGap;
-              subDevs.forEach((dev) => {
+              primaryDevs.forEach((dev) => {
                 const devId = `dev_${dev.id}`;
                 const svc = ctx.getServiceStatus(dev);
                 const p = probes[dev.id] || {};
-                const sbx = devX + 10;
-                const sdx = devX + 20;
                 pushEdge({
-                  id: `e_${subId}_${devId}`, fromId: subId, toId: devId,
-                  dPath: `M ${sbx} ${subBot} L ${sbx} ${iy + devH / 2} L ${sdx} ${iy + devH / 2}`,
-                  tone: svc.tone, dashed: !p.healthy, flowKind: "none"
+                  id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
+                  dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
+                  tone: svc.tone, dashed: !p.healthy, flowKind: "none",
+                  groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, "", true)
                 });
                 nodes.push({
-                  id: devId, kind: "device", x: sdx, y: iy, w: devW - 20, h: devH,
+                  id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: devH,
                   title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
                   dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
-                  onClick: () => ctx.openDeviceDrawer(dev)
+                  meta: { device: dev, probe: p, svc, subnet: "", siteName, siteKey, selfName, isLogicalMode: true },
+                  onOpenDrawer: () => ctx.openDeviceDrawer(dev)
                 });
                 iy += devH + devGap;
               });
+
+              for (const [subCidr, subDevs] of secGroups.entries()) {
+                const subId = `sub_${siteKey}_${subCidr}`;
+                pushEdge({
+                  id: `e_${siteId}_${subId}`, fromId: siteId, toId: subId,
+                  dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + subH / 2} L ${devX} ${iy + subH / 2}`,
+                  tone: "ts", dashed: true, flowKind: "none",
+                  groupId, meta: buildSubnetEdgeMeta(siteName, subCidr, subDevs.length)
+                });
+                nodes.push({
+                  id: subId, kind: "subnet", siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: subH,
+                  title: `二级子网 · ${subCidr}`, sub: `${subDevs.length} 台设备 · 逻辑分段`,
+                  dotTone: "ts", thumbSrc: "",
+                  meta: { siteName, siteKey, cidr: subCidr, deviceCount: subDevs.length },
+                  onOpenDrawer: () => ctx.openGenericNodeDrawer(`二级子网 · ${subCidr}`, `${siteName} 站点内配置的子网分段`, [
+                    ["所属站点", siteName], ["子网网段", subCidr], ["设备数", String(subDevs.length)]
+                  ])
+                });
+                const subBot = iy + subH;
+                iy += subH + devGap;
+                subDevs.forEach((dev) => {
+                  const devId = `dev_${dev.id}`;
+                  const svc = ctx.getServiceStatus(dev);
+                  const p = probes[dev.id] || {};
+                  const sbx = devX + 10;
+                  const sdx = devX + 20;
+                  pushEdge({
+                    id: `e_${subId}_${devId}`, fromId: subId, toId: devId,
+                    dPath: `M ${sbx} ${subBot} L ${sbx} ${iy + devH / 2} L ${sdx} ${iy + devH / 2}`,
+                    tone: svc.tone, dashed: !p.healthy, flowKind: "none",
+                    groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, subCidr, true)
+                  });
+                  nodes.push({
+                    id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                    x: sdx, y: iy, w: devW - 20, h: devH,
+                    title: dev.name, sub: `${svc.label} · ${ctx.getLatencyText(dev)}`,
+                    dotTone: svc.tone, thumbSrc: ctx.getDeviceThumbSrc(dev),
+                    meta: { device: dev, probe: p, svc, subnet: subCidr, siteName, siteKey, selfName, isLogicalMode: true },
+                    onOpenDrawer: () => ctx.openDeviceDrawer(dev)
+                  });
+                  iy += devH + devGap;
+                });
+              }
+              iy -= devGap;
             }
 
-            const gBot = Math.max(sy + siteH, iy - devGap) + gPad;
-            groups.push({ id: `grp_${siteId}`, x: gx, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
+            const gBot = iy + gPad;
+            groups.push({ id: groupId, siteId, siteKey, x: gx, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
           });
         }
       } else {
@@ -738,7 +998,7 @@
           if (ts.location === ts.localSite) {
             c2s = { tone: "ok", label: "局域网", dashed: false, flowKind: "lan" };
           } else {
-            const remoteSiteCfg = (publicConfig.sites || []).find((x) => x.name === ts.location);
+            const remoteSiteCfg = findSiteConfig(publicConfig, ts.location);
             const remoteLink = resolveSiteLink(ts, ts.location, remoteSiteCfg) || ts.clientToServer || null;
             if (remoteLink && remoteLink.state !== "link_unknown") {
               const f = ctx.formatLink(remoteLink);
@@ -764,19 +1024,52 @@
           ["Tailscale IP", (ts.selfIps && ts.selfIps[0]) || "—"]
         ]);
 
+        const clientMeta = {
+          clientIp: ts.clientIp || "未确认",
+          location: ts.location || "未确认",
+          locationSource: ts.locationSource || "unmatched",
+          c2s,
+          selfName
+        };
+        const portalMeta = {
+          selfName,
+          localSite: ts.localSite || "未配置",
+          tsAvailable: Boolean(ts.available),
+          backendState: ts.backendState || "Running",
+          selfIp: (ts.selfIps && ts.selfIps[0]) || "",
+          siteCount: siteList.length,
+          subnetRouterCount: (ts.subnetRouters || []).length,
+          stale: Boolean(ts.stale)
+        };
+        const c2sEdgeMeta = {
+          kind: "client_portal",
+          kindLabel: "访问关系（当前客户端 → Portal）",
+          fromLabel: "当前客户端",
+          toLabel: `Portal · ${selfName}`,
+          linkObj: ts.clientToServer || null,
+          fmt: c2s,
+          checkedAt: getLastCheckLabel(null, statusPayload),
+          sourceLabel: ts.stale ? "已有拓扑数据（缓存）" : "已有拓扑数据",
+          note: "表示当前浏览器/客户端到 Portal 页面的访问关系，不代表访问其他局域网设备时流量必然经由 Portal 转发。",
+          onOpenDrawer: () => openEdgeDetail(ts, "客户端 → Portal 链路", "当前客户端", `Portal · ${selfName}`, ts.clientToServer, c2s, [
+            ["来源 IP", ts.clientIp || "未知"],
+            ["位置依据", ts.locationSource || "unmatched"]
+          ])
+        };
+
+        const gPad = compact ? 12 : 14;
+        const siteH = compact ? 56 : 62;
+        const devH = compact ? 54 : 58;
+        const devGap = compact ? 10 : 12;
+
         if (compact) {
-          const padX = 12;
           const hasMulti = siteList.length > 1;
           const extraRight = hasMulti ? 22 + Math.max(0, siteList.length - 2) * 10 : 0;
-          const cardW = clamp(cw - padX * 2 - 28 - extraRight, 240, 324);
-          const groupW = cardW + padX * 2;
-          const groupX = 0;
-          const innerX = groupX + padX;
-          const centerX = groupX + groupW / 2;
+          const cardW = clamp(cw - gPad * 2 - 28 - extraRight, 240, 324);
+          const groupW = cardW + gPad * 2;
+          const innerX = gPad;
+          const centerX = groupW / 2;
           const topH = 56;
-          const siteH = 56;
-          const devH = 54;
-          const devGap = 10;
           const portalY = topH + 38;
 
           pushEdge({
@@ -784,54 +1077,58 @@
             dPath: `M ${centerX} ${topH} L ${centerX} ${portalY}`,
             tone: c2s.tone, dashed: c2s.dashed, flowKind: c2s.flowKind,
             label: c2s.label, lx: centerX, ly: (topH + portalY) / 2,
-            onClick: () => openEdgeDetail(ts, "客户端 → Portal 链路", "当前客户端", `Portal · ${selfName}`, ts.clientToServer, c2s, [
-              ["来源 IP", ts.clientIp || "未知"], ["位置依据", ts.locationSource || "unmatched"]
-            ])
+            groupId: null, meta: c2sEdgeMeta
           });
-
           nodes.push({
-            id: "client", kind: "root", x: innerX, y: 0, w: cardW, h: topH,
+            id: "client", kind: "client", x: innerX, y: 0, w: cardW, h: topH,
             title: "当前客户端", sub: ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知",
-            dotTone: c2s.tone, thumbSrc: "", onClick: openClient
+            dotTone: c2s.tone, thumbSrc: "", meta: clientMeta, onOpenDrawer: openClient
           });
           nodes.push({
-            id: "portal", kind: "root", x: innerX, y: portalY, w: cardW, h: topH,
+            id: "portal", kind: "portal", x: innerX, y: portalY, w: cardW, h: topH,
             title: `Portal · ${selfName}`, sub: `本地站点：${ts.localSite || "未配置"}`,
             dotTone: ts.available ? "ts" : "unk", thumbSrc: ctx.getDeviceThumbSrc(portalAssetDev),
-            onClick: openPortal
+            meta: portalMeta, onOpenDrawer: openPortal
           });
 
           let curY = portalY + topH + 44;
           siteList.forEach((siteName, idx) => {
-            const siteId = `site_${idx}`;
-            const cfgSite = (publicConfig.sites || []).find((x) => x.name === siteName);
+            const cfgSite = findSiteConfig(publicConfig, siteName);
+            const siteKey = getStableSiteKey(siteName, cfgSite);
+            const siteId = `site_${siteKey}`;
+            const groupId = `grp_${siteId}`;
+            const isCollapsed = selection.collapsedSiteIds.has(siteKey);
+            siteKeys.push(siteKey);
+            siteIdsInOrder.push(siteId);
+
             const sl = resolveSiteLink(ts, siteName, cfgSite);
             const slFmt = ctx.formatLink(sl);
             const slFlow = resolveFlowKind(sl && sl.state);
             const isLogical = !sl || sl.state === "link_unknown" || sl.state === "link_idle";
-
             const gTop = curY;
-            const siteY = gTop + padX;
+            const siteY = gTop + gPad;
+
+            const edgeMeta = buildSiteEdgeMeta(siteName, cfgSite, sl, slFmt, false);
             if (idx === 0) {
               pushEdge({
                 id: `e_portal_${siteId}`, fromId: "portal", toId: siteId,
                 dPath: `M ${centerX} ${portalY + topH} L ${centerX} ${siteY}`,
                 tone: slFmt.tone, dashed: isLogical, flowKind: slFlow,
                 label: slFmt.label, lx: centerX, ly: (portalY + topH + gTop) / 2,
-                onClick: () => openEdgeDetail(ts, `Portal → ${siteName}`, `Portal · ${selfName}`, `站点 · ${siteName}`, sl, slFmt)
+                groupId: null, meta: edgeMeta
               });
             } else {
               const r = 8;
               const portalMidY = portalY + topH / 2;
               const portalRightX = innerX + cardW;
-              const trunkX = groupX + groupW + 14 + (idx - 1) * 10;
+              const trunkX = groupW + 14 + (idx - 1) * 10;
               const entryY = gTop - 22;
               const bypassPath = `M ${portalRightX} ${portalMidY} L ${trunkX - r} ${portalMidY} Q ${trunkX} ${portalMidY} ${trunkX} ${portalMidY + r} L ${trunkX} ${entryY - r} Q ${trunkX} ${entryY} ${trunkX - r} ${entryY} L ${centerX + r} ${entryY} Q ${centerX} ${entryY} ${centerX} ${entryY + r} L ${centerX} ${siteY}`;
               pushEdge({
                 id: `e_portal_${siteId}`, fromId: "portal", toId: siteId,
                 dPath: bypassPath, tone: slFmt.tone, dashed: isLogical, flowKind: slFlow,
                 label: slFmt.label, lx: centerX, ly: entryY,
-                onClick: () => openEdgeDetail(ts, `Portal → ${siteName}`, `Portal · ${selfName}`, `站点 · ${siteName}`, sl, slFmt)
+                groupId: null, meta: edgeMeta
               });
             }
 
@@ -839,10 +1136,14 @@
             const allCidrs = (cfgSite && cfgSite.cidrs) || [];
             const siteSub = allCidrs.length ? allCidrs.join(" · ") : "站点网络";
             nodes.push({
-              id: siteId, kind: "site", x: innerX, y: siteY, w: cardW, h: siteH,
-              title: `站点 · ${siteName}`, sub: siteSub, badgeText: `${siteDevs.length} 台`,
+              id: siteId, kind: "site", siteKey, groupId,
+              x: innerX, y: siteY, w: cardW, h: siteH,
+              title: `站点 · ${siteName}`, sub: siteSub,
+              badgeText: `${siteDevs.length} 台 ${isCollapsed ? "+" : "−"}`,
+              collapsed: isCollapsed,
               dotTone: slFmt.tone, thumbSrc: "",
-              onClick: () => ctx.openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
+              meta: makeSiteMeta(siteName, siteKey, cfgSite, sl, slFmt, siteDevs, false),
+              onOpenDrawer: () => ctx.openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
                 ["Portal 到站点链路", slFmt.label],
                 ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
                 ["DERP 区域", (sl && sl.relay) || "—"],
@@ -850,37 +1151,42 @@
               ])
             });
 
-            const busX = innerX + 10;
-            const devX = innerX + 22;
-            const devW = cardW - 22;
-            let iy = siteY + siteH + 12;
-            siteDevs.forEach((dev) => {
-              const devId = `dev_${dev.id}`;
-              const svc = ctx.getServiceStatus(dev);
-              const p = probes[dev.id] || {};
-              const subNet = getDeviceSubnetLabel(dev, cfgSite);
-              const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${ctx.getLatencyText(dev)}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
-              pushEdge({
-                id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
-                dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
-                tone: svc.tone, dashed: !p.healthy || Boolean(subNet), flowKind: "none"
+            let iy = siteY + siteH;
+            if (!isCollapsed && siteDevs.length > 0) {
+              const busX = innerX + 10;
+              const devX = innerX + 22;
+              const devW = cardW - 22;
+              iy += 12;
+              siteDevs.forEach((dev) => {
+                const devId = `dev_${dev.id}`;
+                const svc = ctx.getServiceStatus(dev);
+                const p = probes[dev.id] || {};
+                const subNet = getDeviceSubnetLabel(dev, cfgSite);
+                const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${ctx.getLatencyText(dev)}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
+                pushEdge({
+                  id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
+                  dPath: `M ${busX} ${siteY + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
+                  tone: svc.tone, dashed: !p.healthy || Boolean(subNet), flowKind: "none",
+                  groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, subNet, false)
+                });
+                nodes.push({
+                  id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: devH,
+                  title: dev.name, sub: subTxt, dotTone: svc.tone,
+                  thumbSrc: ctx.getDeviceThumbSrc(dev),
+                  meta: { device: dev, probe: p, svc, subnet: subNet, siteName, siteKey, selfName, isLogicalMode: false },
+                  onOpenDrawer: () => ctx.openDeviceDrawer(dev)
+                });
+                iy += devH + devGap;
               });
-              nodes.push({
-                id: devId, kind: "device", x: devX, y: iy, w: devW, h: devH,
-                title: dev.name, sub: subTxt, dotTone: svc.tone,
-                thumbSrc: ctx.getDeviceThumbSrc(dev),
-                onClick: () => ctx.openDeviceDrawer(dev)
-              });
-              iy += devH + devGap;
-            });
+              iy -= devGap;
+            }
 
-            const gBot = Math.max(siteY + siteH, iy - devGap) + padX;
-            groups.push({ id: `grp_${siteId}`, x: groupX, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
+            const gBot = iy + gPad;
+            groups.push({ id: groupId, siteId, siteKey, x: 0, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
             curY = gBot + 40;
           });
         } else {
-          // Desktop Multi-Column Hub-and-Spoke with Site Grouping (L03 / L04 / L05)
-          const gPad = 14;
           const siteW = 260;
           const groupW = siteW + gPad * 2;
           const siteGap = 40;
@@ -891,42 +1197,41 @@
           const totalW = Math.max(totalSitesW, topW);
           const cx = totalW / 2;
           const sitesStartX = (totalW - totalSitesW) / 2;
-
-          const portalY = topH + 44; // L04: 32–48px
-          const gTop = portalY + portalH + 52; // L04: 40–56px
-          const siteH = 62;
-          const devH = 58;
-          const devGap = 12;
+          const portalY = topH + 44;
+          const gTop = portalY + portalH + 52;
 
           pushEdge({
             id: "e_client_portal", fromId: "client", toId: "portal",
             dPath: `M ${cx} ${topH} L ${cx} ${portalY}`,
             tone: c2s.tone, dashed: c2s.dashed, flowKind: c2s.flowKind,
             label: c2s.label, lx: cx, ly: (topH + portalY) / 2,
-            onClick: () => openEdgeDetail(ts, "客户端 → Portal 链路", "当前客户端", `Portal · ${selfName}`, ts.clientToServer, c2s, [
-              ["来源 IP", ts.clientIp || "未知"], ["位置依据", ts.locationSource || "unmatched"]
-            ])
+            groupId: null, meta: c2sEdgeMeta
           });
-
           nodes.push({
-            id: "client", kind: "root", x: cx - topW / 2, y: 0, w: topW, h: topH,
+            id: "client", kind: "client", x: cx - topW / 2, y: 0, w: topW, h: topH,
             title: "当前客户端", sub: ts.clientIp ? `来源 ${ts.clientIp}` : "来源未知",
-            dotTone: c2s.tone, thumbSrc: "", onClick: openClient
+            dotTone: c2s.tone, thumbSrc: "", meta: clientMeta, onOpenDrawer: openClient
           });
           nodes.push({
-            id: "portal", kind: "root", x: cx - topW / 2, y: portalY, w: topW, h: portalH,
+            id: "portal", kind: "portal", x: cx - topW / 2, y: portalY, w: topW, h: portalH,
             title: `Portal · ${selfName}`, sub: `本地站点：${ts.localSite || "未配置"}`,
             dotTone: ts.available ? "ts" : "unk", thumbSrc: ctx.getDeviceThumbSrc(portalAssetDev),
-            onClick: openPortal
+            meta: portalMeta, onOpenDrawer: openPortal
           });
 
           siteList.forEach((siteName, idx) => {
-            const siteId = `site_${idx}`;
+            const cfgSite = findSiteConfig(publicConfig, siteName);
+            const siteKey = getStableSiteKey(siteName, cfgSite);
+            const siteId = `site_${siteKey}`;
+            const groupId = `grp_${siteId}`;
+            const isCollapsed = selection.collapsedSiteIds.has(siteKey);
+            siteKeys.push(siteKey);
+            siteIdsInOrder.push(siteId);
+
             const gx = sitesStartX + idx * (groupW + siteGap);
             const sx = gx + gPad;
             const sy = gTop + gPad;
             const scx = sx + siteW / 2;
-            const cfgSite = (publicConfig.sites || []).find((x) => x.name === siteName);
             const sl = resolveSiteLink(ts, siteName, cfgSite);
             const slFmt = ctx.formatLink(sl);
             const slFlow = resolveFlowKind(sl && sl.state);
@@ -939,7 +1244,7 @@
               dPath: `M ${cx} ${pBot} C ${cx} ${midY + 6}, ${scx} ${midY - 6}, ${scx} ${sy}`,
               tone: slFmt.tone, dashed: isLogical, flowKind: slFlow,
               label: slFmt.label, lx: (cx + scx) / 2, ly: midY,
-              onClick: () => openEdgeDetail(ts, `Portal → ${siteName}`, `Portal · ${selfName}`, `站点 · ${siteName}`, sl, slFmt)
+              groupId: null, meta: buildSiteEdgeMeta(siteName, cfgSite, sl, slFmt, false)
             });
 
             const siteDevs = devices.filter((d) => d.site === siteName);
@@ -947,10 +1252,14 @@
             const firstCidr = allCidrs[0] || "";
             const siteSub = sl && sl.hostname ? `${sl.hostname} · ${firstCidr}` : (allCidrs.join(" · ") || "站点网络");
             nodes.push({
-              id: siteId, kind: "site", x: sx, y: sy, w: siteW, h: siteH,
-              title: `站点 · ${siteName}`, sub: siteSub, badgeText: `${siteDevs.length} 台`,
+              id: siteId, kind: "site", siteKey, groupId,
+              x: sx, y: sy, w: siteW, h: siteH,
+              title: `站点 · ${siteName}`, sub: siteSub,
+              badgeText: `${siteDevs.length} 台 ${isCollapsed ? "+" : "−"}`,
+              collapsed: isCollapsed,
               dotTone: slFmt.tone, thumbSrc: "",
-              onClick: () => ctx.openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
+              meta: makeSiteMeta(siteName, siteKey, cfgSite, sl, slFmt, siteDevs, false),
+              onOpenDrawer: () => ctx.openGenericNodeDrawer(`站点：${siteName}`, "已配置的站点子网与 Tailscale 路由状态", [
                 ["Portal 到站点链路", slFmt.label],
                 ["子网路由节点", (sl && sl.hostname) || (siteName === ts.localSite ? "本站点" : "未匹配")],
                 ["DERP 区域", (sl && sl.relay) || "—"],
@@ -958,37 +1267,44 @@
               ])
             });
 
-            const busX = sx + 10;
-            const devX = sx + 24;
-            const devW = siteW - 24;
-            let iy = sy + siteH + 14;
-            siteDevs.forEach((dev) => {
-              const devId = `dev_${dev.id}`;
-              const svc = ctx.getServiceStatus(dev);
-              const p = probes[dev.id] || {};
-              const subNet = getDeviceSubnetLabel(dev, cfgSite);
-              const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${ctx.getLatencyText(dev)}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
-              pushEdge({
-                id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
-                dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
-                tone: svc.tone, dashed: !p.healthy || Boolean(subNet), flowKind: "none"
+            let iy = sy + siteH;
+            if (!isCollapsed && siteDevs.length > 0) {
+              const busX = sx + 10;
+              const devX = sx + 24;
+              const devW = siteW - 24;
+              iy += 14;
+              siteDevs.forEach((dev) => {
+                const devId = `dev_${dev.id}`;
+                const svc = ctx.getServiceStatus(dev);
+                const p = probes[dev.id] || {};
+                const subNet = getDeviceSubnetLabel(dev, cfgSite);
+                const subTxt = subNet ? `子网 ${subNet} · ${svc.label} · ${ctx.getLatencyText(dev)}` : `${svc.label} · ${ctx.getLatencyText(dev)}`;
+                pushEdge({
+                  id: `e_${siteId}_${devId}`, fromId: siteId, toId: devId,
+                  dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + devH / 2} L ${devX} ${iy + devH / 2}`,
+                  tone: svc.tone, dashed: !p.healthy || Boolean(subNet), flowKind: "none",
+                  groupId, meta: buildDeviceEdgeMeta(siteName, dev, svc, p, subNet, false)
+                });
+                nodes.push({
+                  id: devId, kind: "device", deviceId: dev.id, siteKey, siteName, groupId,
+                  x: devX, y: iy, w: devW, h: devH,
+                  title: dev.name, sub: subTxt, dotTone: svc.tone,
+                  thumbSrc: ctx.getDeviceThumbSrc(dev),
+                  meta: { device: dev, probe: p, svc, subnet: subNet, siteName, siteKey, selfName, isLogicalMode: false },
+                  onOpenDrawer: () => ctx.openDeviceDrawer(dev)
+                });
+                iy += devH + devGap;
               });
-              nodes.push({
-                id: devId, kind: "device", x: devX, y: iy, w: devW, h: devH,
-                title: dev.name, sub: subTxt, dotTone: svc.tone,
-                thumbSrc: ctx.getDeviceThumbSrc(dev),
-                onClick: () => ctx.openDeviceDrawer(dev)
-              });
-              iy += devH + devGap;
-            });
+              iy -= devGap;
+            }
 
-            const gBot = Math.max(sy + siteH, iy - devGap) + gPad;
-            groups.push({ id: `grp_${siteId}`, x: gx, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
+            const gBot = iy + gPad;
+            groups.push({ id: groupId, siteId, siteKey, x: gx, y: gTop, w: groupW, h: gBot - gTop, siteName, tip: SITE_GROUP_TIP });
           });
         }
       }
 
-      // Compute exact normalized bounding box from geometry + bypass trunks (never includes outside badges)
+      // Compute geometry bounding box (never includes outside badges or toolbar)
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -1019,15 +1335,800 @@
         width: Math.ceil(maxX - minX),
         height: Math.ceil(maxY - minY)
       };
+
+      const nodeById = new Map();
+      const edgeById = new Map();
+      const parentEdges = new Map();
+      const childEdges = new Map();
+      for (const n of nodes) nodeById.set(n.id, n);
+      for (const e of edges) {
+        edgeById.set(e.id, e);
+        if (!parentEdges.has(e.toId)) parentEdges.set(e.toId, []);
+        parentEdges.get(e.toId).push(e);
+        if (!childEdges.has(e.fromId)) childEdges.set(e.fromId, []);
+        childEdges.get(e.fromId).push(e);
+      }
+
       const structSig = JSON.stringify({
         m: topoMode,
         c: compact ? 1 : 0,
-        s: siteList,
+        s: siteKeys,
+        col: [...selection.collapsedSiteIds].sort(),
         g: groups.map((x) => `${x.id}:${Math.round(x.x)},${Math.round(x.y)},${Math.round(x.w)},${Math.round(x.h)}`),
         n: nodes.map((x) => `${x.id}:${x.kind}:${x.thumbSrc || ""}:${x.badgeText ? 1 : 0}:${Math.round(x.x)},${Math.round(x.y)},${Math.round(x.w)},${Math.round(x.h)}`),
-        e: edges.map((x) => `${x.id}:${x.onClick ? 1 : 0}`)
+        e: edges.map((x) => `${x.id}:${x.label ? 1 : 0}`)
       });
-      return { compact, groups, nodes, edges, bounds, structSig };
+
+      return {
+        compact, groups, nodes, edges, bounds, structSig,
+        nodeById, edgeById, parentEdges, childEdges,
+        siteKeys, siteIdsInOrder, statusPayload, publicConfig
+      };
+    }
+
+    // L13 / L15 / L16: Compute highlight sets from existing topology model only
+    function computeHighlightSets(model, type, id) {
+      const hNodes = new Set();
+      const hEdges = new Set();
+      const hGroups = new Set();
+      if (!model || !type || !id) return { hNodes, hEdges, hGroups };
+
+      const addAncestors = (startId) => {
+        const queue = [startId];
+        while (queue.length) {
+          const cur = queue.shift();
+          const inc = model.parentEdges.get(cur) || [];
+          for (const e of inc) {
+            if (!hEdges.has(e.id)) {
+              hEdges.add(e.id);
+              if (e.groupId) hGroups.add(e.groupId);
+            }
+            if (!hNodes.has(e.fromId)) {
+              hNodes.add(e.fromId);
+              const fn = model.nodeById.get(e.fromId);
+              if (fn && fn.groupId) hGroups.add(fn.groupId);
+              queue.push(e.fromId);
+            }
+          }
+        }
+      };
+
+      const addDescendants = (startId, maxDepth = Infinity) => {
+        const queue = [[startId, 0]];
+        while (queue.length) {
+          const [cur, depth] = queue.shift();
+          if (depth >= maxDepth) continue;
+          const out = model.childEdges.get(cur) || [];
+          for (const e of out) {
+            hEdges.add(e.id);
+            if (e.groupId) hGroups.add(e.groupId);
+            if (!hNodes.has(e.toId)) {
+              hNodes.add(e.toId);
+              const tn = model.nodeById.get(e.toId);
+              if (tn && tn.groupId) hGroups.add(tn.groupId);
+              queue.push([e.toId, depth + 1]);
+            }
+          }
+        }
+      };
+
+      if (type === "edge") {
+        const edge = model.edgeById.get(id);
+        if (!edge) return { hNodes, hEdges, hGroups };
+        hEdges.add(edge.id);
+        hNodes.add(edge.fromId);
+        hNodes.add(edge.toId);
+        if (edge.groupId) hGroups.add(edge.groupId);
+        return { hNodes, hEdges, hGroups };
+      }
+
+      const node = model.nodeById.get(id);
+      if (!node) return { hNodes, hEdges, hGroups };
+      hNodes.add(node.id);
+      if (node.groupId) hGroups.add(node.groupId);
+
+      if (type === "device") {
+        addAncestors(node.id);
+      } else if (type === "subnet") {
+        addAncestors(node.id);
+        addDescendants(node.id);
+      } else if (type === "site") {
+        addAncestors(node.id);
+        addDescendants(node.id);
+      } else if (type === "portal" || type === "root") {
+        addAncestors(node.id);
+        addDescendants(node.id, 1);
+      } else if (type === "client") {
+        // Honest: direct hop only (Client -> Portal), without claiming Portal forwards all LAN traffic
+        addDescendants(node.id, 1);
+      }
+      return { hNodes, hEdges, hGroups };
+    }
+
+    function applyVisualStates() {
+      const stage = getStage();
+      const active = hasSelection();
+      if (stage) stage.classList.toggle("has-selection", active);
+
+      let hNodes = selection.highlightedNodeIds;
+      let hEdges = selection.highlightedEdgeIds;
+      let hGroups = selection.highlightedGroupIds;
+      let useDim = active;
+
+      // When no selection is active, preserve gentle 1-hop hover highlight
+      if (!active && hoveredNodeId && lastModel) {
+        useDim = true;
+        hNodes = new Set([hoveredNodeId]);
+        hEdges = new Set();
+        hGroups = new Set();
+        const inc = lastModel.parentEdges.get(hoveredNodeId) || [];
+        const out = lastModel.childEdges.get(hoveredNodeId) || [];
+        for (const e of [...inc, ...out]) {
+          hEdges.add(e.id);
+          hNodes.add(e.fromId);
+          hNodes.add(e.toId);
+        }
+        const hn = lastModel.nodeById.get(hoveredNodeId);
+        if (hn && hn.groupId) hGroups.add(hn.groupId);
+      }
+
+      for (const [nid, ref] of nodeRefs.entries()) {
+        const isSel = active && selection.selectedType !== "edge" && selection.selectedId === nid;
+        const isRel = useDim && hNodes.has(nid);
+        ref.g.classList.toggle("is-selected", isSel);
+        ref.g.classList.toggle("is-related", active && isRel);
+        ref.g.classList.toggle("topo-dimmed", useDim && !isRel);
+      }
+
+      for (const [eid, ref] of edgeRefs.entries()) {
+        const isEdgeSel = active && selection.selectedType === "edge" && selection.selectedId === eid;
+        const isRel = useDim && hEdges.has(eid);
+        ref.lineG.classList.toggle("is-edge-selected", isEdgeSel);
+        ref.lineG.classList.toggle("topo-highlighted", isRel);
+        ref.lineG.classList.toggle("topo-dimmed", useDim && !isRel);
+        if (ref.labelG) {
+          ref.labelG.classList.toggle("is-edge-selected", isEdgeSel);
+          ref.labelG.classList.toggle("topo-highlighted", isRel);
+          ref.labelG.classList.toggle("topo-dimmed", useDim && !isRel);
+        }
+      }
+
+      const selectedGroupId = active && selection.selectedType === "site"
+        ? `grp_${selection.selectedId}`
+        : null;
+      for (const [gid, rect] of groupRefs.entries()) {
+        const isSelGrp = Boolean(selectedGroupId && gid === selectedGroupId);
+        const isRelGrp = active && hGroups.has(gid);
+        rect.classList.toggle("is-selected-group", isSelGrp);
+        rect.classList.toggle("is-related", isRelGrp && !isSelGrp);
+        rect.classList.toggle("topo-dimmed", active && !isRelGrp && !isSelGrp);
+      }
+    }
+
+    function syncTargetLabelUi() {
+      const lbl = document.getElementById("topoTargetLabel");
+      const btn = document.getElementById("topoTargetBtn");
+      const clr = document.getElementById("topoClearSelBtn");
+      if (clr) clr.hidden = !hasSelection();
+      if (!lbl) return;
+      if (selection.targetDeviceId) {
+        const dev = (ctx.getDevices() || []).find((d) => d.id === selection.targetDeviceId);
+        const name = dev ? dev.name : "全部设备";
+        setTextIfChanged(lbl, name);
+        if (btn) btn.classList.toggle("is-filtered", Boolean(dev));
+      } else {
+        setTextIfChanged(lbl, "全部设备");
+        if (btn) btn.classList.remove("is-filtered");
+      }
+    }
+
+    function makeActionBtn(label, act, cls, extra = {}) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls || "btn btn-secondary btn-compact-26";
+      b.textContent = label;
+      b.dataset.topoAct = act;
+      if (extra.id) b.id = extra.id;
+      if (extra.siteKey) b.dataset.siteKey = extra.siteKey;
+      if (extra.title) b.title = extra.title;
+      return b;
+    }
+
+    function getAncestorChainLabels(model, nodeId) {
+      const labels = [];
+      let cur = nodeId;
+      let guard = 0;
+      while (cur && guard < 10) {
+        guard += 1;
+        const n = model.nodeById.get(cur);
+        if (n) labels.unshift(n.title);
+        const inc = model.parentEdges.get(cur) || [];
+        cur = inc.length ? inc[0].fromId : null;
+      }
+      return labels;
+    }
+
+    // L19: Dynamic right-side link detail panel (single DOM, zero innerHTML, zero extra listeners)
+    function renderSelectionDetails() {
+      const card = document.getElementById("topoDetailCard");
+      const titleEl = document.getElementById("topoDetailTitle");
+      const tagEl = document.getElementById("topoDetailTag");
+      const bodyEl = document.getElementById("topoDetailBody");
+      const strip = document.getElementById("topoSelStrip");
+      const stripTitle = document.getElementById("topoSelStripTitle");
+      const stripSub = document.getElementById("topoSelStripSub");
+      const stripLoc = document.getElementById("topoStripLocateBtn");
+
+      if (!hasSelection() || !lastModel) {
+        if (card) card.hidden = true;
+        if (strip) strip.hidden = true;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      let headTitle = "访问关系详情";
+      let headTag = "";
+      let summaryTitle = "";
+      let summarySub = "";
+      let canLocate = true;
+
+      if (selection.selectedType === "edge") {
+        const edge = lastModel.edgeById.get(selection.selectedId);
+        if (!edge || !edge.meta) {
+          if (card) card.hidden = true;
+          if (strip) strip.hidden = true;
+          return;
+        }
+        const m = edge.meta;
+        const fmt = m.fmt || { tone: "unk", label: "未确认" };
+        headTitle = "选中链路";
+        headTag = topoMode === "logical" ? "逻辑视图" : "访问视图";
+        summaryTitle = `${m.fromLabel} → ${m.toLabel}`;
+        summarySub = fmt.label;
+        canLocate = false;
+
+        const kv = document.createElement("div");
+        kv.className = "kv-table";
+        kv.append(
+          makeKvRow("来源", m.fromLabel),
+          makeKvRow("目标", m.toLabel),
+          makeKvRow("关联性质", m.kindLabel || "拓扑关联"),
+          makeKvRow("连接类型", makeStatusInline(fmt.tone, fmt.label || "未确认")),
+          makeKvRow("链路状态", fmt.tone === "unk" ? "当前未确认" : fmt.label)
+        );
+        if (m.linkObj && m.linkObj.hostname) {
+          kv.appendChild(makeKvRow("对端节点", m.linkObj.hostname));
+        }
+        if (m.linkObj && (m.linkObj.relay || m.linkObj.lastRelay)) {
+          kv.appendChild(makeKvRow("DERP / 中继", m.linkObj.relay || m.linkObj.lastRelay));
+        }
+        kv.append(
+          makeKvRow("最近检测", m.checkedAt || "未确认"),
+          makeKvRow("数据来源", m.sourceLabel || "已有拓扑数据")
+        );
+        frag.appendChild(kv);
+
+        if (m.note) {
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = m.note;
+          frag.appendChild(note);
+        }
+
+        const acts = document.createElement("div");
+        acts.className = "topo-detail-acts";
+        if (typeof m.onOpenDrawer === "function") {
+          acts.appendChild(makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }));
+        }
+        acts.appendChild(makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" }));
+        frag.appendChild(acts);
+      } else {
+        const node = lastModel.nodeById.get(selection.selectedId);
+        if (!node) {
+          if (card) card.hidden = true;
+          if (strip) strip.hidden = true;
+          return;
+        }
+        const m = node.meta || {};
+
+        if (node.kind === "device" && m.device) {
+          const dev = m.device;
+          const p = m.probe || {};
+          const svc = m.svc || ctx.getServiceStatus(dev);
+          const srvLink = typeof ctx.getServerLinkStatus === "function" ? ctx.getServerLinkStatus(dev) : { tone: "unk", label: "未确认" };
+          const cliReach = typeof ctx.getClientReachStatus === "function" ? ctx.getClientReachStatus(dev) : { tone: "unk", label: "尚未检测" };
+          const launch = typeof ctx.resolveDeviceAdminUrl === "function" ? ctx.resolveDeviceAdminUrl(dev) : { url: dev.url || "" };
+          const typeLbl = (ctx.ICON_LABELS && ctx.ICON_LABELS[dev.icon]) || "网络设备";
+          const monMode = typeof ctx.getDeviceMonitorMode === "function" ? ctx.getDeviceMonitorMode(dev) : "always";
+          const monLbl = (ctx.MONITOR_MODE_LABELS && ctx.MONITOR_MODE_LABELS[monMode]) || "常驻在线";
+
+          headTitle = "访问关系详情";
+          headTag = m.isLogicalMode ? "逻辑拓扑" : "服务端视角";
+          summaryTitle = dev.name;
+          summarySub = `${dev.site} · ${svc.label}`;
+
+          const hero = document.createElement("div");
+          hero.className = "topo-detail-hero";
+          const hName = document.createElement("div");
+          hName.className = "topo-detail-name";
+          hName.textContent = dev.name;
+          const hSub = document.createElement("div");
+          hSub.className = "topo-detail-sub";
+          hSub.textContent = `${dev.site} · ${typeLbl}`;
+          hero.append(hName, hSub);
+          frag.appendChild(hero);
+
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("目标地址", launch.url || dev.url || "未确认"),
+            makeKvRow("所属站点", dev.site || "未配置"),
+            makeKvRow("当前连接类型", makeStatusInline(srvLink.tone, srvLink.label || "未确认")),
+            makeKvRow("服务端可达性", makeStatusInline(svc.tone, `${svc.label}${p.httpStatus ? ` (${p.httpStatus})` : ""}`)),
+            makeKvRow("客户端检测", makeStatusInline(cliReach.tone, cliReach.label || "尚未检测")),
+            makeKvRow("监控策略", monLbl),
+            makeKvRow("数据更新时间", getLastCheckLabel(p, lastModel.statusPayload))
+          );
+          if (p.error && typeof ctx.explainErrorZh === "function") {
+            kv.appendChild(makeKvRow("异常说明", ctx.explainErrorZh(p.error)));
+          }
+          frag.appendChild(kv);
+
+          const chain = getAncestorChainLabels(lastModel, node.id);
+          const chainBox = document.createElement("div");
+          chainBox.className = "topo-detail-chain";
+          const cLbl = document.createElement("div");
+          cLbl.className = "topo-detail-chain-k";
+          cLbl.textContent = m.isLogicalMode ? "逻辑拓扑关联" : "当前拓扑关系";
+          const cVal = document.createElement("div");
+          cVal.className = "topo-detail-chain-v";
+          cVal.textContent = chain.join(" → ");
+          chainBox.append(cLbl, cVal);
+          frag.appendChild(chainBox);
+
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = m.isLogicalMode
+            ? "基于已配置站点网段与路由推演的逻辑关联，非真实网络路径追踪。"
+            : "链路可达性基于 Portal 服务端探测视角，不代表客户端访问该设备时流量必然经由 Portal 转发。";
+          frag.appendChild(note);
+
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
+        } else if (node.kind === "site") {
+          const slFmt = m.linkFmt || { tone: "unk", label: "未确认" };
+          const sl = m.linkObj || null;
+          headTitle = "站点关联详情";
+          headTag = m.collapsed ? "已折叠" : "已展开";
+          summaryTitle = `站点 · ${m.siteName}`;
+          summarySub = `${m.deviceCount} 台设备 · ${slFmt.label}`;
+
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("站点名称", m.siteName),
+            makeKvRow("已配置网段", m.cidrs && m.cidrs.length ? m.cidrs.join(", ") : "未配置"),
+            makeKvRow("当前拓扑关联", m.relationLabel || "未确认"),
+            makeKvRow("已知连接类型", makeStatusInline(slFmt.tone, slFmt.label || "未确认")),
+            makeKvRow("关联设备数量", `${m.deviceCount} 台`),
+            makeKvRow("链路检测状态", sl && sl.hostname ? `${slFmt.label}（${sl.hostname}）` : slFmt.label),
+            makeKvRow("最近确认时间", m.checkedAt || "未确认")
+          );
+          frag.appendChild(kv);
+
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = slFmt.tone === "unk"
+            ? "当前站点链路类型尚未确认；站点分组仅用于视觉归类，不代表已确认的物理拓扑关系。"
+            : "站点分组仅用于视觉归类，不代表已确认的物理拓扑关系。";
+          frag.appendChild(note);
+
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn(m.collapsed ? "展开站点" : "折叠站点", "toggle-site", "btn btn-secondary btn-compact-26", { id: "topoDetailCollapseBtn", siteKey: m.siteKey }),
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
+        } else if (node.kind === "subnet") {
+          headTitle = "子网分段详情";
+          headTag = "逻辑分段";
+          summaryTitle = `二级子网 · ${m.cidr}`;
+          summarySub = `${m.siteName} · ${m.deviceCount} 台设备`;
+
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("所属站点", m.siteName),
+            makeKvRow("子网网段", m.cidr),
+            makeKvRow("关联设备数量", `${m.deviceCount} 台`),
+            makeKvRow("数据来源", "已有站点网段配置")
+          );
+          frag.appendChild(kv);
+
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = "基于多网段配置生成的逻辑路由分段，不代表已确认的物理拓扑结构。";
+          frag.appendChild(note);
+
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
+        } else if (node.kind === "client") {
+          const c2s = m.c2s || { tone: "unk", label: "未确认" };
+          headTitle = "客户端访问环境";
+          headTag = "当前会话";
+          summaryTitle = "当前客户端";
+          summarySub = c2s.label;
+
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("来源 IP", m.clientIp || "未确认"),
+            makeKvRow("识别位置", m.location || "未确认"),
+            makeKvRow("位置判定依据", m.locationSource || "unmatched"),
+            makeKvRow("到 Portal 链路", makeStatusInline(c2s.tone, c2s.label || "未确认"))
+          );
+          frag.appendChild(kv);
+
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = "仅反映当前客户端到 Portal 页面的访问关系，不推断访问各目标设备时的实际流量转发节点。";
+          frag.appendChild(note);
+
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
+        } else {
+          // portal or mesh_root
+          const isRoot = node.kind === "root";
+          headTitle = isRoot ? "跨站点互联层" : "Portal 访问关系";
+          headTag = isRoot ? "逻辑拓扑" : "核心节点";
+          summaryTitle = isRoot ? "跨站点互联 / Tailscale" : `Portal · ${m.selfName || "本机"}`;
+          summarySub = m.tsAvailable ? `Tailscale ${m.backendState || "Running"}` : "未接入";
+
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("主机名", m.selfName || "Homelab Portal"),
+            makeKvRow("所在站点", m.localSite || "未配置"),
+            makeKvRow("Tailscale 状态", m.tsAvailable ? (m.backendState || "Running") : "未接入"),
+            makeKvRow("关联站点数", `${m.siteCount || 0} 个`),
+            makeKvRow("子网路由数", `${m.subnetRouterCount || 0} 条`)
+          );
+          if (m.selfIp) kv.appendChild(makeKvRow("Tailscale IP", m.selfIp));
+          frag.appendChild(kv);
+
+          const note = document.createElement("p");
+          note.className = "topo-detail-note";
+          note.textContent = isRoot
+            ? "逻辑互联层汇总已配置站点与 Tailscale 子网路由关系，非实时数据包转发路径。"
+            : "Portal 负责汇聚服务端探测与拓扑展示，并不自动充当客户端访问局域网设备的流量转发节点。";
+          frag.appendChild(note);
+
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("完整详情", "drawer", "btn btn-secondary btn-compact-26", { id: "topoDetailDrawerBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
+        }
+      }
+
+      if (card && bodyEl) {
+        if (titleEl) setTextIfChanged(titleEl, headTitle);
+        if (tagEl) setTextIfChanged(tagEl, headTag);
+        bodyEl.textContent = "";
+        bodyEl.appendChild(frag);
+        card.hidden = false;
+      }
+      if (strip) {
+        if (stripTitle) setTextIfChanged(stripTitle, summaryTitle);
+        if (stripSub) setTextIfChanged(stripSub, summarySub);
+        if (stripLoc) stripLoc.hidden = !canLocate;
+        const wasHidden = strip.hidden;
+        strip.hidden = false;
+        if (wasHidden && isFullscreen()) scheduleResize();
+      }
+    }
+
+    function openSelectedDrawer() {
+      if (!hasSelection() || !lastModel) return;
+      if (selection.selectedType === "edge") {
+        const edge = lastModel.edgeById.get(selection.selectedId);
+        if (edge && edge.meta && typeof edge.meta.onOpenDrawer === "function") edge.meta.onOpenDrawer();
+      } else {
+        const node = lastModel.nodeById.get(selection.selectedId);
+        if (node && typeof node.onOpenDrawer === "function") node.onOpenDrawer();
+      }
+    }
+
+    function applySelectionState(type, id, targetDeviceId = null, opts = {}) {
+      if (!type || !id || !lastModel) {
+        clearSelection();
+        return;
+      }
+      selection.selectedType = type;
+      selection.selectedId = id;
+      selection.targetDeviceId = targetDeviceId || null;
+      selection.selectionMode = type === "device" ? "device" : (type === "site" ? "site" : (type === "edge" ? "edge" : "node"));
+      const { hNodes, hEdges, hGroups } = computeHighlightSets(lastModel, type, id);
+      selection.highlightedNodeIds = hNodes;
+      selection.highlightedEdgeIds = hEdges;
+      selection.highlightedGroupIds = hGroups;
+      applyVisualStates();
+      syncTargetLabelUi();
+      renderSelectionDetails();
+      if (opts.locate && type !== "edge") {
+        locateNode(id, opts.smooth !== false);
+      }
+    }
+
+    function selectTargetDevice(devId, opts = {}) {
+      if (!devId) {
+        clearSelection();
+        return;
+      }
+      const devices = ctx.getDevices() || [];
+      const dev = devices.find((d) => d.id === devId);
+      if (!dev) {
+        clearSelection();
+        return;
+      }
+      const publicConfig = ctx.getPublicConfig() || {};
+      const cfgSite = findSiteConfig(publicConfig, dev.site);
+      const siteKey = getStableSiteKey(dev.site, cfgSite);
+      const nodeId = `dev_${dev.id}`;
+
+      // L17: Automatically expand the device's site if currently collapsed
+      if (selection.collapsedSiteIds.has(siteKey)) {
+        selection.collapsedSiteIds.delete(siteKey);
+        saveCollapsedSites(selection.collapsedSiteIds);
+        selection.selectedType = "device";
+        selection.selectedId = nodeId;
+        selection.targetDeviceId = dev.id;
+        selection.selectionMode = "device";
+        renderTopology({ reason: "collapse" });
+        if (opts.locate) locateNode(nodeId, opts.smooth !== false);
+        return;
+      }
+
+      if (!lastModel || !lastModel.nodeById.has(nodeId)) {
+        renderTopology();
+      }
+      applySelectionState("device", nodeId, dev.id, opts);
+    }
+
+    function clearSelection() {
+      const had = hasSelection();
+      selection.selectedType = null;
+      selection.selectedId = null;
+      selection.targetDeviceId = null;
+      selection.highlightedNodeIds.clear();
+      selection.highlightedEdgeIds.clear();
+      selection.highlightedGroupIds.clear();
+      selection.selectionMode = "all";
+      if (!had) {
+        syncTargetLabelUi();
+        return false;
+      }
+      applyVisualStates();
+      syncTargetLabelUi();
+      renderSelectionDetails();
+      if (isTargetPickerOpen()) renderTargetPickerList(document.getElementById("topoTargetSearch")?.value || "");
+      return true;
+    }
+
+    function reconcileSelection(model) {
+      if (!hasSelection()) {
+        syncTargetLabelUi();
+        renderSelectionDetails();
+        return;
+      }
+      const devices = ctx.getDevices() || [];
+      const prevType = selection.selectedType;
+      const prevId = selection.selectedId;
+      const prevDevId = selection.targetDeviceId;
+
+      if (prevType === "device" && prevDevId) {
+        const dev = devices.find((d) => d.id === prevDevId);
+        if (!dev) {
+          clearSelection();
+          return;
+        }
+        const nid = `dev_${dev.id}`;
+        if (model.nodeById.has(nid)) {
+          applySelectionState("device", nid, dev.id, { locate: false });
+          return;
+        }
+        // Device exists but its site is collapsed -> promote selection to its site node cleanly
+        const cfgSite = findSiteConfig(model.publicConfig, dev.site);
+        const siteId = `site_${getStableSiteKey(dev.site, cfgSite)}`;
+        if (model.nodeById.has(siteId)) {
+          applySelectionState("site", siteId, null, { locate: false });
+          return;
+        }
+        clearSelection();
+        return;
+      }
+
+      if (prevType === "edge") {
+        if (model.edgeById.has(prevId)) {
+          applySelectionState("edge", prevId, null, { locate: false });
+        } else {
+          clearSelection();
+        }
+        return;
+      }
+
+      if (model.nodeById.has(prevId)) {
+        const node = model.nodeById.get(prevId);
+        applySelectionState(node.kind === "root" ? "root" : prevType, prevId, node.deviceId || null, { locate: false });
+      } else {
+        clearSelection();
+      }
+    }
+
+    // L17: Per-site & global collapse/expand
+    function toggleSiteCollapse(siteKey) {
+      if (!siteKey) return;
+      if (selection.collapsedSiteIds.has(siteKey)) selection.collapsedSiteIds.delete(siteKey);
+      else selection.collapsedSiteIds.add(siteKey);
+      saveCollapsedSites(selection.collapsedSiteIds);
+      renderTopology({ reason: "collapse" });
+    }
+
+    function setAllSitesCollapsed(collapsed) {
+      const siteKeys = lastModel ? lastModel.siteKeys : [];
+      if (!siteKeys.length) return;
+      if (collapsed) {
+        for (const k of siteKeys) selection.collapsedSiteIds.add(k);
+      } else {
+        selection.collapsedSiteIds.clear();
+      }
+      saveCollapsedSites(selection.collapsedSiteIds);
+      renderTopology({ reason: "collapse" });
+    }
+
+    // L12: Target device selector popover / touch bottom sheet
+    function renderTargetPickerList(query = "") {
+      const list = document.getElementById("topoTargetList");
+      if (!list) return;
+      const q = String(query || "").trim().toLowerCase();
+      const devices = ctx.getDevices() || [];
+      const sites = ctx.getOrderedSites() || [];
+      const siteList = sites.length ? sites : [...new Set(devices.map((d) => d.site || "默认站点"))];
+
+      const frag = document.createDocumentFragment();
+      pickerFilteredOptions = [];
+
+      const addOpt = (devId, label, metaText, tone, isSelected) => {
+        const idx = pickerFilteredOptions.length;
+        const opt = document.createElement("button");
+        opt.type = "button";
+        opt.id = `topoTargetOpt_${idx}`;
+        opt.className = "topo-target-opt" + (isSelected ? " is-selected" : "");
+        opt.setAttribute("role", "option");
+        opt.setAttribute("aria-selected", isSelected ? "true" : "false");
+        opt.dataset.devId = devId || "";
+        opt.dataset.optIdx = String(idx);
+
+        if (tone) {
+          const dot = document.createElement("span");
+          dot.className = `topo-target-dot st-bg-${tone}`;
+          dot.setAttribute("aria-hidden", "true");
+          opt.appendChild(dot);
+        }
+        const nameSp = document.createElement("span");
+        nameSp.className = "topo-target-opt-name";
+        nameSp.textContent = label;
+        opt.appendChild(nameSp);
+        if (metaText) {
+          const metaSp = document.createElement("span");
+          metaSp.className = "topo-target-opt-meta";
+          metaSp.textContent = metaText;
+          opt.appendChild(metaSp);
+        }
+        frag.appendChild(opt);
+        pickerFilteredOptions.push(opt);
+      };
+
+      if (!q || "全部设备".includes(q)) {
+        addOpt("", "全部设备", `${devices.length} 台`, "", !selection.targetDeviceId);
+      }
+
+      let matchedCount = 0;
+      for (const siteName of siteList) {
+        const siteDevs = devices.filter((d) => (d.site || "默认站点") === siteName && (!q || String(d.name || "").toLowerCase().includes(q)));
+        if (!siteDevs.length) continue;
+        const grp = document.createElement("div");
+        grp.className = "topo-target-group-lbl";
+        grp.textContent = siteName;
+        frag.appendChild(grp);
+        for (const dev of siteDevs) {
+          const svc = ctx.getServiceStatus(dev);
+          addOpt(dev.id, dev.name, svc.label, svc.tone, selection.targetDeviceId === dev.id);
+          matchedCount += 1;
+        }
+      }
+
+      if (q && matchedCount === 0 && !pickerFilteredOptions.length) {
+        const empty = document.createElement("div");
+        empty.className = "topo-target-empty";
+        empty.textContent = "未找到匹配设备";
+        frag.appendChild(empty);
+      }
+
+      list.textContent = "";
+      list.appendChild(frag);
+      pickerActiveIdx = pickerFilteredOptions.findIndex((o) => o.classList.contains("is-selected"));
+      if (pickerActiveIdx < 0 && pickerFilteredOptions.length) pickerActiveIdx = 0;
+      syncPickerActiveOption();
+    }
+
+    function syncPickerActiveOption() {
+      const inp = document.getElementById("topoTargetSearch");
+      pickerFilteredOptions.forEach((o, i) => o.classList.toggle("is-active", i === pickerActiveIdx));
+      const cur = pickerFilteredOptions[pickerActiveIdx];
+      if (inp) {
+        if (cur) inp.setAttribute("aria-activedescendant", cur.id);
+        else inp.removeAttribute("aria-activedescendant");
+      }
+      if (cur && typeof cur.scrollIntoView === "function") {
+        cur.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    function openTargetPicker() {
+      const pop = document.getElementById("topoTargetPop");
+      const bd = document.getElementById("topoTargetBackdrop");
+      const btn = document.getElementById("topoTargetBtn");
+      const inp = document.getElementById("topoTargetSearch");
+      if (!pop) return;
+      if (inp) inp.value = "";
+      renderTargetPickerList("");
+      pop.hidden = false;
+      if (bd) bd.hidden = false;
+      document.body.classList.add("topo-picker-open");
+      if (btn) btn.setAttribute("aria-expanded", "true");
+      if (inp && !isCoarsePointer()) {
+        requestAnimationFrame(() => { try { inp.focus(); } catch {} });
+      }
+    }
+
+    function closeTargetPicker(restoreFocus = false) {
+      const pop = document.getElementById("topoTargetPop");
+      const bd = document.getElementById("topoTargetBackdrop");
+      const btn = document.getElementById("topoTargetBtn");
+      if (!pop || pop.hidden) return false;
+      pop.hidden = true;
+      if (bd) bd.hidden = true;
+      document.body.classList.remove("topo-picker-open");
+      if (btn) {
+        btn.setAttribute("aria-expanded", "false");
+        if (restoreFocus) { try { btn.focus(); } catch {} }
+      }
+      return true;
     }
 
     function createNodeElement(spec, nodesLayer) {
@@ -1077,22 +2178,60 @@
 
       let badgeRect = null;
       let badgeTxt = null;
+      let collapseG = null;
       let rightReserve = 27;
       if (spec.badgeText) {
-        const bw = Math.max(30, Math.ceil(measureSvgText(spec.badgeText, 10)) + 12);
+        const bw = Math.max(40, Math.ceil(measureSvgText(spec.badgeText, 10)) + 14);
         const bx = spec.x + spec.w - 24 - bw;
         const by = spec.y + 9;
-        badgeRect = elSvg("rect", {
-          class: "topo-node-badge",
-          x: bx, y: by, width: bw, height: 18, rx: 9
-        });
-        badgeTxt = elSvg("text", {
-          class: "topo-node-badge-txt",
-          x: bx + bw / 2, y: by + 12.2,
-          "text-anchor": "middle", "font-size": 10, "font-weight": 600
-        });
-        badgeTxt.textContent = spec.badgeText;
-        g.append(badgeRect, badgeTxt);
+        if (spec.kind === "site" && spec.siteKey) {
+          collapseG = elSvg("g", {
+            class: "topo-collapse-btn",
+            role: "button",
+            tabindex: "0",
+            "data-site-key": spec.siteKey,
+            "aria-expanded": spec.collapsed ? "false" : "true",
+            "aria-label": `${spec.collapsed ? "展开" : "折叠"} ${spec.title}`
+          });
+          badgeRect = elSvg("rect", {
+            class: "topo-node-badge topo-collapse-pill",
+            x: bx, y: by, width: bw, height: 18, rx: 9
+          });
+          badgeTxt = elSvg("text", {
+            class: "topo-node-badge-txt",
+            x: bx + bw / 2, y: by + 12.2,
+            "text-anchor": "middle", "font-size": 10, "font-weight": 600
+          });
+          const cTip = elSvg("title");
+          cTip.textContent = spec.collapsed ? "展开站点分组" : "折叠站点分组";
+          badgeTxt.textContent = spec.badgeText;
+          collapseG.append(badgeRect, badgeTxt, cTip);
+          collapseG.addEventListener("pointerdown", (e) => e.stopPropagation());
+          collapseG.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleSiteCollapse(spec.siteKey);
+          });
+          collapseG.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleSiteCollapse(spec.siteKey);
+            }
+          });
+          g.appendChild(collapseG);
+        } else {
+          badgeRect = elSvg("rect", {
+            class: "topo-node-badge",
+            x: bx, y: by, width: bw, height: 18, rx: 9
+          });
+          badgeTxt = elSvg("text", {
+            class: "topo-node-badge-txt",
+            x: bx + bw / 2, y: by + 12.2,
+            "text-anchor": "middle", "font-size": 10, "font-weight": 600
+          });
+          badgeTxt.textContent = spec.badgeText;
+          g.append(badgeRect, badgeTxt);
+        }
         rightReserve = 30 + bw;
       }
 
@@ -1116,16 +2255,38 @@
       const tip = elSvg("title");
       g.append(t1, t2, tip);
 
-      const ref = { g, rect, dot, t1, t2, tip, badgeRect, badgeTxt, maxTitleW, maxSubW, titleFs, subFs, onClick: spec.onClick };
+      const ref = {
+        id: spec.id, kind: spec.kind, deviceId: spec.deviceId || null,
+        g, rect, dot, t1, t2, tip, badgeRect, badgeTxt, collapseG,
+        maxTitleW, maxSubW, titleFs, subFs, onOpenDrawer: spec.onOpenDrawer
+      };
       patchNodeElement(ref, spec);
 
-      g.addEventListener("pointerenter", () => applyHighlight(spec.id));
-      g.addEventListener("pointerleave", () => applyHighlight(null));
+      g.addEventListener("pointerenter", () => {
+        if (!hasSelection()) {
+          hoveredNodeId = spec.id;
+          applyVisualStates();
+        }
+      });
+      g.addEventListener("pointerleave", () => {
+        if (hoveredNodeId === spec.id) {
+          hoveredNodeId = null;
+          if (!hasSelection()) applyVisualStates();
+        }
+      });
+      // L20: Single click selects node, highlights relations & updates right detail (does not auto-open drawer)
       g.addEventListener("click", (e) => {
         e.stopPropagation();
-        selectedNodeId = spec.id;
-        syncSelectedUi();
-        if (typeof ref.onClick === "function") ref.onClick();
+        hoveredNodeId = null;
+        if (selection.selectedId === spec.id && selection.selectedType !== "edge") return;
+        applySelectionState(spec.kind, spec.id, spec.deviceId || null, { locate: false });
+      });
+      // Desktop-only double-click opens full drawer without conflicting with touch
+      g.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        if (isCoarsePointer()) return;
+        applySelectionState(spec.kind, spec.id, spec.deviceId || null, { locate: false });
+        if (typeof ref.onOpenDrawer === "function") ref.onOpenDrawer();
       });
 
       nodesLayer.appendChild(g);
@@ -1133,7 +2294,8 @@
     }
 
     function patchNodeElement(ref, spec) {
-      ref.onClick = spec.onClick;
+      ref.onOpenDrawer = spec.onOpenDrawer;
+      ref.deviceId = spec.deviceId || null;
       setAttrIfChanged(ref.dot, "fill", toneStroke(spec.dotTone));
       const trTitle = truncateSvgText(spec.title, ref.maxTitleW, ref.titleFs * 1.01);
       const trSub = truncateSvgText(spec.sub, ref.maxSubW, ref.subFs * 1.01);
@@ -1143,22 +2305,26 @@
       if (ref.badgeTxt && spec.badgeText) {
         setTextIfChanged(ref.badgeTxt, spec.badgeText);
       }
-      ref.g.classList.toggle("is-selected", spec.id === selectedNodeId);
+      if (ref.collapseG) {
+        setAttrIfChanged(ref.collapseG, "aria-expanded", spec.collapsed ? "false" : "true");
+        setAttrIfChanged(ref.collapseG, "aria-label", `${spec.collapsed ? "展开" : "折叠"} ${spec.title}`);
+      }
     }
 
     function createEdgeElement(spec, edgesLayer, labelsLayer) {
       const lineG = elSvg("g", {
-        class: "topo-edge" + (spec.onClick ? " is-clickable" : ""),
+        class: "topo-edge is-clickable",
+        "data-eid": spec.id,
         "data-from": spec.fromId,
         "data-to": spec.toId
       });
-      let hit = null;
-      if (spec.onClick) {
-        hit = elSvg("path", {
-          d: spec.dPath, fill: "none", stroke: "transparent", "stroke-width": 12
-        });
-        lineG.appendChild(hit);
-      }
+      const hit = elSvg("path", {
+        class: "topo-edge-hit",
+        d: spec.dPath, fill: "none", stroke: "transparent",
+        "stroke-width": isCoarsePointer() ? 16 : 12
+      });
+      lineG.appendChild(hit);
+
       const path = elSvg("path", {
         class: "topo-edge-path" + (spec.isRelay ? " topo-relay-flow" : ""),
         d: spec.dPath, fill: "none", stroke: spec.stroke,
@@ -1171,9 +2337,10 @@
       let labelG = null;
       let labelRect = null;
       let labelTxt = null;
-      if (spec.label || spec.onClick) {
+      if (spec.label) {
         labelG = elSvg("g", {
-          class: "topo-edge topo-edge-label-g" + (spec.onClick ? " is-clickable" : ""),
+          class: "topo-edge topo-edge-label-g is-clickable",
+          "data-eid": spec.id,
           "data-from": spec.fromId,
           "data-to": spec.toId
         });
@@ -1193,26 +2360,23 @@
       }
 
       const ref = {
-        fromId: spec.fromId,
-        toId: spec.toId,
-        lineG, hit, path,
-        labelG, labelRect, labelTxt,
-        onClick: spec.onClick
+        id: spec.id, fromId: spec.fromId, toId: spec.toId,
+        lineG, hit, path, labelG, labelRect, labelTxt
       };
-      if (spec.onClick) {
-        const handleClick = (e) => {
-          e.stopPropagation();
-          if (typeof ref.onClick === "function") ref.onClick();
-        };
-        lineG.addEventListener("click", handleClick);
-        if (labelG) labelG.addEventListener("click", handleClick);
-      }
+      const handleClick = (e) => {
+        e.stopPropagation();
+        hoveredNodeId = null;
+        if (selection.selectedType === "edge" && selection.selectedId === spec.id) return;
+        applySelectionState("edge", spec.id, null, { locate: false });
+      };
+      lineG.addEventListener("click", handleClick);
+      if (labelG) labelG.addEventListener("click", handleClick);
+
       patchEdgeElement(ref, spec);
       return ref;
     }
 
     function patchEdgeElement(ref, spec) {
-      ref.onClick = spec.onClick;
       setAttrIfChanged(ref.path, "stroke", spec.stroke);
       setAttrIfChanged(ref.path, "d", spec.dPath);
       if (ref.hit) setAttrIfChanged(ref.hit, "d", spec.dPath);
@@ -1236,7 +2400,7 @@
       }
     }
 
-    function renderTopology() {
+    function renderTopology(opts = {}) {
       const svg = getSvg();
       if (!svg || destroyed) return;
       syncTopoModeUi();
@@ -1244,8 +2408,10 @@
       const cw = measureContainerWidth();
       const model = buildLayoutModel(cw);
       const vpExisting = getViewport();
+      lastModel = model;
+      syncCollapseButtonsUi();
 
-      // Fast path: unchanged structure -> patch existing SVG nodes/edges in place, preserving zoom & pan
+      // Fast path: unchanged structure -> patch existing SVG nodes/edges in place, preserving zoom, pan & selection
       if (model.structSig === lastStructSig && vpExisting && vpExisting.isConnected) {
         for (const n of model.nodes) {
           const ref = nodeRefs.get(n.id);
@@ -1255,14 +2421,23 @@
           const ref = edgeRefs.get(e.id);
           if (ref) patchEdgeElement(ref, e);
         }
+        reconcileSelection(model);
+        if (isTargetPickerOpen()) {
+          renderTargetPickerList(document.getElementById("topoTargetSearch")?.value || "");
+        }
         return;
       }
 
-      // Full rebuild path: initial render, mode switch, device/site add/remove, or compact breakpoint flip
+      // Full rebuild path: initial render, mode switch, collapse/expand, device add/delete, or compact flip
+      const prevCw = lastCanvasW;
+      const prevCh = lastCanvasH;
+      const hadPrev = Boolean(lastStructSig);
+
       svg.textContent = "";
       nodeRefs.clear();
       edgeRefs.clear();
       groupRefs.clear();
+      hoveredNodeId = null;
 
       const vp = elSvg("g", { id: "topoViewport" });
       const groupsLayer = elSvg("g", { class: "topo-groups-layer" });
@@ -1276,6 +2451,7 @@
         const rect = elSvg("rect", {
           class: "topo-site-group",
           "data-site": gs.siteName,
+          "data-site-key": gs.siteKey,
           x: gs.x, y: gs.y, width: gs.w, height: gs.h, rx: 14
         });
         const tip = elSvg("title");
@@ -1296,7 +2472,20 @@
       lastBounds = model.bounds;
       lastCompact = model.compact;
 
-      fitTopoToView(false);
+      const reason = opts.reason || "";
+      if (hadPrev && topoUserAdjusted && reason !== "mode") {
+        syncCanvasSize(isFullscreen());
+        topoPanX += prevCw ? (lastCanvasW - prevCw) / 2 : 0;
+        topoPanY += prevCh ? (lastCanvasH - prevCh) / 2 : 0;
+        applyTopoTransform(false);
+      } else {
+        fitTopoToView(false);
+      }
+
+      reconcileSelection(model);
+      if (isTargetPickerOpen()) {
+        renderTargetPickerList(document.getElementById("topoTargetSearch")?.value || "");
+      }
     }
 
     function setTopoMode(nextMode, persist = true) {
@@ -1306,32 +2495,42 @@
       if (persist) {
         try { localStorage.setItem(TOPO_MODE_KEY, valid); } catch {}
       }
-      selectedNodeId = null;
       topoUserAdjusted = false;
       syncTopoModeUi();
-      renderTopology();
-    }
-
-    function clearSelection() {
-      if (!selectedNodeId) return;
-      selectedNodeId = null;
-      syncSelectedUi();
+      renderTopology({ reason: "mode" });
     }
 
     function focusTopologyNode(nodeId) {
       if (!nodeId) return;
-      selectedNodeId = nodeId;
-      syncSelectedUi();
-      applyHighlight(nodeId);
+      if (!lastModel) renderTopology();
+      let targetId = nodeId;
+      // Compatibility with legacy site_<idx> references
+      if (targetId.startsWith("site_") && lastModel && !lastModel.nodeById.has(targetId)) {
+        const idx = Number(targetId.slice(5));
+        if (Number.isInteger(idx) && lastModel.siteIdsInOrder[idx]) {
+          targetId = lastModel.siteIdsInOrder[idx];
+        }
+      }
+      if (targetId.startsWith("dev_")) {
+        selectTargetDevice(targetId.slice(4), { locate: true, smooth: true });
+      } else if (lastModel && lastModel.nodeById.has(targetId)) {
+        const n = lastModel.nodeById.get(targetId);
+        applySelectionState(n.kind, targetId, null, { locate: true, smooth: true });
+      }
       const stage = getStage();
       if (stage) {
-        stage.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        const r = stage.getBoundingClientRect();
+        const inView = r.top >= 40 && r.bottom <= (global.innerHeight || 800);
+        if (!inView) {
+          stage.scrollIntoView({ behavior: isReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        }
       }
     }
 
     function enterFullscreen() {
       const stage = getStage();
       if (!stage || stage.classList.contains("topo-fullscreen")) return;
+      closeTargetPicker(false);
       preFsState = {
         scale: topoScale,
         panX: topoPanX,
@@ -1365,6 +2564,7 @@
     function exitFullscreen() {
       const stage = getStage();
       if (!stage || !stage.classList.contains("topo-fullscreen")) return false;
+      closeTargetPicker(false);
       stage.classList.remove("topo-fullscreen");
       document.body.classList.remove("topo-fs-active");
       const hasOpenModal = Boolean(document.querySelector(".modal-mask.open"));
@@ -1385,7 +2585,6 @@
         renderTopology();
       } else {
         syncCanvasSize(false);
-        // Re-measure once after SVG height update in case page scrollbar visibility shifted synchronously
         syncCanvasSize(false);
         lastObservedW = lastCanvasW;
         lastObservedH = lastCanvasH;
@@ -1411,7 +2610,6 @@
       if (destroyed) return;
       const wrap = getWrap();
       if (!wrap || !wrap.offsetParent) {
-        // Hidden tab (unless fullscreen fixed)
         if (!isFullscreen()) return;
       }
       const cw = Math.round(wrap ? wrap.clientWidth : measureContainerWidth());
@@ -1471,6 +2669,9 @@
       on(document.getElementById("topoFitBtn"), "click", () => fitTopoToView(true));
       on(document.getElementById("topoCenterBtn"), "click", () => centerTopoView(true));
       on(document.getElementById("topoZoomReset"), "click", () => resetTopo100(true));
+      on(document.getElementById("topoClearSelBtn"), "click", () => clearSelection());
+      on(document.getElementById("topoExpandAllBtn"), "click", () => setAllSitesCollapsed(false));
+      on(document.getElementById("topoCollapseAllBtn"), "click", () => setAllSitesCollapsed(true));
 
       const modeSeg = document.getElementById("topoModeSeg");
       if (modeSeg) {
@@ -1485,7 +2686,79 @@
         if (isFullscreen()) exitFullscreen();
         else enterFullscreen();
       });
-      on(document.getElementById("drawerCloseBtn"), "click", clearSelection);
+
+      // L12: Target device selector bindings (single delegated listener set)
+      on(document.getElementById("topoTargetBtn"), "click", (e) => {
+        e.stopPropagation();
+        if (isTargetPickerOpen()) closeTargetPicker(true);
+        else openTargetPicker();
+      });
+      on(document.getElementById("topoTargetCloseBtn"), "click", () => closeTargetPicker(true));
+      on(document.getElementById("topoTargetBackdrop"), "click", () => closeTargetPicker(true));
+      on(document.getElementById("topoTargetSearch"), "input", (e) => {
+        renderTargetPickerList(e.target.value);
+      });
+      on(document.getElementById("topoTargetPop"), "keydown", (e) => {
+        if (!isTargetPickerOpen()) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeTargetPicker(true);
+          return;
+        }
+        const n = pickerFilteredOptions.length;
+        if (!n) return;
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          pickerActiveIdx = (pickerActiveIdx + 1) % n;
+          syncPickerActiveOption();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          pickerActiveIdx = (pickerActiveIdx - 1 + n) % n;
+          syncPickerActiveOption();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          pickerActiveIdx = 0;
+          syncPickerActiveOption();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          pickerActiveIdx = n - 1;
+          syncPickerActiveOption();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const cur = pickerFilteredOptions[pickerActiveIdx];
+          if (cur) cur.click();
+        }
+      });
+      on(document.getElementById("topoTargetList"), "click", (e) => {
+        const opt = e.target.closest("[role=option]");
+        if (!opt) return;
+        const devId = opt.dataset.devId || "";
+        closeTargetPicker(true);
+        if (devId) selectTargetDevice(devId, { locate: true, smooth: true });
+        else clearSelection();
+      });
+      on(document, "click", (e) => {
+        if (isTargetPickerOpen() && !e.target.closest("#topoTargetWrap")) {
+          closeTargetPicker(false);
+        }
+      });
+
+      // L19: Delegated action handler on right-side detail card (zero per-click listeners)
+      on(document.getElementById("topoDetailCard"), "click", (e) => {
+        const btn = e.target.closest("[data-topo-act]");
+        if (!btn) return;
+        const act = btn.dataset.topoAct;
+        if (act === "locate") locateNode(selection.selectedId, true);
+        else if (act === "drawer") openSelectedDrawer();
+        else if (act === "clear") clearSelection();
+        else if (act === "toggle-site") toggleSiteCollapse(btn.dataset.siteKey);
+      });
+
+      // Compact bottom strip bindings (fullscreen & narrow stacked views)
+      on(document.getElementById("topoStripLocateBtn"), "click", () => locateNode(selection.selectedId, true));
+      on(document.getElementById("topoStripDrawerBtn"), "click", () => openSelectedDrawer());
+      on(document.getElementById("topoStripClearBtn"), "click", () => clearSelection());
 
       // Pinch-to-zoom & double-tap on canvas area
       let pinchStartDist = 0;
@@ -1563,31 +2836,29 @@
         zoomAroundPoint(topoScale * factor, mx, my, false);
       }, { passive: false });
 
-      // L08: Blank-canvas drag pan (nodes & clickable edges unaffected)
+      // L08 / L21: Blank-canvas drag pan (nodes & edges unaffected); non-drag blank click clears selection
       on(wrap, "pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         if (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable") || e.target.closest("button")) return;
-        if (e.pointerType === "touch" && !ctx.isTopoTouchPanAllowed({
+        if (isTargetPickerOpen()) closeTargetPicker(false);
+        const canPan = e.pointerType !== "touch" || ctx.isTopoTouchPanAllowed({
           isFullscreen: isFullscreen(),
           scale: topoScale,
           fitScale: topoFitScale
-        })) {
-          topoDragging = false;
-          pointerPending = null;
-          return;
-        }
+        });
         pointerPending = {
           id: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
           origPanX: topoPanX,
           origPanY: topoPanY,
+          canPan,
           moved: false
         };
       });
 
       on(global, "pointermove", (e) => {
-        if (!pointerPending) return;
+        if (!pointerPending || !pointerPending.canPan) return;
         if (pointerPending.id && e.pointerId && pointerPending.id !== e.pointerId) return;
         const dx = e.clientX - pointerPending.startX;
         const dy = e.clientY - pointerPending.startY;
@@ -1606,29 +2877,48 @@
       const endDrag = (e) => {
         if (!pointerPending) return;
         if (pointerPending.id && e && e.pointerId && pointerPending.id !== e.pointerId) return;
-        const wasMoved = pointerPending.moved;
+        const dx = e && typeof e.clientX === "number" ? e.clientX - pointerPending.startX : 0;
+        const dy = e && typeof e.clientY === "number" ? e.clientY - pointerPending.startY : 0;
+        const wasMoved = pointerPending.moved || Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX;
         pointerPending = null;
         if (topoDragging) {
           topoDragging = false;
           stage.classList.remove("is-dragging");
-        } else if (!wasMoved && selectedNodeId) {
-          selectedNodeId = null;
-          syncSelectedUi();
+        } else if (!wasMoved && hasSelection()) {
+          clearSelection();
         }
       };
 
       on(global, "pointerup", endDrag);
-      on(global, "pointercancel", endDrag);
+      on(global, "pointercancel", () => {
+        pointerPending = null;
+        if (topoDragging) {
+          topoDragging = false;
+          stage.classList.remove("is-dragging");
+        }
+      });
 
-      // Coalesced ResizeObserver on #topoCanvasWrap (width-only in normal mode to prevent feedback loops)
       if (typeof global.ResizeObserver === "function") {
         resizeObserver = new global.ResizeObserver(() => scheduleResize());
         resizeObserver.observe(wrap);
       }
     }
 
+    function getSelectionState() {
+      return {
+        selectedType: selection.selectedType,
+        selectedId: selection.selectedId,
+        targetDeviceId: selection.targetDeviceId,
+        highlightedNodeIds: [...selection.highlightedNodeIds],
+        highlightedEdgeIds: [...selection.highlightedEdgeIds],
+        collapsedSiteIds: [...selection.collapsedSiteIds],
+        selectionMode: selection.selectionMode
+      };
+    }
+
     function destroy() {
       if (destroyed) return;
+      closeTargetPicker(false);
       if (isFullscreen()) exitFullscreen();
       destroyed = true;
       if (resizeRaf) {
@@ -1646,6 +2936,7 @@
       nodeRefs.clear();
       edgeRefs.clear();
       groupRefs.clear();
+      lastModel = null;
       controlsBound = false;
     }
 
@@ -1654,9 +2945,18 @@
       fitTopoToView,
       centerTopoView,
       resetTopo100,
+      locateNode,
       renderTopology,
       focusTopologyNode,
+      selectTargetDevice,
       clearSelection,
+      hasSelection,
+      getSelectionState,
+      toggleSiteCollapse,
+      setAllSitesCollapsed,
+      isTargetPickerOpen,
+      openTargetPicker,
+      closeTargetPicker,
       handleResize,
       scheduleResize,
       isFullscreen,

@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.3.1" />
+  <link rel="stylesheet" href="app.css?v=3.3.2" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -742,15 +742,36 @@
           <div class="net-diag-topo-col">
             <div class="topo-stage" id="topoStage">
               <div class="topo-header" id="topoHeader">
-                <div class="topo-toolbar" role="toolbar" aria-label="拓扑视图切换与刷新">
+                <div class="topo-toolbar" role="toolbar" aria-label="拓扑视图切换、目标选择与操作">
                   <div class="topo-toolbar-left">
                     <div class="ov-mini-seg topo-mode-seg" id="topoModeSeg" role="tablist" aria-label="拓扑视图模式">
                       <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
                       <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
                     </div>
+                    <div class="topo-target-wrap" id="topoTargetWrap">
+                      <button type="button" class="topo-target-btn" id="topoTargetBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="topoTargetPop" title="按目标设备筛选高亮访问关系">
+                        <span class="topo-target-k">目标：</span>
+                        <span class="topo-target-v" id="topoTargetLabel">全部设备</span>
+                        <span class="topo-target-chev" aria-hidden="true">▾</span>
+                      </button>
+                      <div class="topo-target-backdrop" id="topoTargetBackdrop" hidden></div>
+                      <div class="topo-target-pop" id="topoTargetPop" hidden role="dialog" aria-label="选择目标设备">
+                        <div class="topo-target-pop-head">
+                          <span class="topo-target-pop-title">选择目标设备</span>
+                          <button type="button" class="icon-btn topo-target-close" id="topoTargetCloseBtn" aria-label="关闭目标选择器">×</button>
+                        </div>
+                        <div class="topo-target-search-wrap">
+                          <input type="search" class="topo-target-search" id="topoTargetSearch" placeholder="搜索设备名称..." autocomplete="off" aria-label="搜索目标设备" />
+                        </div>
+                        <div class="topo-target-list" id="topoTargetList" role="listbox" aria-label="按站点分组的设备列表"></div>
+                      </div>
+                    </div>
                     <span class="topo-logical-note" id="topoLogicalNote" hidden></span>
                   </div>
                   <div class="topo-toolbar-actions">
+                    <button type="button" class="btn btn-ghost btn-compact-26 topo-clear-btn" id="topoClearSelBtn" title="清除当前选择与高亮（ESC）" hidden>清除选择</button>
+                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoExpandAllBtn" title="展开全部站点分组">展开全部</button>
+                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoCollapseAllBtn" title="折叠全部站点分组">折叠全部</button>
                     <button type="button" class="btn btn-ghost btn-compact-26" id="topoRefreshBtn" title="刷新拓扑与探测状态">刷新</button>
                   </div>
                 </div>
@@ -776,6 +797,17 @@
               <div class="topo-canvas-wrap" id="topoCanvasWrap">
                 <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
               </div>
+              <div class="topo-sel-strip" id="topoSelStrip" hidden aria-live="polite">
+                <div class="topo-sel-strip-info">
+                  <span class="topo-sel-strip-title" id="topoSelStripTitle"></span>
+                  <span class="topo-sel-strip-sub" id="topoSelStripSub"></span>
+                </div>
+                <div class="topo-sel-strip-acts">
+                  <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripLocateBtn">定位</button>
+                  <button type="button" class="btn btn-secondary btn-compact-26" id="topoStripDrawerBtn">完整详情</button>
+                  <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripClearBtn">清除</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -786,6 +818,14 @@
                 <span class="setting-desc tabular" id="diagAbnormalCount">正常</span>
               </div>
               <div class="panel-body" id="diagAbnormalList"></div>
+            </div>
+
+            <div class="panel topo-detail-card" id="topoDetailCard" hidden aria-live="polite">
+              <div class="panel-head">
+                <div class="panel-title" id="topoDetailTitle">访问关系详情</div>
+                <span class="setting-desc" id="topoDetailTag"></span>
+              </div>
+              <div class="panel-body" id="topoDetailBody"></div>
             </div>
 
             <div class="panel">
@@ -1831,9 +1871,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.3.1" defer></script>
-  <script src="js/portal-topology.js?v=3.3.1" defer></script>
-  <script src="js/portal-infra.js?v=3.3.1" defer></script>
-  <script src="app.js?v=3.3.1" defer></script>
+  <script src="js/portal-drawer.js?v=3.3.2" defer></script>
+  <script src="js/portal-topology.js?v=3.3.2" defer></script>
+  <script src="js/portal-infra.js?v=3.3.2" defer></script>
+  <script src="app.js?v=3.3.2" defer></script>
 </body>
 </html>

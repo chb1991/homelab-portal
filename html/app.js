@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.3.1";
+  const CLIENT_APP_VERSION = "3.3.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2392,8 +2392,9 @@
     tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
     const prevTab = activeTab;
     if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
-    if (prevTab === "links" && tab !== "links" && topologyModule && typeof topologyModule.exitFullscreen === "function") {
-      topologyModule.exitFullscreen();
+    if (prevTab === "links" && tab !== "links" && topologyModule) {
+      if (typeof topologyModule.closeTargetPicker === "function") topologyModule.closeTargetPicker(false);
+      if (typeof topologyModule.exitFullscreen === "function") topologyModule.exitFullscreen();
     }
     activeTab = tab;
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
@@ -6045,7 +6046,6 @@
 
   function closeDrawer() {
     if (drawerModule) drawerModule.closeDrawer();
-    if (topologyModule && typeof topologyModule.clearSelection === "function") topologyModule.clearSelection();
   }
 
   /* ==================== Overview View (Real Data Only) ==================== */
@@ -6971,11 +6971,21 @@
         getPublicConfig: () => publicConfig,
         getOrderedSites,
         getMotionLevel: () => motionLevel,
+        getLastProbedClock: () => lastProbedClock,
         isTopoTouchPanAllowed,
         formatLink,
         getDeviceThumbSrc,
         getServiceStatus,
+        getServerLinkStatus,
+        getClientReachStatus,
         getLatencyText,
+        resolveDeviceAdminUrl,
+        getDeviceMonitorMode,
+        explainErrorZh,
+        makeKvRow,
+        makeStatusInline,
+        ICON_LABELS,
+        MONITOR_MODE_LABELS,
         openDeviceDrawer,
         openGenericNodeDrawer
       })
@@ -7197,8 +7207,12 @@
       siteNames.forEach((sName, sIdx) => {
         const sl = sLinks[sName];
         if (sl && (sl.state === "device_offline" || sl.state === "offline")) {
+          const cfgSite = (publicConfig && publicConfig.sites || []).find((x) => x.name === sName);
+          const stableSiteId = (window.HomelabModules && typeof window.HomelabModules.getStableSiteNodeId === "function")
+            ? window.HomelabModules.getStableSiteNodeId(sName, cfgSite)
+            : `site_${sIdx}`;
           issues.push({
-            nodeId: `site_${sIdx}`,
+            nodeId: stableSiteId,
             title: `站点路由 · ${sName}`,
             site: sName,
             reason: `子网路由节点 ${sl.hostname || ""} 当前离线`,
@@ -10000,6 +10014,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.3.2", "链路模块 Phase 02 · 交互式访问路径探索（L11–L22）：① 建立统一拓扑选择与折叠状态（基于稳定设备 ID / 站点 ID，不依赖数组索引），与实际在线状态解耦并在普通刷新时完整保留；② 工具栏新增按站点分组、支持实时搜索与键盘导航的目标设备选择器（移动端自动适配为底部触摸弹窗）；③ 支持单击设备、站点、子网、客户端、Portal 及全部连线高亮相关拓扑关系并柔化无关节点（保留 LAN / TS 直连 / DERP / SOCKS5 / 未确认灰色虚线 / 异常红原有颜色语义，并诚实标注服务端可达视角与逻辑推演边界）；④ 新增每站点折叠/展开胶囊及「展开全部 / 折叠全部」（本地持久化，选中已折叠站点内设备时自动展开）；⑤ 新增「定位节点」（保持当前缩放，已在可视区内不无意义移动）、「清除选择」（不重置缩放/平移/折叠）与右侧动态「访问关系详情」卡片，并与现有完整详情抽屉解耦（关闭抽屉不丢失路径选择，支持 选择器 → 抽屉 → 全屏 → 选择 叠层 ESC）；⑥ 全部交互零新增 API 请求、零内联 style、零持续动画。"],
         ["v3.3.1", "桌面端左侧 Internet 侧栏两处细节打磨：① 为 .inet-desktop-slot 补齐 grid-column: 2; grid-row: 1 / -1; height: 100%，修复侧栏底部 44px 断层留白，浅/深色模式下均完整贯通至视口底边；② 修复 .inet-desk-width-btn 与 .inet-desk-collapse-btn 覆写 display: inline-flex 导致图标未水平居中的问题（改回 display: inline-grid; place-items: center），并统一顶部操作图标圆角（6px）与间距（2px）。"],
         ["v3.3.0", "链路模块 Phase 01 · 拓扑布局与画布优化（L01–L10）：① 将拓扑 SVG 切换为 1:1 CSS 像素视口（由几何包围盒动态计算画布高度，移除固定 calc(100dvh - 175px) 与 310px 截断，并把逻辑拓扑说明移出 viewport 避免污染包围盒），大幅消除宽屏/4K 上下留白并提升节点清晰度；② 统一节点视觉规格（圆角、字号、等宽比例缩略图与超长名称省略+悬停完整提示）及层级间距，新增轻量化低对比度站点视觉分组框（非物理拓扑断言，兼容浅/深色主题）；③ 整合为非遮挡式双行统一顶部工具栏（模式切换、刷新、6 项图例、动态缩放百分比、适应画布、一键居中与全屏，去除毛玻璃与阴影滤镜）；④ 普通滚轮恢复原生页面滚动，改由 Ctrl/Cmd+滚轮围绕光标缩放（50%–200%），空白画布支持拖拽平移且不误触节点点击，全屏支持 ESC 退出并恢复缩放/位置，同时提升全屏态详情抽屉层级；⑤ 基于 @container 容器宽度实现 65%–70% / 30%–35% 自适应分栏与窄容器自动堆叠，接入 rAF 合并的 ResizeObserver，并在普通状态刷新时按结构签名原位更新 SVG（不销毁 DOM、不重置用户视角、不增加后台请求）。"],
         ["v3.2.14", "PC 列表视图跨分组列对齐与「服务端链路」文案统一：① 为所有设备列表表格（含按站点分组及常用设备表）增加统一语义化 <colgroup> 与 table-layout: fixed（纯 CSS 类，零内联 style），并按容器宽度（1040px / 1240px+）自适应分配列宽，确保不同站点分组的每一列表头与单元格垂直严格 0px 对齐；② 将同站点本地设备在「服务端链路」列的展示统一为简洁的绿色「局域网」（主网段不再冗余加 Portal 前缀，同站点二级子网统一为「局域网」、仅中继时显示橙色「局域网 · 中继」），并在悬停提示中保留主网段直连 / 同站点二级子网内网 TS 探测的完整真实路径。"],
@@ -10549,6 +10564,10 @@
           || (presMenu && !presMenu.hidden)
           || (colPop && !colPop.hidden)
         );
+        if (topologyModule && typeof topologyModule.isTargetPickerOpen === "function" && topologyModule.isTargetPickerOpen()) {
+          topologyModule.closeTargetPicker(true);
+          return;
+        }
         if (hasOpenPopover) {
           closeContextMenu();
           closePresenceMoreMenu();
@@ -10593,6 +10612,10 @@
         }
         if (topologyModule && typeof topologyModule.isFullscreen === "function" && topologyModule.isFullscreen()) {
           topologyModule.exitFullscreen();
+          return;
+        }
+        if (isLinkDiagnosticsVisible() && topologyModule && typeof topologyModule.hasSelection === "function" && topologyModule.hasSelection()) {
+          topologyModule.clearSelection();
           return;
         }
         if (sortMode && typeof cancelDeviceSort === "function") {
