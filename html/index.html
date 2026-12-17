@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.3.2" />
+  <link rel="stylesheet" href="app.css?v=3.3.3" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -748,6 +748,10 @@
                       <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
                       <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
                     </div>
+                    <div class="ov-mini-seg topo-persp-seg" id="topoPerspSeg" role="tablist" aria-label="观察视角" title="切换访问链路观察视角">
+                      <button type="button" class="active" role="tab" aria-selected="true" data-topo-persp="server" title="以 Portal 服务端探测为起点">服务端视角</button>
+                      <button type="button" role="tab" aria-selected="false" data-topo-persp="client" title="以当前浏览器/客户端为起点（不将 Portal 视为转发节点）">客户端视角</button>
+                    </div>
                     <div class="topo-target-wrap" id="topoTargetWrap">
                       <button type="button" class="topo-target-btn" id="topoTargetBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="topoTargetPop" title="按目标设备筛选高亮访问关系">
                         <span class="topo-target-k">目标：</span>
@@ -776,13 +780,17 @@
                   </div>
                 </div>
                 <div class="topo-subbar">
-                  <div class="topo-legend" aria-label="链路类型图例">
+                  <div class="topo-legend" aria-label="链路类型与关系图例">
                     <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
                     <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
                     <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP / Peer</span>
                     <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
                     <span class="legend-chip"><span class="legend-bar st-unk"></span>未确认</span>
                     <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
+                    <span class="legend-sep" aria-hidden="true"></span>
+                    <span class="legend-chip legend-rel-chip" title="清晰实线：已观察到的连接"><span class="legend-line is-solid"></span>已观察</span>
+                    <span class="legend-chip legend-rel-chip" title="虚线：配置推演或待确认关系"><span class="legend-line is-dashed"></span>推演/待确认</span>
+                    <span class="legend-chip legend-rel-chip" title="细线：站点或子网逻辑归属（非物理连线）"><span class="legend-line is-thin"></span>归属</span>
                   </div>
                   <div class="topo-zoom-ctrls" role="group" aria-label="画布缩放与视图控制">
                     <button type="button" class="topo-ctrl-icon" id="topoZoomOut" title="缩小" aria-label="缩小画布">−</button>
@@ -794,6 +802,14 @@
                   </div>
                 </div>
               </div>
+              <button type="button" class="topo-entry-bar" id="topoEntryBar" hidden aria-label="查看当前客户端到 Portal 的独立入口关系" title="点击查看入口关系详情（与下方目标设备访问路径独立）">
+                <span class="topo-entry-k">当前入口</span>
+                <span class="topo-entry-main" id="topoEntryMain">当前客户端 → Portal</span>
+                <span class="topo-entry-badge" id="topoEntryBadge">待确认</span>
+                <span class="topo-entry-meta" id="topoEntryMeta"></span>
+                <span class="topo-entry-hint">与设备访问路径独立</span>
+              </button>
+              <div class="topo-path-summary" id="topoPathSummary" hidden aria-live="polite" aria-label="当前选中对象访问路径摘要"></div>
               <div class="topo-canvas-wrap" id="topoCanvasWrap">
                 <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
               </div>
@@ -803,8 +819,9 @@
                   <span class="topo-sel-strip-sub" id="topoSelStripSub"></span>
                 </div>
                 <div class="topo-sel-strip-acts">
+                  <button type="button" class="btn btn-secondary btn-compact-26 topo-strip-detail-btn" id="topoStripDetailBtn">路径详情</button>
+                  <button type="button" class="btn btn-secondary btn-compact-26 topo-strip-drawer-btn" id="topoStripDrawerBtn">完整详情</button>
                   <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripLocateBtn">定位</button>
-                  <button type="button" class="btn btn-secondary btn-compact-26" id="topoStripDrawerBtn">完整详情</button>
                   <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripClearBtn">清除</button>
                 </div>
               </div>
@@ -828,13 +845,19 @@
               <div class="panel-body" id="topoDetailBody"></div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head"><div class="panel-title">Tailscale 站点路由链路</div></div>
-              <div class="panel-body"><div class="kv-table" id="diagSitesKv"></div></div>
+            <div class="panel" id="diagSitesCard">
+              <div class="panel-head">
+                <div class="panel-title">Tailscale 站点路由</div>
+                <button type="button" class="btn btn-ghost btn-compact-24 topo-sites-dedup-btn" id="diagSitesToggleBtn" hidden aria-expanded="true">展开全部</button>
+              </div>
+              <div class="panel-body">
+                <div class="topo-sites-dedup-note" id="diagSitesDedupNote" hidden></div>
+                <div class="kv-table" id="diagSitesKv"></div>
+              </div>
             </div>
 
-            <div class="panel">
-              <div class="panel-head"><div class="panel-title">客户端与 Portal 信息</div></div>
+            <div class="panel" id="diagClientCard">
+              <div class="panel-head"><div class="panel-title">当前访问环境</div></div>
               <div class="panel-body"><div class="kv-table" id="diagClientKv"></div></div>
             </div>
           </div>
@@ -1871,9 +1894,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.3.2" defer></script>
-  <script src="js/portal-topology.js?v=3.3.2" defer></script>
-  <script src="js/portal-infra.js?v=3.3.2" defer></script>
-  <script src="app.js?v=3.3.2" defer></script>
+  <script src="js/portal-drawer.js?v=3.3.3" defer></script>
+  <script src="js/portal-topology.js?v=3.3.3" defer></script>
+  <script src="js/portal-infra.js?v=3.3.3" defer></script>
+  <script src="app.js?v=3.3.3" defer></script>
 </body>
 </html>

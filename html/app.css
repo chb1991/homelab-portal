@@ -16814,3 +16814,488 @@ body[data-motion="off"] #view-links .topo-site-group {
 #ovChartsGrid:not(.cols-2) #ovTrendHost svg {
   max-height: 220px;
 }
+
+/* ==================== v3.3.3: Phase 03 — Topology & Access Path Model (L23–L36) ==================== */
+.topo-persp-seg[hidden] {
+  display: none;
+}
+
+.topo-persp-seg button {
+  padding: 0 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legend-sep {
+  display: inline-block;
+  width: 1px;
+  height: 10px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 11px;
+  height: 0;
+  border-top: 2px solid var(--text-sub);
+  flex-shrink: 0;
+}
+
+.legend-line.is-dashed {
+  border-top-style: dashed;
+}
+
+.legend-line.is-thin {
+  border-top-width: 1px;
+  border-top-color: var(--text-muted);
+}
+
+.legend-rel-chip {
+  color: var(--text-muted);
+}
+
+/* L29: Independent entry relation strip (Client -> Portal) */
+.topo-entry-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 5px 12px;
+  background: var(--bg-subtle);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms var(--ease);
+}
+
+.topo-entry-bar[hidden] {
+  display: none;
+}
+
+.topo-entry-bar:hover {
+  background: var(--hover);
+}
+
+.topo-entry-bar.is-selected {
+  background: var(--brand-soft);
+  box-shadow: inset 2px 0 0 var(--brand);
+}
+
+.topo-entry-k {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.topo-entry-main {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.topo-entry-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.topo-entry-badge.is-ok { color: var(--st-ok); border-color: color-mix(in srgb, var(--st-ok) 35%, var(--border)); }
+.topo-entry-badge.is-ts { color: var(--st-ts); border-color: color-mix(in srgb, var(--st-ts) 35%, var(--border)); }
+.topo-entry-badge.is-relay { color: var(--st-relay); border-color: color-mix(in srgb, var(--st-relay) 35%, var(--border)); }
+.topo-entry-badge.is-err { color: var(--st-err); border-color: color-mix(in srgb, var(--st-err) 35%, var(--border)); }
+
+.topo-entry-meta {
+  font-size: 11px;
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.topo-entry-hint {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* L33: Unified compact path summary bar */
+.topo-path-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.topo-path-summary[hidden] {
+  display: none;
+}
+
+.topo-sum-steps {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.topo-sum-arrow {
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.topo-sum-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.topo-sum-chip.is-clickable {
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.topo-sum-chip.is-clickable:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.topo-sum-chip.is-confirmed {
+  border-style: solid;
+  background: var(--panel);
+}
+
+.topo-sum-chip.is-inferred,
+.topo-sum-chip.is-unconfirmed {
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+
+.topo-sum-chip.is-configured {
+  border-style: solid;
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.topo-sum-chip.is-err {
+  border-color: color-mix(in srgb, var(--st-err) 50%, var(--border));
+}
+
+.topo-sum-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--st-unk);
+  flex-shrink: 0;
+}
+
+.topo-sum-chip.is-confirmed .topo-sum-dot { background: var(--st-ok); }
+.topo-sum-chip.is-inferred .topo-sum-dot { background: var(--st-ts); }
+.topo-sum-chip.is-configured .topo-sum-dot { background: var(--st-ts); opacity: 0.7; }
+.topo-sum-chip.is-err .topo-sum-dot { background: var(--st-err); }
+
+.topo-sum-chip-tag {
+  font-size: 10px;
+  color: var(--text-muted);
+  padding-left: 3px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.topo-sum-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-sub);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.topo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.topo-pill.is-ok { color: var(--st-ok); border-color: color-mix(in srgb, var(--st-ok) 35%, var(--border)); background: color-mix(in srgb, var(--st-ok) 8%, var(--panel)); }
+.topo-pill.is-ts,
+.topo-pill.is-server { color: var(--st-ts); border-color: color-mix(in srgb, var(--st-ts) 35%, var(--border)); background: color-mix(in srgb, var(--st-ts) 8%, var(--panel)); }
+.topo-pill.is-client { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 35%, var(--border)); background: var(--brand-soft); }
+.topo-pill.is-logical { color: var(--text-secondary); }
+.topo-pill.is-relay { color: var(--st-relay); border-color: color-mix(in srgb, var(--st-relay) 38%, var(--border)); background: color-mix(in srgb, var(--st-relay) 9%, var(--panel)); }
+.topo-pill.is-unk { color: var(--text-muted); }
+
+/* Section VII: Relation-nature line styles (independent of transport color) */
+#view-links .topo-edge.rel-observed .topo-edge-path { stroke-width: 1.9; }
+#view-links .topo-edge.rel-configured .topo-edge-path { stroke-width: 1.55; }
+#view-links .topo-edge.rel-membership .topo-edge-path { stroke-width: 1.25; stroke-opacity: 0.72; }
+#view-links .topo-edge.rel-probe .topo-edge-path { stroke-width: 1.45; }
+#view-links .topo-edge.rel-inferred .topo-edge-path { stroke-width: 1.45; }
+#view-links .topo-edge.rel-unknown .topo-edge-path { stroke-width: 1.35; }
+#view-links .topo-edge.rel-inferred .topo-edge-pill,
+#view-links .topo-edge.rel-unknown .topo-edge-pill { stroke-dasharray: 3 2; }
+#view-links .topo-edge.topo-highlighted.rel-membership .topo-edge-path { stroke-opacity: 1; }
+
+/* L32 & L26: Expected vs Observed comparison & evidence list */
+.topo-compare-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.topo-compare-k {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 1px;
+}
+
+.topo-compare-v {
+  font-size: 11.5px;
+  color: var(--text);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.topo-compare-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.topo-ev-details {
+  margin-top: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.topo-ev-summary {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.topo-ev-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+}
+
+.topo-ev-item {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.topo-ev-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.topo-ev-src {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.topo-ev-pills {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.topo-ev-detail {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-sub);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.topo-ev-time {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.topo-detail-card.is-flash {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-ring);
+}
+
+/* L34: Abnormal scope coverage & Tailscale site route dedup */
+.diag-ab-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.diag-ab-scope-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.topo-sites-dedup-btn[hidden],
+.topo-sites-dedup-note[hidden] {
+  display: none;
+}
+
+.topo-sites-dedup-btn {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.topo-sites-dedup-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+#diagSitesCard .kv-row.is-dedup-row {
+  display: none;
+}
+
+#diagSitesCard.is-dedup-folded .topo-sites-dedup-note {
+  margin-bottom: 0;
+}
+
+#diagSitesCard.is-dedup-folded #diagSitesKv {
+  display: none;
+}
+
+/* L35: Mobile sticky path summary strip (above mobile tabbar, zero duplicate DOM) */
+.topo-strip-drawer-btn {
+  display: none;
+}
+
+#view-links .topo-stage.topo-fullscreen .topo-strip-detail-btn {
+  display: none;
+}
+
+#view-links .topo-stage.topo-fullscreen .topo-strip-drawer-btn {
+  display: inline-flex;
+}
+
+@media (max-width: 959px) {
+  #view-links .topo-legend {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+    gap: 4px 6px;
+    font-size: 10.5px;
+  }
+
+  #view-links .topo-legend::-webkit-scrollbar {
+    display: none;
+  }
+
+  #view-links .topo-stage:not(.topo-fullscreen) .topo-sel-strip:not([hidden]) {
+    position: sticky;
+    bottom: calc(var(--tabbar-h, 52px) + env(safe-area-inset-bottom) + 8px);
+    z-index: 25;
+    margin: 0 8px 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow-pop);
+  }
+
+  .topo-entry-hint {
+    display: none;
+  }
+
+  .topo-sum-meta {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .topo-path-summary {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 10px;
+    gap: 5px;
+  }
+
+  .topo-path-summary::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topo-sum-steps {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .topo-sum-meta {
+    flex-basis: auto;
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+}
+
+@media (max-width: 959px) and (max-height: 500px) {
+  #view-links .topo-subbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #view-links .topo-stage:not(.topo-fullscreen) .topo-sel-strip:not([hidden]) {
+    position: static;
+    margin: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 0 0 var(--r-card-lg) var(--r-card-lg);
+    box-shadow: none;
+  }
+}
+
+body[data-motion="off"] .topo-detail-card.is-flash,
+body[data-motion="light"] .topo-detail-card.is-flash {
+  box-shadow: none;
+}

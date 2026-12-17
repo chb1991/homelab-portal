@@ -3047,5 +3047,26 @@ await test("v3.3.2: Links Phase 02 — Interactive Path Explorer (L11–L22) uni
   assert.ok(CSS.includes(".topo-target-pop") && CSS.includes(".topo-detail-card") && CSS.includes("prefers-contrast: more"), "Phase 02 CSS defines picker popover/sheet, detail card & high-contrast dim rules");
 });
 
+await test("v3.3.3: Links Phase 03 — Topology & Access Path Model (L23–L36) pure NetworkModel, dual perspective, entry separation, path summary, CIDR, dedup & SVG root delegation", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
+  assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
+  assert.ok(HTML.includes('id="topoPerspSeg"') && HTML.includes('id="topoEntryBar"') && HTML.includes('id="topoPathSummary"'), "L28/L29/L33: Perspective switch, independent entry bar & path summary bar present");
+  assert.ok(HTML.includes('id="diagSitesCard"') && HTML.includes('id="diagSitesToggleBtn"') && HTML.includes('id="diagClientCard"'), "L34: Right-side site route dedup card & trimmed access environment card present");
+  assert.ok(HTML.includes('id="topoStripDetailBtn"') && HTML.includes('id="topoStripDrawerBtn"'), "L35: Mobile sticky strip reuses single DOM with detail & drawer actions");
+  assert.ok(topoJs.includes("root.TopologyModel") && topoJs.includes("buildNetworkModel") && topoJs.includes("analyzeSiteCidrs") && topoJs.includes("classifyFreshness"), "L23/L27/L31: Pure NetworkModel, CIDR analyzer & freshness classifier exported");
+  assert.ok(topoJs.includes("ensureViewportLayers") && topoJs.includes("patchNodeGeometry") && topoJs.includes("syncSidePanelDedup"), "L34/L36: Incremental SVG reuse & right-panel dedup helpers present");
+  // L36: createNodeElement & createEdgeElement must attach zero per-element listeners
+  const createNodeBody = topoJs.slice(topoJs.indexOf("function createNodeElement("), topoJs.indexOf("function patchNodeGeometry("));
+  const createEdgeBody = topoJs.slice(topoJs.indexOf("function createEdgeElement("), topoJs.indexOf("function patchEdgeElement("));
+  assert.equal(createNodeBody.includes("addEventListener"), false, "L36: createNodeElement must not attach per-node addEventListener");
+  assert.equal(createEdgeBody.includes("addEventListener"), false, "L36: createEdgeElement must not attach per-edge addEventListener");
+  // L34: Abnormal card no longer claims all core links healthy when client is unprobed
+  assert.equal(APP_JS.includes("所有核心链路与设备服务运行正常，无需干预"), false, "L34: Removed blanket all-healthy claim when client/idle links are unprobed");
+  assert.ok(APP_JS.includes("topologyModule.syncSidePanelDedup()"), "L34: renderDiagnostics syncs right-panel dedup state");
+  assert.ok(CSS.includes(".topo-entry-bar") && CSS.includes(".topo-path-summary") && CSS.includes(".topo-compare-box") && CSS.includes("is-dedup-folded"), "Phase 03 CSS rules present");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

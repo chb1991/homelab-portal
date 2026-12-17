@@ -85,16 +85,18 @@ class TestV315P0Fixes(unittest.TestCase):
     def test_probe_offline_exponential_backoff_and_force_bypass(self):
         cfg = {
             "probe": {
-                "interval_sec": 30,
+                "cache_ttl_sec": 30,
                 "timeout_sec": 0.5,
-                "concurrency": 2,
-                "failure_threshold": 1,
-                "allow_public_probe": False,
-                "allowed_probe_cidrs": ["192.168.0.0/16"],
-            }
+                "max_workers": 2,
+                "fail_threshold": 1,
+            },
+            "security": {
+                "allow_probe_cidrs": ["192.168.0.0/16"],
+            },
         }
         dev = {"id": "d_off", "name": "OfflineBox", "url": "http://192.168.99.99:80", "monitorMode": "always"}
         engine = ProbeEngine(cfg)
+        self.assertEqual(engine.fail_threshold, 1)
         probe_calls = []
 
         def fake_probe(url, allow_nets, timeout=2.0, verify_tls=False):
@@ -112,16 +114,25 @@ class TestV315P0Fixes(unittest.TestCase):
             }
 
         with mock.patch("portal.probe.probe_single_target", side_effect=fake_probe):
-            # First run probes offline device and sets exponential backoff in _cached_results
-            engine.get_probes_state([dev], revision=1, force=False, non_blocking=False)
+            # First run probes offline device and arms exponential backoff immediately (fail_threshold=1)
+            s1 = engine.get_probes_state([dev], revision=1, force=False, non_blocking=False)
             self.assertEqual(len(probe_calls), 1)
-            # Immediate second non-forced run skips backed-off offline device
+            self.assertEqual(s1["probes"]["d_off"]["state"], "service_unreachable")
+            # Expire cache TTL; SWR spawns background job, wait deterministically for it to finish
+            # and confirm the backed-off offline device was skipped without firing a second probe
             engine._cached_at = 0.0
-            engine.get_probes_state([dev], revision=1, force=False, non_blocking=False)
+            s2 = engine.get_probes_state([dev], revision=1, force=False, non_blocking=False)
+            self.assertTrue(s2["stale"])
+            ev = engine._inflight_event
+            if ev is not None:
+                self.assertTrue(ev.wait(timeout=2.0), "SWR background probe job did not finish in time")
             self.assertEqual(len(probe_calls), 1)
+            s2_after = engine.get_probes_state([dev], revision=1, force=False, non_blocking=True)
+            self.assertTrue(s2_after["probes"]["d_off"].get("backoffActive"))
             # Explicit force=True bypasses backoff immediately
-            engine.get_probes_state([dev], revision=1, force=True, non_blocking=False)
+            s3 = engine.get_probes_state([dev], revision=1, force=True, non_blocking=False)
             self.assertEqual(len(probe_calls), 2)
+            self.assertFalse(s3["probes"]["d_off"].get("backoffActive", False))
 
         snap = engine.get_probes_state([dev], revision=1, force=False, non_blocking=True)
         self.assertIn("ageSec", snap)
