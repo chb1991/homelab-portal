@@ -3024,6 +3024,9 @@ await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site gr
   assert.ok(APP_JS.includes("topologyModule.isFullscreen()") && APP_JS.includes("topologyModule.exitFullscreen()") && APP_JS.includes("topologyModule.destroy()"), "app.js wires ESC fullscreen exit, tab-leave exit & pagehide teardown");
   assert.ok(CSS.includes("container-name: links-view;") && CSS.includes("@container links-view (min-width: 940px)") && CSS.includes("body.topo-fs-active .detail-drawer"), "Container-query responsive grid and fullscreen drawer layering present");
   assert.ok(CSS.includes("backdrop-filter: none;") && CSS.includes(".topo-site-group") && CSS.includes("--topo-group-bg"), "Topology header drops glass blur and defines light/dark site group tokens");
+  // v3.3.1: Desktop Internet sidebar wrapper spans all .nav-rail grid rows flush to viewport bottom; header icon buttons stay centered via inline-grid
+  assert.ok(/\.inet-desktop-slot\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1\s*\/\s*-1;/s.test(CSS), ".inet-desktop-slot spans full .nav-rail height (grid-row: 1 / -1)");
+  assert.ok(/\.inet-desk-width-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS) && /\.inet-desk-collapse-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS), "Internet desktop header icon buttons use inline-grid centering");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

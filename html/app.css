@@ -2429,12 +2429,14 @@ summary,
 .inet-head-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .inet-head-actions .icon-btn {
   width: 26px;
   height: 26px;
+  border-radius: 6px;
+  padding: 0;
 }
 
 .inet-body {
@@ -8687,7 +8689,10 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 /* 1. Desktop Internet Slot & Optional Compact Monitoring Site Switcher */
 @media (min-width: 960px) {
   .inet-desktop-slot {
+    grid-column: 2;
+    grid-row: 1 / -1;
     flex: 1;
+    height: 100%;
     min-height: 0;
     width: 100%;
     display: flex;
@@ -13562,7 +13567,8 @@ body[data-motion="off"] .ios-sheet {
 
 @media (min-width: 960px) {
   .inet-desk-collapse-btn {
-    display: inline-flex;
+    display: inline-grid;
+    place-items: center;
   }
 }
 
@@ -15155,7 +15161,8 @@ body[data-motion="off"] .infra-ico-btn.spinning svg {
 
 @media (min-width: 960px) {
   .inet-desk-width-btn {
-    display: inline-flex;
+    display: inline-grid;
+    place-items: center;
   }
 
   body.inet-wide {

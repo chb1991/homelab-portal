@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.3.0";
+  const CLIENT_APP_VERSION = "3.3.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -10000,6 +10000,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.3.1", "桌面端左侧 Internet 侧栏两处细节打磨：① 为 .inet-desktop-slot 补齐 grid-column: 2; grid-row: 1 / -1; height: 100%，修复侧栏底部 44px 断层留白，浅/深色模式下均完整贯通至视口底边；② 修复 .inet-desk-width-btn 与 .inet-desk-collapse-btn 覆写 display: inline-flex 导致图标未水平居中的问题（改回 display: inline-grid; place-items: center），并统一顶部操作图标圆角（6px）与间距（2px）。"],
         ["v3.3.0", "链路模块 Phase 01 · 拓扑布局与画布优化（L01–L10）：① 将拓扑 SVG 切换为 1:1 CSS 像素视口（由几何包围盒动态计算画布高度，移除固定 calc(100dvh - 175px) 与 310px 截断，并把逻辑拓扑说明移出 viewport 避免污染包围盒），大幅消除宽屏/4K 上下留白并提升节点清晰度；② 统一节点视觉规格（圆角、字号、等宽比例缩略图与超长名称省略+悬停完整提示）及层级间距，新增轻量化低对比度站点视觉分组框（非物理拓扑断言，兼容浅/深色主题）；③ 整合为非遮挡式双行统一顶部工具栏（模式切换、刷新、6 项图例、动态缩放百分比、适应画布、一键居中与全屏，去除毛玻璃与阴影滤镜）；④ 普通滚轮恢复原生页面滚动，改由 Ctrl/Cmd+滚轮围绕光标缩放（50%–200%），空白画布支持拖拽平移且不误触节点点击，全屏支持 ESC 退出并恢复缩放/位置，同时提升全屏态详情抽屉层级；⑤ 基于 @container 容器宽度实现 65%–70% / 30%–35% 自适应分栏与窄容器自动堆叠，接入 rAF 合并的 ResizeObserver，并在普通状态刷新时按结构签名原位更新 SVG（不销毁 DOM、不重置用户视角、不增加后台请求）。"],
         ["v3.2.14", "PC 列表视图跨分组列对齐与「服务端链路」文案统一：① 为所有设备列表表格（含按站点分组及常用设备表）增加统一语义化 <colgroup> 与 table-layout: fixed（纯 CSS 类，零内联 style），并按容器宽度（1040px / 1240px+）自适应分配列宽，确保不同站点分组的每一列表头与单元格垂直严格 0px 对齐；② 将同站点本地设备在「服务端链路」列的展示统一为简洁的绿色「局域网」（主网段不再冗余加 Portal 前缀，同站点二级子网统一为「局域网」、仅中继时显示橙色「局域网 · 中继」），并在悬停提示中保留主网段直连 / 同站点二级子网内网 TS 探测的完整真实路径。"],
         ["v3.2.13", "修复 PC 列表视图两项显示问题：① 修复设备行内「插件」前缀标签因沿用 16×16 图标尺寸导致文字挤压并叠压到首个插件胶囊上的问题（改为自适应宽度单行灰字标签，并去除胶囊内重复小图标，与卡片视图保持一致）；② 统一同站点二级子网设备（如本地 OpenWrt）在列表视图与卡片视图中的链路口径：getServerLinkStatus 对同站点非本机子网路由显示绿色「局域网 · 子网」（中继时显示「局域网 · 子网中继」），并在单元格悬停提示中如实保留「同站点二级子网（Portal 服务端经内网 TS 直连/中继 探测）」，与跨站点「TS 直连」清晰区分。"],
