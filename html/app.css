@@ -9122,7 +9122,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
+    gap: 8px;
     min-height: 22px;
     min-width: 0;
   }
@@ -9130,7 +9130,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   .ipe-card-ip {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: clamp(11px, 3.15vw, 13.5px);
+    font-size: clamp(10.5px, 2.85vw, 12.6px);
     line-height: 1.25;
     font-weight: 600;
     letter-spacing: -0.025em;
@@ -9139,6 +9139,11 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+  }
+
+  .ipe-card-ip.is-masked {
+    font-size: clamp(10px, 2.6vw, 11.8px);
+    letter-spacing: -0.02em;
   }
 
   .ipe-card-ip.is-ipv6 {

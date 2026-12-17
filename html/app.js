@@ -106,6 +106,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const HOME_LAYOUT_MIG_V329_KEY = "homelab_portal_home_layout_mig_v329";
+  const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
   const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
   const NAV_VIEW_MODE_LABELS = {
@@ -117,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.10";
+  const CLIENT_APP_VERSION = "3.2.11";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -408,7 +409,14 @@
   let cmdItemsCache = [];
   let showSeriesTcp = true;
   let showSeriesHttp = true;
-  let trendRange = "all";
+  function loadTrendRange() {
+    try {
+      const v = localStorage.getItem(TREND_RANGE_KEY);
+      if (v === "all" || v === "15" || v === "60") return v;
+    } catch {}
+    return "60";
+  }
+  let trendRange = loadTrendRange();
   let barSortMode = "default";
   let overviewChartAnimated = false;
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
@@ -3602,7 +3610,7 @@
     return activePollMs || 30000;
   }
 
-  async function refreshStatus(force = false, manual = false) {
+  async function refreshStatus(force = false, manual = false, isFollowup = false) {
     if (!navigator.onLine) {
       isStale = true;
       oectReachable = false;
@@ -3611,7 +3619,7 @@
       return;
     }
     const nowTs = Date.now();
-    if (!force && !manual) {
+    if (!force && !manual && !isFollowup) {
       if (isChecking) return;
       if (lastStatusAutoAt && (nowTs - lastStatusAutoAt) < 2500) return;
     } else if (force && lastStatusForceAt && (nowTs - lastStatusForceAt) < STATUS_FORCE_COOLDOWN_MS && statusPayload) {
@@ -3619,6 +3627,7 @@
       if (manual) showToast(`已显示最新状态 (${lastProbedClock})`);
       return;
     }
+    if (force || manual) probeFollowupCount = 0;
 
     const mySeq = ++checkSeq;
     isChecking = true;
@@ -3758,16 +3767,14 @@
       // Single coalesced frame refresh (no duplicate updateTopbarContext call!)
       scheduleViewRefresh({ summary: true, devices: true, services: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
 
-      // Bounded follow-up ONLY for explicit manual/force refresh or cold empty probe — NEVER double-poll on 30s background ticks (Evidence C)
-      if (payload.probeRefreshing && !document.hidden && (manual || force || !payload.probedAt)) {
-        if (probeFollowupCount < 3) {
-          probeFollowupCount += 1;
-          clearTimeout(probeFollowupTimer);
-          probeFollowupTimer = setTimeout(() => {
-            probeFollowupTimer = null;
-            if (!document.hidden && navigator.onLine) refreshStatus(false, true);
-          }, 2200);
-        }
+      // Bounded follow-up ONLY for explicit manual/force refresh or cold empty probe — passes isFollowup=true (NOT manual=true) so 2.5s debounce is bypassed without spurious toasts
+      if (payload.probeRefreshing && !document.hidden && (manual || force || isFollowup || !payload.probedAt) && probeFollowupCount < 3) {
+        probeFollowupCount += 1;
+        clearTimeout(probeFollowupTimer);
+        probeFollowupTimer = setTimeout(() => {
+          probeFollowupTimer = null;
+          if (!document.hidden && navigator.onLine) refreshStatus(false, false, true);
+        }, 2200);
       } else {
         probeFollowupCount = 0;
         clearTimeout(probeFollowupTimer);
@@ -6182,11 +6189,26 @@
     document.getElementById("kpiSites").textContent = String(sites.length);
     document.getElementById("kpiLocalSite").textContent = `Portal 位于：${ts.localSite || "未配置"}`;
     document.getElementById("kpiTotal").textContent = String(devices.length);
-    const pinnedCount = devices.filter((d) => d.pinned).length;
     const kpiPinnedEl = document.getElementById("kpiPinned");
     if (kpiPinnedEl) {
-      kpiPinnedEl.hidden = pinnedCount === 0;
-      kpiPinnedEl.textContent = pinnedCount > 0 ? `置顶 ${pinnedCount} 台` : "";
+      const pinnedCount = devices.filter((d) => d.pinned).length;
+      let subTxt = "";
+      if (pinnedCount > 0) {
+        subTxt = `置顶 ${pinnedCount} 台`;
+      } else if (devices.length > 0) {
+        const siteOrder = ((publicConfig && publicConfig.sites) || []).map((s) => s.name).filter(Boolean);
+        const counts = new Map();
+        for (const d of devices) {
+          const sn = (d && d.site) || "默认站点";
+          counts.set(sn, (counts.get(sn) || 0) + 1);
+        }
+        const ordered = [...siteOrder.filter((n) => counts.has(n)), ...[...counts.keys()].filter((n) => !siteOrder.includes(n))];
+        subTxt = ordered.slice(0, 3).map((n) => `${n} ${counts.get(n)}`).join(" · ");
+        if (ordered.length > 3) subTxt += ` 等 ${ordered.length} 站点`;
+      }
+      kpiPinnedEl.hidden = !subTxt;
+      kpiPinnedEl.textContent = subTxt;
+      kpiPinnedEl.title = subTxt;
     }
     const kpiH = document.getElementById("kpiHealthy");
     const kpiUnEl = document.getElementById("kpiUnhealthy");
@@ -6398,8 +6420,21 @@
     const measuredContentW = getTrendContentWidth(trendHost);
     const isDeskTrend = window.innerWidth >= 960;
     const effectiveContentW = measuredContentW > 40 ? measuredContentW : (lastTrendContentW > 40 ? lastTrendContentW : (isDeskTrend ? (isPairTrendBar ? 540 : 840) : 320));
+    const trendVals = [];
+    if (showSeriesTcp) trendVals.push(...validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number"));
+    if (showSeriesHttp) trendVals.push(...validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number"));
+    const sortedTrendVals = trendVals.slice().sort((a, b) => a - b);
+    const trendRawMax = Math.max(20, sortedTrendVals.length ? sortedTrendVals[sortedTrendVals.length - 1] : 20);
+    const trendP95Idx = Math.min(sortedTrendVals.length - 1, Math.floor((sortedTrendVals.length - 1) * 0.95));
+    const trendP95 = sortedTrendVals.length ? sortedTrendVals[trendP95Idx] : trendRawMax;
+    const trendClamped = sortedTrendVals.length >= 8 && trendRawMax > Math.max(80, trendP95 * 2.2);
+    const trendScaleRef = trendClamped ? Math.max(30, trendP95 * 1.25) : trendRawMax;
+    const niceSteps = [10, 20, 25, 40, 50, 75, 100, 150, 200, 250, 500, 1000];
+    const targetStep = trendScaleRef / 3;
+    const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
+    const trendMaxV = yStep * 3;
     const trendLast = validHist.length ? validHist[validHist.length - 1] : null;
-    const trendSig = `${windowHist.length}|${validHist.length}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}|${isPairTrendBar ? 1 : 0}`;
+    const trendSig = `${windowHist.length}|${validHist.length}|${Math.round(trendRawMax)}|${trendMaxV}|${trendClamped ? 1 : 0}|${trendLast ? `${trendLast.ts}:${trendLast.avgTcpMs}:${trendLast.avgHttpMs}` : ""}|${trendRange}|${showSeriesTcp ? 1 : 0}|${showSeriesHttp ? 1 : 0}|${isDeskTrend ? 1 : 0}|${isPairTrendBar ? 1 : 0}`;
     const trendWidthChanged = lastTrendContentW === 0 || Math.abs(effectiveContentW - lastTrendContentW) >= 16;
 
     if (trendSig !== lastTrendRenderSig || trendWidthChanged || !trendHost.firstElementChild) {
@@ -6421,18 +6456,38 @@
         const svg = document.createElementNS(ns, "svg");
         svg.setAttribute("width", "100%"); svg.setAttribute("height", String(H)); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
-        const vals = [];
-        if (showSeriesTcp) vals.push(...validHist.map((h) => h.avgTcpMs).filter((v) => typeof v === "number"));
-        if (showSeriesHttp) vals.push(...validHist.map((h) => h.avgHttpMs).filter((v) => typeof v === "number"));
-        const rawMax = Math.max(20, ...vals);
-        const niceSteps = [10, 20, 25, 40, 50, 75, 100, 150, 200, 250, 500, 1000];
-        const targetStep = rawMax / 3;
-        const yStep = niceSteps.find((s) => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
-        const maxV = yStep * 3;
+        const maxV = trendMaxV;
+        // Peak-preserving downsampling when dense (keeps exact real sample objects & peaks; never fabricates averaged points)
+        const maxPlotPts = Math.max(48, Math.min(120, Math.floor(plotW / 5)));
+        let plotHist = windowHist;
+        if (windowHist.length > maxPlotPts) {
+          const sampled = [windowHist[0]];
+          const innerCount = windowHist.length - 2;
+          const buckets = maxPlotPts - 2;
+          const peakScore = (pt) => {
+            let s = -1;
+            if (showSeriesTcp && typeof pt.avgTcpMs === "number" && pt.avgTcpMs > s) s = pt.avgTcpMs;
+            if (showSeriesHttp && typeof pt.avgHttpMs === "number" && pt.avgHttpMs > s) s = pt.avgHttpMs;
+            return s;
+          };
+          for (let b = 0; b < buckets; b++) {
+            const start = 1 + Math.floor((b * innerCount) / buckets);
+            const end = Math.max(start + 1, 1 + Math.floor(((b + 1) * innerCount) / buckets));
+            let best = windowHist[start];
+            let bestS = peakScore(best);
+            for (let k = start + 1; k < end && k < windowHist.length - 1; k++) {
+              const sc = peakScore(windowHist[k]);
+              if (sc > bestS) { best = windowHist[k]; bestS = sc; }
+            }
+            sampled.push(best);
+          }
+          sampled.push(windowHist[windowHist.length - 1]);
+          plotHist = sampled;
+        }
 
         // Continuous even sample-index X-axis (v2.33.2 permanent contract): /api/status probes are on-demand
         // low-power samples, so wall-clock proportional gaps would crush active sessions into slivers.
-        const nPts = windowHist.length;
+        const nPts = plotHist.length;
         const xAt = (i) => (nPts <= 1 ? padL : padL + (i / (nPts - 1)) * plotW);
         const yAt = (v) => padT + plotH - (Math.max(0, Math.min(maxV, v)) / maxV) * plotH;
 
@@ -6440,13 +6495,15 @@
           const y = padT + plotH - (g / 3) * plotH;
           const gl = document.createElementNS(ns, "line");
           gl.setAttribute("x1", String(padL)); gl.setAttribute("y1", String(y)); gl.setAttribute("x2", String(W - padR)); gl.setAttribute("y2", String(y));
-          gl.setAttribute("stroke", g === 0 ? "var(--border)" : "var(--border-subtle)");
+          gl.setAttribute("stroke", g === 0 ? "var(--border)" : (g === 3 && trendClamped ? "var(--st-relay)" : "var(--border-subtle)"));
           if (g > 0) gl.setAttribute("stroke-dasharray", "3 3");
+          if (g === 3 && trendClamped) gl.setAttribute("stroke-opacity", "0.55");
           svg.appendChild(gl);
           const lb = document.createElementNS(ns, "text");
           lb.setAttribute("x", String(padL - 7)); lb.setAttribute("y", String(y + 3.5)); lb.setAttribute("text-anchor", "end");
-          lb.setAttribute("fill", "var(--text-muted)"); lb.setAttribute("font-size", "10");
-          lb.textContent = String(yStep * g);
+          lb.setAttribute("fill", g === 3 && trendClamped ? "var(--st-relay)" : "var(--text-muted)");
+          lb.setAttribute("font-size", "10");
+          lb.textContent = g === 3 && trendClamped ? `${yStep * g}+` : String(yStep * g);
           svg.appendChild(lb);
         }
 
@@ -6467,7 +6524,7 @@
         let prevTickLbl = "";
         for (let idxPos = 0; idxPos < tickIdxs.length; idxPos++) {
           const ti = tickIdxs[idxPos];
-          const lbl = fmtT(windowHist[ti].ts);
+          const lbl = fmtT(plotHist[ti].ts);
           if (idxPos > 0 && idxPos < tickIdxs.length - 1 && lbl && lbl === prevTickLbl) continue;
           prevTickLbl = lbl;
           const tx = document.createElementNS(ns, "text");
@@ -6526,8 +6583,8 @@
 
         const drawSeriesContinuous = (key, gradId, colorVar) => {
           const coords = [];
-          for (let i = 0; i < windowHist.length; i++) {
-            const v = windowHist[i][key];
+          for (let i = 0; i < plotHist.length; i++) {
+            const v = plotHist[i][key];
             if (typeof v !== "number" || !Number.isFinite(v)) continue;
             coords.push([xAt(i), yAt(v)]);
           }
@@ -6556,6 +6613,20 @@
 
         if (showSeriesHttp) drawSeriesContinuous("avgHttpMs", "trendGradHttp", "var(--data-http, var(--st-ok))");
         if (showSeriesTcp) drawSeriesContinuous("avgTcpMs", "trendGradTcp", "var(--data-tcp, var(--brand))");
+        if (trendClamped) {
+          for (let i = 0; i < plotHist.length; i++) {
+            const pt = plotHist[i];
+            const over = (showSeriesTcp && typeof pt.avgTcpMs === "number" && pt.avgTcpMs > maxV)
+              || (showSeriesHttp && typeof pt.avgHttpMs === "number" && pt.avgHttpMs > maxV);
+            if (!over) continue;
+            const mark = document.createElementNS(ns, "circle");
+            mark.setAttribute("cx", xAt(i).toFixed(1));
+            mark.setAttribute("cy", String(padT));
+            mark.setAttribute("r", "2.1");
+            mark.setAttribute("fill", "var(--st-relay)");
+            svg.appendChild(mark);
+          }
+        }
 
         const crosshair = document.createElementNS(ns, "line");
         crosshair.setAttribute("y1", String(padT)); crosshair.setAttribute("y2", String(padT + plotH));
@@ -6586,11 +6657,11 @@
           const relX = ((e.clientX - rect.left) / rect.width) * W;
           let idx = 0;
           let bestDist = Infinity;
-          for (let i = 0; i < windowHist.length; i++) {
+          for (let i = 0; i < plotHist.length; i++) {
             const d = Math.abs(xAt(i) - relX);
             if (d < bestDist) { bestDist = d; idx = i; }
           }
-          const pt = windowHist[idx];
+          const pt = plotHist[idx];
           const cx = xAt(idx);
           crosshair.setAttribute("x1", String(cx)); crosshair.setAttribute("x2", String(cx));
           crosshair.classList.remove("svg-hidden");
@@ -6661,7 +6732,9 @@
         const avgParts = [];
         if (avgTcp != null) avgParts.push(`TCP均值 ${avgTcp}ms`);
         if (avgHttp != null) avgParts.push(`HTTP均值 ${avgHttp}ms`);
-        metaSpan.textContent = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}`;
+        const capNote = trendClamped ? ` · 上限 ${trendMaxV}ms（峰值 ${Math.round(trendRawMax)}ms）` : "";
+        metaSpan.textContent = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}${capNote}`;
+        metaSpan.title = metaSpan.textContent;
         trendCur.append(
           mkHeroMetric("TCP", lastPt.avgTcpMs, "dot-ts"),
           mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok"),
@@ -9154,8 +9227,10 @@
       renderOverview();
     });
     document.querySelectorAll("#trendRangeSeg button").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.range || "60") === trendRange);
       b.addEventListener("click", () => {
-        trendRange = b.dataset.range || "all";
+        trendRange = b.dataset.range || "60";
+        try { localStorage.setItem(TREND_RANGE_KEY, trendRange); } catch {}
         document.querySelectorAll("#trendRangeSeg button").forEach((x) => x.classList.toggle("active", x === b));
         renderOverview();
       });
@@ -9892,6 +9967,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.11", "四项体验与稳定性精修：① 「响应趋势」默认窗口改为 1h 并记住上次选择，新增 P95 纵轴软上限（超限尖峰以橙色圆点与「上限/峰值」标注诚实提示，悬停仍显示真实原始值）及高密度保峰降采样，避免偶发毛刺把日常波动压扁；② 清理剩余两处异步跟进隐患：refreshStatus 新增 isFollowup 标记穿透 2.5s 防抖且不再伪装 manual=true（彻底消除冷启动误弹「状态已刷新」Toast），fetchProxyEgress 同步接入 isFollowup 并在后台挂起/超限时清零 refreshing 防止转圈残留；③ 顶部 KPI「设备」卡片在无置顶设备时自动回退显示各站点设备数拆分（纯数据驱动，零硬编码），拉齐 4 张 KPI 卡视觉重心；④ 优化手机端「IP / 出口」脱敏 IP 字号与复制按钮间距，并补全本地 GeoIP 国内常见地级市与省会中文映射表（同时兼容 City / Shi 后缀）。"],
         ["v3.2.10", "网络概览 4 卡网格对齐与防重叠精修：① 统一上排「响应趋势 | 响应耗时」、下排双栏及「网络信息」内部两列为严格 50:50（1fr:1fr），与顶部 4 格 KPI（2+2）共享同一条垂直中轴线；② 当「异常设备」无异常（或已隐藏）时，「网络信息」自动展开为通栏双列（8 行收敛为 4 行并带居中细竖线），「异常设备」收窄为一行 44px 横向状态条，彻底消除右下角大块空洞；出现异常时自动恢复 50:50 等高双栏；③ 重构并排模式下「响应趋势」副标题结构（左侧实时大数字、右侧 TCP/HTTP 开关固定同行，样本与均值独立占第二行），避免小数位或长样本数把开关挤换行；④ 精简并省略截断「响应耗时」副标题（完整说明移至悬停提示），彻底杜绝「刻度上限 … 已截断」与排序按钮重叠。"],
         ["v3.2.9", "网络概览去重与紧凑双栏优化：① 默认收起与顶部「服务可达」KPI 重复的独立「服务健康环形图」大卡（对旧版已保存布局执行一次性默认迁移；仍保留在「设置 → 首页模块自定义」中随时重新开启并永久记住，开启时环图改为纵向居中）；② 为顶部「服务可达」KPI 卡片补充百分比角标与 3px 极简进度细条（纯原生 <progress>，严格遵守 CSP，未探测/过期时诚实隐藏）；③ 当独立环形图隐藏且「响应趋势」「响应耗时」同时开启时，在宽容器下（≥ 860px）自动以约 55:45 左右并排（响应左侧 Internet 面板折叠与窄屏自动回退单列），整页减少一行纵向高度，且两者自然高度基本齐平。"],
         ["v3.2.8", "修复异步跟进轮询被 3 秒节流及轮询切换误中断导致的 2 项卡顿问题并统一中文标签：① 修复基础设施（#infraRefreshBtn）与在线终端刷新按钮「一直转圈」——此前跟进定时器（1.8s / 2.2s）小于 3s 自动防抖窗口而被静默丢弃，现改为带 isFollowup 标记穿透防抖并在异常/达上限/离屏/后台挂起时保证停止旋转；② 修复手机端「服务器出口」长期停留在「检测中」——解除跟进请求被 2.6s < 3s 防抖拦截（改为 1.2s/2.0s 有界跟进），修复 stopInetPolling 在轮询模式切换或手机端首屏折叠区域外误杀在途公网 IP 跟进定时器的问题（离屏/切页/超时/达上限时同步安全归零），同时后端公网 IP 查询改为 3 路并发竞速取最快响应（超时 2.5s/2.0s），大幅缩短服务器出口刷新耗时；③ 基础设施卡片与详情弹窗（PC 与手机端同步）将 OpenWrt 的「Overlay」统一为汉字「存储」（悬停与详情副标题仍保留 /overlay 挂载点说明）。"],
@@ -10279,6 +10355,9 @@
     refreshScheduler.stopAll();
     clearTimeout(reconnectTimer); reconnectTimer = null;
     clearTimeout(probeFollowupTimer); probeFollowupTimer = null;
+    probeFollowupCount = 0;
+    const gRefBtn = document.getElementById("globalRefreshBtn");
+    if (gRefBtn) gRefBtn.classList.remove("spinning");
     stopInetPolling();
     if (typeof infraModule !== "undefined" && infraModule && typeof infraModule.clearFollowup === "function") {
       infraModule.clearFollowup();
@@ -10287,6 +10366,11 @@
     clearTimeout(updatePollTimer); updatePollTimer = null;
     clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
+    proxyFollowupCount = 0;
+    if (proxyEgressPayload && proxyEgressPayload.refreshing) {
+      proxyEgressPayload = { ...proxyEgressPayload, refreshing: false };
+      renderProxyEgress();
+    }
     clearTimeout(proxyNetDebounceTimer); proxyNetDebounceTimer = null;
     clearTimeout(presenceFollowupTimer); presenceFollowupTimer = null;
     const presBtn = document.getElementById("presenceRefreshBtn");
@@ -13249,7 +13333,7 @@
 
   let proxyEgressInFlight = null;
 
-  async function fetchProxyEgress(force = false, manual = false) {
+  async function fetchProxyEgress(force = false, manual = false, isFollowup = false) {
     const cfg = getProxyEgressConfig();
     if (!cfg.enabled) {
       proxyEgressPayload = { ok: true, enabled: false };
@@ -13260,8 +13344,8 @@
       await runClientEgressCheck(force, manual);
       return;
     }
-    if (!force && proxyEgressInFlight) return proxyEgressInFlight;
-    if (force) proxyFollowupCount = 0;
+    if (!force && !isFollowup && proxyEgressInFlight) return proxyEgressInFlight;
+    if (force || manual) proxyFollowupCount = 0;
     if (!proxyEgressPayload || !proxyEgressPayload.enabled) {
       proxyEgressPayload = {
         ok: true,
@@ -13312,14 +13396,24 @@
         }
         renderProxyEgress();
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "代理出口状态已刷新");
-        if (data.refreshing && proxyFollowupCount < 3) {
+        if (data.refreshing && !document.hidden && proxyFollowupCount < 3) {
           proxyFollowupCount += 1;
           clearTimeout(proxyFollowupTimer);
           proxyFollowupTimer = setTimeout(() => {
-            if (!document.hidden && navigator.onLine) fetchProxyEgress(false, false);
+            proxyFollowupTimer = null;
+            if (!document.hidden && navigator.onLine) {
+              fetchProxyEgress(false, false, true);
+            } else if (proxyEgressPayload && proxyEgressPayload.refreshing) {
+              proxyEgressPayload = { ...proxyEgressPayload, refreshing: false };
+              renderProxyEgress();
+            }
           }, 2200);
         } else {
           proxyFollowupCount = 0;
+          if (proxyEgressPayload && proxyEgressPayload.refreshing) {
+            proxyEgressPayload = { ...proxyEgressPayload, refreshing: false };
+            renderProxyEgress();
+          }
         }
       } catch {
         if (!proxyEgressPayload || proxyEgressPayload.refreshing) {
@@ -13449,7 +13543,26 @@
     "qingdao": "青岛", "dalian": "大连", "xiamen": "厦门", "fuzhou": "福州", "shenyang": "沈阳",
     "harbin": "哈尔滨", "jinan": "济南", "kunming": "昆明", "nanning": "南宁", "hefei": "合肥",
     "ningbo": "宁波", "wuxi": "无锡", "shijiazhuang": "石家庄", "taiyuan": "太原", "guiyang": "贵阳",
-    "lanzhou": "兰州", "urumqi": "乌鲁木齐", "haikou": "海口"
+    "lanzhou": "兰州", "urumqi": "乌鲁木齐", "haikou": "海口", "changchun": "长春", "hohhot": "呼和浩特",
+    "nanchang": "南昌", "yinchuan": "银川", "xining": "西宁", "lhasa": "拉萨",
+    "baoding": "保定", "baotou": "包头", "bengbu": "蚌埠", "cangzhou": "沧州", "changde": "常德",
+    "changzhou": "常州", "chengde": "承德", "chifeng": "赤峰", "chuzhou": "滁州", "daqing": "大庆",
+    "datong": "大同", "dezhou": "德州", "dongguan": "东莞", "dongying": "东营", "foshan": "佛山",
+    "fuyang": "阜阳", "ganzhou": "赣州", "guilin": "桂林", "handan": "邯郸", "hengshui": "衡水",
+    "hengyang": "衡阳", "heze": "菏泽", "huaian": "淮安", "huizhou": "惠州", "huzhou": "湖州",
+    "jiamusi": "佳木斯", "jiangmen": "江门", "jiaxing": "嘉兴", "jilin": "吉林", "jining": "济宁",
+    "jinhua": "金华", "jinzhou": "锦州", "jiujiang": "九江", "kaifeng": "开封", "langfang": "廊坊",
+    "lianyungang": "连云港", "liaocheng": "聊城", "linyi": "临沂", "liuzhou": "柳州", "luoyang": "洛阳",
+    "maoming": "茂名", "mianyang": "绵阳", "nanchong": "南充", "nantong": "南通", "nanyang": "南阳",
+    "ordos": "鄂尔多斯", "pingdingshan": "平顶山", "putian": "莆田", "qinhuangdao": "秦皇岛", "qiqihar": "齐齐哈尔",
+    "quanzhou": "泉州", "rizhao": "日照", "sanya": "三亚", "shangrao": "上饶", "shantou": "汕头",
+    "shaoxing": "绍兴", "suqian": "宿迁", "taian": "泰安", "taizhou": "台州", "tangshan": "唐山",
+    "weifang": "潍坊", "weihai": "威海", "wenzhou": "温州", "wuhu": "芜湖", "xiangyang": "襄阳",
+    "xianyang": "咸阳", "xingtai": "邢台", "xinxiang": "新乡", "xuchang": "许昌", "xuzhou": "徐州",
+    "yancheng": "盐城", "yangzhou": "扬州", "yantai": "烟台", "yibin": "宜宾", "yichang": "宜昌",
+    "yichun": "宜春", "yingkou": "营口", "yueyang": "岳阳", "yuncheng": "运城", "zhanjiang": "湛江",
+    "zhangjiakou": "张家口", "zhangzhou": "漳州", "zhaoqing": "肇庆", "zhenjiang": "镇江", "zhongshan": "中山",
+    "zhoukou": "周口", "zhuhai": "珠海", "zhuzhou": "株洲", "zibo": "淄博", "zunyi": "遵义"
   };
 
   let _zhRegionDisplayNames = null;
@@ -13474,7 +13587,8 @@
   function resolveCityZh(rawCity) {
     const raw = String(rawCity || "").trim();
     if (!raw) return "";
-    const mapped = GEO_CITY_ZH[raw.toLowerCase()];
+    const low = raw.toLowerCase();
+    const mapped = GEO_CITY_ZH[low] || GEO_CITY_ZH[low.replace(/\s+(city|shi)$/, "")];
     return mapped || raw;
   }
 
@@ -14355,7 +14469,7 @@
     ipRow.className = "ipe-card-ip-row";
     const ipEl = document.createElement("span");
     const isV6 = getIpFamily(m.primaryIp) === 6;
-    ipEl.className = `ipe-card-ip${isV6 ? " is-ipv6" : ""}${!m.primaryIp ? " is-empty" : ""}`;
+    ipEl.className = `ipe-card-ip${isV6 ? " is-ipv6" : ""}${!m.primaryIp ? " is-empty" : ""}${m.primaryIp && inetMasked ? " is-masked" : ""}`;
     ipEl.textContent = m.primaryIp
       ? maskIpText(m.primaryIp)
       : (m.refreshing ? "检测中..." : (m.ipError ? "获取失败" : "—"));

@@ -2998,6 +2998,12 @@ await test("v3.2.7: Scheme A data-driven site palette, grouping toggle, CIDR aut
   // v3.2.10: Strict 50:50 centerline alignment, 2-col full-width Network Info when healthy, slim abnormal strip, no header collision
   assert.ok(CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovContextKv") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty #ovAbnormalPanel"), "Healthy bottom grid uses 2-col context KV + slim single-line abnormal strip");
   assert.ok(APP_JS.includes("trend-meta-line") && APP_JS.includes("barHint.title ="), "Trend meta caption line & latency hint tooltip wired");
+  // v3.2.11: Trend default 1h + P95 clamp + peak downsample, status/proxy isFollowup without fake manual=true, KPI site split, GeoIP city & masked IP spacing
+  assert.ok(APP_JS.includes('TREND_RANGE_KEY = "homelab_portal_trend_range_v1"') && APP_JS.includes("function loadTrendRange()") && APP_JS.includes("const trendClamped ="), "Trend defaults/persists range and applies P95 soft cap");
+  assert.ok(APP_JS.includes("async function refreshStatus(force = false, manual = false, isFollowup = false)") && APP_JS.includes("refreshStatus(false, false, true)"), "refreshStatus follow-up bypasses debounce with isFollowup=true (never faking manual=true toast)");
+  assert.ok(APP_JS.includes("async function fetchProxyEgress(force = false, manual = false, isFollowup = false)") && APP_JS.includes("fetchProxyEgress(false, false, true)"), "fetchProxyEgress follow-up uses isFollowup=true and clears stale refreshing");
+  assert.ok(APP_JS.includes('"changchun": "长春"') && APP_JS.includes('replace(/\\s+(city|shi)$/, "")'), "GEO_CITY_ZH expanded with suffix stripping");
+  assert.ok(CSS.includes(".ipe-card-ip.is-masked"), "Mobile masked IP compact typography class defined");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
