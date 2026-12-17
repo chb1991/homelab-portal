@@ -493,6 +493,49 @@
       const row = document.createElement("div");
       row.className = `infra-m-row is-${metricKey}`;
 
+      const ringWrap = document.createElement("div");
+      ringWrap.className = "infra-ring-wrap";
+      ringWrap.setAttribute("role", "progressbar");
+      ringWrap.setAttribute("aria-valuemin", "0");
+      ringWrap.setAttribute("aria-valuemax", "100");
+      ringWrap.setAttribute("aria-valuenow", "0");
+      ringWrap.setAttribute("aria-label", defaultLabel);
+
+      const svg = mkSvg(64, 64, "0 0 64 64");
+      svg.setAttribute("class", "infra-ring-svg");
+      svg.removeAttribute("stroke");
+      svg.removeAttribute("stroke-width");
+      svg.removeAttribute("stroke-linecap");
+      svg.removeAttribute("stroke-linejoin");
+      const bgCircle = mkSvgEl("circle", {
+        class: "infra-ring-track",
+        cx: "32",
+        cy: "32",
+        r: "26"
+      });
+      const arc = mkSvgEl("circle", {
+        class: `infra-ring-arc infra-bar-anim is-${metricKey} is-empty`,
+        cx: "32",
+        cy: "32",
+        r: "26",
+        pathLength: "100",
+        "stroke-dasharray": "100",
+        "stroke-dashoffset": "100"
+      });
+      svg.append(bgCircle, arc);
+
+      const valEl = document.createElement("span");
+      valEl.className = "infra-m-val tabular";
+      const valNum = document.createElement("span");
+      valNum.className = "infra-m-num";
+      valNum.textContent = "—";
+      const valUnit = document.createElement("span");
+      valUnit.className = "infra-m-unit";
+      valUnit.textContent = "%";
+      valUnit.hidden = true;
+      valEl.append(valNum, valUnit);
+      ringWrap.append(svg, valEl);
+
       const lblWrap = document.createElement("div");
       lblWrap.className = "infra-m-lbl-wrap";
       const ico = document.createElement("span");
@@ -503,26 +546,8 @@
       lbl.textContent = defaultLabel;
       lblWrap.append(ico, lbl);
 
-      const track = document.createElement("div");
-      track.className = "infra-track";
-      track.setAttribute("role", "progressbar");
-      track.setAttribute("aria-valuemin", "0");
-      track.setAttribute("aria-valuemax", "100");
-      track.setAttribute("aria-valuenow", "0");
-      track.setAttribute("aria-label", defaultLabel);
-      const fillWrap = document.createElement("span");
-      fillWrap.className = "infra-bar-anim";
-      const fill = document.createElement("span");
-      fill.className = `infra-fill is-${metricKey} infra-p0`;
-      fillWrap.appendChild(fill);
-      track.appendChild(fillWrap);
-
-      const valEl = document.createElement("span");
-      valEl.className = "infra-m-val tabular";
-      valEl.textContent = "—";
-
-      row.append(lblWrap, track, valEl);
-      return { row, lblWrap, lbl, track, fill, valEl, metricKey };
+      row.append(ringWrap, lblWrap);
+      return { row, lblWrap, lbl, track: ringWrap, arc, valEl, valNum, valUnit, metricKey };
     }
 
     function patchMetricRow(h, labelText, pctVal, warnAt, critAt, titleText) {
@@ -530,15 +555,27 @@
       if (h.row.title !== (titleText || "")) h.row.title = titleText || "";
 
       const tone = metricTone(pctVal, warnAt, critAt);
+      const hasNum = typeof pctVal === "number" && Number.isFinite(pctVal);
+      const clamped = hasNum ? Math.max(0, Math.min(100, pctVal)) : 0;
       const pIdx = pctToClassIdx(pctVal);
       const txt = fmtPctText(pctVal);
+      const isPct = txt.endsWith("%");
+      const numStr = isPct ? txt.slice(0, -1) : txt;
 
-      if (h.valEl.textContent !== txt) h.valEl.textContent = txt;
+      if (h.valNum.textContent !== numStr) h.valNum.textContent = numStr;
+      if (h.valUnit.hidden !== !isPct) h.valUnit.hidden = !isPct;
       const valCls = `infra-m-val tabular is-${tone}`;
       if (h.valEl.className !== valCls) h.valEl.className = valCls;
 
-      const fillCls = `infra-fill is-${h.metricKey} is-${tone} infra-p${pIdx}`;
-      if (h.fill.className !== fillCls) h.fill.className = fillCls;
+      const isEmpty = !(hasNum && clamped > 0);
+      const visibleArc = isEmpty ? 0 : Math.max(2, clamped);
+      const offsetStr = (100 - visibleArc).toFixed(2);
+      if (h.arc.getAttribute("stroke-dashoffset") !== offsetStr) {
+        h.arc.setAttribute("stroke-dashoffset", offsetStr);
+      }
+      const animCls = h.arc.classList.contains("bar-grow-anim") ? " bar-grow-anim" : "";
+      const arcCls = `infra-ring-arc infra-bar-anim${animCls} is-${h.metricKey} is-${tone}${isEmpty ? " is-empty" : ""}`;
+      if (h.arc.getAttribute("class") !== arcCls) h.arc.setAttribute("class", arcCls);
 
       h.track.setAttribute("aria-valuenow", String(pIdx));
       h.track.setAttribute("aria-label", `${labelText} ${txt}`);
@@ -604,7 +641,7 @@
       head.append(idWrap, headRight);
       card.appendChild(head);
 
-      // 2. Resource Metrics (3 horizontal rows with smooth GPU scaleX bars)
+      // 2. Resource Metrics (3 side-by-side strict-CSP SVG circular ring gauges)
       const metricsBox = document.createElement("div");
       metricsBox.className = "infra-metrics";
       const cpuH = createMetricRowHandle("cpu", "CPU");

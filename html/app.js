@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.11";
+  const CLIENT_APP_VERSION = "3.2.12";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9967,6 +9967,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.12", "基础设施资源指标升级为三列圆形进度环（PC / 手机同步）：CPU（绿）、内存（蓝）、存储（紫）改为 12 点钟起顺时针渲染的纯 SVG 圆形环（pathLength=100 + stroke-dashoffset 属性更新，零内联 style / 零 innerHTML，严格遵守 CSP），百分比数字居中显示（保留小数精度与 0% 隐藏圆头、超低负载 2% 最小可见弧段），保留 80% 橙 / 90% 红阈值变色、悬停容量提示及滚入错峰扫弧动画（light/off/系统减少动效自动禁用），并同步移除 101 条已废弃的 scaleX 静态步进样式。"],
         ["v3.2.11", "四项体验与稳定性精修：① 「响应趋势」默认窗口改为 1h 并记住上次选择，新增 P95 纵轴软上限（超限尖峰以橙色圆点与「上限/峰值」标注诚实提示，悬停仍显示真实原始值）及高密度保峰降采样，避免偶发毛刺把日常波动压扁；② 清理剩余两处异步跟进隐患：refreshStatus 新增 isFollowup 标记穿透 2.5s 防抖且不再伪装 manual=true（彻底消除冷启动误弹「状态已刷新」Toast），fetchProxyEgress 同步接入 isFollowup 并在后台挂起/超限时清零 refreshing 防止转圈残留；③ 顶部 KPI「设备」卡片在无置顶设备时自动回退显示各站点设备数拆分（纯数据驱动，零硬编码），拉齐 4 张 KPI 卡视觉重心；④ 优化手机端「IP / 出口」脱敏 IP 字号与复制按钮间距，并补全本地 GeoIP 国内常见地级市与省会中文映射表（同时兼容 City / Shi 后缀）。"],
         ["v3.2.10", "网络概览 4 卡网格对齐与防重叠精修：① 统一上排「响应趋势 | 响应耗时」、下排双栏及「网络信息」内部两列为严格 50:50（1fr:1fr），与顶部 4 格 KPI（2+2）共享同一条垂直中轴线；② 当「异常设备」无异常（或已隐藏）时，「网络信息」自动展开为通栏双列（8 行收敛为 4 行并带居中细竖线），「异常设备」收窄为一行 44px 横向状态条，彻底消除右下角大块空洞；出现异常时自动恢复 50:50 等高双栏；③ 重构并排模式下「响应趋势」副标题结构（左侧实时大数字、右侧 TCP/HTTP 开关固定同行，样本与均值独立占第二行），避免小数位或长样本数把开关挤换行；④ 精简并省略截断「响应耗时」副标题（完整说明移至悬停提示），彻底杜绝「刻度上限 … 已截断」与排序按钮重叠。"],
         ["v3.2.9", "网络概览去重与紧凑双栏优化：① 默认收起与顶部「服务可达」KPI 重复的独立「服务健康环形图」大卡（对旧版已保存布局执行一次性默认迁移；仍保留在「设置 → 首页模块自定义」中随时重新开启并永久记住，开启时环图改为纵向居中）；② 为顶部「服务可达」KPI 卡片补充百分比角标与 3px 极简进度细条（纯原生 <progress>，严格遵守 CSP，未探测/过期时诚实隐藏）；③ 当独立环形图隐藏且「响应趋势」「响应耗时」同时开启时，在宽容器下（≥ 860px）自动以约 55:45 左右并排（响应左侧 Internet 面板折叠与窄屏自动回退单列），整页减少一行纵向高度，且两者自然高度基本齐平。"],

@@ -2074,7 +2074,7 @@ await test("v2.33.2/v3.2.2: Continuous even-sample on-demand charts (never gap-c
   // Background-collected infra charts (portal-infra.js) keep real-timestamp gap breaking & v3.2.2 bar-grow-anim parity with #ovBarHost
   const infraSrc = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
   assert.ok(infraSrc.includes("infra-bar-anim") && infraSrc.includes("triggerInfraScrollReveal") && infraSrc.includes("bar-grow-anim"), "Infra resource bars share #ovBarHost scroll-reveal bar-grow-anim & .played lock");
-  assert.ok(CSS.includes("transition: transform 520ms var(--ease-enter)"), "Infra bars match #ovBarHost 520ms var(--ease-enter) transition");
+  assert.ok(CSS.includes("transition: stroke-dashoffset 520ms var(--ease-enter)"), "Infra ring gauges match #ovBarHost 520ms var(--ease-enter) transition");
 
   // 2. Google probe contract: strict *.google.com only (no gstatic China CN false positives) & adaptive TTL
   assert.ok(APP_JS.includes("https://www.google.com/generate_204"), "Primary Google 204 endpoint present");
@@ -2666,7 +2666,7 @@ await test("v3.0.0: Infrastructure native JS module, strict CSP GPU scaleX bars,
   assert.ok(infraJs.includes("root.createInfraModule ="), "portal-infra.js exports createInfraModule");
   assert.equal(infraJs.includes("innerHTML"), false, "portal-infra.js must never use innerHTML");
   assert.equal(infraJs.includes(".style."), false, "portal-infra.js must not mutate inline styles (strict CSP via scaleX classes)");
-  assert.ok(infraJs.includes('role", "progressbar"') && infraJs.includes("infra-p${pIdx}"), "portal-infra.js uses accessible GPU scaleX progress bars");
+  assert.ok(infraJs.includes('role", "progressbar"') && infraJs.includes("infra-ring-arc") && infraJs.includes("stroke-dashoffset"), "portal-infra.js uses accessible strict-CSP SVG ring gauges");
 
   const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
   const idxInfra = HTML.indexOf(`<script src="js/portal-infra.js?v=${CURRENT_VERSION}" defer></script>`);
@@ -2690,8 +2690,8 @@ await test("v3.1.0: Infrastructure in-place patching, semantic metric tokens, de
   // Color tokens for CPU / Memory / Storage / Upload / Download / Warning / Critical
   assert.ok(CSS.includes("--infra-cpu: #10B981") && CSS.includes("--infra-mem: #0EA5E9") && CSS.includes("--infra-disk: #8B5CF6"), "Light infra semantic tokens present");
   assert.ok(CSS.includes("--infra-cpu: #34D399") && CSS.includes("--infra-mem: #38BDF8") && CSS.includes("--infra-disk: #A78BFA"), "Dark infra semantic tokens present");
-  assert.ok(CSS.includes(".infra-fill.infra-p0") && CSS.includes(".infra-fill.infra-p100"), "Static strict-CSP GPU scaleX classes 0..100 present");
-  assert.ok(CSS.includes("prefers-reduced-motion: reduce") && CSS.includes('body[data-motion="off"] .infra-fill'), "Reduced motion disables infra bar transitions");
+  assert.ok(CSS.includes(".infra-ring-arc") && CSS.includes("@keyframes infraRingReveal"), "SVG circular ring gauge CSS & reveal animation present");
+  assert.ok(CSS.includes("prefers-reduced-motion: reduce") && CSS.includes('body[data-motion="off"] .infra-ring-arc'), "Reduced motion disables infra ring transitions");
 
   // In-place patching, detail trend modal, monotone cubic smoothing & environment-adaptive route-aware online status
   assert.ok(infraJs.includes("cardRegistry") && infraJs.includes("patchCardHandle"), "Keyed in-place DOM patching preserves cards across refreshes");
@@ -2888,7 +2888,7 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   // P1-10: Fresh-install defaults PC=standard / Mobile=light & light capability CSS
   const motionFn = extractFn(APP_JS, "resolveInitialMotionLevel");
   assert.ok(motionFn.includes('window.innerWidth < 960 ? "light" : "standard"'), "Fresh install defaults: mobile=light, desktop=standard");
-  assert.ok(CSS.includes('body[data-motion="light"] .infra-fill'), "Light motion disables non-essential progress/hover transforms");
+  assert.ok(CSS.includes('body[data-motion="light"] .infra-ring-arc'), "Light motion disables non-essential progress/hover transforms");
 });
 
 await test("v3.2.5: Unified mobile twin-card IP/Egress, consistency check, custom egress rules, shared GeoIP cache & strict masked copy", () => {
