@@ -5,6 +5,7 @@ from portal.proxy_egress import (
     ProxyEgressMonitor,
     country_code_to_flag,
     resolve_proxy_chain,
+    sanitize_custom_egresses,
     validate_internal_service_url,
     validate_public_ip,
 )
@@ -164,6 +165,67 @@ class TestProxyEgress(unittest.TestCase):
             self.assertTrue(r2["ok"])
             self.assertTrue(r2["cached"])
             self.assertEqual(mock_geo.call_count, 1)
+
+    def test_v325_custom_egresses_geo_cache_hours_and_ipv6_reachability(self):
+        from portal.internet import InternetMonitor
+        from portal.storage import DEFAULT_CONFIG, validate_and_merge_config
+
+        # Valid public IP, CIDR, IPv6 CIDR, ASN (with and without AS prefix)
+        rules = sanitize_custom_egresses([
+            {"name": "VPS · Los Angeles", "kind": "vps", "ips": ["93.184.216.34"], "cidrs": ["1.1.1.0/24"], "asn": "64512"},
+            {"name": "IPv6 Node", "kind": "proxy", "ips": "2606:4700::1", "cidrs": "2606:4700::/32"},
+            {"name": "ASN Only", "kind": "unknown_kind", "asn": "as64513"},
+        ], strict=True)
+        self.assertEqual(len(rules), 3)
+        self.assertEqual(rules[0]["asn"], "AS64512")
+        self.assertEqual(rules[0]["ips"], ["93.184.216.34"])
+        self.assertEqual(rules[0]["cidrs"], ["1.1.1.0/24"])
+        self.assertEqual(rules[1]["cidrs"], ["2606:4700::/32"])
+        self.assertEqual(rules[2]["kind"], "other")
+        self.assertEqual(rules[2]["asn"], "AS64513")
+
+        # Reject private/CGNAT/loopback/broad non-global CIDRs, missing name, missing matcher, invalid ASN
+        for bad_entry in (
+            {"name": "LAN", "ips": ["192.168.1.1"]},
+            {"name": "CGNAT", "cidrs": ["100.64.0.0/10"]},
+            {"name": "DefaultRoute", "cidrs": ["0.0.0.0/0"]},
+            {"name": "ULA", "cidrs": ["fc00::/7"]},
+            {"name": "", "ips": ["8.8.8.8"]},
+            {"name": "NoMatcher"},
+            {"name": "BadAsn", "asn": "AS_NOPE"},
+        ):
+            with self.assertRaises(ValueError, msg=f"Should reject {bad_entry}"):
+                sanitize_custom_egresses([bad_entry], strict=True)
+
+        # Config merge + configurable geoCacheHours + cachedAt/ttlSec
+        base_rev = DEFAULT_CONFIG.get("configRevision", 1)
+        merged = validate_and_merge_config(
+            DEFAULT_CONFIG,
+            {"proxy_egress": {"enabled": True, "geoCacheHours": 48, "customEgresses": rules}},
+            expected_config_revision=base_rev,
+        )
+        m = ProxyEgressMonitor(merged)
+        pub = m.public_settings()
+        self.assertEqual(pub["geoCacheHours"], 48)
+        self.assertEqual(len(pub["customEgresses"]), 3)
+        fake_geo = {"country": "US", "countryCode": "US", "city": "Los Angeles", "isp": "Example", "org": "Example", "asn": "AS64512"}
+        m._geo_cache["93.184.216.34"] = (10**12, fake_geo, "2026-12-17T00:00:00Z")
+        res = m.lookup_public_geo("93.184.216.34")
+        self.assertTrue(res["ok"] and res["cached"])
+        self.assertEqual(res["ttlSec"], 48 * 3600)
+        self.assertEqual(res["cachedAt"], "2026-12-17T00:00:00Z")
+
+        # Out-of-range geoCacheHours rejected
+        with self.assertRaises(ValueError):
+            validate_and_merge_config(DEFAULT_CONFIG, {"proxy_egress": {"geoCacheHours": 999}}, expected_config_revision=base_rev)
+
+        # InternetMonitor exposes publicIpv6Reachable as None before check (never guesses from string)
+        im = InternetMonitor({})
+        snap = im.get_snapshot(force=False)
+        self.assertIn("publicIpv6Reachable", snap)
+        self.assertIsNone(snap["publicIpv6Reachable"])
+        self.assertIn("publicIpv4ProbeMs", snap)
+        self.assertIn("publicIpv4Source", snap)
 
 
 if __name__ == "__main__":

@@ -547,16 +547,16 @@ await test("Static & behavioral contracts: D01/D02/D04/D05/D06/D07/D08/C06/B04/B
   assert.ok(APP_JS.includes("function resumeForegroundTasks("));
   assert.ok(APP_JS.includes('addEventListener("pageshow"'));
 
-  // C06: no raw IP in tooltip/toast when masked
-  assert.ok(APP_JS.includes('btn.title = inetMasked ? "点击复制 IP" :'));
+  // C06: no raw IP in tooltip/toast when masked (v3.2.5 strict masked copy)
+  assert.ok(APP_JS.includes('btn.title = inetMasked ? "已开启隐私遮挡（点击复制脱敏 IP）" :'));
   assert.ok(APP_JS.includes('showToast(inetMasked ? "客户端出口检测完成" :'));
 
   // D07: health bar pre-creates 48 slots with delegated listener
   assert.ok(APP_JS.includes("function ensureHealthBarSlots("));
   assert.ok(APP_JS.includes("dataset.delegated"));
 
-  // D08: GeoIP failure tracks geoLastAttemptAt & keeps cached.geoFetchedAt
-  assert.ok(APP_JS.includes("geoLastAttemptAt"));
+  // D08: GeoIP failure tracks per-IP backoff (sharedGeoFailAt) & preserves stale cached geo without extending TTL
+  assert.ok(APP_JS.includes("sharedGeoFailAt") && APP_JS.includes("SHARED_GEO_FAIL_BACKOFF_MS"));
   assert.ok(APP_JS.includes("沿用旧归属地"));
 
   // F01: renderPinnedSection checks layoutHidden
@@ -2889,6 +2889,83 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   const motionFn = extractFn(APP_JS, "resolveInitialMotionLevel");
   assert.ok(motionFn.includes('window.innerWidth < 960 ? "light" : "standard"'), "Fresh install defaults: mobile=light, desktop=standard");
   assert.ok(CSS.includes('body[data-motion="light"] .infra-fill'), "Light motion disables non-essential progress/hover transforms");
+});
+
+await test("v3.2.5: Unified mobile twin-card IP/Egress, consistency check, custom egress rules, shared GeoIP cache & strict masked copy", () => {
+  // 1. Markup & strict CSP
+  assert.ok(HTML.includes('id="ipEgressMobGrid"') && HTML.includes('id="ipEgressConsistencyBar"'), "Mobile twin-card grid & consistency bar present");
+  assert.ok(HTML.includes('id="proxyGeoCacheHoursInput"') && HTML.includes('id="customEgressList"') && HTML.includes('id="addCustomEgressBtn"'), "Settings GeoIP TTL & custom egress rule editor present");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline style attributes in index.html");
+  assert.ok(APP_JS.includes('SHARED_GEO_CACHE_KEY = "homelab_geoip_cache_v1"') && APP_JS.includes('SITE_WAN_CACHE_KEY = "homelab_site_wan_cache_v1"'), "Shared GeoIP cache & site WAN cache keys present");
+  assert.ok(APP_JS.includes("https://api64.ipify.org?format=json"), "Client egress supports IPv4+IPv6 via api64.ipify.org");
+
+  // 2. Pure helper logic: IP/CIDR/ASN matching, CGNAT & consistency evaluation
+  const helperStart = APP_JS.indexOf("function isValidIpv4(");
+  const helperEnd = APP_JS.indexOf("function isIpEgressExpandedAndVisible(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart, "Unified IP/Egress helper block present");
+  const ctx = vm.runInNewContext(
+    APP_JS.slice(helperStart, helperEnd) + "\n({ isValidIpv4, isValidIpv6, getIpFamily, ipMatchesCidr, identifyEgressLabel, evaluateServerCgnat, computeEgressConsistency })",
+    { String, Number, Boolean, Array, Object, BigInt, Date, Math, parseInt }
+  );
+
+  assert.equal(ctx.getIpFamily("93.184.216.34"), 4);
+  assert.equal(ctx.getIpFamily("2606:4700::1"), 6);
+  assert.equal(ctx.getIpFamily("2606:4700:0000:0000::0001"), 6);
+  assert.equal(ctx.getIpFamily("999.1.1.1"), 0);
+  assert.equal(ctx.ipMatchesCidr("93.184.216.34", "93.184.216.0/24"), true);
+  assert.equal(ctx.ipMatchesCidr("93.184.217.1", "93.184.216.0/24"), false);
+  assert.equal(ctx.ipMatchesCidr("2606:4700:4700::1111", "2606:4700::/32"), true);
+
+  // Precedence: IP/CIDR beats broad ASN, then expectedIp, then site WAN cache
+  const rules = [
+    { name: "Broad ASN", kind: "proxy", ips: [], cidrs: [], asn: "AS64512" },
+    { name: "VPS · Los Angeles", kind: "vps", ips: ["93.184.216.34"], cidrs: [], asn: "" },
+    { name: "Edge Net", kind: "vps", ips: [], cidrs: ["1.1.1.0/24"], asn: "" }
+  ];
+  const m1 = ctx.identifyEgressLabel("93.184.216.34", "AS64512", { rules, expectedIp: "93.184.216.34", siteWanMap: { "SiteA": { ip: "8.8.8.8" } } });
+  assert.equal(m1.name, "VPS · Los Angeles");
+  assert.equal(m1.matchedBy, "ip");
+  const m2 = ctx.identifyEgressLabel("1.1.1.9", "", { rules });
+  assert.equal(m2.name, "Edge Net");
+  assert.equal(m2.matchedBy, "cidr");
+  const m3 = ctx.identifyEgressLabel("8.8.4.4", "64512", { rules });
+  assert.equal(m3.name, "Broad ASN");
+  assert.equal(m3.matchedBy, "asn");
+  const m4 = ctx.identifyEgressLabel("8.8.8.8", "", { rules, siteWanMap: { "SiteA": { ip: "8.8.8.8" } } });
+  assert.equal(m4.name, "SiteA家庭宽带");
+  assert.equal(ctx.identifyEgressLabel("8.8.8.8", "", { rules, siteWanMap: { "SiteA": { ip: "8.8.8.8" } }, includeSiteCache: false }), null);
+
+  // CGNAT separation
+  assert.ok(ctx.evaluateServerCgnat("100.64.10.2", "", "", true).includes("100.64.0.0/10"));
+  assert.ok(ctx.evaluateServerCgnat("93.184.216.34", "93.184.216.34:41641", "192.168.1.1", true).includes("无法仅凭出口 IP 排除"));
+  assert.ok(ctx.evaluateServerCgnat("93.184.216.34", "1.1.1.1:41641", "192.168.1.1", true).includes("不一致"));
+
+  // Consistency state machine
+  const nowIso = new Date().toISOString();
+  const oldIso = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "1.1.1.1", updatedAt: nowIso }).code, "same");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "8.8.8.8", updatedAt: nowIso }).code, "different");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "2606:4700::1", updatedAt: nowIso }).code, "family_mismatch");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "2606:4700::1", updatedAt: nowIso }, { primaryIp: "2606:4700:0:0:0:0:0:1", updatedAt: nowIso }).code, "same");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "1.1.1.1", updatedAt: nowIso, stale: true }).code, "stale");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "1.1.1.1", updatedAt: oldIso }).code, "stale");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "", ipError: "timeout" }).code, "failed");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "" }).code, "pending");
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { disabled: true }).code, "disabled");
+  // GeoIP-only error must not invalidate a fresh IP comparison
+  assert.equal(ctx.computeEgressConsistency({ primaryIp: "1.1.1.1", updatedAt: nowIso }, { primaryIp: "8.8.8.8", updatedAt: nowIso, geoError: "geoip_failed" }).code, "different");
+
+  // 3. Strict privacy guard: copyIpSafely masks clipboard & toast when inetMasked is true; detail sheet never fetches
+  const copyFn = extractFn(APP_JS, "copyIpSafely");
+  assert.ok(copyFn.includes("masked ? maskIpText(realIp) : realIp") && copyFn.includes("已复制脱敏 IP"), "copyIpSafely copies masked IP when privacy mode is active");
+  const detailFn = extractFn(APP_JS, "openEgressDetailSheet");
+  assert.ok(!detailFn.includes("fetchJsonWithTimeout(") && !detailFn.includes("fetchSharedGeo(") && !detailFn.includes("fetchInternetSnapshot(") && !detailFn.includes("fetchProxyEgress("), "openEgressDetailSheet triggers zero network requests on open");
+  assert.ok(detailFn.includes("仅表示 IP 查询接口耗时，非实际网络/代理延迟"), "Detail sheet clarifies probeMs is query API duration");
+
+  // 4. CSS preserves .u-select chevron (no background shorthand inside .ipe-rule-row) & 2-col mobile grid
+  assert.ok(CSS.includes("grid-template-columns: repeat(2, minmax(0, 1fr))"), "Equal-width 2-column mobile grid defined");
+  const ruleRowSel = CSS.match(/\.ipe-rule-row input,\s*\.ipe-rule-row select\s*\{[^}]*\}/);
+  assert.ok(ruleRowSel && ruleRowSel[0].includes("background-color:") && !/\bbackground\s*:/.test(ruleRowSel[0]), "Custom egress rule select preserves .u-select chevron via background-color");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

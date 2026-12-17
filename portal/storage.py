@@ -435,7 +435,7 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
         upe = updates["proxy_egress"]
         if not isinstance(upe, dict):
             raise ValueError("proxy_egress must be an object")
-        from .proxy_egress import sanitize_cidrs, validate_internal_service_url, validate_public_ip
+        from .proxy_egress import sanitize_cidrs, sanitize_custom_egresses, validate_internal_service_url, validate_public_ip
 
         pe = copy.deepcopy(new_cfg.get("proxy_egress") or {})
         prev_ctrl_url = str(pe.get("controllerUrl") or "").strip()
@@ -452,6 +452,10 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
             pe["expectedIp"] = validate_public_ip(upe["expectedIp"])
         if "clientIntervalMin" in upe:
             pe["clientIntervalMin"] = _strict_int(upe["clientIntervalMin"], "proxy_egress.clientIntervalMin", 1, 60)
+        if "geoCacheHours" in upe:
+            pe["geoCacheHours"] = _strict_int(upe["geoCacheHours"], "proxy_egress.geoCacheHours", 1, 168)
+        if "customEgresses" in upe:
+            pe["customEgresses"] = sanitize_custom_egresses(upe["customEgresses"], strict=True)
         if "name" in upe:
             pe["name"] = sanitize_text(upe["name"], 40) or "OpenWrt 代理"
         if "clientCidrs" in upe:

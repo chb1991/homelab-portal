@@ -13,6 +13,7 @@ Read-only telemetry for OpenWrt proxy gateways (OpenClash / Mihomo / HTTP / SOCK
 import http.client
 import ipaddress
 import json
+import re
 import socket
 import ssl
 import struct
@@ -121,6 +122,89 @@ def sanitize_cidrs(cidrs):
         net = ipaddress.ip_network(s, strict=False)
         out.append(str(net))
     return out[:16]
+
+
+CUSTOM_EGRESS_KINDS = ("vps", "broadband", "proxy", "openwrt", "other")
+ASN_RE = re.compile(r"^AS\d{1,10}$")
+
+
+def sanitize_custom_egresses(items, strict=True):
+    """Validate and normalize user-defined public egress recognition rules (no private IPs, no credentials)."""
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        if strict:
+            raise ValueError("customEgresses must be a list")
+        return []
+    out = []
+    seen_ids = set()
+    for idx, raw in enumerate(items[:32]):
+        if not isinstance(raw, dict):
+            if strict:
+                raise ValueError("invalid_custom_egress_entry")
+            continue
+        name = str(raw.get("name") or "").strip()[:40]
+        if not name:
+            if strict:
+                raise ValueError("custom_egress_name_required")
+            continue
+        rid = re.sub(r"[^A-Za-z0-9_-]", "", str(raw.get("id") or f"eg_{idx + 1}"))[:32] or f"eg_{idx + 1}"
+        while rid in seen_ids:
+            rid = f"{rid[:27]}_{idx + 1}"
+        seen_ids.add(rid)
+        kind = str(raw.get("kind") or "vps").strip().lower()
+        if kind not in CUSTOM_EGRESS_KINDS:
+            kind = "other"
+        raw_targets = raw.get("ips")
+        if isinstance(raw_targets, str):
+            raw_targets = [x.strip() for x in re.split(r"[,\s;]+", raw_targets) if x.strip()]
+        raw_cidrs = raw.get("cidrs")
+        if isinstance(raw_cidrs, str):
+            raw_cidrs = [x.strip() for x in re.split(r"[,\s;]+", raw_cidrs) if x.strip()]
+        ips = []
+        cidrs = []
+        for tok in list(raw_targets or []) + list(raw_cidrs or []):
+            s = str(tok or "").strip()
+            if not s:
+                continue
+            try:
+                if "/" in s:
+                    net = ipaddress.ip_network(s, strict=False)
+                    if (net.version == 4 and net.prefixlen < 8) or (net.version == 6 and net.prefixlen < 16):
+                        raise ValueError("cidr_must_be_public")
+                    if not net.is_global or net.is_private or net.is_loopback or net.is_link_local or net.is_multicast or net.is_reserved or net.is_unspecified:
+                        raise ValueError("cidr_must_be_public")
+                    if is_private_or_tailscale_ip(str(net.network_address)):
+                        raise ValueError("cidr_must_be_public")
+                    if str(net) not in cidrs and len(cidrs) < 16:
+                        cidrs.append(str(net))
+                else:
+                    pub = validate_public_ip(s)
+                    if pub and pub not in ips and len(ips) < 16:
+                        ips.append(pub)
+            except ValueError:
+                if strict:
+                    raise
+        asn_raw = str(raw.get("asn") or "").strip().upper()
+        if asn_raw and asn_raw.isdigit():
+            asn_raw = f"AS{asn_raw}"
+        if asn_raw and not ASN_RE.match(asn_raw):
+            if strict:
+                raise ValueError("invalid_custom_egress_asn")
+            asn_raw = ""
+        if not ips and not cidrs and not asn_raw:
+            if strict:
+                raise ValueError("custom_egress_matcher_required")
+            continue
+        out.append({
+            "id": rid,
+            "name": name,
+            "kind": kind,
+            "ips": ips,
+            "cidrs": cidrs,
+            "asn": asn_raw,
+        })
+    return out
 
 
 def resolve_proxy_chain(proxies_map, preferred_group=""):
@@ -336,7 +420,7 @@ class ProxyEgressMonitor:
         self._last_error_at = 0.0
         self._error_streak = 0
 
-        self._geo_cache = {}  # ip -> (monotonic_ts, geo_dict)
+        self._geo_cache = {}  # ip -> (monotonic_ts, geo_dict, cached_at_iso)
         self._geo_rate_window = []
         self._allow_nets = parse_networks(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"])
         self._state = self._empty_state()
@@ -401,12 +485,18 @@ class ProxyEgressMonitor:
             interval_min = max(1, min(60, int(raw.get("clientIntervalMin", 5))))
         except (TypeError, ValueError):
             interval_min = 5
+        try:
+            geo_cache_hours = max(1, min(168, int(raw.get("geoCacheHours", 24))))
+        except (TypeError, ValueError):
+            geo_cache_hours = 24
 
         cleaned = {
             "enabled": bool(raw.get("enabled", False)),
             "mode": mode,
             "expectedIp": expected_ip,
             "clientIntervalMin": interval_min,
+            "geoCacheHours": geo_cache_hours,
+            "customEgresses": sanitize_custom_egresses(raw.get("customEgresses"), strict=False),
             "name": str(raw.get("name") or "OpenWrt 代理").strip()[:40],
             "clientCidrs": [],
             "controllerUrl": "",
@@ -477,6 +567,8 @@ class ProxyEgressMonitor:
                 "mode": c.get("mode", "client"),
                 "expectedIp": c.get("expectedIp", ""),
                 "clientIntervalMin": int(c.get("clientIntervalMin", 5)),
+                "geoCacheHours": int(c.get("geoCacheHours", 24)),
+                "customEgresses": [dict(x, ips=list(x.get("ips") or []), cidrs=list(x.get("cidrs") or [])) for x in (c.get("customEgresses") or [])],
                 "name": c.get("name", "OpenWrt 代理"),
                 "clientCidrs": list(c.get("clientCidrs") or []),
                 "controllerUrl": redact_url_userinfo(raw_ctrl),
@@ -486,16 +578,22 @@ class ProxyEgressMonitor:
                 "proxyAuthConfigured": has_proxy_auth,
             }
 
+    def _geo_ttl_sec_locked(self):
+        hrs = int((self._cfg or {}).get("geoCacheHours", 24) or 24)
+        return float(max(1, min(168, hrs)) * 3600)
+
     def lookup_public_geo(self, raw_ip):
-        """Public-IP-only GeoIP lookup with 24h cache and lightweight rate limiting."""
+        """Public-IP-only GeoIP lookup with configurable (default 24h) shared per-IP cache and rate limiting."""
         ip = validate_public_ip(raw_ip)
         if not ip:
             raise ValueError("missing_ip")
         now = time.monotonic()
         with self._lock:
+            ttl = self._geo_ttl_sec_locked()
             cached = self._geo_cache.get(ip)
-            if cached and (now - cached[0]) < GEO_TTL_SEC:
-                return {"ok": True, "ip": ip, "cached": True, "geo": dict(cached[1])}
+            if cached and (now - cached[0]) < ttl:
+                cached_iso = cached[2] if len(cached) >= 3 else ""
+                return {"ok": True, "ip": ip, "cached": True, "cachedAt": cached_iso, "ttlSec": int(ttl), "geo": dict(cached[1])}
             self._geo_rate_window = [t for t in self._geo_rate_window if (now - t) < 60.0]
             if len(self._geo_rate_window) >= 15:
                 raise RuntimeError("geoip_rate_limited")
@@ -504,7 +602,11 @@ class ProxyEgressMonitor:
         geo = self._lookup_geo(ip)
         if not geo:
             return {"ok": False, "ip": ip, "cached": False, "error": "geoip_lookup_failed", "geo": None}
-        return {"ok": True, "ip": ip, "cached": False, "geo": geo}
+        with self._lock:
+            ttl = self._geo_ttl_sec_locked()
+            entry = self._geo_cache.get(ip)
+            cached_iso = entry[2] if (entry and len(entry) >= 3) else _now_iso()
+        return {"ok": True, "ip": ip, "cached": False, "cachedAt": cached_iso, "ttlSec": int(ttl), "geo": geo}
 
     @staticmethod
     def _redact_proxy_url(u):
@@ -595,8 +697,9 @@ class ProxyEgressMonitor:
             return None
         now = time.monotonic()
         with self._lock:
+            ttl = self._geo_ttl_sec_locked()
             cached = self._geo_cache.get(ip)
-            if cached and (now - cached[0]) < GEO_TTL_SEC:
+            if cached and (now - cached[0]) < ttl:
                 return dict(cached[1])
 
         geo = None
@@ -670,7 +773,7 @@ class ProxyEgressMonitor:
             with self._lock:
                 if len(self._geo_cache) > 64:
                     self._geo_cache.clear()
-                self._geo_cache[ip] = (time.monotonic(), dict(geo))
+                self._geo_cache[ip] = (time.monotonic(), dict(geo), _now_iso())
         return geo
 
     def _refresh_bg(self, force_egress=False, local_wan_ipv4="", job_gen=None):

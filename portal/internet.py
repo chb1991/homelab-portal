@@ -454,8 +454,11 @@ class InternetMonitor:
         # Isolated module caches (preserve last good value on error)
         self._public_v4 = ""
         self._public_v4_err = ""
+        self._public_v4_ms = None
+        self._public_v4_source = ""
         self._public_v6 = ""
         self._public_v6_err = ""
+        self._public_v6_via_http = None  # True=verified external IPv6 HTTP, False=tried & failed, None=unchecked
         self._public_ip_at = 0.0
         self._public_ip_iso = ""
 
@@ -833,22 +836,31 @@ class InternetMonitor:
                     "https://api-ipv6.ip.sb/ip",
                     "https://api6.ipify.org",
                 ]
+                t_v4 = time.monotonic()
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
                     f4 = ex.submit(_fetch_public_ip, v4_urls, 3.5, 4)
                     f6 = ex.submit(_fetch_public_ip, v6_urls, 2.5, 6)
                     v4, e4 = f4.result()
+                    v4_ms = max(1, int(round((time.monotonic() - t_v4) * 1000))) if v4 else None
                     v6, e6 = f6.result()
+                v6_http_ok = bool(v6)
+                v4_src = "外网 HTTP 查询" if v4 else ""
                 with self._lock:
                     if not v4 and self._netcheck.get("globalV4"):
                         v4 = _strip_host_port(self._netcheck.get("globalV4"))
+                        v4_src = "Tailscale netcheck"
                     if not v6 and self._netcheck.get("globalV6"):
                         v6 = _strip_host_port(self._netcheck.get("globalV6"))
                     if v4:
                         self._public_v4 = v4
+                        self._public_v4_ms = v4_ms
+                        self._public_v4_source = v4_src
                     self._public_v4_err = "" if v4 else e4
                     if v6:
                         self._public_v6 = v6
-                    self._public_v6_err = "" if v6 else e6
+                    self._public_v6_err = "" if v6_http_ok else e6
+                    # Only mark True when outbound IPv6 HTTP or Tailscale netcheck IPv6 actually succeeded
+                    self._public_v6_via_http = True if (v6_http_ok or self._netcheck.get("ipv6") is True) else False
                     self._public_ip_at = time.monotonic()
                     self._public_ip_iso = _now_iso()
             finally:
@@ -1156,8 +1168,11 @@ class InternetMonitor:
                 "gatewayDetected": self._gateway_ip,
                 "publicIpv4": self._public_v4,
                 "publicIpv4Error": self._public_v4_err,
+                "publicIpv4ProbeMs": self._public_v4_ms,
+                "publicIpv4Source": self._public_v4_source,
                 "publicIpv6": self._public_v6,
                 "publicIpv6Error": self._public_v6_err,
+                "publicIpv6Reachable": self._public_v6_via_http,
                 "publicIpCheckedAt": self._public_ip_iso,
                 "traffic": traffic,
                 "targets": list(self._target_results),

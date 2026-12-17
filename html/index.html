@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.2.3" />
+  <link rel="stylesheet" href="app.css?v=3.2.5" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -232,15 +232,20 @@
                   <span class="ipe-chevron" aria-hidden="true">▾</span>
                 </span>
               </summary>
-              <div class="ipe-body">
+              <div class="ipe-body" id="ipEgressBody">
+                <div class="ipe-mob-grid" id="ipEgressMobGrid" aria-live="polite"></div>
                 <details class="ipe-group inet-subfold" data-inet-mod="serverIp" open>
                   <summary class="ipe-group-head">
                     <span class="ipe-group-title">服务器出口</span>
                     <span class="inet-head-right">
-                      <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
+                      <span class="ipe-proxy-badge ipe-srv-badge">
+                        <span class="dot dot-ok ipe-srv-dot" id="inetSrvDot"></span>
+                        <span class="ipe-group-meta" id="inetNodeTag">本地节点</span>
+                      </span>
                       <span class="ipe-chevron" aria-hidden="true">▾</span>
                     </span>
                   </summary>
+                  <div id="inetSrvHero" class="ipe-srv-hero-wrap"></div>
                   <div class="kv-table ipe-kv" id="inetIpKv"></div>
                 </details>
                 <div class="ipe-divider" id="ipEgressDivider" hidden></div>
@@ -257,6 +262,7 @@
                   </summary>
                   <div id="inetProxyBody"></div>
                 </details>
+                <div class="ipe-consistency-bar is-unk" id="ipEgressConsistencyBar" hidden></div>
               </div>
             </details>
           </div>
@@ -1128,6 +1134,18 @@
                       <label for="proxyIntervalInput">自动检测间隔（分钟，默认 5）</label>
                       <input type="text" id="proxyIntervalInput" inputmode="numeric" placeholder="5" value="5" autocomplete="off" />
                     </div>
+                    <div class="field">
+                      <label for="proxyGeoCacheHoursInput">GeoIP 共享缓存时长（小时，默认 24）</label>
+                      <input type="text" id="proxyGeoCacheHoursInput" inputmode="numeric" placeholder="24" value="24" autocomplete="off" />
+                    </div>
+                  </div>
+                  <div class="ipe-rules-block mt-10">
+                    <div class="ipe-rules-head">
+                      <span class="ipe-rules-title">自定义出口识别规则（可选）</span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="addCustomEgressBtn">+ 添加规则</button>
+                    </div>
+                    <div class="field-hint">仅支持公网 IP / CIDR 或 ASN（如 AS64512）；命中后主卡片优先显示自定义名称，详情中仍保留原始服务商与 ASN。动态家宽公网 IP 自动复用已有站点缓存。</div>
+                    <div class="ipe-rules-list" id="customEgressList"></div>
                   </div>
                   <details class="extra-box" id="proxyAdvancedBox">
                     <summary>高级模式：OpenClash / Mihomo 控制器与代理端口（可选）</summary>
@@ -1796,9 +1814,9 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.2.3" defer></script>
-  <script src="js/portal-topology.js?v=3.2.3" defer></script>
-  <script src="js/portal-infra.js?v=3.2.3" defer></script>
-  <script src="app.js?v=3.2.3" defer></script>
+  <script src="js/portal-drawer.js?v=3.2.5" defer></script>
+  <script src="js/portal-topology.js?v=3.2.5" defer></script>
+  <script src="js/portal-infra.js?v=3.2.5" defer></script>
+  <script src="app.js?v=3.2.5" defer></script>
 </body>
 </html>
