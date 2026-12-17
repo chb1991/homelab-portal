@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.2.12";
+  const CLIENT_APP_VERSION = "3.2.13";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2816,7 +2816,16 @@
     try { devHost = new URL(dev.url).hostname; } catch {}
     const matchedRouter = devHost ? matchSubnetRouterForHost(devHost, ts) : null;
     if (matchedRouter && !matchedRouter.isSelf) {
-      return formatLink(matchedRouter);
+      const linkRes = formatLink(matchedRouter);
+      if (ts.localSite && dev.site === ts.localSite) {
+        const isRelayed = matchedRouter.state === "ts_derp_relay" || matchedRouter.state === "ts_peer_relay";
+        return {
+          tone: isRelayed ? "relay" : "ok",
+          label: isRelayed ? "局域网 · 子网中继" : "局域网 · 子网",
+          title: `${ts.localSite}同站点二级子网（Portal 服务端经内网 ${linkRes.label} 探测）`
+        };
+      }
+      return linkRes;
     }
     const sl = (ts.siteLinks || {})[dev.site];
     if (ts.localSite && dev.site === ts.localSite) {
@@ -4749,8 +4758,10 @@
       if (tdSrv) {
         const curTxt = tdSrv.textContent;
         const curCls = tdSrv.firstElementChild ? tdSrv.firstElementChild.className : "";
-        if (curTxt !== srvLink.label || curCls !== `st-inline ${srvLink.tone}`) {
+        const nextTitle = srvLink.title || "";
+        if (curTxt !== srvLink.label || curCls !== `st-inline ${srvLink.tone}` || (tdSrv.title || "") !== nextTitle) {
           tdSrv.textContent = "";
+          tdSrv.title = nextTitle;
           tdSrv.appendChild(makeStatusInline(srvLink.tone, srvLink.label));
         }
       }
@@ -4857,7 +4868,7 @@
         pLbl.textContent = "插件";
         pRow.appendChild(pLbl);
         for (const ps of plugins.slice(0, 3)) {
-          pRow.appendChild(buildPluginChipBtn(dev, ps, { className: "plugin-chip-xs", iconSize: 9.5 }));
+          pRow.appendChild(buildPluginChipBtn(dev, ps, { className: "plugin-chip-xs", showIcon: false }));
         }
         if (plugins.length > 3) {
           const moreBtn = document.createElement("button");
@@ -4914,6 +4925,7 @@
       if (visibleCols.serverLink) {
         const td = document.createElement("td");
         td.dataset.role = "dev-srv-link";
+        if (srvLink.title) td.title = srvLink.title;
         td.appendChild(makeStatusInline(srvLink.tone, srvLink.label));
         tr.appendChild(td);
       }
@@ -9967,6 +9979,7 @@
       const box = document.getElementById("changelogBody");
       box.textContent = "";
       const notes = [
+        ["v3.2.13", "修复 PC 列表视图两项显示问题：① 修复设备行内「插件」前缀标签因沿用 16×16 图标尺寸导致文字挤压并叠压到首个插件胶囊上的问题（改为自适应宽度单行灰字标签，并去除胶囊内重复小图标，与卡片视图保持一致）；② 统一同站点二级子网设备（如本地 OpenWrt）在列表视图与卡片视图中的链路口径：getServerLinkStatus 对同站点非本机子网路由显示绿色「局域网 · 子网」（中继时显示「局域网 · 子网中继」），并在单元格悬停提示中如实保留「同站点二级子网（Portal 服务端经内网 TS 直连/中继 探测）」，与跨站点「TS 直连」清晰区分。"],
         ["v3.2.12", "基础设施资源指标升级为三列圆形进度环（PC / 手机同步）：CPU（绿）、内存（蓝）、存储（紫）改为 12 点钟起顺时针渲染的纯 SVG 圆形环（pathLength=100 + stroke-dashoffset 属性更新，零内联 style / 零 innerHTML，严格遵守 CSP），百分比数字居中显示（保留小数精度与 0% 隐藏圆头、超低负载 2% 最小可见弧段），保留 80% 橙 / 90% 红阈值变色、悬停容量提示及滚入错峰扫弧动画（light/off/系统减少动效自动禁用），并同步移除 101 条已废弃的 scaleX 静态步进样式。"],
         ["v3.2.11", "四项体验与稳定性精修：① 「响应趋势」默认窗口改为 1h 并记住上次选择，新增 P95 纵轴软上限（超限尖峰以橙色圆点与「上限/峰值」标注诚实提示，悬停仍显示真实原始值）及高密度保峰降采样，避免偶发毛刺把日常波动压扁；② 清理剩余两处异步跟进隐患：refreshStatus 新增 isFollowup 标记穿透 2.5s 防抖且不再伪装 manual=true（彻底消除冷启动误弹「状态已刷新」Toast），fetchProxyEgress 同步接入 isFollowup 并在后台挂起/超限时清零 refreshing 防止转圈残留；③ 顶部 KPI「设备」卡片在无置顶设备时自动回退显示各站点设备数拆分（纯数据驱动，零硬编码），拉齐 4 张 KPI 卡视觉重心；④ 优化手机端「IP / 出口」脱敏 IP 字号与复制按钮间距，并补全本地 GeoIP 国内常见地级市与省会中文映射表（同时兼容 City / Shi 后缀）。"],
         ["v3.2.10", "网络概览 4 卡网格对齐与防重叠精修：① 统一上排「响应趋势 | 响应耗时」、下排双栏及「网络信息」内部两列为严格 50:50（1fr:1fr），与顶部 4 格 KPI（2+2）共享同一条垂直中轴线；② 当「异常设备」无异常（或已隐藏）时，「网络信息」自动展开为通栏双列（8 行收敛为 4 行并带居中细竖线），「异常设备」收窄为一行 44px 横向状态条，彻底消除右下角大块空洞；出现异常时自动恢复 50:50 等高双栏；③ 重构并排模式下「响应趋势」副标题结构（左侧实时大数字、右侧 TCP/HTTP 开关固定同行，样本与均值独立占第二行），避免小数位或长样本数把开关挤换行；④ 精简并省略截断「响应耗时」副标题（完整说明移至悬停提示），彻底杜绝「刻度上限 … 已截断」与排序按钮重叠。"],
