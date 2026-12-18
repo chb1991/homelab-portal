@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.4";
+  const CLIENT_APP_VERSION = "3.4.5";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4543,7 +4543,6 @@
     }
     const useGrouped = groups.length >= 2;
     host.classList.toggle("is-site-grouped", useGrouped);
-    host.classList.toggle("is-flat-multi-site", !useGrouped && currentSite === "all" && orderedSites.length >= 2);
 
     const renderGroupBody = (target, items, grouped) => {
       if (layoutMode === "card") renderDeviceCards(target, items, { deferEntranceMark: useGrouped });
@@ -5690,11 +5689,7 @@
     arrow.title = "打开设备后台";
     arrow.setAttribute("aria-hidden", "true");
     arrow.appendChild(makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 14));
-    const smSiteDot = document.createElement("span");
-    smSiteDot.className = `site-dot site-c-${getSiteColorKey(dev.site)} u-card-site-dot-sm`;
-    smSiteDot.setAttribute("aria-hidden", "true");
-    smSiteDot.title = dev.site || "";
-    foot.append(smSiteDot, addrBtn, arrow);
+    foot.append(addrBtn, arrow);
     card.appendChild(foot);
 
     bindDragEvents(card, dev.id);

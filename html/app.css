@@ -9622,17 +9622,6 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   height: 5px;
 }
 
-.u-card-site-dot-sm {
-  display: none;
-  width: 5px;
-  height: 5px;
-  margin-right: 3px;
-}
-
-body[data-card-size="sm"] #devicesHost.is-flat-multi-site .u-card-site-dot-sm {
-  display: inline-block;
-}
-
 #groupBySiteBtn.active {
   color: var(--brand);
   background: rgba(8, 125, 240, 0.10);

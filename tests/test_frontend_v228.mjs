@@ -3181,5 +3181,11 @@ await test("v3.4.4: Desktop card-grid breakpoints and stacked Links layout stay 
   assert.ok(CSS.includes("@container (min-width: 836px)") && CSS.includes("@container (min-width: 1262px)") && CSS.includes("@container (max-width: 684px)"), "lg/md card-grid breakpoints match cols*max + (cols-1)*gap to eliminate right-edge dead zones");
 });
 
+await test("v3.4.5: Redundant stretched sm card footer site dot removed", () => {
+  assert.equal(CSS.includes(".u-card-site-dot-sm"), false, "Removed .u-card-site-dot-sm CSS rule");
+  assert.equal(APP_JS.includes("u-card-site-dot-sm") || APP_JS.includes("is-flat-multi-site"), false, "Removed smSiteDot DOM and unused is-flat-multi-site toggle");
+  assert.ok(APP_JS.includes("foot.append(addrBtn, arrow);"), "Card footer starts directly with addrBtn");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
