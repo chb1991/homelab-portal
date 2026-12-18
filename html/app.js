@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.2";
+  const CLIENT_APP_VERSION = "3.4.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -11736,13 +11736,20 @@
     return ispBrand;
   }
 
-  function renderInternetIpSection(curSite, ts, isLocal, remoteData) {
+  function renderInternetIpSection(curSite, ts, isLocal, remoteData, opts = {}) {
     const inetCfg = curSite.internet || {};
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
     const inferred = inferSiteRouter(curSite);
     const effGateway = inetCfg.gateway || inferred.gateway || (isLocal && internetPayload && internetPayload.gatewayDetected) || "";
     const effRouter = inetCfg.routerModel || inferred.routerModel || "";
-    document.getElementById("inetNodeTag").textContent = isLocal ? `来源 · ${ts.selfHost || "Portal 节点"}` : `远端 · ${curSite.name}`;
+    const nodeTagEl = document.getElementById("inetNodeTag");
+    if (nodeTagEl) {
+      const hostName = (ts && ts.selfHost) ? String(ts.selfHost).trim() : "";
+      nodeTagEl.textContent = isLocal ? (hostName ? `Portal · ${hostName}` : "Portal 节点") : `远端 · ${curSite.name}`;
+      nodeTagEl.title = isLocal
+        ? `由 Portal 所在主机${hostName ? `（${hostName}）` : ""}采集该站点公网出口（非当前终端所连 Wi-Fi）`
+        : `由远端站点「${curSite.name}」上报的公网出口`;
+    }
     const hasRemote = Boolean(remoteData && (remoteData.ok || remoteData.stale));
     const srvRawIp = isLocal
       ? (internetPayload && internetPayload.publicIpv4) || ""
@@ -11754,48 +11761,61 @@
     if (srvDotEl) srvDotEl.className = `dot dot-${srvTone} ipe-srv-dot`;
     const srvHeroHost = document.getElementById("inetSrvHero");
     if (srvHeroHost) {
+      srvHeroHost.hidden = (!isLocal && !hasRemote);
       srvHeroHost.textContent = "";
-      const sBox = document.createElement("div");
-      sBox.className = "ipe-hero-box";
-      const sLoc = document.createElement("div");
-      sLoc.className = "ipe-hero-loc";
-      const sLocDot = document.createElement("span");
-      sLocDot.className = `dot dot-${srvTone}`;
-      sLoc.appendChild(sLocDot);
-      const sLocTxt = document.createElement("span");
-      sLocTxt.className = "ipe-hero-loc-txt";
-      const srvMetaLabel = [curSite.name, inetCfg.isp].filter(Boolean).join(" · ") || "公网出口";
-      sLocTxt.textContent = srvMetaLabel;
-      sLocTxt.title = srvMetaLabel;
-      sLoc.appendChild(sLocTxt);
-      sBox.appendChild(sLoc);
+      if (!srvHeroHost.hidden) {
+        const sBox = document.createElement("div");
+        sBox.className = "ipe-hero-box";
+        const sLoc = document.createElement("div");
+        sLoc.className = "ipe-hero-loc";
+        const srvGeoHit = srvRawIp ? getCachedSharedGeo(srvRawIp) : null;
+        const srvGeo = (srvGeoHit && srvGeoHit.geo) || {};
+        const srvLocZh = formatGeoLocationZh(srvGeo);
+        const srvFlagSvg = srvGeo.countryCode ? makeLocalCountryFlagSvg(srvGeo.countryCode) : null;
+        if (srvFlagSvg) {
+          sLoc.appendChild(srvFlagSvg);
+        } else {
+          const sLocDot = document.createElement("span");
+          sLocDot.className = `dot dot-${srvTone}`;
+          sLoc.appendChild(sLocDot);
+        }
+        const sLocTxt = document.createElement("span");
+        sLocTxt.className = "ipe-hero-loc-txt";
+        const srvFallbackMeta = [curSite.name, inetCfg.isp].filter(Boolean).join(" · ") || "公网出口";
+        const srvGeoPending = Boolean(srvRawIp && sharedGeoInFlight.has(String(srvRawIp).trim()));
+        const srvMetaLabel = srvLocZh || (srvGeoPending ? "正在获取归属地..." : srvFallbackMeta);
+        sLocTxt.textContent = srvMetaLabel;
+        sLocTxt.title = srvLocZh ? [srvLocZh, curSite.name, inetCfg.isp].filter(Boolean).join(" · ") : srvMetaLabel;
+        sLoc.appendChild(sLocTxt);
+        sBox.appendChild(sLoc);
 
-      const sIpRow = document.createElement("div");
-      sIpRow.className = "ipe-hero-ip-row";
-      const sIpVal = document.createElement("span");
-      sIpVal.className = "ipe-hero-ip";
-      sIpVal.textContent = srvRawIp
-        ? maskIpText(srvRawIp)
-        : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp)
-          ? "采集中..."
-          : (isLocal && internetPayload && internetPayload.publicIpv4Error ? "采集失败" : "—"));
-      if (srvRawIp) sIpVal.title = inetMasked ? "已开启隐私遮挡（点击复制脱敏 IP）" : srvRawIp;
-      sIpRow.appendChild(sIpVal);
-      if (srvRawIp) {
-        const cpBtn = document.createElement("button");
-        cpBtn.type = "button";
-        cpBtn.className = "ipe-copy-btn";
-        cpBtn.title = inetMasked ? "复制脱敏 IP" : "复制完整 IP";
-        cpBtn.setAttribute("aria-label", inetMasked ? "复制脱敏服务器 IP" : "复制服务器公网 IP");
-        cpBtn.appendChild(makeSvg(`<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, 14));
-        cpBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          copyIpSafely(srvRawIp, cpBtn);
-        });
-        sIpRow.appendChild(cpBtn);
+        const sIpRow = document.createElement("div");
+        sIpRow.className = "ipe-hero-ip-row";
+        const sIpVal = document.createElement("span");
+        sIpVal.className = "ipe-hero-ip";
+        sIpVal.textContent = srvRawIp
+          ? maskIpText(srvRawIp)
+          : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp)
+            ? "采集中..."
+            : (isLocal && internetPayload && internetPayload.publicIpv4Error ? "采集失败" : "—"));
+        if (srvRawIp) sIpVal.title = inetMasked ? "已开启隐私遮挡（点击复制脱敏 IP）" : srvRawIp;
+        sIpRow.appendChild(sIpVal);
+        if (srvRawIp) {
+          const cpBtn = document.createElement("button");
+          cpBtn.type = "button";
+          cpBtn.className = "ipe-copy-btn";
+          cpBtn.title = inetMasked ? "复制脱敏 IP" : "复制完整 IP";
+          cpBtn.setAttribute("aria-label", inetMasked ? "复制脱敏服务器 IP" : "复制服务器公网 IP");
+          cpBtn.appendChild(makeSvg(`<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, 14));
+          cpBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            copyIpSafely(srvRawIp, cpBtn);
+          });
+          sIpRow.appendChild(cpBtn);
+        }
+        sBox.appendChild(sIpRow);
+        srvHeroHost.appendChild(sBox);
       }
-      sBox.appendChild(sIpRow);
-      srvHeroHost.appendChild(sBox);
     }
 
     const ipKv = document.getElementById("inetIpKv");
@@ -11867,7 +11887,7 @@
         if (rd && rd.publicIpv4 && (rd.ok || rd.stale)) recordSiteWanCache(sName, rd.publicIpv4, "");
       }
     }
-    if (srvRawIp) {
+    if (srvRawIp && !opts.skipGeoFetch) {
       maybeFetchServerGeo(srvRawIp, { force: false });
     }
     renderIpEgressMobileDual();
@@ -13480,12 +13500,20 @@
     fetchSharedGeo(key, { force, allowNetwork: true }).then((r) => {
       if (r && r.ok && r.geo) {
         lastServerGeoError = "";
-        renderIpEgressMobileDual();
-        if (activeEgressDetailSide === "server") openEgressDetailSheet("server");
       } else if (r && r.error && r.error !== "network_deferred") {
         lastServerGeoError = r.error;
-        if (activeEgressDetailSide === "server") openEgressDetailSheet("server");
       }
+      if (isInternetVisible()) {
+        const sites = getInternetSites();
+        const ts = (statusPayload && statusPayload.tailscale) || {};
+        const curSite = resolveSelectedInternetSite(sites, ts);
+        const isLocal = isLocalSite(curSite, ts);
+        const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
+        renderInternetIpSection(curSite, ts, isLocal, remoteData, { skipGeoFetch: true });
+      } else {
+        renderIpEgressMobileDual();
+      }
+      if (activeEgressDetailSide === "server") openEgressDetailSheet("server");
     });
   }
 

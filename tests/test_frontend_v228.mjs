@@ -3166,5 +3166,15 @@ await test("v3.4.2: Refined industrial hardware WebPs, standalone rollbackable d
   assert.equal(tvHtml.includes("device-studio"), false, "TV does not load device-studio.css");
 });
 
+await test("v3.4.3: Server egress uses 'Portal · <host>' label and displays GeoIP country/region + local SVG flag on PC", () => {
+  assert.equal(APP_JS.includes("`来源 · ${ts.selfHost"), false, "Ambiguous '来源 · <host>' label replaced");
+  assert.ok(APP_JS.includes("`Portal · ${hostName}`") && APP_JS.includes("Portal 节点"), "Server egress label uses 'Portal · <host>' with fallback");
+  const fn = extractFn(APP_JS, "renderInternetIpSection");
+  assert.ok(fn.includes("getCachedSharedGeo(srvRawIp)") && fn.includes("formatGeoLocationZh(srvGeo)") && fn.includes("makeLocalCountryFlagSvg(srvGeo.countryCode)"), "PC server egress reuses shared GeoIP, localized location and local SVG flag");
+  const geoFn = extractFn(APP_JS, "maybeFetchServerGeo");
+  assert.ok(geoFn.includes("renderInternetIpSection(") && geoFn.includes("skipGeoFetch: true"), "maybeFetchServerGeo refreshes PC server egress section without re-triggering fetch");
+  assert.ok(CSS.includes(".ipe-srv-hero-wrap {\n  display: block;\n}") && CSS.includes(".ipe-srv-ipv4-row {\n  display: none;\n}"), "PC server egress hero card shown and duplicate IPv4 KV row hidden");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
