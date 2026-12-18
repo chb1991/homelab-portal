@@ -3176,5 +3176,10 @@ await test("v3.4.3: Server egress uses 'Portal · <host>' label and displays Geo
   assert.ok(CSS.includes(".ipe-srv-hero-wrap {\n  display: block;\n}") && CSS.includes(".ipe-srv-ipv4-row {\n  display: none;\n}"), "PC server egress hero card shown and duplicate IPv4 KV row hidden");
 });
 
+await test("v3.4.4: Desktop card-grid breakpoints and stacked Links layout stay flush with container right edge", () => {
+  assert.ok(CSS.includes("#view-links .net-diag-layout {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 14px;\n}"), "Stacked #view-links .net-diag-layout resets align-items: stretch so topo and side columns fill width at >=1100px / <940px container");
+  assert.ok(CSS.includes("@container (min-width: 836px)") && CSS.includes("@container (min-width: 1262px)") && CSS.includes("@container (max-width: 684px)"), "lg/md card-grid breakpoints match cols*max + (cols-1)*gap to eliminate right-edge dead zones");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

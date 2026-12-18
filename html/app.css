@@ -15351,6 +15351,7 @@ body.topo-fs-active .detail-drawer {
 #view-links .net-diag-layout {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 14px;
 }
 
@@ -15896,33 +15897,33 @@ body[data-motion="enhanced"] .topo-vp-smooth {
     container-type: inline-size;
   }
 
-  /* Large Icons (lg): strictly bounded 320–420px card width across 1366..3840px */
+  /* Large Icons (lg): bounded <=410px card width; breakpoints match cols*410 + (cols-1)*16 (no right-edge gap) */
   body[data-card-size="lg"] #devicesHost .card-grid,
   body[data-card-size="lg"] #pinnedHost .card-grid {
     grid-template-columns: repeat(2, minmax(0, 410px));
   }
 
-  @container (min-width: 980px) {
+  @container (min-width: 836px) {
     body[data-card-size="lg"] #devicesHost .card-grid,
     body[data-card-size="lg"] #pinnedHost .card-grid {
       grid-template-columns: repeat(3, minmax(0, 410px));
     }
   }
 
-  @container (min-width: 1320px) {
+  @container (min-width: 1262px) {
     body[data-card-size="lg"] #devicesHost .card-grid,
     body[data-card-size="lg"] #pinnedHost .card-grid {
       grid-template-columns: repeat(4, minmax(0, 410px));
     }
   }
 
-  /* Medium Icons (md default): strictly bounded 250–340px card width across 1366..3840px */
+  /* Medium Icons (md default): bounded <=336px card width; breakpoints match cols*336 + (cols-1)*12 (no right-edge gap) */
   body[data-card-size="md"] #devicesHost .card-grid,
   body[data-card-size="md"] #pinnedHost .card-grid {
     grid-template-columns: repeat(3, minmax(0, 336px));
   }
 
-  @container (max-width: 739px) {
+  @container (max-width: 684px) {
     body[data-card-size="md"] #devicesHost .card-grid,
     body[data-card-size="md"] #pinnedHost .card-grid {
       grid-template-columns: repeat(2, minmax(0, 336px));
