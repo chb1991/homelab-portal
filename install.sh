@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.4.0}"
+REF="${REF:-v3.4.1}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -491,6 +491,7 @@ FILES=(
   "html/js/portal-drawer.js"
   "html/js/portal-topology.js"
   "html/js/portal-links-intel.js"
+  "html/js/portal-changelog.js"
   "html/js/portal-infra.js"
   "html/app.js"
   "html/tv/index.html"

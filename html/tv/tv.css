@@ -76,6 +76,14 @@ body.burnin-shift-3 .tv-app {
   transform: translate(0, 2px);
 }
 
+/* v3.4.1: Opt-in night dim mode (23:00-07:00, pure opacity over black, zero filter/backdrop-filter) */
+body.tv-night-dim {
+  background-color: #000000;
+}
+body.tv-night-dim .tv-app {
+  opacity: 0.72;
+}
+
 /* ==================== Semantic Palette (Dark Theme Default) ==================== */
 .tv-c-down  { color: #38BDF8; }
 .tv-c-up    { color: #A78BFA; }
@@ -97,6 +105,7 @@ body.burnin-shift-3 .tv-app {
 
 .tv-dot-ok   { background-color: #2DD4BF; }
 .tv-dot-warn { background-color: #FBBF24; }
+.tv-dot-peer { background-color: #22D3EE; }
 .tv-dot-err  { background-color: #F87171; }
 .tv-dot-unk  { background-color: #6B7C8F; }
 
@@ -1211,6 +1220,7 @@ body.tv-theme-light .tv-c-dim   { color: #64748B; }
 
 body.tv-theme-light .tv-dot-ok   { background-color: #059669; }
 body.tv-theme-light .tv-dot-warn { background-color: #D97706; }
+body.tv-theme-light .tv-dot-peer { background-color: #0891B2; }
 body.tv-theme-light .tv-dot-err  { background-color: #DC2626; }
 body.tv-theme-light .tv-dot-unk  { background-color: #94A3B8; }
 body.tv-theme-light .tv-sw-rx    { background-color: #0284C7; }

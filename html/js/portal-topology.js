@@ -3643,6 +3643,7 @@
         setTextIfChanged(lbl, "全部设备");
         if (btn) btn.classList.remove("is-filtered");
       }
+      if (typeof ctx.onSelectionChange === "function") ctx.onSelectionChange(selection.targetDeviceId || null);
     }
 
     /* -------------------- L34: Right-Side Tailscale Site Route Deduplication -------------------- */

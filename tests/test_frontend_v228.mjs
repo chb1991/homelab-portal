@@ -2647,9 +2647,10 @@ await test("v2.37.6 Batch 5: P-05A dead code removed, P-05B/C CSS dedupe & token
   assert.ok(topoJs.includes("root.createTopology ="), "portal-topology.js exports createTopology");
 
   const idxDrawer = HTML.indexOf(`<script src="js/portal-drawer.js?v=${CURRENT_VERSION}" defer></script>`);
-  const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
   const idxApp = HTML.indexOf(`<script src="app.js?v=${CURRENT_VERSION}" defer></script>`);
-  assert.ok(idxDrawer > 0 && idxTopo > idxDrawer && idxApp > idxTopo, "P-05D: Split modules must load with defer strictly before app.js");
+  assert.ok(idxDrawer > 0 && idxApp > idxDrawer, "P-05D: Eager split modules must load with defer strictly before app.js");
+  assert.ok(HTML.includes(`data-lazy-topo="js/portal-topology.js?v=${CURRENT_VERSION}"`), "v3.4.1: portal-topology.js is declared via data-lazy-topo for on-demand Links loading");
+  assert.equal(HTML.includes(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`), false, "v3.4.1: portal-topology.js is no longer eagerly loaded on initial boot");
   assert.ok(installSh.includes('"html/js/portal-drawer.js"') && installSh.includes('"html/js/portal-topology.js"'), "install.sh FILES=() includes split JS modules");
   assert.ok(SW_JS.includes("`/js/portal-drawer.js?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-topology.js?v=${APP_VERSION}`"), "sw.js CORE_ASSETS caches split JS modules atomically");
   assert.ok(SW_JS.includes('"/js/portal-drawer.js"') && SW_JS.includes('"/js/portal-topology.js"'), "sw.js ALLOWED_PATHS permits split JS modules");
@@ -2668,10 +2669,10 @@ await test("v3.0.0: Infrastructure native JS module, strict CSP GPU scaleX bars,
   assert.equal(infraJs.includes(".style."), false, "portal-infra.js must not mutate inline styles (strict CSP via scaleX classes)");
   assert.ok(infraJs.includes('role", "progressbar"') && infraJs.includes("infra-ring-arc") && infraJs.includes("stroke-dashoffset"), "portal-infra.js uses accessible strict-CSP SVG ring gauges");
 
-  const idxTopo = HTML.indexOf(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`);
+  const idxDrawer = HTML.indexOf(`<script src="js/portal-drawer.js?v=${CURRENT_VERSION}" defer></script>`);
   const idxInfra = HTML.indexOf(`<script src="js/portal-infra.js?v=${CURRENT_VERSION}" defer></script>`);
   const idxApp = HTML.indexOf(`<script src="app.js?v=${CURRENT_VERSION}" defer></script>`);
-  assert.ok(idxInfra > idxTopo && idxApp > idxInfra, "portal-infra.js loads with defer strictly before app.js");
+  assert.ok(idxInfra > idxDrawer && idxApp > idxInfra, "portal-infra.js loads with defer strictly before app.js");
   assert.ok(HTML.includes('id="infraSection"') && HTML.includes('id="settingsInfraDisclosure"'), "Home & Settings markup present");
   assert.ok(HTML.indexOf('id="infraSection"') < HTML.indexOf('id="presenceSection"'), "Infrastructure section placed above Online Terminals");
   assert.ok(installSh.includes('"portal/infrastructure.py"') && installSh.includes('"html/js/portal-infra.js"'), "install.sh includes infrastructure backend and frontend modules");
@@ -3092,7 +3093,7 @@ await test("v3.4.0: Links Phase 05–08 — Link Intelligence (L55–L108) clien
   assert.equal(intelJs.includes(".style."), false, "portal-links-intel.js must not mutate inline styles (strict CSP)");
   assert.equal(/\.innerHTML\b/.test(intelJs), false, "portal-links-intel.js must not assign innerHTML");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
-  assert.ok(HTML.includes(`<script src="js/portal-links-intel.js?v=${CURRENT_VERSION}" defer></script>`), "index.html loads portal-links-intel.js");
+  assert.ok(HTML.includes(`data-lazy-intel="js/portal-links-intel.js?v=${CURRENT_VERSION}"`), "index.html declares lazy portal-links-intel.js");
   assert.ok(HTML.includes('id="linkHistoryDetails"') && HTML.includes('id="linkSnapshotsDetails"') && HTML.includes('id="diagReportModal"'), "Phase 07 lazy history, snapshots, and report modal present");
   assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkHistoryDetails" open'), "L84/L90: History timeline starts collapsed");
   assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkSnapshotsDetails" open'), "L85/L90: Snapshots panel starts collapsed");
@@ -3105,6 +3106,35 @@ await test("v3.4.0: Links Phase 05–08 — Link Intelligence (L55–L108) clien
   for (const sym of ["detectBrowserCapabilities", "classifyClientEnvironment", "traceAddressSelection", "analyzeCandidateAddresses", "classifyBrowserProbeError", "buildClientServerDiff", "standardizeError", "buildDiagnosticPlan", "analyzeSharedFaults", "runRootCauseRules", "compareDiagnosticRuns", "redactReportConsistently", "buildUnifiedReport", 'credentials: "omit"']) {
     assert.ok(intelJs.includes(sym), `Phase 05–07 symbol missing: ${sym}`);
   }
+});
+
+await test("v3.4.1: All-end optimizations — lazy modules/changelog/bookmarks, mobile sheet/stack, PC sticky/legend/recovery, TV peer/night/wakeLock", () => {
+  const changelogJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-changelog.js"), "utf8");
+  const intelJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-links-intel.js"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
+  const tvCss = fs.readFileSync(path.join(REPO, "html", "tv", "tv.css"), "utf8");
+  new vm.Script(changelogJs, { filename: "html/js/portal-changelog.js" });
+  assert.ok(changelogJs.includes("CHANGELOG_NOTES") && changelogJs.includes("v3.4.1"), "portal-changelog.js exports CHANGELOG_NOTES with v3.4.1 entry");
+  assert.ok(HTML.includes(`data-lazy-changelog="js/portal-changelog.js?v=${CURRENT_VERSION}"`), "index.html declares lazy portal-changelog.js");
+  assert.equal(HTML.includes(`<script src="js/portal-links-intel.js`), false, "portal-links-intel.js is not eagerly loaded on boot");
+  assert.equal(HTML.includes(`<script src="js/portal-changelog.js`), false, "portal-changelog.js is not eagerly loaded on boot");
+  assert.ok(installSh.includes('"html/js/portal-changelog.js"'), "install.sh includes portal-changelog.js");
+  assert.ok(SW_JS.includes("`/js/portal-changelog.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-changelog.js"'), "sw.js registers portal-changelog.js");
+  assert.ok(APP_JS.includes("function loadScriptOnce(") && APP_JS.includes("function ensureLinksModulesLoaded("), "app.js implements single-flight lazy script loading");
+  assert.equal(APP_JS.includes("topologyModule.handleResize"), false, "Pre-existing nonexistent topologyModule.handleResize() call removed");
+  assert.ok(HTML.includes('id="diagSingleBtn"') && HTML.includes("legend-rel-hint"), "Header single-target button and compact legend hint present");
+  assert.ok(intelJs.includes("li-recovered-banner") && intelJs.includes('tds.dataset.lbl = "Portal 服务端"'), "Live recovery banner and mobile stacked diff labels present");
+  assert.ok(CSS.includes("100dvh - 36px - env(safe-area-inset-bottom)"), "Report modal uses 100dvh with safe-area-inset-bottom");
+  assert.ok(CSS.includes("position: sticky;") && CSS.includes("#view-links .net-diag-topo-col"), "PC topology column is sticky on wide Links view");
+  assert.ok(CSS.includes('body[data-motion="light"] .mobile-tabbar') && CSS.includes("backdrop-filter: none !important;"), "Low-motion modes disable backdrop-filter");
+  assert.equal(CSS.includes("backdrop-filter: blur(8px);"), false, "Legacy topology backdrop-filter blur(8px) removed");
+  assert.ok(tvJs.includes('tone: "peer"') && tvCss.includes(".tv-dot-peer"), "TV uses dedicated cyan peer-relay dot");
+  assert.ok(tvJs.includes("疑路由离线") && tvJs.includes("getSiteRouterOfflineMap"), "TV aggregates remote shared-site router outage");
+  assert.ok(tvJs.includes("STORAGE_NIGHT_MODE") && tvJs.includes("INTERVAL_TRAFFIC_NIGHT_MS") && tvCss.includes("body.tv-night-dim"), "TV optional night dim & 60s polling present");
+  assert.ok(tvJs.includes("navigator.wakeLock") && tvJs.includes("syncWebWakeLock"), "TV progressive-enhancement Wake Lock present");
+  assert.equal(tvJs.includes("async "), false, "TV stays strict ES5 (no async)");
+  assert.equal(tvJs.includes("await "), false, "TV stays strict ES5 (no await)");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

@@ -1882,8 +1882,8 @@
       addrSec.appendChild(kv);
 
       const traceDet = el("details", "topo-ev-details li-trace-details");
-      traceDet.open = true;
-      const traceSum = el("summary", "topo-ev-summary", `决策依据（${trace.steps.length} 步）`);
+      traceDet.open = false;
+      const traceSum = el("summary", "topo-ev-summary", `决策依据（${trace.steps.length} 步 · 点击展开）`);
       traceDet.appendChild(traceSum);
       const ol = el("ol", "li-trace-list");
       for (const s of trace.steps) ol.appendChild(el("li", "li-trace-item", s));
@@ -1892,8 +1892,8 @@
 
       if (cands.length) {
         const candDet = el("details", "topo-ev-details");
-        candDet.open = cands.length > 1;
-        candDet.appendChild(el("summary", "topo-ev-summary", `候选访问地址（${cands.length} 个 · 仅展示不自动切换）`));
+        candDet.open = false;
+        candDet.appendChild(el("summary", "topo-ev-summary", `候选访问地址（${cands.length} 个 · 仅展示 · 点击展开）`));
         const cl = el("div", "li-cand-list");
         for (const c of cands) {
           const item = el("div", `li-cand-item${c.isSelected ? " is-selected" : ""}`);
@@ -1960,8 +1960,10 @@
         const tr = document.createElement("tr");
         tr.appendChild(el("td", "li-diff-k", r.metric));
         const tds = el("td", `li-diff-v${r.mono ? " mono" : ""}`, r.server);
+        tds.dataset.lbl = "Portal 服务端";
         if (r.serverTone && r.serverTone !== "unk") tds.classList.add(`is-${r.serverTone}`);
         const tdc = el("td", `li-diff-v${r.mono ? " mono" : ""}`, r.client);
+        tdc.dataset.lbl = "当前客户端";
         if (r.clientTone && r.clientTone !== "unk") tdc.classList.add(`is-${r.clientTone}`);
         tr.append(tds, tdc);
         tb.appendChild(tr);
@@ -2532,6 +2534,37 @@
         pill(`待确认 ${task.unconfirmedCount || 0}`, (task.unconfirmedCount || 0) > 0 ? "relay" : "unk")
       );
       listEl.appendChild(metaBar);
+
+      // v3.4.1: Show non-destructive live recovery banner when active diagnostic flagged faults that have since cleared
+      if (!task.isPassive && task.status === "done" && (task.confirmedAbnormalCount || 0) > 0 && !(ctx.getIsStale && ctx.getIsStale())) {
+        const livePayload = ctx.getStatusPayload ? ctx.getStatusPayload() : null;
+        const liveProbes = (livePayload && livePayload.probes) || {};
+        const liveTsLinks = (livePayload && livePayload.tailscale && livePayload.tailscale.siteLinks) || {};
+        const aff = Array.isArray(task.affectedTargets) ? task.affectedTargets : [];
+        const stillBadDev = aff.some((t) => {
+          const id = typeof t === "string" ? t : (t && t.id);
+          const p = id ? liveProbes[id] : null;
+          return !p || p.healthy !== true;
+        });
+        const checkedSites = [];
+        if (task.scope === "site" && task.targetId) {
+          checkedSites.push(task.targetId);
+        } else if (task.scope === "single") {
+          for (const t of aff) if (t && t.site && !checkedSites.includes(t.site)) checkedSites.push(t.site);
+        } else {
+          for (const sn of Object.keys(liveTsLinks)) checkedSites.push(sn);
+        }
+        const stillBadSite = checkedSites.some((sn) => {
+          const sl = liveTsLinks[sn];
+          return sl && (sl.state === "device_offline" || sl.state === "offline" || sl.state === "ts_down");
+        });
+        const liveTs = livePayload && livePayload.tailscale;
+        const tsDownNow = Boolean(liveTs && liveTs.running === false && (task.suspectedCauses || []).some((c) => c && c.layer === "tailscale"));
+        const hasClientOnlyCause = aff.length === 0 && (task.suspectedCauses || []).some((c) => c && c.layer === "client");
+        if ((aff.length > 0 || checkedSites.length > 0) && !hasClientOnlyCause && !stillBadDev && !stillBadSite && !tsDownNow) {
+          listEl.appendChild(el("div", "li-recovered-banner", "当前实时状态已恢复（拓扑仍保留本轮异常标记，可点击「清除结果」或复检）。"));
+        }
+      }
 
       if (task.status === "running" && task.steps && task.steps.length) {
         listEl.appendChild(buildStepsDom(task.steps));
