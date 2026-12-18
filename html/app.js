@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.5";
+  const CLIENT_APP_VERSION = "3.4.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14399,8 +14399,13 @@
     if (pcIspLabel) {
       kv.appendChild(makeKvRow("服务商", pcIspLabel, { title: pcCustom && ispName ? `${pcCustom.name}（${ispName}）` : pcIspLabel }));
     }
+    const addSecondaryRow = (label, val, opts) => {
+      const row = makeKvRow(label, val, opts);
+      row.classList.add("ipe-kv-secondary");
+      kv.appendChild(row);
+    };
     if (geo.asn) {
-      kv.appendChild(makeKvRow("ASN", geo.asn, { mono: true, title: geo.asn }));
+      addSecondaryRow("ASN", geo.asn, { mono: true, title: geo.asn });
     }
     const protoLbl = resolveProxyProtocolLabel(pe, eg, ctrl, geo);
     if (protoLbl) {
@@ -14408,15 +14413,15 @@
     }
     if (typeof eg.probeMs === "number") {
       const durTxt = `${eg.probeMs} ms`;
-      kv.appendChild(makeKvRow("查询耗时", durTxt, { mono: true, title: `IP 查询接口耗时 (${eg.probeTarget || "api.ipify.org"})：${durTxt}` }));
+      addSecondaryRow("查询耗时", durTxt, { mono: true, title: `IP 查询接口耗时 (${eg.probeTarget || "api.ipify.org"})：${durTxt}` });
     } else if (!isClientMode && typeof ctrl.controllerDelayMs === "number") {
-      kv.appendChild(makeKvRow("查询耗时", `${ctrl.controllerDelayMs} ms`, { mono: true }));
+      addSecondaryRow("查询耗时", `${ctrl.controllerDelayMs} ms`, { mono: true });
     }
     if (pe.updatedAt || pe.egressUpdatedAt || pe.nodeUpdatedAt) {
       const tsIso = pe.egressUpdatedAt || pe.updatedAt || pe.nodeUpdatedAt;
       const d = new Date(tsIso);
       const hm = Number.isNaN(d.getTime()) ? tsIso : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-      kv.appendChild(makeKvRow("更新于", pe.stale ? `${hm}（已过期）` : hm, { mono: true, title: tsIso }));
+      addSecondaryRow("更新于", pe.stale ? `${hm}（已过期）` : hm, { mono: true, title: tsIso });
     }
     if (pe.lastError) kv.appendChild(makeKvRow("异常", pe.lastError, { title: pe.lastError }));
     body.appendChild(kv);

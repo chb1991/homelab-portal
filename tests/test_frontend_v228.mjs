@@ -2071,7 +2071,7 @@ await test("v2.33.2/v3.2.2: Continuous even-sample on-demand charts (never gap-c
   assert.ok(!trafficSvgFn.includes("splitRunsByGap(") && trafficSvgFn.includes("buildContinuousPath"), "Internet traffic chart stays continuous smooth curve without gap breaks");
   const overviewFn = extractFn(APP_JS, "renderOverview");
   assert.ok(!overviewFn.includes("splitRunsByGap(") && overviewFn.includes("drawSeriesContinuous"), "Response trend chart stays continuous even-sample smooth curve (permanent v2.33.2 contract)");
-  // Background-collected infra charts (portal-infra.js) keep real-timestamp gap breaking & v3.2.2 bar-grow-anim parity with #ovBarHost
+  // Infra charts (portal-infra.js) are also strictly on-demand SWR -> unified even-sample continuous curve & v3.2.2 bar-grow-anim parity
   const infraSrc = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
   assert.ok(infraSrc.includes("infra-bar-anim") && infraSrc.includes("triggerInfraScrollReveal") && infraSrc.includes("bar-grow-anim"), "Infra resource bars share #ovBarHost scroll-reveal bar-grow-anim & .played lock");
   assert.ok(CSS.includes("transition: stroke-dashoffset 520ms var(--ease-enter)"), "Infra ring gauges match #ovBarHost 520ms var(--ease-enter) transition");
@@ -2698,7 +2698,7 @@ await test("v3.1.0: Infrastructure in-place patching, semantic metric tokens, de
   assert.ok(infraJs.includes("cardRegistry") && infraJs.includes("patchCardHandle"), "Keyed in-place DOM patching preserves cards across refreshes");
   assert.ok(infraJs.includes("buildMonotoneSegment") && APP_JS.includes("buildMonotoneCubicPath") && tvJs.includes("smoothSegEs5"), "All Web/Infra/TV charts use non-overshooting monotone cubic splines");
   assert.ok(APP_JS.includes("getDeviceCardStatusInfo") && APP_JS.includes("TS直连 在线") && APP_JS.includes("TS中转 在线") && APP_JS.includes("TS远程 在线") && APP_JS.includes("局域网在线"), "Device cards render environment-adaptive route-aware online labels");
-  assert.ok(infraJs.includes("buildGapAwarePath") && infraJs.includes("/api/infrastructure/history"), "Gap-aware real-timestamp incremental SVG trend chart wired");
+  assert.ok(infraJs.includes("buildContinuousInfraPath") && infraJs.includes("/api/infrastructure/history"), "Continuous even-sample incremental SVG trend chart wired");
   assert.ok(HTML.includes('id="infraDetailModal"') && HTML.includes('id="infraThresholdsBox"'), "Detail trend modal and configurable thresholds UI present");
   assert.ok(tvJs.includes("tv-inf-cpu") && tvJs.includes("tv-inf-mem") && tvCss.includes(".tv-inf-cpu"), "TV footer infra telemetry uses dual-theme high-contrast semantic colors");
 
@@ -2830,8 +2830,8 @@ await test("v3.1.5: P0 status unification, clock-skew-proof freshness, 24h infra
   assert.ok(diagFn.includes("l.hostname || l.peerHost") && diagFn.includes("客户端未检测"), "Diagnostics shows hostname and honest unprobed client text");
   assert.ok(topoJs.includes("resolveSiteLink") && topoJs.includes("ts.subnetRouters"), "Topology resolves remote CIDR client link & subnetRouters fallback");
 
-  // P0-02 & P0-03: Infra 24h bucketSec gap threshold prevents blank 24h chart
-  assert.ok(infraJs.includes("const stepSec = Number(opts.bucketSec)") && infraJs.includes("opts.rangeKey === \"24h\" ? 750000"), "Infra SVG chart uses bucketSec-aware gapMs >= 750s for 24h rollup");
+  // P0-02 & P0-03: Infra SVG charts stay continuous across on-demand idle gaps (no 24h or idle blank breaks)
+  assert.ok(infraJs.includes("buildContinuousInfraPath(validPts") && !infraJs.includes("buildGapAwarePath"), "Infra SVG chart renders continuous even-sample curves across idle gaps without breaking 30m/1h/24h lines");
   assert.ok(infraJs.includes("infra-card-fresh") && infraJs.includes("clearFollowup") && infraJs.includes("getLastReceivedAt"), "Infra module exposes per-node freshness, clearFollowup, and receivedAtMs");
   assert.ok(tvJs.includes('addEventListener("pagehide"') && tvJs.includes("inet.publicIpv4"), "TV pauses polling on pagehide and reads real internet diagnostic fields");
 
@@ -3185,6 +3185,40 @@ await test("v3.4.5: Redundant stretched sm card footer site dot removed", () => 
   assert.equal(CSS.includes(".u-card-site-dot-sm"), false, "Removed .u-card-site-dot-sm CSS rule");
   assert.equal(APP_JS.includes("u-card-site-dot-sm") || APP_JS.includes("is-flat-multi-site"), false, "Removed smSiteDot DOM and unused is-flat-multi-site toggle");
   assert.ok(APP_JS.includes("foot.append(addrBtn, arrow);"), "Card footer starts directly with addrBtn");
+});
+
+await test("v3.4.6: Infra detail SVG trend charts draw continuous even-sample smooth curves across idle gaps", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  const monFn = extractFn(infraJs, "buildMonotoneSegment");
+  const contFn = extractFn(infraJs, "buildContinuousInfraPath");
+  const run = vm.runInNewContext(`${monFn}\n${contFn}\nbuildContinuousInfraPath`, {});
+  const t0 = Date.parse("2026-12-18T10:00:00Z");
+  // Simulate an 8-minute idle gap (10:02 -> 10:10) where no browser polled on-demand SWR
+  const pts = [
+    { tsMs: t0, ok: true, cpuPct: 10 },
+    { tsMs: t0 + 60000, ok: true, cpuPct: 12 },
+    { tsMs: t0 + 120000, ok: true, cpuPct: 11 },
+    { tsMs: t0 + 600000, ok: true, cpuPct: 14 },
+    { tsMs: t0 + 660000, ok: true, cpuPct: 13 },
+  ];
+  const res = run(pts, "cpuPct", 0, 100, { W: 560, H: 136, padL: 50, padR: 12, padT: 10, padB: 22 });
+  assert.equal(res.validCount, 5);
+  assert.equal((res.d.match(/M/g) || []).length, 1, "Single unbroken SVG path across on-demand idle gap");
+  assert.equal(res.isolated.length, 0);
+  // Single valid value in a series still yields an isolated dot without crashing
+  const sparse = [{ tsMs: t0, ok: true, cpuPct: 10 }, { tsMs: t0 + 600000, ok: true, cpuPct: null }];
+  const resSparse = run(sparse, "cpuPct", 0, 100, { W: 560, H: 136, padL: 50, padR: 12, padT: 10, padB: 22 });
+  assert.equal(resSparse.d, "");
+  assert.equal(resSparse.isolated.length, 1);
+  // Single valid point in a chart never crashes
+  const single = run([{ tsMs: t0, ok: true, cpuPct: 20 }], "cpuPct", 0, 100, { W: 560, H: 136, padL: 50, padR: 12, padT: 10, padB: 22 });
+  assert.equal(single.isolated.length, 1);
+});
+
+await test("v3.4.6b: Desktop sidebar hides scrollbar, compacts secondary items & narrows gap beside sidebar", () => {
+  assert.ok(CSS.includes(".inet-body::-webkit-scrollbar {\n  display: none;"), "Internet sidebar hides webkit scrollbar track");
+  assert.ok(CSS.includes(".inet-desktop-slot .ipe-kv-secondary") && CSS.includes("scrollbar-width: none;"), "Desktop sidebar hides scrollbar and secondary client-egress rows while keeping detail sheet");
+  assert.ok(CSS.includes("body:not(.rail-collapsed):not(.hide-inet-module) .view-pane {\n    margin-left: 0;\n  }"), "Main view pane anchors cleanly beside open Internet sidebar");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

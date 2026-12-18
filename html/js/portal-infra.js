@@ -1138,7 +1138,7 @@
       }, 1050);
     }
 
-    // -------------------- Node Detail & Incremental Real-Timestamp SVG Charts --------------------
+    // -------------------- Node Detail & Incremental Continuous On-Demand SVG Charts --------------------
     function getOrCreateSvgChart(hostId, seriesDefs, opts) {
       let ch = chartHosts.get(hostId);
       const host = document.getElementById(hostId);
@@ -1255,45 +1255,33 @@
       return d;
     }
 
-    function buildGapAwarePath(points, key, minTs, maxTs, minY, maxY, ch, gapMs) {
-      const spanX = Math.max(1, maxTs - minTs);
-      const spanY = Math.max(1, maxY - minY);
+    // Even-sample continuous monotone curve (matches v2.33.2/v3.2.2/v3.2.7 on-demand low-power charts):
+    // portal/infrastructure.py uses strictly on-demand SWR with no background polling loop, so wall-clock
+    // gap splitting would break lines whenever the browser tab is hidden or closed. Real sample timestamps
+    // are kept on the X-axis and real wall-clock idle slots remain visible in the availability strip below.
+    function buildContinuousInfraPath(points, key, minY, maxY, ch) {
+      const n = points.length;
+      const spanY = Math.max(1e-6, maxY - minY);
       const plotW = ch.W - ch.padL - ch.padR;
       const plotH = ch.H - ch.padT - ch.padB;
       const topY = ch.padT;
       const botY = ch.padT + plotH;
-      const segments = [];
-      const isolated = [];
-      let curSeg = [];
-      let prevTs = null;
-      let validCount = 0;
-      const flushSeg = () => {
-        if (curSeg.length >= 2) segments.push(curSeg);
-        else if (curSeg.length === 1) isolated.push(curSeg[0]);
-        curSeg = [];
-      };
-      for (let i = 0; i < points.length; i++) {
+      const coords = [];
+      for (let i = 0; i < n; i++) {
         const pt = points[i];
         const v = pt && pt.ok ? pt[key] : null;
-        if (v === null || v === undefined || !Number.isFinite(Number(v))) {
-          flushSeg();
-          prevTs = null;
-          continue;
-        }
-        const ts = Number(pt.tsMs);
-        if (prevTs !== null && (ts - prevTs) > gapMs) {
-          flushSeg();
-        }
-        const x = ch.padL + ((ts - minTs) / spanX) * plotW;
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) continue;
+        const x = n <= 1 ? ch.padL : ch.padL + (i / (n - 1)) * plotW;
         const clamped = Math.max(minY, Math.min(maxY, Number(v)));
-        const y = ch.padT + (1 - (clamped - minY) / spanY) * plotH;
-        curSeg.push([x, y]);
-        prevTs = ts;
-        validCount += 1;
+        const y = topY + (1 - (clamped - minY) / spanY) * plotH;
+        coords.push([x, y]);
       }
-      flushSeg();
-      const d = segments.map((seg) => buildMonotoneSegment(seg, topY, botY)).filter(Boolean).join(" ");
-      return { d, isolated, validCount };
+      if (coords.length === 1) return { d: "", isolated: coords, validCount: 1 };
+      return {
+        d: coords.length >= 2 ? buildMonotoneSegment(coords, topY, botY) : "",
+        isolated: [],
+        validCount: coords.length,
+      };
     }
 
     function updateSvgChart(hostId, seriesDefs, points, opts) {
@@ -1315,9 +1303,9 @@
       ch.svg.classList.remove("is-empty");
       ch.emptyEl.hidden = true;
 
-      const minTs = Number(pts[0].tsMs);
-      const maxTs = Math.max(minTs + 1000, Number(pts[pts.length - 1].tsMs));
-      const midTs = Math.round((minTs + maxTs) / 2);
+      const firstTs = Number(validPts[0].tsMs);
+      const midTs = Number(validPts[Math.floor((validPts.length - 1) / 2)].tsMs);
+      const lastTs = Number(validPts[validPts.length - 1].tsMs);
 
       let minY = opts.minY != null ? opts.minY : Infinity;
       let maxY = opts.maxY != null ? opts.maxY : -Infinity;
@@ -1348,15 +1336,15 @@
       ch.yLabels[0].textContent = fmtY(maxY);
       ch.yLabels[1].textContent = fmtY((maxY + minY) / 2);
       ch.yLabels[2].textContent = fmtY(minY);
-      ch.xLabels[0].textContent = fmtClockHm(minTs);
-      ch.xLabels[1].textContent = fmtClockHm(midTs);
-      ch.xLabels[2].textContent = fmtClockHm(maxTs);
+      const firstLbl = fmtClockHm(firstTs);
+      const midLbl = validPts.length >= 3 ? fmtClockHm(midTs) : "";
+      const lastLbl = fmtClockHm(lastTs);
+      ch.xLabels[0].textContent = firstLbl;
+      ch.xLabels[1].textContent = (midLbl && midLbl !== firstLbl && midLbl !== lastLbl) ? midLbl : "";
+      ch.xLabels[2].textContent = lastLbl !== firstLbl ? lastLbl : "";
 
-      // P0-03: 24h rolled-up 5-minute buckets must use bucketSec-aware gap threshold (never < 300s!)
-      const stepSec = Number(opts.bucketSec) || (opts.rangeKey === "24h" ? 300 : Number(opts.intervalSec) || 60);
-      const gapMs = Math.max(stepSec * 3500, opts.rangeKey === "24h" ? 750000 : 180000);
       for (const sd of seriesDefs) {
-        const res = buildGapAwarePath(pts, sd.key, minTs, maxTs, minY, maxY, ch, gapMs);
+        const res = buildContinuousInfraPath(validPts, sd.key, minY, maxY, ch);
         ch.paths[sd.key].setAttribute("d", res.d);
         if (ch.dotsG && res.isolated && res.isolated.length) {
           for (const [ix, iy] of res.isolated) {

@@ -2438,17 +2438,14 @@ summary,
   overflow-y: auto;
   overflow-x: hidden;
   padding: 10px 12px 14px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .inet-body::-webkit-scrollbar {
-  width: 4px;
-}
-
-.inet-body::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 4px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .inet-sec:first-of-type {
@@ -6215,11 +6212,134 @@ html.theme-switching *::after {
 }
 
 /* TV & Widescreen Display Adaptation (1920x1080, 2560x1440, 3840x2160) */
+@media (min-width: 960px) {
+  :root {
+    --space-page: 16px;
+  }
+
+  .inet-desktop-slot .inet-body {
+    padding: 6px 12px 10px;
+  }
+
+  .inet-desktop-slot .inet-sec {
+    padding: 8px 0;
+  }
+
+  .inet-desktop-slot .inet-sec:first-of-type {
+    padding-top: 2px;
+  }
+
+  .inet-desktop-slot .inet-site-seg {
+    margin-bottom: 6px;
+  }
+
+  .inet-desktop-slot .inet-isp-head {
+    margin-bottom: 4px;
+  }
+
+  .inet-desktop-slot .inet-fold-head {
+    padding: 1px 0;
+    min-height: 22px;
+  }
+
+  .inet-desktop-slot .inet-fold-body {
+    padding-top: 3px;
+  }
+
+  .inet-desktop-slot .inet-rates {
+    margin: 2px 0 4px;
+    gap: 6px;
+  }
+
+  .inet-desktop-slot .inet-rate-val,
+  .inet-desktop-slot .inet-rate-val .rate-num {
+    font-size: 22px;
+    margin-top: 1px;
+  }
+
+  .inet-desktop-slot .inet-traffic-chart {
+    height: 44px;
+    margin-bottom: 2px;
+    padding: 0;
+  }
+
+  .inet-desktop-slot .inet-traffic-chart svg {
+    height: 42px;
+  }
+
+  .inet-desktop-slot .inet-quality-sep {
+    margin: 6px 0 5px;
+  }
+
+  .inet-desktop-slot .ipe-group {
+    margin-top: 6px;
+  }
+
+  .inet-desktop-slot .ipe-group-head {
+    margin-bottom: 2px;
+  }
+
+  .inet-desktop-slot .inet-body .kv-row,
+  .inet-desktop-slot .ipe-kv .kv-row,
+  .inet-desktop-slot #inetProxyBody .kv-row {
+    min-height: 20px;
+    padding: 1.5px 0;
+    font-size: 11.5px;
+  }
+
+  .inet-desktop-slot .ipe-body {
+    margin-top: 4px;
+  }
+
+  .inet-desktop-slot .ipe-hero-box {
+    padding: 5px 8px;
+  }
+
+  .inet-desktop-slot .ipe-hero-loc {
+    font-size: 11.5px;
+    margin-bottom: 1px;
+  }
+
+  .inet-desktop-slot .ipe-hero-ip {
+    font-size: 13.5px;
+    line-height: 1.2;
+  }
+
+  .inet-desktop-slot .ipe-pc-more-btn {
+    margin-top: 2px;
+    padding: 1px 0;
+    font-size: 11.5px;
+  }
+
+  .inet-desktop-slot .ipe-consistency-bar {
+    margin-top: 5px;
+    padding: 4px 8px;
+  }
+
+  /* Omit low-priority decorative footnotes/legends & secondary client-egress rows on desktop sidebar (still in tooltips, mobile & detail sheet) */
+  .inet-desktop-slot .inet-health-legend,
+  .inet-desktop-slot #inetTrafficSource,
+  .inet-desktop-slot .ipe-note,
+  .inet-desktop-slot .ipe-cons-hint,
+  .inet-desktop-slot .ipe-kv-secondary {
+    display: none;
+  }
+
+  .inet-desktop-slot .inet-sec-last {
+    padding-top: 6px;
+    padding-bottom: 4px;
+  }
+
+  .inet-desktop-slot .inet-sec-last .inet-fold-head {
+    min-height: 26px;
+  }
+}
+
 @media (min-width: 1680px) {
   :root {
     --inet-w: 256px;
     --rail-exp: 308px;
-    --space-page: 28px;
+    --space-page: 18px;
   }
   .kpi-val {
     font-size: 36px;
@@ -6233,7 +6353,7 @@ html.theme-switching *::after {
   :root {
     --inet-w: 260px;
     --rail-exp: 312px;
-    --space-page: 32px;
+    --space-page: 20px;
   }
   .view-title {
     font-size: 26px;
@@ -6251,7 +6371,7 @@ html.theme-switching *::after {
   :root {
     --inet-w: 280px;
     --rail-exp: 332px;
-    --space-page: 36px;
+    --space-page: 24px;
   }
   .view-pane {
     max-width: 2280px;
@@ -15879,6 +15999,10 @@ body[data-motion="enhanced"] .topo-vp-smooth {
     max-width: var(--content-max-w, 1640px);
     margin-left: auto;
     margin-right: auto;
+  }
+
+  body:not(.rail-collapsed):not(.hide-inet-module) .view-pane {
+    margin-left: 0;
   }
 
   #devicesHost,
