@@ -1,4 +1,4 @@
-const APP_VERSION = "3.4.1";
+const APP_VERSION = "3.4.2";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   "/",
   "/index.html",
   `/app.css?v=${APP_VERSION}`,
+  `/css/device-studio.css?v=${APP_VERSION}`,
   `/js/portal-drawer.js?v=${APP_VERSION}`,
   `/js/portal-topology.js?v=${APP_VERSION}`,
   `/js/portal-links-intel.js?v=${APP_VERSION}`,
@@ -30,6 +31,12 @@ const OPTIONAL_IMAGES = [
   "/devices/zte-ax3000.webp",
   "/devices/synology-ds220-plus.webp",
   "/devices/brother-dcp-1519.webp",
+  "/assets/devices/refined/xiaomi-be6500-pro.webp",
+  "/assets/devices/refined/fnos-oect.webp",
+  "/assets/devices/refined/jdcloud-ax1800-pro.webp",
+  "/assets/devices/refined/zte-ax3000.webp",
+  "/assets/devices/refined/synology-ds220-plus.webp",
+  "/assets/devices/refined/brother-dcp-1519.webp",
   "/brands/alidns.svg",
   "/brands/dnspod.svg",
   "/brands/google.svg",
@@ -53,6 +60,7 @@ const ALLOWED_PATHS = new Set([
   "/",
   "/index.html",
   "/app.css",
+  "/css/device-studio.css",
   "/js/portal-drawer.js",
   "/js/portal-topology.js",
   "/js/portal-links-intel.js",

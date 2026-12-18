@@ -1,0 +1,344 @@
+/* ==========================================================================
+   Homelab Portal — Independent Hardware Studio Lighting & Shadow System
+   v3.4.2 | Standalone, zero-JS, strict-CSP, independently rollbackable.
+
+   Rollback:
+     1. Remove `<link rel="stylesheet" href="css/device-studio.css?v=..." />`
+        from html/index.html.
+     2. Revert html/asset-map.json (and the 6 fallback paths in html/app.js)
+        from `assets/devices/refined/*.webp` back to `devices/*.webp`.
+
+   3-Layer Visual Stack (for bottom-baseline-aligned transparent WebP renders):
+     Layer 1 (z-index: 1): Real transparent product image (base anchored at 91%)
+     Layer 2 (filter):     Soft contour-following drop-shadow (light/dark tuned)
+     Layer 3 (::after):    Independent elliptical ground contact shadow sized
+                           to each device's actual physical base footprint.
+   ========================================================================== */
+
+/* Responsive square canvas unit matching each card size's thumb container */
+:root {
+  --studio-unit: 84px;
+  --studio-shadow-alpha: 1;
+}
+
+@media (min-width: 960px) {
+  body[data-card-size="lg"] { --studio-unit: 108px; }
+  body[data-card-size="md"] { --studio-unit: 84px; }
+  body[data-card-size="sm"] { --studio-unit: 52px; }
+}
+
+@media (max-width: 959px) {
+  :root {
+    --studio-unit: 64px;
+    --studio-shadow-alpha: 0.92;
+  }
+}
+
+/* Stage container */
+.u-card .u-card-thumb.is-product-photo,
+#pinnedHost .u-card .u-card-thumb.is-product-photo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  isolation: isolate;
+  --device-scale: 1;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.56);
+  --device-shadow-height: calc(var(--studio-unit) * 0.11);
+  --device-shadow-opacity: 0.92;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.088);
+  --device-shadow-shift-x: 0px;
+}
+
+/* Refined 1:1 assets share an exact bottom baseline at y = 91% of canvas height */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) {
+  align-items: flex-end;
+}
+
+/* Layer 1 + Layer 2: Transparent product image + soft contour drop-shadow */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+  position: relative;
+  z-index: 1;
+  width: var(--studio-unit);
+  height: var(--studio-unit);
+  max-width: var(--studio-unit);
+  max-height: var(--studio-unit);
+  object-fit: contain;
+  object-position: center bottom;
+  transform-origin: 50% 91%;
+  transform: translateY(var(--device-offset-y)) scale(var(--device-scale));
+  filter:
+    drop-shadow(0 1px 1px rgba(15, 23, 42, 0.08))
+    drop-shadow(0 4px 5px rgba(15, 23, 42, 0.09));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Layer 3: Independent elliptical ground contact shadow */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after {
+  content: "";
+  position: absolute;
+  left: calc(50% + var(--device-shadow-shift-x));
+  bottom: calc(var(--device-shadow-bottom) - var(--device-shadow-height) * 0.5);
+  width: var(--device-shadow-width);
+  height: var(--device-shadow-height);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(15, 23, 42, 0.29) 0%,
+    rgba(15, 23, 42, 0.16) 32%,
+    rgba(15, 23, 42, 0.055) 58%,
+    transparent 78%
+  );
+  opacity: calc(var(--device-shadow-opacity) * var(--studio-shadow-alpha));
+  transform: translateX(-50%) scaleX(1) scaleY(1);
+  transform-origin: center center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ==========================================================================
+   Per-Device Physical Base Calibration (measured from 1024px alpha masks)
+   ========================================================================== */
+
+/* 01. Xiaomi BE6500 Pro — vertical brushed tower (base 44.8%–47.9%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="xiaomi-be6500-pro"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="xiaomi-be6500-pro"]) {
+  --device-scale: 1.02;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.56);
+  --device-shadow-height: calc(var(--studio-unit) * 0.11);
+  --device-shadow-opacity: 0.96;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.082);
+}
+
+/* 02. JDCloud AX1800 Pro — slim rounded-hex vertical column (base 31.5%–37.3%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="jdcloud-ax1800-pro"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="jdcloud-ax1800-pro"]) {
+  --device-scale: 1.03;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.45);
+  --device-shadow-height: calc(var(--studio-unit) * 0.105);
+  --device-shadow-opacity: 0.98;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.082);
+}
+
+/* 03. fnOS OECT — slim tall mirror-front server tower (base 31.7%–33.0%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="fnos-oect"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="fnos-oect"]) {
+  --device-scale: 1.04;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.41);
+  --device-shadow-height: calc(var(--studio-unit) * 0.10);
+  --device-shadow-opacity: 0.98;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.08);
+}
+
+/* 04. Brother DCP-1519 — 3/4 angled compact laser printer (footprint 65.8%, hefty) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]) {
+  --device-scale: 1.03;
+  --device-offset-y: -1px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.80);
+  --device-shadow-height: calc(var(--studio-unit) * 0.16);
+  --device-shadow-opacity: 1.15;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.11);
+  --device-shadow-shift-x: 1px;
+}
+
+/* 05. Synology DS220+ — weighty 2-bay box NAS on 4 rubber feet (base 61.5%–64.9%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="synology-ds220-plus"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="synology-ds220-plus"]) {
+  --device-scale: 1.00;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.72);
+  --device-shadow-height: calc(var(--studio-unit) * 0.13);
+  --device-shadow-opacity: 1.15;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.08);
+}
+
+/* 06. ZTE AX3000 — wide 5-antenna pure-white router (base 66.9%–81.7%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {
+  --device-scale: 1.18;
+  --device-offset-y: -1px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.90);
+  --device-shadow-height: calc(var(--studio-unit) * 0.105);
+  --device-shadow-opacity: 0.98;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.09);
+}
+
+/* Crisp hairline contour for pure-white ZTE AX3000 on light white cards (preserves true white plastic) */
+html:not([data-theme="dark"]) .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-ax3000"]) > img,
+html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-ax3000"]) > img {
+  filter:
+    drop-shadow(0 0.5px 0.75px rgba(15, 23, 42, 0.16))
+    drop-shadow(0 2px 3px rgba(15, 23, 42, 0.11))
+    drop-shadow(0 5px 7px rgba(15, 23, 42, 0.08));
+}
+
+/* Subtle crisp separation for light-grey Brother top lid on light cards */
+html:not([data-theme="dark"]) .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/brother-dcp-1519"]) > img,
+html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/brother-dcp-1519"]) > img {
+  filter:
+    drop-shadow(0 0.5px 0.9px rgba(15, 23, 42, 0.12))
+    drop-shadow(0 4px 6px rgba(15, 23, 42, 0.10));
+}
+
+/* Clamp wide ZTE scale slightly on compact sm cards and narrow mobile to keep safe side margins */
+@media (min-width: 960px) {
+  body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {
+    --device-scale: 1.12;
+  }
+}
+
+@media (max-width: 959px) {
+  .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+  #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {
+    --device-scale: 1.14;
+  }
+  .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]),
+  #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]) {
+    --device-scale: 1.00;
+  }
+}
+
+/* ==========================================================================
+   Dark Mode Calibration (soft upper studio halo + deep grounded contact shadow)
+   ========================================================================== */
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]),
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) {
+  background: radial-gradient(
+    ellipse 52% 54% at 50% 48%,
+    rgba(168, 184, 210, 0.15) 0%,
+    rgba(100, 116, 139, 0.05) 54%,
+    transparent 80%
+  );
+  --studio-shadow-alpha: 1;
+}
+
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+  filter:
+    drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.44))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.48))
+    drop-shadow(0 0 1px rgba(255, 255, 255, 0.16));
+}
+
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(2, 6, 15, 0.62) 0%,
+    rgba(2, 6, 15, 0.34) 32%,
+    rgba(2, 6, 15, 0.12) 58%,
+    transparent 80%
+  );
+}
+
+/* White/light devices need softer backdrop glow in dark mode so they don't look overly haloed */
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]),
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]) {
+  background: radial-gradient(
+    ellipse 52% 48% at 50% 54%,
+    rgba(148, 163, 184, 0.08) 0%,
+    transparent 74%
+  );
+}
+
+/* ==========================================================================
+   Subtle Hover Elevation (2px lift + 1.025x scale; grounded shadow stays put & softens)
+   ========================================================================== */
+@media (hover: hover) and (pointer: fine) {
+  .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+  #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+    transform: translateY(calc(var(--device-offset-y) - 2px)) scale(calc(var(--device-scale) * 1.025));
+  }
+
+  .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+  #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after {
+    transform: translateX(-50%) scaleX(1.09) scaleY(1.14);
+    opacity: calc(var(--device-shadow-opacity) * var(--studio-shadow-alpha) * 0.72);
+  }
+
+  /* Respect off & light motion tiers (zero lift/scale, keep base optical calibration) */
+  body[data-motion="off"] .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+  body[data-motion="off"] #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+  body[data-motion="light"] .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+  body[data-motion="light"] #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+    transform: translateY(var(--device-offset-y)) scale(var(--device-scale));
+  }
+
+  body[data-motion="off"] .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+  body[data-motion="off"] #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+  body[data-motion="light"] .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+  body[data-motion="light"] #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after {
+    transform: translateX(-50%) scaleX(1) scaleY(1);
+    opacity: calc(var(--device-shadow-opacity) * var(--studio-shadow-alpha));
+  }
+}
+
+body[data-motion="off"] .u-card .u-card-thumb.is-product-photo > img,
+body[data-motion="off"] .u-card .u-card-thumb.is-product-photo::after,
+body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-product-photo > img,
+body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-product-photo::after {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u-card .u-card-thumb.is-product-photo > img,
+  .u-card .u-card-thumb.is-product-photo::after,
+  #pinnedHost .u-card .u-card-thumb.is-product-photo > img,
+  #pinnedHost .u-card .u-card-thumb.is-product-photo::after {
+    transition: none !important;
+  }
+  .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img,
+  #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+    transform: translateY(var(--device-offset-y)) scale(var(--device-scale));
+  }
+  .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after,
+  #pinnedHost .u-card:hover .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"])::after {
+    transform: translateX(-50%) scaleX(1) scaleY(1);
+    opacity: calc(var(--device-shadow-opacity) * var(--studio-shadow-alpha));
+  }
+}
+
+/* Detail drawer hero: crisp compact studio grounding without altering box size */
+.drawer-hero-img.is-product-photo:has(> img[src*="assets/devices/refined/"]) {
+  position: relative;
+  overflow: visible;
+}
+
+.drawer-hero-img.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  filter:
+    drop-shadow(0 1px 1px rgba(15, 23, 42, 0.09))
+    drop-shadow(0 3px 4px rgba(15, 23, 42, 0.10));
+}
+
+[data-theme="dark"] .drawer-hero-img.is-product-photo:has(> img[src*="assets/devices/refined/"]) > img {
+  filter:
+    drop-shadow(0 2px 5px rgba(0, 0, 0, 0.50))
+    drop-shadow(0 0 1px rgba(255, 255, 255, 0.16));
+}
+
+/* List view & mobile row small icons: keep subtle crisp contour on white ZTE, no ground ellipse */
+html:not([data-theme="dark"]) .unifi-table .dev-thumb-box.is-product-photo > img[src*="zte-ax3000"],
+html:not([data-theme="dark"]) .mob-dev-row .dev-thumb.is-product-photo > img[src*="zte-ax3000"] {
+  filter: drop-shadow(0 0.5px 0.75px rgba(15, 23, 42, 0.22));
+}

@@ -1,11 +1,11 @@
 {
   "devices": {
-    "小米 BE6500 Pro": "devices/xiaomi-be6500-pro.webp",
-    "飞牛 OECT": "devices/fnos-oect.webp",
-    "京东云 AX1800 Pro": "devices/jdcloud-ax1800-pro.webp",
-    "中兴 AX3000": "devices/zte-ax3000.webp",
-    "群晖 DS220+": "devices/synology-ds220-plus.webp",
-    "兄弟 DCP-1519": "devices/brother-dcp-1519.webp"
+    "小米 BE6500 Pro": "assets/devices/refined/xiaomi-be6500-pro.webp",
+    "飞牛 OECT": "assets/devices/refined/fnos-oect.webp",
+    "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
+    "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
+    "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",
+    "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp"
   },
   "brands": {
     "阿里 DNS": "brands/alidns.svg",

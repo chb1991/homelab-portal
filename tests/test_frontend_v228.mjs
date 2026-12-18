@@ -1290,7 +1290,7 @@ await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/
   const oldShell = await swEnv.caches.open("homelab-portal-v2.29.19");
   await oldShell.put("/app.js?v=2.29.19", mkBasic("old", { status: 200 }));
   const mediaBucket = await swEnv.caches.open("homelab-portal-media-v1");
-  const imgMatches = SW_JS.match(/["'](\/(?:icon[^"']*|devices\/[^"']+|brands\/[^"']+|fallback\/[^"']+))["']/g) || [];
+  const imgMatches = SW_JS.match(/["'](\/(?:icon[^"']*|devices\/[^"']+|assets\/[^"']+|brands\/[^"']+|fallback\/[^"']+))["']/g) || [];
   assert.ok(imgMatches.length >= 24, `Expected >=24 optional images, got ${imgMatches.length}`);
   for (const raw of imgMatches) {
     const p = raw.slice(1, -1);
@@ -3135,6 +3135,35 @@ await test("v3.4.1: All-end optimizations — lazy modules/changelog/bookmarks, 
   assert.ok(tvJs.includes("navigator.wakeLock") && tvJs.includes("syncWebWakeLock"), "TV progressive-enhancement Wake Lock present");
   assert.equal(tvJs.includes("async "), false, "TV stays strict ES5 (no async)");
   assert.equal(tvJs.includes("await "), false, "TV stays strict ES5 (no await)");
+});
+
+await test("v3.4.2: Refined industrial hardware WebPs, standalone rollbackable device-studio.css & TV isolation", () => {
+  const studioCss = fs.readFileSync(path.join(REPO, "html", "css", "device-studio.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
+  const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html", "asset-map.json"), "utf8"));
+  const slugs = ["xiaomi-be6500-pro", "jdcloud-ax1800-pro", "fnos-oect", "brother-dcp-1519", "synology-ds220-plus", "zte-ax3000"];
+  for (const s of slugs) {
+    const orig = fs.readFileSync(path.join(REPO, "html", "devices", `${s}.webp`));
+    const ref = fs.readFileSync(path.join(REPO, "html", "assets", "devices", "refined", `${s}.webp`));
+    assert.equal(orig.subarray(0, 4).toString("ascii"), "RIFF", `Original ${s}.webp preserved`);
+    assert.equal(ref.subarray(0, 4).toString("ascii"), "RIFF", `Refined ${s}.webp is valid RIFF`);
+    assert.equal(ref.subarray(8, 12).toString("ascii"), "WEBP", `Refined ${s}.webp is valid WEBP`);
+    assert.ok(installSh.includes(`"html/assets/devices/refined/${s}.webp"`), `install.sh includes refined ${s}.webp`);
+    assert.ok(SW_JS.includes(`"/assets/devices/refined/${s}.webp"`), `sw.js registers refined ${s}.webp`);
+    assert.ok(studioCss.includes(s), `device-studio.css calibrates ${s}`);
+  }
+  for (const val of Object.values(assetMap.devices)) {
+    assert.ok(val.startsWith("assets/devices/refined/"), `asset-map device points to refined asset: ${val}`);
+  }
+  for (const v of ["--device-scale", "--device-offset-y", "--device-shadow-width", "--device-shadow-height", "--device-shadow-opacity", "--device-shadow-bottom"]) {
+    assert.ok(studioCss.includes(v), `device-studio.css defines ${v}`);
+  }
+  assert.equal(studioCss.includes("@keyframes"), false, "device-studio.css has zero continuous/keyframe animations");
+  assert.ok(studioCss.includes('data-motion="off"') && studioCss.includes('data-motion="light"') && studioCss.includes("prefers-reduced-motion"), "device-studio.css respects motion tiers");
+  assert.ok(HTML.includes(`<link rel="stylesheet" href="css/device-studio.css?v=${CURRENT_VERSION}" />`), "index.html links standalone device-studio.css");
+  assert.ok(installSh.includes('"html/css/device-studio.css"') && SW_JS.includes('"/css/device-studio.css"'), "install.sh & sw.js register device-studio.css");
+  assert.equal(tvHtml.includes("device-studio"), false, "TV does not load device-studio.css");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

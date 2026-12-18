@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.1";
+  const CLIENT_APP_VERSION = "3.4.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1359,12 +1359,12 @@
   /* ==================== Canonical Local Asset Map (asset-map.json) ==================== */
   let ASSET_MAP = {
     devices: {
-      "小米 BE6500 Pro": "devices/xiaomi-be6500-pro.webp",
-      "飞牛 OECT": "devices/fnos-oect.webp",
-      "京东云 AX1800 Pro": "devices/jdcloud-ax1800-pro.webp",
-      "中兴 AX3000": "devices/zte-ax3000.webp",
-      "群晖 DS220+": "devices/synology-ds220-plus.webp",
-      "兄弟 DCP-1519": "devices/brother-dcp-1519.webp"
+      "小米 BE6500 Pro": "assets/devices/refined/xiaomi-be6500-pro.webp",
+      "飞牛 OECT": "assets/devices/refined/fnos-oect.webp",
+      "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
+      "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
+      "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",
+      "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp"
     },
     brands: {
       "阿里 DNS": "brands/alidns.svg",
@@ -1474,8 +1474,8 @@
     if (!info.isFallback) {
       img.className = getDevicePhotoScaleClass(info.src);
     }
-    img.src = (typeof info.src === "string" && info.src.startsWith("devices/") && !info.src.includes("?"))
-      ? `${info.src}?v=2269`
+    img.src = (typeof info.src === "string" && (info.src.startsWith("devices/") || info.src.startsWith("assets/devices/")) && !info.src.includes("?"))
+      ? `${info.src}?v=342`
       : info.src;
     img.alt = (dev && dev.name) || "设备";
     img.loading = "lazy";
