@@ -3256,5 +3256,13 @@ await test("v3.4.11: All Home top-level modules share identical vertical flex ga
   assert.ok(CSS.includes("#view-devices.active {\n  display: flex;\n  flex-direction: column;\n  gap: var(--home-section-gap);"), "Home view uses flex column gap for identical inter-module spacing");
 });
 
+await test("v3.4.12: Crafted micro-interactions (FLIP glide, SVG check morph, surface depth, Ctrl+K glide & CSP/motion guards)", () => {
+  assert.ok(APP_JS.includes("function animateActiveGlideFromRect(") && APP_JS.includes("initCraftGlideIndicators();"), "Zero-inline-style Web Animations FLIP glide wired across controls");
+  assert.ok(APP_JS.includes("ico-check-path") && APP_JS.includes("ico-check-svg"), "Copy button morphs into animated SVG checkmark");
+  assert.ok(APP_JS.includes("const setCmdActive = (nextIdx, opts) =>"), "Command palette updates active row in-place with smooth glide");
+  assert.ok(CSS.includes(".hl-glide-ghost.is-seg") && CSS.includes("@keyframes hl-check-draw") && CSS.includes("@keyframes hl-edge-sheen"), "Crafted motion CSS keyframes & glide ghost classes present");
+  assert.ok(CSS.includes('body[data-motion="off"] .ico-check-svg'), "Off/reduced-motion guard disables SVG check animations");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

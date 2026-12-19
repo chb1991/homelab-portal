@@ -19493,3 +19493,269 @@ body[data-motion="light"] .mobile-tabbar {
 #view-devices .site-group:last-child .table-wrap {
   margin-bottom: 0;
 }
+
+/* ==========================================================================
+   v3.4.12 Crafted Micro-Interactions & Surface Depth
+   Inspired by Motion Primitives, Cult UI, Animate UI, Linear & React Bits
+   (Zero deps · Strict CSP · Zero idle CPU · 4-tier motion & reduced-motion)
+   ========================================================================== */
+
+/* 1. Cult UI Surface Craft: Dual Hairline Top Highlight + Refined Ambient Depth */
+.u-card,
+.infra-card,
+.kpi-box,
+.nav-card,
+.ios-set-group,
+.panel {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 2px 6px rgba(15, 23, 42, 0.025);
+}
+
+[data-theme="dark"] .u-card,
+[data-theme="dark"] .infra-card,
+[data-theme="dark"] .kpi-box,
+[data-theme="dark"] .nav-card,
+[data-theme="dark"] .ios-set-group,
+[data-theme="dark"] .panel {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.065),
+    0 1px 2px rgba(0, 0, 0, 0.24),
+    0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+@media (hover: hover) {
+  body:not([data-motion="off"]):not([data-motion="light"]) .u-card:hover,
+  body:not([data-motion="off"]):not([data-motion="light"]) .infra-card:hover,
+  body:not([data-motion="off"]):not([data-motion="light"]) .nav-card:hover {
+    border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      0 4px 12px rgba(15, 23, 42, 0.06),
+      0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .u-card:hover,
+  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .infra-card:hover,
+  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .nav-card:hover {
+    border-color: color-mix(in srgb, var(--brand) 36%, var(--border));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.11),
+      0 6px 18px rgba(0, 0, 0, 0.34),
+      0 1px 3px rgba(0, 0, 0, 0.24);
+  }
+}
+
+/* 2. React Bits / Apple Tactile Press Micro-Physics */
+body:not([data-motion="off"]) .btn,
+body:not([data-motion="off"]) .icon-btn,
+body:not([data-motion="off"]) .ipe-icon-btn,
+body:not([data-motion="off"]) .ipe-copy-btn,
+body:not([data-motion="off"]) .plugin-chip,
+body:not([data-motion="off"]) .settings-cat-btn,
+body:not([data-motion="off"]) .rail-btn,
+body:not([data-motion="off"]) .mob-tab {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 160ms ease;
+}
+
+body:not([data-motion="off"]) .btn:active:not(:disabled),
+body:not([data-motion="off"]) .plugin-chip:active,
+body:not([data-motion="off"]) .settings-cat-btn:active {
+  transform: scale(0.97);
+}
+
+body:not([data-motion="off"]) .icon-btn:active:not(:disabled),
+body:not([data-motion="off"]) .ipe-icon-btn:active,
+body:not([data-motion="off"]) .ipe-copy-btn:active,
+body:not([data-motion="off"]) .rail-btn:active,
+body:not([data-motion="off"]) .mob-tab:active {
+  transform: scale(0.93);
+}
+
+body:not([data-motion="off"]):not([data-motion="light"]) .u-card:active,
+body:not([data-motion="off"]):not([data-motion="light"]) .nav-card:active {
+  transform: scale(0.988);
+}
+
+/* 3. Motion Primitives FLIP Sliding Pill & Command Palette Glide (Zero Inline Styles) */
+.seg-group > button,
+.ov-mini-seg > button,
+.inet-site-seg > button,
+.settings-cat-nav > .settings-cat-btn,
+.site-tabs > .site-tab,
+#cmdResults .cmd-item {
+  position: relative;
+}
+
+.is-gliding-bg {
+  isolation: isolate;
+  z-index: 2;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.site-tab.is-gliding-bg {
+  border-bottom-color: transparent !important;
+}
+
+.site-tab.is-gliding-bg::after {
+  opacity: 0 !important;
+}
+
+.hl-glide-ghost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  transform-origin: top left;
+  will-change: transform;
+  background: var(--brand-soft);
+}
+
+.hl-glide-ghost.is-seg {
+  background: var(--panel);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 3px rgba(15, 23, 42, 0.10);
+}
+
+[data-theme="dark"] .hl-glide-ghost.is-seg {
+  background: var(--bg-elevated, #1E293B);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 4px rgba(0, 0, 0, 0.36);
+}
+
+.hl-glide-ghost.is-brand-seg {
+  background: var(--brand-soft);
+}
+
+.hl-glide-ghost.is-underline {
+  top: auto;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+
+.hl-glide-ghost.is-cmd {
+  background: var(--brand-soft);
+  border-radius: 8px;
+}
+
+/* 4. Animate UI Micro-Icons: Checkmark Stroke Draw, Spring Chevrons & Pin Pop */
+.ico-check-svg {
+  color: var(--st-ok);
+  animation: hl-pop-in 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.ico-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: hl-check-draw 260ms cubic-bezier(0.22, 1, 0.36, 1) 35ms forwards;
+}
+
+@keyframes hl-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes hl-pop-in {
+  0% { transform: scale(0.72); opacity: 0.4; }
+  65% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.ipe-copy-btn.copied,
+.ipe-det-copy.copied {
+  color: var(--st-ok);
+  border-color: color-mix(in srgb, var(--st-ok) 35%, var(--border));
+  background: var(--st-ok-soft, rgba(16, 185, 129, 0.10));
+}
+
+body:not([data-motion="off"]) .ipe-chevron,
+body:not([data-motion="off"]) .diag-tech-chev,
+body:not([data-motion="off"]) .site-group-chev,
+body:not([data-motion="off"]) #infraCollapseBtn svg,
+body:not([data-motion="off"]) #presenceCollapseBtn svg {
+  transition: transform 220ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+body:not([data-motion="off"]) .nav-pin-btn.is-pinned svg,
+body:not([data-motion="off"]) .layout-row input[type="checkbox"]:checked {
+  animation: hl-spring-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes hl-spring-pop {
+  0% { transform: scale(0.84); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* 5. Enhanced Tier Exclusive: Restrained Top-Edge Specular Sheen on Hover (Zero Idle Loop) */
+@media (hover: hover) {
+  body[data-motion="enhanced"] .u-card,
+  body[data-motion="enhanced"] .infra-card,
+  body[data-motion="enhanced"] .kpi-box {
+    position: relative;
+    overflow: clip;
+  }
+
+  body[data-motion="enhanced"] .u-card::after,
+  body[data-motion="enhanced"] .infra-card::after,
+  body[data-motion="enhanced"] .kpi-box::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 64%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--brand) 65%, #ffffff), transparent);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0);
+  }
+
+  body[data-motion="enhanced"] .u-card:hover::after,
+  body[data-motion="enhanced"] .infra-card:hover::after,
+  body[data-motion="enhanced"] .kpi-box:hover::after {
+    animation: hl-edge-sheen 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes hl-edge-sheen {
+  0% { transform: translate3d(-110%, 0, 0); opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { transform: translate3d(260%, 0, 0); opacity: 0; }
+}
+
+/* Reduced Motion & Off-Tier Safety Guard */
+@media (prefers-reduced-motion: reduce) {
+  .ico-check-svg,
+  .ico-check-path,
+  .nav-pin-btn.is-pinned svg,
+  .layout-row input[type="checkbox"]:checked,
+  body[data-motion="enhanced"] .u-card:hover::after,
+  body[data-motion="enhanced"] .infra-card:hover::after,
+  body[data-motion="enhanced"] .kpi-box:hover::after {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+  .btn:active,
+  .icon-btn:active,
+  .u-card:active,
+  .nav-card:active {
+    transform: none !important;
+  }
+}
+
+body[data-motion="off"] .ico-check-svg,
+body[data-motion="off"] .ico-check-path {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+}

@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.11";
+  const CLIENT_APP_VERSION = "3.4.12";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9430,8 +9430,7 @@
           btn.append(left, right);
 
           btn.addEventListener("pointerenter", () => {
-            cmdActiveIdx = idx;
-            cmdResults.querySelectorAll(".cmd-item").forEach((el) => el.classList.toggle("active", Number(el.dataset.cmdIdx) === idx));
+            setCmdActive(idx, { scroll: false });
           });
           if (isNavLink) {
             btn.addEventListener("click", () => {
@@ -9551,15 +9550,35 @@
     const cmdCloseBtn = document.getElementById("cmdCloseBtn");
     if (cmdCloseBtn) cmdCloseBtn.addEventListener("click", closeCmdPalette);
     cmdMask.addEventListener("click", (e) => { if (e.target === cmdMask) closeCmdPalette(); });
+    const setCmdActive = (nextIdx, opts) => {
+      if (!cmdItemsCache.length) return;
+      const bounded = ((nextIdx % cmdItemsCache.length) + cmdItemsCache.length) % cmdItemsCache.length;
+      const prevEl = cmdResults.querySelector(".cmd-item.active");
+      const prevRect = prevEl ? prevEl.getBoundingClientRect() : null;
+      cmdActiveIdx = bounded;
+      let nextEl = null;
+      cmdResults.querySelectorAll(".cmd-item").forEach((el) => {
+        const isAct = Number(el.dataset.cmdIdx) === bounded;
+        el.classList.toggle("active", isAct);
+        if (isAct) nextEl = el;
+      });
+      if (nextEl && opts && opts.scroll) {
+        nextEl.scrollIntoView({ block: "nearest" });
+      }
+      if (prevEl && nextEl && prevEl !== nextEl && prevRect) {
+        animateActiveGlideFromRect(prevRect, nextEl, { ghostClass: "is-cmd", duration: 170 });
+      }
+    };
+
     cmdInput.addEventListener("input", () => { cmdActiveIdx = 0; renderCmdResults(); });
     cmdInput.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx + 1) % cmdItemsCache.length; renderCmdResults(); }
+        if (cmdItemsCache.length) setCmdActive(cmdActiveIdx + 1, { scroll: true });
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        if (cmdItemsCache.length) { cmdActiveIdx = (cmdActiveIdx - 1 + cmdItemsCache.length) % cmdItemsCache.length; renderCmdResults(); }
+        if (cmdItemsCache.length) setCmdActive(cmdActiveIdx - 1, { scroll: true });
       } else if (e.key === "Enter") {
         e.preventDefault();
         executeCmdItem(cmdItemsCache[cmdActiveIdx]);
@@ -11427,6 +11446,84 @@
     }
   }
 
+  /* ==================== v3.4.12 Crafted Micro-Interactions (Zero Inline Styles / CSP-Safe) ==================== */
+  function canRunCraftMotion() {
+    if (motionLevel === "off" || motionLevel === "light") return false;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    return typeof Element !== "undefined" && typeof Element.prototype.animate === "function";
+  }
+
+  function animateActiveGlideFromRect(prevRect, nextEl, opts) {
+    if (!canRunCraftMotion() || !prevRect || !nextEl) return;
+    const nr = nextEl.getBoundingClientRect();
+    if (prevRect.width < 4 || prevRect.height < 4 || nr.width < 4 || nr.height < 4) return;
+    const dx = prevRect.left - nr.left;
+    const dy = prevRect.top - nr.top;
+    const sx = prevRect.width / nr.width;
+    const sy = prevRect.height / nr.height;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.02 && Math.abs(sy - 1) < 0.02) return;
+    const oldGhost = nextEl.querySelector(".hl-glide-ghost");
+    if (oldGhost) oldGhost.remove();
+    const duration = (opts && opts.duration) || (motionLevel === "enhanced" ? 250 : 200);
+    const easing = (opts && opts.easing) || "cubic-bezier(0.22, 1.08, 0.36, 1)";
+    const ghost = document.createElement("span");
+    ghost.className = "hl-glide-ghost" + ((opts && opts.ghostClass) ? (" " + opts.ghostClass) : "");
+    ghost.setAttribute("aria-hidden", "true");
+    nextEl.classList.add("is-gliding-bg");
+    nextEl.appendChild(ghost);
+    let anim = null;
+    try {
+      anim = ghost.animate(
+        [
+          { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` },
+          { transform: "translate3d(0, 0, 0) scale(1, 1)" }
+        ],
+        { duration, easing, fill: "none" }
+      );
+    } catch {
+      ghost.remove();
+      nextEl.classList.remove("is-gliding-bg");
+      return;
+    }
+    const cleanup = () => {
+      if (ghost.parentNode) ghost.remove();
+      nextEl.classList.remove("is-gliding-bg");
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+  }
+
+  function initCraftGlideIndicators() {
+    if (initCraftGlideIndicators._bound) return;
+    initCraftGlideIndicators._bound = true;
+    document.addEventListener("click", (e) => {
+      if (!canRunCraftMotion()) return;
+      const btn = e.target && e.target.closest
+        ? e.target.closest(".seg-group > button, .ov-mini-seg > button, .inet-site-seg > button, .settings-cat-nav > .settings-cat-btn, .site-tabs > .site-tab")
+        : null;
+      if (!btn) return;
+      const group = btn.parentElement;
+      if (!group) return;
+      const prev = group.querySelector(".active");
+      if (!prev || prev === btn) return;
+      const prevRect = prev.getBoundingClientRect();
+      const isUnderlineTab = group.classList.contains("site-tabs") && window.innerWidth >= 960;
+      const ghostClass = isUnderlineTab
+        ? "is-underline"
+        : (group.classList.contains("settings-cat-nav") || group.classList.contains("site-tabs")
+          ? "is-brand-seg"
+          : (group.classList.contains("card-size-seg") || group.classList.contains("view-mode-seg") || group.classList.contains("nav-view-seg")
+            ? "is-brand-seg"
+            : "is-seg"));
+      requestAnimationFrame(() => {
+        const next = group.querySelector(".active");
+        if (next && next !== prev) {
+          animateActiveGlideFromRect(prevRect, next, { ghostClass });
+        }
+      });
+    }, true);
+  }
+
   async function copyIpSafely(realIp, triggerBtn) {
     if (!realIp) return false;
     const masked = Boolean(inetMasked);
@@ -11439,8 +11536,22 @@
     showToast(masked ? "已复制脱敏 IP（关闭隐藏可复制完整地址）" : `已复制 ${text}`);
     if (triggerBtn) {
       triggerBtn.classList.add("copied");
+      const origSvg = triggerBtn.querySelector("svg");
+      if (origSvg && !triggerBtn._origCopySvg) {
+        triggerBtn._origCopySvg = origSvg;
+        const sz = Number(origSvg.getAttribute("width")) || 14;
+        const chk = makeSvg(`<polyline class="ico-check-path" points="20 6 9 17 4 12"/>`, sz);
+        chk.classList.add("ico-check-svg");
+        triggerBtn.replaceChildren(chk);
+      }
       clearTimeout(triggerBtn._copyIconTimer);
-      triggerBtn._copyIconTimer = setTimeout(() => triggerBtn.classList.remove("copied"), 1500);
+      triggerBtn._copyIconTimer = setTimeout(() => {
+        triggerBtn.classList.remove("copied");
+        if (triggerBtn._origCopySvg) {
+          triggerBtn.replaceChildren(triggerBtn._origCopySvg);
+          delete triggerBtn._origCopySvg;
+        }
+      }, 1400);
     }
     return true;
   }
@@ -18328,6 +18439,7 @@
       });
     }
   }
+  initCraftGlideIndicators();
   refreshActiveViews();
   isBooting = false;
   if (isInternetVisible()) {
