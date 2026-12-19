@@ -3215,9 +3215,9 @@ await test("v3.4.6: Infra detail SVG trend charts draw continuous even-sample sm
   assert.equal(single.isolated.length, 1);
 });
 
-await test("v3.4.6b: Desktop sidebar hides scrollbar, compacts secondary items & narrows gap beside sidebar", () => {
+await test("v3.4.6b: Desktop sidebar hides scrollbar, compacts footnotes & narrows gap beside sidebar", () => {
   assert.ok(CSS.includes(".inet-body::-webkit-scrollbar {\n  display: none;"), "Internet sidebar hides webkit scrollbar track");
-  assert.ok(CSS.includes(".inet-desktop-slot .ipe-kv-secondary") && CSS.includes("scrollbar-width: none;"), "Desktop sidebar hides scrollbar and secondary client-egress rows while keeping detail sheet");
+  assert.ok(CSS.includes(".inet-desktop-slot .inet-health-legend") && CSS.includes("scrollbar-width: none;"), "Desktop sidebar hides scrollbar and decorative footnotes");
   assert.ok(CSS.includes("body:not(.rail-collapsed):not(.hide-inet-module) .view-pane {\n    margin-left: 0;\n  }"), "Main view pane anchors cleanly beside open Internet sidebar");
 });
 
@@ -3235,6 +3235,14 @@ await test("v3.4.8: Fullscreen 2K widescreen expands view-pane up to 2480px with
   assert.ok(CSS.includes("max-width: min(100%, 2480px);"), "Desktop view-pane expands fluidly up to 2480px");
   assert.ok(CSS.includes("@container (min-width: 2114px)") && CSS.includes("repeat(6, minmax(0, 410px))"), "lg cards scale cleanly to 5-6 columns on 2K");
   assert.ok(CSS.includes("repeat(6, minmax(0, 396px))") && CSS.includes("@container (min-width: 2426px)"), "md 6-card row fills 2560px fullscreen without right-edge gap");
+});
+
+await test("v3.4.9: Tailscale distributed routes show 已发布/已批准 & desktop sidebar expands server (+2) & client (+3) egress rows", () => {
+  const topo = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.ok(topo.includes("Boolean(raw.advertisedRoutesKnown === true || advertisedRoutes.length > 0)"), "Empty advertisedRoutes array is not treated as advertisedRoutesKnown=true");
+  assert.ok(topo.includes('label: isPureLocal ? "本地" : (anyDistributed ? "已批准" : (anyAdv ? "待批准" : "未确认"))'), "Distributed PrimaryRoutes/AllowedIPs display 已批准 while unapproved advertised shows 待批准");
+  assert.ok(!CSS.includes(".inet-desktop-slot .ipe-kv-secondary"), "Desktop sidebar exposes all 3 client egress rows (ASN / 查询耗时 / 更新于)");
+  assert.ok(APP_JS.includes('makeKvRow(srvAsnLabel, srvAsnText') && APP_JS.includes('makeKvRow("更新于", srvUpdatedText'), "Desktop server egress displays 2 additional rows (ASN/运营商 & 更新于)");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

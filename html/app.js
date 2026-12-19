@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.8";
+  const CLIENT_APP_VERSION = "3.4.9";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -11855,6 +11855,9 @@
       : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "ts" : "unk");
     const srvDotEl = document.getElementById("inetSrvDot");
     if (srvDotEl) srvDotEl.className = `dot dot-${srvTone} ipe-srv-dot`;
+    const srvGeoHit = srvRawIp ? getCachedSharedGeo(srvRawIp) : null;
+    const srvGeo = (srvGeoHit && srvGeoHit.geo) || {};
+    const srvGeoPending = Boolean(srvRawIp && sharedGeoInFlight.has(String(srvRawIp).trim()));
     const srvHeroHost = document.getElementById("inetSrvHero");
     if (srvHeroHost) {
       srvHeroHost.hidden = (!isLocal && !hasRemote);
@@ -11864,8 +11867,6 @@
         sBox.className = "ipe-hero-box";
         const sLoc = document.createElement("div");
         sLoc.className = "ipe-hero-loc";
-        const srvGeoHit = srvRawIp ? getCachedSharedGeo(srvRawIp) : null;
-        const srvGeo = (srvGeoHit && srvGeoHit.geo) || {};
         const srvLocZh = formatGeoLocationZh(srvGeo);
         const srvFlagSvg = srvGeo.countryCode ? makeLocalCountryFlagSvg(srvGeo.countryCode) : null;
         if (srvFlagSvg) {
@@ -11878,7 +11879,6 @@
         const sLocTxt = document.createElement("span");
         sLocTxt.className = "ipe-hero-loc-txt";
         const srvFallbackMeta = [curSite.name, inetCfg.isp].filter(Boolean).join(" · ") || "公网出口";
-        const srvGeoPending = Boolean(srvRawIp && sharedGeoInFlight.has(String(srvRawIp).trim()));
         const srvMetaLabel = srvLocZh || (srvGeoPending ? "正在获取归属地..." : srvFallbackMeta);
         sLocTxt.textContent = srvMetaLabel;
         sLocTxt.title = srvLocZh ? [srvLocZh, curSite.name, inetCfg.isp].filter(Boolean).join(" · ") : srvMetaLabel;
@@ -11921,6 +11921,26 @@
       ? (nc.mappingVariesByDestIP === false ? "锥形 NAT" : (nc.mappingVariesByDestIP === true ? "对称 NAT" : "未知"))
       : (internetPayload && internetPayload.refreshing && internetPayload.refreshing.netcheck ? "检测中..." : "待检测");
 
+    const srvFreshIp = (internetPayload && internetPayload.freshness && internetPayload.freshness.publicIp) || {};
+    const srvAsnLabel = srvGeo.asn ? "ASN" : "运营商";
+    const srvAsnText = srvGeo.asn || (srvGeoPending ? "查询中..." : (srvGeo.org || srvGeo.isp || inetCfg.isp || "—"));
+    const srvAsnTitle = [srvGeo.asn, srvGeo.org || srvGeo.isp || inetCfg.isp].filter(Boolean).join(" · ") || srvAsnText;
+    const srvUpdatedIso = isLocal
+      ? (srvFreshIp.updatedAt || (internetPayload && internetPayload.publicIpCheckedAt) || "")
+      : ((hasRemote && remoteData.collectedAt) || "");
+    const formatSideClock = (iso) => {
+      if (!iso) return "待检测";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime())
+        ? String(iso)
+        : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+    };
+    const srvProbeMs = isLocal && internetPayload && typeof internetPayload.publicIpv4ProbeMs === "number"
+      ? internetPayload.publicIpv4ProbeMs
+      : null;
+    const srvUpdatedText = formatSideClock(srvUpdatedIso) + (isLocal && srvFreshIp.stale ? "（已过期）" : "");
+    const srvUpdatedTitle = [srvUpdatedIso, srvProbeMs !== null ? `查询耗时 ${srvProbeMs} ms` : ""].filter(Boolean).join(" · ");
+
     const infraShowsUptime = Boolean(publicConfig && publicConfig.infrastructure && publicConfig.infrastructure.enabled);
     if (isLocal) {
       const pubV4Node = (internetPayload && internetPayload.publicIpv4)
@@ -11938,7 +11958,9 @@
         makeKvRow("IPv6", pubV6Node),
         makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
-        makeKvRow("NAT", natLabel)
+        makeKvRow("NAT", natLabel),
+        makeKvRow(srvAsnLabel, srvAsnText, { mono: Boolean(srvGeo.asn), title: srvAsnTitle }),
+        makeKvRow("更新于", srvUpdatedText, { mono: true, title: srvUpdatedTitle })
       );
       if (!infraShowsUptime) {
         ipKv.append(makeKvRow("节点运行", formatUptime(internetPayload && internetPayload.hostUptimeSec)));
@@ -11951,7 +11973,9 @@
         makeKvRow("IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
         makeKvRow("网关", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
-        makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配")
+        makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),
+        makeKvRow(srvAsnLabel, srvAsnText, { mono: Boolean(srvGeo.asn), title: srvAsnTitle }),
+        makeKvRow("更新于", srvUpdatedText, { mono: true, title: srvUpdatedTitle })
       );
       if (!infraShowsUptime) {
         ipKv.append(makeKvRow("节点运行", formatUptime(remoteData.hostUptimeSec)));

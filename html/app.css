@@ -6316,12 +6316,11 @@ html.theme-switching *::after {
     padding: 4px 8px;
   }
 
-  /* Omit low-priority decorative footnotes/legends & secondary client-egress rows on desktop sidebar (still in tooltips, mobile & detail sheet) */
+  /* Omit low-priority decorative footnotes/legends on desktop sidebar while keeping full server/client egress rows */
   .inet-desktop-slot .inet-health-legend,
   .inet-desktop-slot #inetTrafficSource,
   .inet-desktop-slot .ipe-note,
-  .inet-desktop-slot .ipe-cons-hint,
-  .inet-desktop-slot .ipe-kv-secondary {
+  .inet-desktop-slot .ipe-cons-hint {
     display: none;
   }
 

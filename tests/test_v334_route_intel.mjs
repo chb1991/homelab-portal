@@ -107,10 +107,35 @@ run("T11 & T12 & T15 & T17: multi-CIDR node, multi-node HA (not error), unknown 
   const r = rt.byCidr.get("198.51.100.0/24");
   assert.equal(r.candidates.length, 2);
   assert.equal(r.primaryRouter.peerId, "n1");
-  assert.equal(r.layers.approved.state, "unknown"); // T15: never fabricate control-plane approval
+  assert.equal(r.layers.advertised.state, "yes");
+  assert.equal(r.layers.approved.state, "yes"); // Distributed in PrimaryRoutes => approved by Tailscale control plane
+  assert.equal(r.layers.approved.label, "已批准");
   assert.equal(r.layers.accepted.state, "yes");
   const ha = r.overlaps.find((o) => o.kind === "multi_candidate_ha");
   assert.ok(ha && ha.tone === "ts" && ha.category.includes("高可用")); // T12: NOT error!
+
+  // Peer with PrimaryRoutes but missing AdvertisedRoutes (standard LocalAPI peer payload) must still be "已发布" + "已批准"
+  const tsRemote = {
+    available: true, backendState: "Running", selfHost: "srv-a", localSite: "Site A", localSiteId: "site_a",
+    acceptRoutes: true,
+    selfAdvertisedRoutes: ["198.19.0.0/24"],
+    acceptRoutesSource: "localapi_prefs",
+    peers: [
+      { peerId: "n3", hostname: "owrt", onlineStatus: "online", activityStatus: "active", transportType: "direct", advertisedRoutes: [], advertisedRoutesKnown: false, primaryRoutes: ["198.51.100.0/24"] }
+    ]
+  };
+  const mRem = TM.normalizeTailscaleState(tsRemote, { sites }, NOW);
+  assert.equal(mRem.peerById.get("n3").advertisedRoutesKnown, false);
+  const rtRem = TM.buildSubnetRouteTable(mRem, sites, devices, {}, null, NOW);
+  const rDist = rtRem.byCidr.get("198.51.100.0/24");
+  assert.equal(rDist.layers.advertised.state, "yes");
+  assert.equal(rDist.layers.advertised.label, "已发布");
+  assert.equal(rDist.layers.approved.state, "yes");
+  assert.equal(rDist.layers.approved.label, "已批准");
+  const rPending = rtRem.byCidr.get("198.19.0.0/24");
+  assert.equal(rPending.layers.advertised.state, "yes");
+  assert.equal(rPending.layers.approved.state, "unknown");
+  assert.equal(rPending.layers.approved.label, "待批准");
 });
 
 run("T13 & T14 & T16: prefix containment, local-remote overlap & advertised-not-accepted", () => {

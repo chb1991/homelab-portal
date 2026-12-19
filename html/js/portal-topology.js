@@ -1688,7 +1688,7 @@
       : (Array.isArray(raw.routes) ? raw.routes.filter(Boolean) : []);
     const allowedIPs = Array.isArray(raw.allowedIPs) ? raw.allowedIPs.filter(Boolean) : [];
     const advertisedRoutes = Array.isArray(raw.advertisedRoutes) ? raw.advertisedRoutes.filter(Boolean) : [];
-    const advertisedRoutesKnown = Boolean(raw.advertisedRoutesKnown || raw.advertisedRoutes);
+    const advertisedRoutesKnown = Boolean(raw.advertisedRoutesKnown === true || advertisedRoutes.length > 0);
 
     return {
       peerId,
@@ -1936,8 +1936,8 @@
         if (isHostTailscaleRoute(rt, p.tailscaleIPs)) continue;
         const row = ensure(rt);
         if (row) {
-          addCand(row, p, { isPrimary: true });
-          row.evidence.push(`PrimaryRoutes：${p.peerName}（主路由）`);
+          addCand(row, p, { isPrimary: true, advertised: true });
+          row.evidence.push(`PrimaryRoutes：${p.peerName}（主路由，控制面已批准并下发）`);
         }
       }
       for (const rt of p.advertisedRoutes) {
@@ -1952,9 +1952,9 @@
         if (isHostTailscaleRoute(rt, p.tailscaleIPs)) continue;
         const row = ensure(rt);
         if (row) {
-          addCand(row, p, { inAllowed: true });
+          addCand(row, p, { inAllowed: true, advertised: true });
           if (!p.primaryRoutes.includes(rt)) {
-            row.evidence.push(`AllowedIPs：${p.peerName}（非主路由候选）`);
+            row.evidence.push(`AllowedIPs：${p.peerName}（候选路由，控制面已下发）`);
           }
         }
       }
@@ -2005,6 +2005,7 @@
       const isPureLocal = row.isLocalConfigured && !remoteCands.length;
 
       const anyAdv = row.candidates.some((c) => c.advertised);
+      const anyDistributed = Boolean(row.primaryRouter || remoteCands.some((c) => c.inAllowed));
       const anyAdvUnknownButPresent = row.candidates.some((c) => !c.advertisedKnown && (c.inAllowed || c.isPrimary));
       const acceptVal = tsModel ? tsModel.acceptRoutes : null;
 
@@ -2033,15 +2034,19 @@
           state: anyAdv ? "yes" : (anyAdvUnknownButPresent ? "unknown" : (isPureLocal ? "na" : "no")),
           label: anyAdv ? "已发布" : (anyAdvUnknownButPresent ? "发布未确认" : (isPureLocal ? "本地" : "未发布")),
           detail: anyAdv
-            ? "存在节点通告该网段"
+            ? (anyDistributed ? "节点已发布且控制面已下发 PrimaryRoutes / AllowedIPs" : "存在节点通告该网段")
             : (anyAdvUnknownButPresent ? "仅见 AllowedIPs/PrimaryRoutes，旧版字段未直接包含 AdvertisedRoutes" : "未观察到节点发布")
         },
         approved: {
-          state: isPureLocal ? "na" : "unknown",
-          label: isPureLocal ? "本地" : "批准未确认",
+          state: isPureLocal ? "na" : (anyDistributed ? "yes" : "unknown"),
+          label: isPureLocal ? "本地" : (anyDistributed ? "已批准" : (anyAdv ? "待批准" : "未确认")),
           detail: isPureLocal
             ? "本地直连网段不依赖控制面路由批准"
-            : "LocalAPI 无法读取控制面批准状态与 ACL/Grant，显示为未确认（不要求管理员 API Token）"
+            : (anyDistributed
+              ? "控制面已下发 PrimaryRoutes / AllowedIPs，表明该子网路由已获批准（ACL/Grant 细粒度策略仍以管理后台为准）"
+              : (anyAdv
+                ? "节点已通告但尚未出现在 PrimaryRoutes，请检查 Tailscale 管理后台是否已批准"
+                : "尚未在控制面路由表中观察到该网段"))
         },
         accepted: {
           state: isPureLocal ? "na" : (acceptVal === true ? "yes" : (acceptVal === false ? "no" : "unknown")),
