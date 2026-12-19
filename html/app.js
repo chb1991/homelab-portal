@@ -118,7 +118,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.6";
+  const CLIENT_APP_VERSION = "3.4.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -129,6 +129,7 @@
     { id: "navPinned", label: "常用导航", visible: true },
     { id: "infra", label: "基础设施", visible: true },
     { id: "presence", label: "在线终端", visible: true },
+    { id: "overview", label: "网络概览", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
     { id: "kpi", label: "核心统计指标", visible: true },
     { id: "donut", label: "服务健康环形图", visible: false },
@@ -137,6 +138,23 @@
     { id: "context", label: "当前访问与站点子网", visible: true },
     { id: "abnormal", label: "异常与不可达设备", visible: true }
   ];
+
+  // Display names & structural grouping matching actual #view-devices sections 1:1 (backward-compatible IDs)
+  const HOME_LAYOUT_UI_META = {
+    pinned:    { group: "top",      title: "常用设备",          sortable: true },
+    devices:   { group: "top",      title: "设备",              sortable: true },
+    navPinned: { group: "top",      title: "常用导航",          sortable: true },
+    infra:     { group: "top",      title: "基础设施",          sortable: true },
+    presence:  { group: "top",      title: "在线终端",          sortable: true },
+    overview:  { group: "top",      title: "网络概览",          sortable: true },
+    kpi:       { group: "overview", title: "概览指标",          sortable: true },
+    donut:     { group: "overview", title: "服务健康",          sortable: true },
+    trend:     { group: "overview", title: "响应趋势",          sortable: true },
+    bar:       { group: "overview", title: "响应耗时",          sortable: true },
+    context:   { group: "overview", title: "网络信息",          sortable: true },
+    abnormal:  { group: "overview", title: "异常设备",          sortable: true },
+    internet:  { group: "sidebar",  title: "Internet 状态面板", sortable: false }
+  };
 
   const BRAND_BADGES = {
     baidu: { label: "度", color: "#2932E1" },
@@ -486,6 +504,13 @@
               const anchor = infIdx >= 0 ? infIdx : (navIdx >= 0 ? navIdx : devIdx);
               if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
               else out.push({ ...def });
+            } else if (def.id === "overview") {
+              const presIdx = out.findIndex((x) => x.id === "presence");
+              const infIdx = out.findIndex((x) => x.id === "infra");
+              const devIdx = out.findIndex((x) => x.id === "devices");
+              const anchor = presIdx >= 0 ? presIdx : (infIdx >= 0 ? infIdx : devIdx);
+              if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
+              else out.push({ ...def });
             } else {
               out.push({ ...def });
             }
@@ -658,6 +683,8 @@
     const chartsGrid = document.getElementById("ovChartsGrid");
     const bottomGrid = document.getElementById("ovBottomGrid");
     const ovSec = document.getElementById("homeOverviewSection");
+    const netBento = document.getElementById("homeNetBento");
+    const netBentoHead = netBento ? netBento.querySelector(".home-bento-head") : null;
     const showDonut = Boolean(modNodes.donut && !modNodes.donut.hidden);
     const showTrend = Boolean(modNodes.trend && !modNodes.trend.hidden);
     const showBar = Boolean(modNodes.bar && !modNodes.bar.hidden);
@@ -666,9 +693,14 @@
       const visBot = [modNodes.context, modNodes.abnormal].filter((el) => el && !el.hidden);
       bottomGrid.hidden = visBot.length === 0;
     }
-    if (ovSec) {
-      const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
-      ovSec.hidden = !anyOv;
+    const showOverviewSection = map.get("overview") ? map.get("overview").visible : true;
+    const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
+    const ovVisible = showOverviewSection && anyOv;
+    if (ovSec) ovSec.hidden = !ovVisible;
+    if (netBentoHead) netBentoHead.hidden = !ovVisible;
+    if (netBento) {
+      netBento.classList.toggle("is-overview-hidden", !ovVisible);
+      netBento.hidden = !ovVisible && !showInet;
     }
     // Reorder #view-devices top-level modules according to user's saved layout order
     const viewDev = document.getElementById("view-devices");
@@ -678,6 +710,7 @@
       const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 2;
       const infraOrd = map.get("infra") ? map.get("infra").order : 3;
       const presOrd = map.get("presence") ? map.get("presence").order : 4;
+      const ovOrd = map.get("overview") ? map.get("overview").order : 5;
       const topBlocks = [
         { els: [document.getElementById("devBriefBar")], ord: -1 },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
@@ -685,7 +718,7 @@
         { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
         { els: [document.getElementById("infraSection")], ord: infraOrd },
         { els: [document.getElementById("presenceSection")], ord: presOrd },
-        { els: [document.getElementById("homeNetBento")], ord: 99 }
+        { els: [netBento], ord: ovOrd }
       ].sort((a, b) => a.ord - b.ord);
       for (const blk of topBlocks) {
         for (const el of blk.els) {
@@ -9768,48 +9801,116 @@
       document.addEventListener("touchcancel", finishPull, { passive: true });
     })();
 
-    // Custom Home Layout Modal
+    // Custom Home Layout Modal (3 structured groups matching real Home sections 1:1)
     let draftLayout = [];
+    const getHomeModuleHint = (id) => {
+      if (id === "pinned") {
+        const cnt = devices.filter((d) => d && d.pinned).length;
+        return cnt ? `已置顶 ${cnt} 台设备` : "无置顶设备时自动隐藏";
+      }
+      if (id === "navPinned") {
+        const cnt = bookmarks.filter((b) => b && b.pinned && isSafeHttpUrl(b.url)).length;
+        return cnt ? `已置顶 ${cnt} 个导航` : "无置顶导航时自动隐藏";
+      }
+      if (id === "infra") {
+        const on = Boolean(publicConfig && publicConfig.infrastructure && publicConfig.infrastructure.enabled);
+        return on ? "服务器 / 路由器运行指标" : "未在设置中启用";
+      }
+      if (id === "overview") return "含下方 6 张概览子卡片";
+      if (id === "kpi") return "站点 / 设备 / 服务可达 / Tailscale";
+      if (id === "donut") return "默认关闭，可按需开启";
+      if (id === "internet") return "PC 左侧栏 / 手机首页下方";
+      return "";
+    };
     const renderLayoutEditor = () => {
       const box = document.getElementById("layoutEditorList");
       box.textContent = "";
-      draftLayout.forEach((m, idx) => {
-        const row = document.createElement("div");
-        row.className = "layout-row";
-        const lbl = document.createElement("label");
-        lbl.className = "check-row";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = m.visible;
-        cb.addEventListener("change", () => { m.visible = cb.checked; });
-        const sp = document.createElement("span");
-        sp.textContent = m.label;
-        lbl.append(cb, sp);
+      const overviewItem = draftLayout.find((x) => x.id === "overview");
+      const overviewEnabled = overviewItem ? overviewItem.visible : true;
+      const groups = [
+        { key: "top",      title: "首页模块",     sub: "可勾选显隐并调整上下顺序", dim: false },
+        { key: "overview", title: "网络概览子卡片", sub: overviewEnabled ? "位于「网络概览」内部" : "「网络概览」已关闭", dim: !overviewEnabled },
+        { key: "sidebar",  title: "全局状态面板",  sub: "仅控制显隐，不参与排序",   dim: false }
+      ];
+      for (const g of groups) {
+        const groupIndices = [];
+        draftLayout.forEach((m, idx) => {
+          const meta = HOME_LAYOUT_UI_META[m.id] || { group: "top", title: m.label, sortable: true };
+          if (meta.group === g.key) groupIndices.push({ m, idx, meta });
+        });
+        if (!groupIndices.length) continue;
 
-        const ctrls = document.createElement("div");
-        ctrls.className = "layout-row-ctrls";
-        const up = document.createElement("button");
-        up.type = "button"; up.className = "layout-move-btn"; up.textContent = "↑"; up.title = "上移";
-        up.disabled = idx === 0;
-        up.addEventListener("click", () => {
-          if (idx > 0) {
-            [draftLayout[idx - 1], draftLayout[idx]] = [draftLayout[idx], draftLayout[idx - 1]];
-            renderLayoutEditor();
+        const sec = document.createElement("div");
+        sec.className = "layout-group" + (g.dim ? " is-disabled" : "");
+        const head = document.createElement("div");
+        head.className = "layout-group-head";
+        const gt = document.createElement("span");
+        gt.className = "layout-group-title";
+        gt.textContent = g.title;
+        const gs = document.createElement("span");
+        gs.className = "layout-group-sub";
+        gs.textContent = g.sub;
+        head.append(gt, gs);
+        sec.appendChild(head);
+
+        groupIndices.forEach(({ m, idx, meta }, posInGroup) => {
+          const row = document.createElement("div");
+          row.className = "layout-row" + (g.key === "overview" ? " is-sub" : "");
+          const lbl = document.createElement("label");
+          lbl.className = "check-row layout-row-label";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = m.visible;
+          cb.addEventListener("change", () => {
+            m.visible = cb.checked;
+            if (m.id === "overview") renderLayoutEditor();
+          });
+          const txtWrap = document.createElement("span");
+          txtWrap.className = "layout-row-text";
+          const sp = document.createElement("span");
+          sp.className = "layout-row-name";
+          sp.textContent = meta.title || m.label;
+          txtWrap.appendChild(sp);
+          const hint = getHomeModuleHint(m.id);
+          if (hint) {
+            const hEl = document.createElement("span");
+            hEl.className = "layout-row-hint";
+            hEl.textContent = hint;
+            txtWrap.appendChild(hEl);
           }
-        });
-        const dn = document.createElement("button");
-        dn.type = "button"; dn.className = "layout-move-btn"; dn.textContent = "↓"; dn.title = "下移";
-        dn.disabled = idx === draftLayout.length - 1;
-        dn.addEventListener("click", () => {
-          if (idx < draftLayout.length - 1) {
-            [draftLayout[idx + 1], draftLayout[idx]] = [draftLayout[idx], draftLayout[idx + 1]];
-            renderLayoutEditor();
+          lbl.append(cb, txtWrap);
+          row.appendChild(lbl);
+
+          if (meta.sortable) {
+            const ctrls = document.createElement("div");
+            ctrls.className = "layout-row-ctrls";
+            const up = document.createElement("button");
+            up.type = "button"; up.className = "layout-move-btn"; up.textContent = "↑"; up.title = "上移";
+            up.disabled = posInGroup === 0;
+            up.addEventListener("click", () => {
+              if (posInGroup > 0) {
+                const prevIdx = groupIndices[posInGroup - 1].idx;
+                [draftLayout[prevIdx], draftLayout[idx]] = [draftLayout[idx], draftLayout[prevIdx]];
+                renderLayoutEditor();
+              }
+            });
+            const dn = document.createElement("button");
+            dn.type = "button"; dn.className = "layout-move-btn"; dn.textContent = "↓"; dn.title = "下移";
+            dn.disabled = posInGroup === groupIndices.length - 1;
+            dn.addEventListener("click", () => {
+              if (posInGroup < groupIndices.length - 1) {
+                const nextIdx = groupIndices[posInGroup + 1].idx;
+                [draftLayout[nextIdx], draftLayout[idx]] = [draftLayout[idx], draftLayout[nextIdx]];
+                renderLayoutEditor();
+              }
+            });
+            ctrls.append(up, dn);
+            row.appendChild(ctrls);
           }
+          sec.appendChild(row);
         });
-        ctrls.append(up, dn);
-        row.append(lbl, ctrls);
-        box.appendChild(row);
-      });
+        box.appendChild(sec);
+      }
     };
     const openLayoutModal = () => {
       draftLayout = homeLayout.map((x) => ({ ...x }));

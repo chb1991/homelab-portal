@@ -3221,5 +3221,15 @@ await test("v3.4.6b: Desktop sidebar hides scrollbar, compacts secondary items &
   assert.ok(CSS.includes("body:not(.rail-collapsed):not(.hide-inet-module) .view-pane {\n    margin-left: 0;\n  }"), "Main view pane anchors cleanly beside open Internet sidebar");
 });
 
+await test("v3.4.7: Home layout customizer matches real Home hierarchy & PC/mobile typography tokens unified", () => {
+  assert.ok(APP_JS.includes('{ id: "overview", label: "网络概览", visible: true }'), "Overview section is a first-class top-level layout module");
+  assert.ok(APP_JS.includes("const HOME_LAYOUT_UI_META =") && APP_JS.includes('internet:  { group: "sidebar",  title: "Internet 状态面板", sortable: false }'), "Layout modal separates sortable sections, overview sub-cards & non-sortable sidebar panel");
+  assert.ok(APP_JS.includes('netBento.classList.toggle("is-overview-hidden", !ovVisible)') && APP_JS.includes("{ els: [netBento], ord: ovOrd }"), "Overview section supports real reordering and cleanly hides header when disabled");
+  for (const tok of ["--fs-page-title:", "--fs-section:", "--fs-card-title:", "--fs-body:", "--fs-sub:", "--fs-caption:"]) {
+    assert.ok(CSS.includes(tok), `Unified typography token missing: ${tok}`);
+  }
+  assert.ok(CSS.includes("#view-devices .infra-title,\n#view-devices .presence-title,\n#view-devices .home-bento-title"), "All top-level Home section headings share unified --fs-section scale");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

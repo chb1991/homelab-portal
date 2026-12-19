@@ -18933,3 +18933,281 @@ body[data-motion="light"] .mobile-tabbar {
     font-size: 10.5px;
   }
 }
+
+/* ==========================================================================
+   Home Layout Customizer Groups & Unified PC / Mobile Typography Scale
+   ========================================================================== */
+:root {
+  --fs-page-title: 22px;
+  --fs-section: 15px;
+  --fs-card-title: 14px;
+  --fs-body: 13px;
+  --fs-sub: 12px;
+  --fs-caption: 11.5px;
+  --fs-metric: 26px;
+}
+
+@media (max-width: 959px) {
+  :root {
+    --fs-page-title: 18px;
+    --fs-section: 14.5px;
+    --fs-card-title: 13.5px;
+    --fs-body: 12.5px;
+    --fs-sub: 11.5px;
+    --fs-caption: 11px;
+    --fs-metric: 22px;
+  }
+}
+
+/* Home Layout Modal: 3 clear groups matching real Home DOM 1:1 */
+#layoutModal .modal-box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86dvh, 720px);
+}
+
+#layoutModal .layout-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  margin: 10px 0 12px;
+  gap: 12px;
+}
+
+.layout-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.layout-group.is-disabled {
+  opacity: 0.56;
+}
+
+.layout-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 2px;
+}
+
+.layout-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.layout-group-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.layout-row.is-sub {
+  margin-left: 12px;
+  background: var(--panel);
+}
+
+.layout-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+}
+
+.layout-row-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.layout-row-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.layout-row-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+@media (min-width: 960px) {
+  #homeNetBento.is-overview-hidden {
+    display: none;
+  }
+}
+
+/* L1: Home Page Main Title */
+#view-devices #devicesViewTitle {
+  font-size: var(--fs-page-title);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+/* L2: All Top-Level Home Section Headings — 100% Unified (PC 15px / Mobile 14.5px) */
+#view-devices .section-label,
+#view-devices .home-nav-pinned-title,
+#view-devices .infra-title,
+#view-devices .presence-title,
+#view-devices .home-bento-title {
+  font-size: var(--fs-section);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+/* L3: Sub-Card & Panel Headings (Strictly below L2, PC 14px / Mobile 13.5px) */
+#view-devices #homeNetBento .panel-title,
+#view-devices .infra-card-name {
+  font-size: var(--fs-card-title);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+#view-devices .nav-pin-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+#view-devices .site-group-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+/* Device cards: keep clear lg/md/sm optical hierarchy on PC, unified on mobile */
+@media (min-width: 960px) {
+  body[data-card-size="lg"] #view-devices .u-card-title { font-size: 16px; font-weight: 600; line-height: 1.3; }
+  body[data-card-size="md"] #view-devices .u-card-title { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+  body[data-card-size="sm"] #view-devices .u-card-title { font-size: 13px; font-weight: 600; line-height: 1.3; }
+}
+
+@media (max-width: 959px) {
+  #view-devices .u-card-title {
+    font-size: var(--fs-card-title);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  #view-devices .nav-pin-name {
+    font-size: 13px;
+  }
+  #view-devices .site-group-name {
+    font-size: 12.5px;
+  }
+}
+
+/* L4: Body Copy, KV Tables & Latency Bar Labels (PC 13px / Mobile 12.5px) */
+#view-devices #ovContextKv .kv-k,
+#view-devices #ovContextKv .kv-v,
+#view-devices #ovAbnormalBody,
+#view-devices #ovBarHost .bar-name,
+#view-devices #ovBarHost .bar-item .bar-name,
+#view-devices #ovBarHost .bar-val {
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+#view-devices #ovContextKv .kv-k {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+#view-devices #ovContextKv .kv-v,
+#view-devices #ovBarHost .bar-name,
+#view-devices #ovBarHost .bar-item .bar-name {
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* L5: Subtitles, KPI Labels, Section Counters & Update Timestamps (PC 12px / Mobile 11.5px) */
+#view-devices .u-card-meta,
+#view-devices .infra-card-sub,
+#view-devices .nav-pin-sub,
+#view-devices #modKpi .kpi-label,
+#view-devices .presence-empty-hint,
+#view-devices #lastProbedLabel,
+#view-devices .site-group-count,
+#view-devices .home-nav-pinned-count,
+#view-devices .infra-freshness,
+#view-devices .presence-count {
+  font-size: var(--fs-sub);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+#view-devices #modKpi .kpi-label,
+#view-devices .home-nav-pinned-count,
+#view-devices .presence-count {
+  font-weight: 500;
+}
+
+/* L6: Captions, Device Foot IP, Status Pills & Infra Chips (PC 11.5px / Mobile 11px) */
+#view-devices .u-card .u-card-foot .addr-btn,
+#view-devices .u-card .st-inline,
+#view-devices .infra-card-ip,
+#view-devices .infra-card-foot,
+#view-devices .infra-card-fresh,
+#view-devices .infra-m-lbl,
+#view-devices .infra-chip,
+#view-devices #modKpi .kpi-sub,
+#view-devices .trend-meta-line {
+  font-size: var(--fs-caption);
+  line-height: 1.35;
+}
+
+#view-devices .u-card .u-card-foot .addr-btn {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* Hero Metric Numbers (KPI & Response Trend) */
+#view-devices #modKpi .kpi-val {
+  font-size: var(--fs-metric);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+#view-devices .trend-hero-num,
+#view-devices #ovChartsGrid.is-trend-bar .trend-hero-num {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+@media (max-width: 959px) {
+  #view-devices .trend-hero-num,
+  #view-devices #ovChartsGrid.is-trend-bar .trend-hero-num {
+    font-size: 20px;
+  }
+}
+
+/* Internet Sidebar Headings Unified */
+#internetSidebar .inet-head-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+#internetSidebar .inet-sec-head,
+#internetSidebar .ipe-header,
+#internetSidebar .ipe-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+#internetSidebar .ipe-group-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
