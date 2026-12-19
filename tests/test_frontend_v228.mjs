@@ -3231,5 +3231,11 @@ await test("v3.4.7: Home layout customizer matches real Home hierarchy & PC/mobi
   assert.ok(CSS.includes("#view-devices .infra-title,\n#view-devices .presence-title,\n#view-devices .home-bento-title"), "All top-level Home section headings share unified --fs-section scale");
 });
 
+await test("v3.4.8: Fullscreen 2K widescreen expands view-pane up to 2480px with aligned lg/md/sm & nav/links grids", () => {
+  assert.ok(CSS.includes("max-width: min(100%, 2480px);"), "Desktop view-pane expands fluidly up to 2480px");
+  assert.ok(CSS.includes("@container (min-width: 2114px)") && CSS.includes("repeat(6, minmax(0, 410px))"), "lg cards scale cleanly to 5-6 columns on 2K");
+  assert.ok(CSS.includes("repeat(6, minmax(0, 396px))") && CSS.includes("@container (min-width: 2426px)"), "md 6-card row fills 2560px fullscreen without right-edge gap");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

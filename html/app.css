@@ -19211,3 +19211,106 @@ body[data-motion="light"] .mobile-tabbar {
   font-weight: 600;
   line-height: 1.35;
 }
+
+/* ==========================================================================
+   v3.4.8 Widescreen Fullscreen Canvas Expansion (eliminates 2K/2560px right gap)
+   ========================================================================== */
+@media (min-width: 960px) {
+  .view-pane {
+    width: 100%;
+    max-width: min(100%, 2480px);
+  }
+
+  /* Device Cards: seamless wide-container breakpoints (zero right-edge gap vs Infra/Overview) */
+  @container (min-width: 1688px) {
+    body[data-card-size="lg"] #devicesHost .card-grid,
+    body[data-card-size="lg"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(5, minmax(0, 410px));
+    }
+  }
+
+  @container (min-width: 2114px) {
+    body[data-card-size="lg"] #devicesHost .card-grid,
+    body[data-card-size="lg"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(6, minmax(0, 410px));
+    }
+  }
+
+  @container (min-width: 1520px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(6, minmax(0, 396px));
+      gap: 10px;
+    }
+  }
+
+  @container (min-width: 2426px) {
+    body[data-card-size="md"] #devicesHost .card-grid,
+    body[data-card-size="md"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(7, minmax(0, 396px));
+      gap: 10px;
+    }
+  }
+
+  @container (min-width: 1824px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(8, minmax(0, 252px));
+    }
+  }
+
+  @container (min-width: 2086px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(9, minmax(0, 252px));
+    }
+  }
+
+  @container (min-width: 2348px) {
+    body[data-card-size="sm"] #devicesHost .card-grid,
+    body[data-card-size="sm"] #pinnedHost .card-grid {
+      grid-template-columns: repeat(10, minmax(0, 252px));
+    }
+  }
+
+  /* Navigation Grid: 2K / Ultrawide column expansion */
+  @container navhost (min-width: 1860px) {
+    .nav-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+
+  @container navhost (min-width: 2180px) {
+    .nav-grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+
+  @container navhost (min-width: 1800px) {
+    #view-nav[data-nav-mode="lg"] .nav-grid,
+    #view-nav[data-nav-mode="sm"] .nav-grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+
+  @container navhost (min-width: 2120px) {
+    #view-nav[data-nav-mode="lg"] .nav-grid,
+    #view-nav[data-nav-mode="sm"] .nav-grid {
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+    }
+  }
+
+  /* Links Topology View: balanced 2K split */
+  @container links-view (min-width: 1920px) {
+    #view-links .net-diag-layout {
+      grid-template-columns: minmax(0, 2.4fr) minmax(420px, 520px);
+    }
+  }
+}
+
+@media (min-width: 2800px) {
+  body:not(.rail-collapsed):not(.hide-inet-module) .view-pane {
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
