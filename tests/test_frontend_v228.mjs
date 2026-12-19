@@ -3251,5 +3251,10 @@ await test("v3.4.10: Nav, Links & Settings adopt unified v3.4.7 6-tier PC/mobile
   assert.ok(CSS.includes("#view-links .net-diag-side-col .panel-title,\n#view-settings .setting-label"), "Sub-card & setting row titles share L3 --fs-card-title");
 });
 
+await test("v3.4.11: All Home top-level modules share identical vertical flex gap (PC 16px / Mobile 12px)", () => {
+  assert.ok(CSS.includes("--home-section-gap: 16px;") && CSS.includes("--home-section-gap: 12px;"), "PC & Mobile --home-section-gap tokens defined");
+  assert.ok(CSS.includes("#view-devices.active {\n  display: flex;\n  flex-direction: column;\n  gap: var(--home-section-gap);"), "Home view uses flex column gap for identical inter-module spacing");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

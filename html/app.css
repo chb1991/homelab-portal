@@ -19453,3 +19453,43 @@ body[data-motion="light"] .mobile-tabbar {
   font-size: var(--fs-caption);
   line-height: 1.35;
 }
+
+/* ==========================================================================
+   v3.4.11 Unified Vertical Rhythm Across All Home Top-Level Modules
+   ========================================================================== */
+:root {
+  --home-section-gap: 16px;
+}
+
+@media (max-width: 959px) {
+  :root {
+    --home-section-gap: 12px;
+  }
+}
+
+#view-devices.active {
+  display: flex;
+  flex-direction: column;
+  gap: var(--home-section-gap);
+}
+
+#view-devices > #devBriefBar,
+#view-devices > #pinnedSection,
+#view-devices > #allDevicesSection,
+#view-devices > #homeNavPinnedSection,
+#view-devices > #infraSection,
+#view-devices > #presenceSection,
+#view-devices > #homeNetBento {
+  margin-top: 0;
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+/* Zero trailing margins inside device hosts so visual gap between modules is pixel-identical */
+#view-devices #devicesHost > :last-child,
+#view-devices #pinnedHost > :last-child,
+#view-devices .site-group:last-child,
+#view-devices .site-group:last-child .card-grid,
+#view-devices .site-group:last-child .table-wrap {
+  margin-bottom: 0;
+}
