@@ -3245,5 +3245,11 @@ await test("v3.4.9: Tailscale distributed routes show 已发布/已批准 & desk
   assert.ok(APP_JS.includes('makeKvRow(srvAsnLabel, srvAsnText') && APP_JS.includes('makeKvRow("更新于", srvUpdatedText'), "Desktop server egress displays 2 additional rows (ASN/运营商 & 更新于)");
 });
 
+await test("v3.4.10: Nav, Links & Settings adopt unified v3.4.7 6-tier PC/mobile typography tokens", () => {
+  assert.ok(CSS.includes("#view-nav .view-title,\n#view-links .view-title,\n#view-settings .view-title"), "All 3 views share L1 --fs-page-title");
+  assert.ok(CSS.includes("#view-nav .nav-group-title,\n#view-links .diag-tech-details > summary .panel-title,\n#view-settings .settings-heading"), "All 3 views share L2 --fs-section");
+  assert.ok(CSS.includes("#view-links .net-diag-side-col .panel-title,\n#view-settings .setting-label"), "Sub-card & setting row titles share L3 --fs-card-title");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

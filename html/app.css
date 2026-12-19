@@ -19313,3 +19313,143 @@ body[data-motion="light"] .mobile-tabbar {
     margin-right: auto;
   }
 }
+
+/* ==========================================================================
+   v3.4.10 Unified Typography Scale for Nav / Links / Settings (matches v3.4.7)
+   ========================================================================== */
+
+/* L1: Page Main Titles (PC 22px / Mobile 18px) */
+#view-nav .view-title,
+#view-links .view-title,
+#view-settings .view-title {
+  font-size: var(--fs-page-title);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+/* L2: Top-Level Section & Group Headings (PC 15px / Mobile 14.5px) */
+#view-nav .nav-group-title,
+#view-links .diag-tech-details > summary .panel-title,
+#view-settings .settings-heading {
+  font-size: var(--fs-section);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  text-transform: none;
+}
+
+/* L3: Sub-Cards, Side Panels & Setting Row Titles (PC 14px / Mobile 13.5px) */
+#view-nav .nav-card-title,
+#view-nav[data-nav-mode="lg"] .nav-card-title,
+#view-nav .nav-list-name,
+#view-nav .nav-empty-quiet-title,
+#view-links .net-diag-side-col .panel-title,
+#view-settings .setting-label {
+  font-size: var(--fs-card-title);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+/* Compact high-density nav sm mode keeps readable L4 card title */
+#view-nav[data-nav-mode="sm"] .nav-card-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+}
+
+/* L4: Body Copy, Tables, KV Pairs, Category Nav & Sub-Headings (PC 13px / Mobile 12.5px) */
+#view-nav .nav-sort-banner-txt,
+#view-nav .nav-menu-item,
+#view-nav .site-tab,
+#view-links .diag-sub-heading,
+#view-links .diag-step-title,
+#view-links .topo-det-sec-title,
+#view-links .topo-target-pop-title,
+#view-links .kv-k,
+#view-links .kv-v,
+#view-links .unifi-table td,
+#view-links .diag-summary-strip,
+#view-links .net-diag-conn-row,
+#view-links .topo-entry-main,
+#view-links .topo-sel-strip-title,
+#view-links .li-hist-title,
+#view-links .li-snap-item-top,
+#view-settings .settings-cat-btn,
+#view-settings .settings-search-empty,
+#view-settings .ios-disclosure-body,
+#view-settings .kv-k,
+#view-settings .kv-v,
+#view-settings .about-row-val {
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+#view-links .diag-sub-heading,
+#view-links .diag-step-title,
+#view-links .topo-det-sec-title,
+#view-links .topo-target-pop-title,
+#view-links .topo-sel-strip-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+#view-links .kv-k,
+#view-settings .kv-k {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+#view-links .kv-v,
+#view-settings .kv-v {
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* L5: Subtitles, Descriptions, Counters & Table Headers (PC 12px / Mobile 11.5px) */
+#view-nav .nav-total-pill,
+#view-nav .nav-group-count,
+#view-nav .nav-card-sub,
+#view-nav[data-nav-mode="lg"] .nav-card-sub,
+#view-nav .nav-list-host,
+#view-nav .nav-empty-quiet-sub,
+#view-links .setting-desc,
+#view-links .muted-12,
+#view-links .unifi-table thead th,
+#view-links .topo-sites-dedup-note,
+#view-links .topo-sel-strip-sub,
+#view-links .diag-step-detail,
+#view-links .li-hist-sub,
+#view-links .li-snap-item-sub,
+#view-settings .setting-desc,
+#view-settings .field label,
+#view-settings .muted-12 {
+  font-size: var(--fs-sub);
+  line-height: 1.4;
+}
+
+/* L6: Captions, Pills, Badges, Legends & Footnotes (PC 11.5px / Mobile 11px) */
+#view-nav .nav-group-add,
+#view-nav .nav-pin-badge,
+#view-links .legend-chip,
+#view-links .topo-pill,
+#view-links .ts-layer-pill,
+#view-links .ts-route-foot,
+#view-links .topo-entry-k,
+#view-links .topo-entry-badge,
+#view-links .topo-entry-meta,
+#view-links .topo-entry-hint,
+#view-links .topo-logical-note,
+#view-links .topo-ctrl-pct,
+#view-links .topo-ctrl-txt,
+#view-settings .setting-badge,
+#view-settings .ios-set-foot,
+#view-settings .field-hint {
+  font-size: var(--fs-caption);
+  line-height: 1.35;
+}
