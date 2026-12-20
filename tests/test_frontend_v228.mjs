@@ -3278,5 +3278,10 @@ await test("v3.5.0: All-device Hourly 7x24 & 12-week Calendar Activity Heatmap i
   assert.ok(CSS.includes(".act-hourly-grid") && CSS.includes(".act-cal-grid") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-act-ctx"), "Hourly 7x24, 12-week calendar & adaptive side-by-side Overview pairing CSS present");
 });
 
+await test("v3.5.1: Internet sidebar hides site switcher when remote sites have no agentUrl configured", () => {
+  assert.ok(APP_JS.includes("function getMonitorableInternetSites(sites, ts)"), "Monitorable internet sites filter defined");
+  assert.ok(APP_JS.includes("const monitorable = getMonitorableInternetSites(sites, ts);") && APP_JS.includes("if (!Array.isArray(monitorable) || monitorable.length < 2)"), "Site switcher stays hidden when only local site has internet monitoring");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -121,7 +121,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.5.0";
+  const CLIENT_APP_VERSION = "3.5.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -12347,9 +12347,28 @@
     return runs;
   }
 
+  function getMonitorableInternetSites(sites, ts) {
+    const list = Array.isArray(sites) ? sites : [];
+    if (list.length <= 1) return list;
+    const localHint = String((ts && ts.localSite) || (publicConfig && publicConfig.localSite) || "").trim();
+    const localIdHint = String((ts && ts.localSiteId) || "").trim();
+    const monitored = list.filter((s, idx) => {
+      if (!s) return false;
+      const isLoc = localHint
+        ? ((ts && ts.localSite && isLocalSite(s, ts)) || s.name === localHint || s.id === localHint || (localIdHint && s.id === localIdHint))
+        : (idx === 0);
+      if (isLoc) return true;
+      const agentUrl = String((s.internet && s.internet.agentUrl) || "").trim();
+      const hasRemoteData = Boolean(internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[s.name]);
+      return Boolean(agentUrl || hasRemoteData);
+    });
+    return monitored.length ? monitored : list.slice(0, 1);
+  }
+
   function resolveSelectedInternetSite(sites, ts) {
-    const autoSite = resolveAutoInternetSite(sites, ts);
-    const manualMatch = inetManualSite ? sites.find((s) => s.name === inetManualSite) : null;
+    const monitorable = getMonitorableInternetSites(sites, ts);
+    const autoSite = resolveAutoInternetSite(monitorable, ts);
+    const manualMatch = inetManualSite ? monitorable.find((s) => s.name === inetManualSite) : null;
     return manualMatch || autoSite;
   }
 
@@ -13400,17 +13419,18 @@
     }
   }
 
-  function renderInternetSiteSwitcher(sites, curSite) {
+  function renderInternetSiteSwitcher(sites, curSite, ts) {
     const seg = document.getElementById("inetSiteSeg");
     if (!seg) return;
-    if (!Array.isArray(sites) || sites.length < 2) {
+    const monitorable = getMonitorableInternetSites(sites, ts);
+    if (!Array.isArray(monitorable) || monitorable.length < 2) {
       seg.hidden = true;
       seg.textContent = "";
       return;
     }
     seg.hidden = false;
     seg.textContent = "";
-    for (const s of sites) {
+    for (const s of monitorable) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.role = "tab";
@@ -13442,7 +13462,7 @@
     const targets = (internetPayload && internetPayload.targets) || [];
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
 
-    renderInternetSiteSwitcher(sites, curSite);
+    renderInternetSiteSwitcher(sites, curSite, ts);
     renderInternetHeader(curSite, ts, isLocal, targets, remoteData);
     renderInternetTrafficOnly();
     renderInternetIpSection(curSite, ts, isLocal, remoteData);
