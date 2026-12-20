@@ -3271,5 +3271,12 @@ await test("v3.4.13: Home Plan B adaptive mid Bento + Plan A top status strip & 
   assert.ok(CSS.includes("#view-devices > #homeMidBento.is-bento-pair") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty.is-ab-ok #ovAbnormalPanel"), "Wide Bento 50:50 grid & healthy abnormal fold CSS defined");
 });
 
+await test("v3.5.0: All-device Hourly 7x24 & 12-week Calendar Activity Heatmap in Overview + low-power settings", () => {
+  assert.ok(HTML.includes('id="modActivity"') && HTML.includes('id="activityScopeSelect"') && HTML.includes('id="activityViewSeg"') && HTML.includes('id="settingsActivityDisclosure"'), "Activity Heatmap card, scope selector, hourly/calendar toggle & settings disclosure present in HTML");
+  assert.ok(APP_JS.includes('{ id: "activity", label: "分时活跃", visible: true }') && APP_JS.includes('activity:  { group: "overview", title: "分时活跃",'), "Activity Heatmap registered in Home overview layout customizer");
+  assert.ok(APP_JS.includes("function renderActivityHeatmap()") && APP_JS.includes("async function fetchActivityHeatmap("), "Activity Heatmap renderer & low-power throttled fetcher defined");
+  assert.ok(CSS.includes(".act-hourly-grid") && CSS.includes(".act-cal-grid") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-act-ctx"), "Hourly 7x24, 12-week calendar & adaptive side-by-side Overview pairing CSS present");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

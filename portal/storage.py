@@ -50,6 +50,13 @@ DEFAULT_CONFIG = {
     "local_site": "",
     "sites": [],
     "lan_clients": [],
+    "activity_monitor": {
+        "enabled": True,
+        "intervalMin": 15,
+        "includeLocalDevices": True,
+        "includeRemoteDevices": False,
+        "retentionDays": 90,
+    },
     "probe": {
         "timeout_sec": 2.0,
         "cache_ttl_sec": 10,
@@ -519,6 +526,13 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
             updates["infrastructure"],
             existing_cfg=new_cfg.get("infrastructure"),
             strict=strict_web,
+        )
+
+    if "activity_monitor" in updates:
+        from .activity_history import validate_activity_config
+        new_cfg["activity_monitor"] = validate_activity_config(
+            updates["activity_monitor"],
+            existing_cfg=new_cfg.get("activity_monitor"),
         )
 
     new_cfg["config_revision"] = cur_rev + 1

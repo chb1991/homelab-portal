@@ -107,6 +107,8 @@
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const HOME_LAYOUT_MIG_V329_KEY = "homelab_portal_home_layout_mig_v329";
   const HOME_LAYOUT_MIG_V3413_KEY = "homelab_portal_home_layout_mig_v3413";
+  const ACTIVITY_VIEW_KEY = "homelab_activity_view_v1";
+  const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
   const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
@@ -119,7 +121,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.14";
+  const CLIENT_APP_VERSION = "3.5.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -137,6 +139,7 @@
     { id: "donut", label: "服务健康环形图", visible: false },
     { id: "trend", label: "响应趋势折线图", visible: true },
     { id: "bar", label: "响应耗时柱状图", visible: true },
+    { id: "activity", label: "分时活跃", visible: true },
     { id: "context", label: "当前访问与站点子网", visible: true },
     { id: "abnormal", label: "异常与不可达设备", visible: true }
   ];
@@ -154,6 +157,7 @@
     donut:     { group: "overview", title: "服务健康",          sortable: true },
     trend:     { group: "overview", title: "响应趋势",          sortable: true },
     bar:       { group: "overview", title: "响应耗时",          sortable: true },
+    activity:  { group: "overview", title: "分时活跃",          sortable: true },
     context:   { group: "overview", title: "网络信息",          sortable: true },
     abnormal:  { group: "overview", title: "异常设备",          sortable: true },
     internet:  { group: "sidebar",  title: "Internet 状态面板", sortable: false }
@@ -516,6 +520,10 @@
               const anchor = presIdx >= 0 ? presIdx : (infIdx >= 0 ? infIdx : devIdx);
               if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
               else out.push({ ...def });
+            } else if (def.id === "activity") {
+              const ctxIdx = out.findIndex((x) => x.id === "context");
+              if (ctxIdx >= 0) out.splice(ctxIdx, 0, { ...def });
+              else out.push({ ...def });
             } else {
               out.push({ ...def });
             }
@@ -681,6 +689,7 @@
       donut: document.getElementById("modDonut"),
       trend: document.getElementById("modTrend"),
       bar: document.getElementById("modBar"),
+      activity: document.getElementById("modActivity"),
       context: document.getElementById("modContext"),
       abnormal: document.getElementById("ovAbnormalPanel")
     };
@@ -705,11 +714,11 @@
     const showBar = Boolean(modNodes.bar && !modNodes.bar.hidden);
     const pairTrendBar = !showDonut && showTrend && showBar;
     if (bottomGrid) {
-      const visBot = [modNodes.context, modNodes.abnormal].filter((el) => el && !el.hidden);
+      const visBot = [modNodes.activity, modNodes.context, modNodes.abnormal].filter((el) => el && !el.hidden);
       bottomGrid.hidden = visBot.length === 0;
     }
     const showOverviewSection = map.get("overview") ? map.get("overview").visible : true;
-    const anyOv = ["kpi", "donut", "trend", "bar", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
+    const anyOv = ["kpi", "donut", "trend", "bar", "activity", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
     const ovVisible = showOverviewSection && anyOv;
     if (ovSec) ovSec.hidden = !ovVisible;
     if (netBentoHead) netBentoHead.hidden = !ovVisible;
@@ -803,22 +812,54 @@
         chartsGrid.classList.toggle("cols-2", visCharts.length === 2);
       }
     }
+    const actOrd = map.get("activity") ? map.get("activity").order : 7;
+    const ctxOrd = map.get("context") ? map.get("context").order : 8;
+    const abOrd = map.get("abnormal") ? map.get("abnormal").order : 9;
+    const ovSubIds = ["kpi", "donut", "trend", "bar", "activity", "context", "abnormal"]
+      .filter((k) => modNodes[k] && !modNodes[k].hidden)
+      .sort((a, b) => ((map.get(a) ? map.get(a).order : 99) - (map.get(b) ? map.get(b).order : 99)));
+    const aPos = ovSubIds.indexOf("activity");
+    const cPos = ovSubIds.indexOf("context");
+    const abFolded = Boolean(!modNodes.abnormal || modNodes.abnormal.hidden || (bottomGrid && bottomGrid.classList.contains("is-ab-ok")));
+    const pairActCtx = Boolean(
+      bottomGrid && modNodes.activity && !modNodes.activity.hidden &&
+      modNodes.context && !modNodes.context.hidden &&
+      abFolded && aPos >= 0 && cPos >= 0 && Math.abs(aPos - cPos) === 1
+    );
     if (bottomGrid) {
-      const bPair = [
-        { el: modNodes.context, ord: map.get("context") ? map.get("context").order : 7 },
-        { el: modNodes.abnormal, ord: map.get("abnormal") ? map.get("abnormal").order : 8 }
-      ].sort((a, b) => a.ord - b.ord);
-      for (const b of bPair) { if (b.el) bottomGrid.appendChild(b.el); }
+      bottomGrid.classList.toggle("is-act-ctx", pairActCtx);
+      bottomGrid.classList.toggle("is-ctx-first", pairActCtx && cPos < aPos);
+      if (pairActCtx) {
+        const acPair = [
+          { el: modNodes.activity, ord: actOrd },
+          { el: modNodes.context, ord: ctxOrd },
+          { el: modNodes.abnormal, ord: abOrd }
+        ].sort((a, b) => a.ord - b.ord);
+        for (const b of acPair) { if (b.el) bottomGrid.appendChild(b.el); }
+      } else {
+        if (modNodes.activity && modNodes.activity.parentElement === bottomGrid && ovSec) {
+          ovSec.appendChild(modNodes.activity);
+        }
+        const bPair = [
+          { el: modNodes.context, ord: ctxOrd },
+          { el: modNodes.abnormal, ord: abOrd }
+        ].sort((a, b) => a.ord - b.ord);
+        for (const b of bPair) { if (b.el) bottomGrid.appendChild(b.el); }
+      }
+      const visInBot = Array.from(bottomGrid.children).filter((el) => el && !el.hidden);
+      bottomGrid.hidden = visInBot.length === 0;
     }
     if (ovSec) {
       const chartsOrd = pairTrendBar
         ? Math.min(map.get("trend") ? map.get("trend").order : 5, map.get("bar") ? map.get("bar").order : 6)
         : Math.min(map.get("donut") ? map.get("donut").order : 4, map.get("trend") ? map.get("trend").order : 5);
+      const botOrd = pairActCtx ? Math.min(actOrd, ctxOrd, abOrd) : Math.min(ctxOrd, abOrd);
       const blockOrder = [
         { el: document.getElementById("modKpi"), ord: map.get("kpi") ? map.get("kpi").order : 3 },
         { el: document.getElementById("ovChartsGrid"), ord: chartsOrd },
         pairTrendBar ? null : { el: document.getElementById("modBar"), ord: map.get("bar") ? map.get("bar").order : 6 },
-        { el: document.getElementById("ovBottomGrid"), ord: Math.min(map.get("context") ? map.get("context").order : 7, map.get("abnormal") ? map.get("abnormal").order : 8) }
+        pairActCtx ? null : { el: modNodes.activity, ord: actOrd },
+        { el: document.getElementById("ovBottomGrid"), ord: botOrd }
       ].filter(Boolean).sort((a, b) => a.ord - b.ord);
       for (const b of blockOrder) {
         if (b.el) ovSec.appendChild(b.el);
@@ -6454,6 +6495,353 @@
     }
   }
 
+  /* ==================== All-Device Hourly & 12-Week Activity Heatmap ==================== */
+  const ACT_WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const ACT_HOUR_TICKS = [0, 3, 6, 9, 12, 15, 18, 21];
+  const ACTIVITY_MIN_FETCH_MS = 60 * 1000;
+  let activityView = (() => {
+    try {
+      const s = localStorage.getItem(ACTIVITY_VIEW_KEY);
+      return s === "calendar" ? "calendar" : "hourly";
+    } catch { return "hourly"; }
+  })();
+  let activityScope = "all";
+  let activityTarget = "";
+  (() => {
+    try {
+      const saved = String(localStorage.getItem(ACTIVITY_SCOPE_KEY) || "all");
+      if (saved.startsWith("device:") && saved.length > 7) {
+        activityScope = "device";
+        activityTarget = saved.slice(7);
+      } else if (saved === "presence" || saved === "devices" || saved === "all") {
+        activityScope = saved;
+      }
+    } catch {}
+  })();
+  let activityPayload = null;
+  let activityLastFetchTs = 0;
+  let activityFetching = false;
+  let activityRefetchQueued = false;
+  let activityTargetsSig = "";
+  let activityPinnedKey = "";
+
+  function isActivityCardVisible() {
+    if (document.hidden || activeTab !== "devices") return false;
+    if (!isOverviewVisible()) return false;
+    const mod = document.getElementById("modActivity");
+    return Boolean(mod && !mod.hidden);
+  }
+
+  function syncActivityScopeOptions(targets) {
+    const sel = document.getElementById("activityScopeSelect");
+    if (!sel) return;
+    const list = Array.isArray(targets) ? targets : [];
+    const curVal = activityScope === "device" && activityTarget ? `device:${activityTarget}` : activityScope;
+    const sig = list.map((t) => `${t.key}:${t.name}`).join("|");
+    if (sig !== activityTargetsSig) {
+      activityTargetsSig = sig;
+      sel.textContent = "";
+      const addOpt = (parent, val, label) => {
+        const o = document.createElement("option");
+        o.value = val;
+        o.textContent = label;
+        parent.appendChild(o);
+      };
+      addOpt(sel, "all", "全部设备");
+      addOpt(sel, "presence", "仅在线终端");
+      addOpt(sel, "devices", "仅核心设备");
+      const devList = list.filter((t) => t.kind === "device");
+      const presList = list.filter((t) => t.kind === "presence");
+      if (devList.length) {
+        const g1 = document.createElement("optgroup");
+        g1.label = "核心设备";
+        for (const t of devList) addOpt(g1, `device:${t.key}`, t.name);
+        sel.appendChild(g1);
+      }
+      if (presList.length) {
+        const g2 = document.createElement("optgroup");
+        g2.label = "在线终端";
+        for (const t of presList) addOpt(g2, `device:${t.key}`, t.name);
+        sel.appendChild(g2);
+      }
+    }
+    const valid = Array.from(sel.options).some((o) => o.value === curVal);
+    if (valid) {
+      sel.value = curVal;
+    } else if (curVal !== "all") {
+      sel.value = "all";
+      activityScope = "all";
+      activityTarget = "";
+    }
+  }
+
+  function formatActivityInspectText(info, isSingle) {
+    if (!info) return "";
+    if (info.future) return `${info.date} · 未来日期`;
+    if (!info.samples || info.level < 0) {
+      return info.date
+        ? `${info.date}（${ACT_WEEKDAYS_ZH[info.weekday] || ""}）· 暂无采样数据`
+        : `${ACT_WEEKDAYS_ZH[info.r]} ${String(info.h).padStart(2, "0")}:00–${String((info.h + 1) % 24).padStart(2, "0")}:00 · 暂无采样数据`;
+    }
+    const head = info.date
+      ? `${info.date}（${ACT_WEEKDAYS_ZH[info.weekday] || ""}）`
+      : `${ACT_WEEKDAYS_ZH[info.r]} ${String(info.h).padStart(2, "0")}:00–${String((info.h + 1) % 24).padStart(2, "0")}:00`;
+    if (isSingle) {
+      const nm = (activityPayload && activityPayload.targetName) || "该设备";
+      return `${head} · ${nm} 在线率 ${info.avg}%（采样 ${info.samples} 次）`;
+    }
+    const avgTxt = info.date ? `日均 ${info.avg} 台在线` : `平均 ${info.avg} 台在线`;
+    const peakTxt = info.total > 0 ? `峰值 ${info.max}/${info.total}` : `峰值 ${info.max}`;
+    const topNames = Array.isArray(info.top) && info.top.length
+      ? ` · 常活跃：${info.top.slice(0, 3).map((x) => x.name).join("、")}`
+      : "";
+    return `${head} · ${avgTxt}（${peakTxt} · 采样 ${info.samples} 次）${topNames}`;
+  }
+
+  function renderActivityHeatmap() {
+    const stage = document.getElementById("ovActivityStage");
+    const summaryEl = document.getElementById("ovActivitySummary");
+    const inspectEl = document.getElementById("ovActivityInspect");
+    if (!stage || !summaryEl) return;
+
+    const data = activityPayload;
+    if (!data || !data.hourly || !data.calendar) {
+      stage.textContent = "";
+      const empty = document.createElement("div");
+      empty.className = "act-empty";
+      empty.textContent = "等待首次活跃采样数据...";
+      stage.appendChild(empty);
+      summaryEl.textContent = "开启后每 15 分钟低功耗自动记录";
+      if (inspectEl) inspectEl.hidden = true;
+      return;
+    }
+
+    syncActivityScopeOptions(data.targets);
+    const isSingle = data.unit === "pct";
+    const cfg = data.settings || {};
+    const ivMin = cfg.intervalMin || 15;
+    stage.textContent = "";
+
+    const showInspect = (info) => {
+      if (!inspectEl) return;
+      if (!info) {
+        inspectEl.hidden = true;
+        inspectEl.textContent = "";
+        return;
+      }
+      inspectEl.textContent = formatActivityInspectText(info, isSingle);
+      inspectEl.hidden = false;
+    };
+
+    const pinnedInfoMap = new Map();
+
+    if (activityView === "calendar") {
+      // Style 1: Last 12 weeks (84 days) continuous GitHub-style calendar heatmap (7 rows Sun..Sat x 12 cols)
+      const cal = data.calendar;
+      const daysList = Array.isArray(cal.days) ? cal.days : [];
+      const wrap = document.createElement("div");
+      wrap.className = "act-cal-wrap";
+
+      // Month labels aligned over the 12 week columns
+      const mRow = document.createElement("div");
+      mRow.className = "act-cal-months";
+      const mSpacer = document.createElement("span");
+      mSpacer.className = "act-row-lbl";
+      mRow.appendChild(mSpacer);
+      const mTrack = document.createElement("div");
+      mTrack.className = "act-cal-month-track";
+      for (const ml of (cal.monthLabels || [])) {
+        const sp = document.createElement("span");
+        sp.className = `act-cal-month-lbl act-wk-${Math.max(0, Math.min(11, Number(ml.week) || 0))}`;
+        sp.textContent = ml.label || "";
+        mTrack.appendChild(sp);
+      }
+      mRow.appendChild(mTrack);
+      wrap.appendChild(mRow);
+
+      // 7 weekday rows x 12 week columns
+      const grid = document.createElement("div");
+      grid.className = "act-cal-grid";
+      const byRowCol = Array.from({ length: 7 }, () => Array(12).fill(null));
+      for (const item of daysList) {
+        if (item && item.weekday >= 0 && item.weekday < 7 && item.week >= 0 && item.week < 12) {
+          byRowCol[item.weekday][item.week] = item;
+        }
+      }
+      for (let r = 0; r < 7; r++) {
+        const lbl = document.createElement("span");
+        lbl.className = "act-row-lbl";
+        lbl.textContent = ACT_WEEKDAYS_ZH[r];
+        grid.appendChild(lbl);
+        for (let w = 0; w < 12; w++) {
+          const item = byRowCol[r][w];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const lv = item ? item.level : -1;
+          const lvCls = lv === -2 ? "act-lv-future" : (lv < 0 ? "act-lv-none" : `act-lv-${Math.min(5, lv)}`);
+          const key = item ? `c:${item.date}` : `c:${r}-${w}`;
+          btn.className = `act-cell act-cal-cell ${lvCls}${activityPinnedKey === key ? " is-pinned" : ""}`;
+          if (item && item.future) {
+            btn.disabled = true;
+            btn.tabIndex = -1;
+          } else if (item) {
+            const txt = formatActivityInspectText(item, isSingle);
+            btn.title = txt;
+            btn.setAttribute("aria-label", txt);
+            pinnedInfoMap.set(key, item);
+            btn.addEventListener("mouseenter", () => { if (!activityPinnedKey) showInspect(item); });
+            btn.addEventListener("focus", () => { if (!activityPinnedKey) showInspect(item); });
+            btn.addEventListener("click", () => {
+              activityPinnedKey = activityPinnedKey === key ? "" : key;
+              grid.querySelectorAll(".act-cell.is-pinned").forEach((el) => el.classList.remove("is-pinned"));
+              if (activityPinnedKey === key) {
+                btn.classList.add("is-pinned");
+                showInspect(item);
+              } else {
+                showInspect(null);
+              }
+            });
+          }
+          grid.appendChild(btn);
+        }
+      }
+      grid.addEventListener("mouseleave", () => {
+        if (!activityPinnedKey) showInspect(null);
+      });
+      wrap.appendChild(grid);
+      stage.appendChild(wrap);
+
+      if (cal.activeDays > 0 && cal.peakDate) {
+        const shortDate = String(cal.peakDate).slice(5);
+        summaryEl.textContent = isSingle
+          ? `近 12 周高峰 ${shortDate} · 在线率 ${cal.peakAvg}% · 已记录 ${cal.activeDays} 天`
+          : `近 12 周高峰 ${shortDate} · 日均 ${cal.peakAvg} 台在线 · 已记录 ${cal.activeDays} 天`;
+      } else {
+        summaryEl.textContent = cfg.enabled === false
+          ? "仅在打开面板时被动记录 · 暂无足够历史样本"
+          : `已开始记录 · 每 ${ivMin} 分钟自动低功耗采样`;
+      }
+    } else {
+      // Hourly 7x24 matrix (Sun..Sat x 00..23)
+      const hr = data.hourly;
+      const matrix = Array.isArray(hr.matrix) ? hr.matrix : [];
+      const wrap = document.createElement("div");
+      wrap.className = "act-hourly-wrap";
+
+      const grid = document.createElement("div");
+      grid.className = "act-hourly-grid";
+      for (let r = 0; r < 7; r++) {
+        const lbl = document.createElement("span");
+        lbl.className = "act-row-lbl";
+        lbl.textContent = ACT_WEEKDAYS_ZH[r];
+        grid.appendChild(lbl);
+        const row = Array.isArray(matrix[r]) ? matrix[r] : [];
+        for (let h = 0; h < 24; h++) {
+          const cell = row[h] || { level: -1, samples: 0, avg: null, max: 0, total: 0, top: [] };
+          const info = { ...cell, r, h };
+          const key = `h:${r}:${h}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const lv = typeof cell.level === "number" ? cell.level : -1;
+          const lvCls = lv < 0 ? "act-lv-none" : `act-lv-${Math.min(5, lv)}`;
+          btn.className = `act-cell ${lvCls}${activityPinnedKey === key ? " is-pinned" : ""}`;
+          const txt = formatActivityInspectText(info, isSingle);
+          btn.title = txt;
+          btn.setAttribute("aria-label", txt);
+          pinnedInfoMap.set(key, info);
+          btn.addEventListener("mouseenter", () => { if (!activityPinnedKey) showInspect(info); });
+          btn.addEventListener("focus", () => { if (!activityPinnedKey) showInspect(info); });
+          btn.addEventListener("click", () => {
+            activityPinnedKey = activityPinnedKey === key ? "" : key;
+            grid.querySelectorAll(".act-cell.is-pinned").forEach((el) => el.classList.remove("is-pinned"));
+            if (activityPinnedKey === key) {
+              btn.classList.add("is-pinned");
+              showInspect(info);
+            } else {
+              showInspect(null);
+            }
+          });
+          grid.appendChild(btn);
+        }
+      }
+      grid.addEventListener("mouseleave", () => {
+        if (!activityPinnedKey) showInspect(null);
+      });
+      wrap.appendChild(grid);
+
+      // X-axis hour labels (00, 03, 06, 09, 12, 15, 18, 21) aligned under the 24 columns
+      const xRow = document.createElement("div");
+      xRow.className = "act-hour-axis";
+      const xSpacer = document.createElement("span");
+      xSpacer.className = "act-row-lbl";
+      xRow.appendChild(xSpacer);
+      const xTrack = document.createElement("div");
+      xTrack.className = "act-hour-track";
+      for (const h of ACT_HOUR_TICKS) {
+        const sp = document.createElement("span");
+        sp.className = `act-hour-tick act-hr-${h}`;
+        sp.textContent = String(h).padStart(2, "0");
+        xTrack.appendChild(sp);
+      }
+      xRow.appendChild(xTrack);
+      wrap.appendChild(xRow);
+      stage.appendChild(wrap);
+
+      if (hr.totalSamples > 0 && hr.peakWindow) {
+        summaryEl.textContent = isSingle
+          ? `高频时段 ${hr.peakWindow} · 在线率 ${hr.peakAvg}% · ${hr.totalSamples} 次采样`
+          : `高峰时段 ${hr.peakWindow} · 均 ${hr.peakAvg} 台在线 · ${hr.totalSamples} 次采样`;
+      } else {
+        summaryEl.textContent = cfg.enabled === false
+          ? "仅在打开面板时被动记录 · 暂无足够历史样本"
+          : `已开始记录 · 每 ${ivMin} 分钟自动低功耗采样`;
+      }
+    }
+
+    if (activityPinnedKey && pinnedInfoMap.has(activityPinnedKey)) {
+      showInspect(pinnedInfoMap.get(activityPinnedKey));
+    } else {
+      activityPinnedKey = "";
+      showInspect(null);
+    }
+  }
+
+  async function fetchActivityHeatmap(force = false) {
+    if (!force && !isActivityCardVisible()) return;
+    const now = Date.now();
+    if (!force && activityPayload && (now - activityLastFetchTs) < ACTIVITY_MIN_FETCH_MS) {
+      return;
+    }
+    if (activityFetching) {
+      if (force) activityRefetchQueued = true;
+      return;
+    }
+    activityFetching = true;
+    try {
+      const qs = new URLSearchParams({
+        scope: activityScope,
+        days: "30"
+      });
+      if (activityScope === "device" && activityTarget) {
+        qs.set("target", activityTarget);
+      }
+      const { res, data } = await fetchJsonWithTimeout(`/api/activity?${qs.toString()}`, { cache: "no-cache" }, 6000, "activity");
+      if (res.ok && data && data.ok) {
+        activityPayload = data;
+        activityLastFetchTs = Date.now();
+        renderActivityHeatmap();
+      }
+    } catch {
+      if (!activityPayload) renderActivityHeatmap();
+    } finally {
+      activityFetching = false;
+      if (activityRefetchQueued) {
+        activityRefetchQueued = false;
+        fetchActivityHeatmap(true);
+      }
+    }
+  }
+
   function renderOverview() {
     renderHomeTopSummary();
     const ovSec = document.getElementById("homeOverviewSection");
@@ -6590,8 +6978,18 @@
     const isHealthyEmpty = Boolean(statusPayload && !isStale && !abnormal.length);
     if (jumpDiagBtn) jumpDiagBtn.hidden = isStale || !abnormal.length;
     if (botGrid) {
-      botGrid.classList.toggle("is-ab-empty", !abnormal.length || Boolean(abPanel && abPanel.hidden));
-      botGrid.classList.toggle("is-ab-ok", isHealthyEmpty && Boolean(abPanel && !abPanel.hidden));
+      const prevAbEmpty = botGrid.classList.contains("is-ab-empty");
+      const prevAbOk = botGrid.classList.contains("is-ab-ok");
+      const nextAbEmpty = !abnormal.length || Boolean(abPanel && abPanel.hidden);
+      const nextAbOk = isHealthyEmpty && Boolean(abPanel && !abPanel.hidden);
+      botGrid.classList.toggle("is-ab-empty", nextAbEmpty);
+      botGrid.classList.toggle("is-ab-ok", nextAbOk);
+      if (prevAbEmpty !== nextAbEmpty || prevAbOk !== nextAbOk) {
+        applyHomeLayout();
+      }
+    }
+    if (typeof fetchActivityHeatmap === "function") {
+      fetchActivityHeatmap(false);
     }
     if (bentoOkPill) bentoOkPill.hidden = !isHealthyEmpty;
     abBody.textContent = "";
@@ -8280,6 +8678,17 @@
       const clrBtn = document.getElementById("clearProxySecretBtn");
       if (clrBtn) clrBtn.hidden = !pe.controllerSecretConfigured;
     }
+    const am = (publicConfig && publicConfig.activityMonitor) || {};
+    const amEn = document.getElementById("actMonitorEnabledCheck");
+    if (amEn) {
+      amEn.checked = am.enabled !== false;
+      const ivSel = document.getElementById("actIntervalSelect");
+      if (ivSel) ivSel.value = String(am.intervalMin || 15);
+      const retSel = document.getElementById("actRetentionSelect");
+      if (retSel) retSel.value = String(am.retentionDays || 90);
+      const remCb = document.getElementById("actIncludeRemoteCheck");
+      if (remCb) remCb.checked = Boolean(am.includeRemoteDevices);
+    }
     const refPolicyEl = document.getElementById("settingsRefreshPolicyDesc");
     if (typeof infraModule !== "undefined" && infraModule) infraModule.loadSettingsUi();
     if (refPolicyEl) {
@@ -9866,6 +10275,36 @@
       });
     });
 
+    // Activity Heatmap (Hourly 7x24 + 12-week Calendar) controls
+    document.querySelectorAll("#activityViewSeg button").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.actView || "hourly") === activityView);
+      b.addEventListener("click", () => {
+        const nextView = b.dataset.actView === "calendar" ? "calendar" : "hourly";
+        if (nextView === activityView) return;
+        activityView = nextView;
+        activityPinnedKey = "";
+        try { localStorage.setItem(ACTIVITY_VIEW_KEY, activityView); } catch {}
+        document.querySelectorAll("#activityViewSeg button").forEach((x) => x.classList.toggle("active", x === b));
+        renderActivityHeatmap();
+      });
+    });
+    const actScopeSel = document.getElementById("activityScopeSelect");
+    if (actScopeSel) {
+      actScopeSel.addEventListener("change", () => {
+        const val = String(actScopeSel.value || "all");
+        if (val.startsWith("device:")) {
+          activityScope = "device";
+          activityTarget = val.slice(7);
+        } else {
+          activityScope = (val === "presence" || val === "devices") ? val : "all";
+          activityTarget = "";
+        }
+        activityPinnedKey = "";
+        try { localStorage.setItem(ACTIVITY_SCOPE_KEY, val); } catch {}
+        fetchActivityHeatmap(true);
+      });
+    }
+
     const mobRefBtn = document.getElementById("mobileRefreshBtn");
     if (mobRefBtn) mobRefBtn.addEventListener("click", () => runContextAwareRefresh());
     const mobUpdBtn = document.getElementById("mobileUpgradeBtn");
@@ -10041,7 +10480,8 @@
         const on = Boolean(publicConfig && publicConfig.infrastructure && publicConfig.infrastructure.enabled);
         return on ? "宽屏 ≤2 节点时自动与在线终端左右并排" : "未在设置中启用";
       }
-      if (id === "overview") return "含下方 6 张概览子卡片";
+      if (id === "overview") return "含下方 7 张概览子卡片";
+      if (id === "activity") return "全设备 7×24 分时活跃与近 12 周热力图";
       if (id === "kpi") return "已由顶部全局状态带替代，默认隐藏";
       if (id === "donut") return "默认关闭，可按需开启";
       if (id === "internet") return "PC 左侧栏 / 手机首页下方";
@@ -10483,6 +10923,45 @@
       if (clrProxyAuthBtn) clrProxyAuthBtn.addEventListener("click", () => submitProxyCfg({ clearProxyAuth: true }));
       const testProxyBtn = document.getElementById("testProxyEgressBtn");
       if (testProxyBtn) testProxyBtn.addEventListener("click", () => fetchProxyEgress(true, true));
+    }
+
+    const saveActBtn = document.getElementById("saveActivityCfgBtn");
+    if (saveActBtn) {
+      saveActBtn.addEventListener("click", async () => {
+        try {
+          const enabled = Boolean(document.getElementById("actMonitorEnabledCheck")?.checked);
+          const intervalMin = parseInt(document.getElementById("actIntervalSelect")?.value || "15", 10);
+          const retentionDays = parseInt(document.getElementById("actRetentionSelect")?.value || "90", 10);
+          const includeRemoteDevices = Boolean(document.getElementById("actIncludeRemoteCheck")?.checked);
+          const baseRev = publicConfig && typeof publicConfig.configRevision === "number" ? publicConfig.configRevision : null;
+          const payload = {
+            activity_monitor: {
+              enabled,
+              intervalMin: Number.isFinite(intervalMin) ? Math.max(5, Math.min(60, intervalMin)) : 15,
+              includeLocalDevices: true,
+              includeRemoteDevices,
+              retentionDays: Number.isFinite(retentionDays) ? Math.max(7, Math.min(180, retentionDays)) : 90
+            }
+          };
+          if (baseRev !== null) payload.expectedConfigRevision = baseRev;
+          const { res, data } = await fetchJsonWithTimeout("/api/config", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify(payload)
+          }, 8000);
+          if (handleConfigSaveConflict(res, data, () => loadSettingsView())) return;
+          if (res.ok && data.ok) {
+            if (data.config) publicConfig = data.config;
+            loadSettingsView();
+            fetchActivityHeatmap(true);
+            showToast("分时活跃采样设置已保存");
+          } else {
+            showToast(`保存失败：${data.error || res.status}`);
+          }
+        } catch {
+          showToast("保存分时活跃设置失败");
+        }
+      });
     }
 
     document.getElementById("testNotifyBtn").addEventListener("click", async () => {

@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.4.14}"
+REF="${REF:-v3.5.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -476,6 +476,7 @@ FILES=(
   "portal/storage.py"
   "portal/tailscale.py"
   "portal/link_history.py"
+  "portal/activity_history.py"
   "portal/probe.py"
   "portal/presence.py"
   "portal/infrastructure.py"

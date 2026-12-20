@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .infrastructure import InfrastructureMonitor
 from .internet import InternetMonitor
+from .activity_history import ActivityHistoryStore, ActivitySampler
 from .link_history import SNAP_ID_RE, LinkHistoryStore
 from .notify import Notifier
 from .presence import PresenceMonitor
@@ -155,6 +156,17 @@ class PortalApp:
             _sec_log("module_init_degraded", f"infrastructure={type(exc).__name__}")
             self.infrastructure = InfrastructureMonitor({}, data_dir=data_dir, ts_collector=self.ts)
 
+        try:
+            self.activity_history = ActivityHistoryStore(data_dir, self.config)
+            if self.activity_history.degraded_reason:
+                self.degraded_modules["activity_history"] = self.activity_history.degraded_reason
+                _sec_log("module_init_degraded", f"activity_history={self.activity_history.degraded_reason}")
+        except Exception as exc:
+            self.degraded_modules["activity_history"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"activity_history={type(exc).__name__}")
+            self.activity_history = ActivityHistoryStore(data_dir, {})
+        self.activity_sampler = ActivitySampler(self)
+
         app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.updater = PortalUpdater(
             app_dir=app_root,
@@ -200,7 +212,21 @@ class PortalApp:
         with self._auth_fail_lock:
             self._auth_fails.pop(key, None)
 
+    def start_background_workers(self):
+        try:
+            self.activity_sampler.start()
+        except Exception as exc:
+            _sec_log("module_init_degraded", f"activity_sampler={type(exc).__name__}")
+
     def flush_state(self):
+        try:
+            self.activity_sampler.stop()
+        except Exception:
+            pass
+        try:
+            self.activity_history.flush(force=True)
+        except Exception:
+            pass
         try:
             self.probe.flush()
         except Exception:
@@ -249,6 +275,7 @@ class PortalApp:
             "notifications": self.notifier.public_settings(),
             "proxyEgress": self.proxy_egress.public_settings(),
             "infrastructure": self.infrastructure.public_settings(),
+            "activityMonitor": self.activity_history.public_settings(),
             "lanClients": list(cfg.get("lan_clients") or []),
             "probe": {
                 "timeoutSec": probe["timeout_sec"],
@@ -289,6 +316,8 @@ class PortalApp:
             self.proxy_egress.update_config(candidate_runtime)
             self.presence.update_config(candidate_runtime)
             self.infrastructure.update_config(candidate_runtime)
+            self.activity_history.update_config(candidate_runtime)
+            self.activity_sampler.notify_config_changed()
             if not (candidate_runtime.get("_meta") or {}).get("degradedProbeFields"):
                 self.degraded_modules.pop("probe", None)
             return self._public_config_locked()
@@ -705,8 +734,29 @@ def make_handler(app: PortalApp):
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
                 force = want_force and app.allow_force_refresh("presence")
                 snap = app.presence.get_snapshot(force=force)
+                try:
+                    app.activity_history.observe_presence(snap.get("items") or [])
+                except Exception:
+                    pass
                 snap["forceApplied"] = force
                 self.send_json(200, snap)
+                return
+
+            if path == "/api/activity":
+                qs = parse_qs(parsed.query)
+                scope = (qs.get("scope", ["all"])[0] or "all").strip().lower()
+                target = (qs.get("target", [""])[0] or "").strip()
+                days_raw = (qs.get("days", ["30"])[0] or "30").strip()
+                dev_snap = app.store.get_snapshot()
+                cur_pres = list((app.config or {}).get("lan_clients") or [])
+                res = app.activity_history.query(
+                    scope=scope,
+                    target=target,
+                    days=days_raw,
+                    current_devices=dev_snap.get("devices") or [],
+                    current_presence=cur_pres,
+                )
+                self.send_json(200, res)
                 return
 
             if path == "/api/infrastructure":
@@ -853,6 +903,10 @@ def make_handler(app: PortalApp):
                         probe_generation=probe_state["generation"],
                         now_iso=resp_iso,
                     )
+                except Exception:
+                    pass
+                try:
+                    app.activity_history.observe_status(snap["devices"], probe_state["probes"])
                 except Exception:
                     pass
                 self.send_json(200, {
@@ -1382,6 +1436,7 @@ def main():
             except Exception:
                 pass
 
+    app.start_background_workers()
     print(f"Homelab Portal v{__version__} listening on http://{host}:{port}", flush=True)
     try:
         httpd.serve_forever()

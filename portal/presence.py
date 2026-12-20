@@ -1059,3 +1059,26 @@ class PresenceMonitor:
             "diag": diag,
             "items": items,
         }
+
+    def poll_sync(self):
+        """Synchronous local-LAN presence scan for low-power scheduled activity recording."""
+        do_probe = False
+        job_gen = 0
+        now = time.monotonic()
+        with self._lock:
+            clients = list(self._clients)
+            if not clients:
+                return []
+            stale = (now - self._last_checked_mono) >= self._cache_ttl or self._last_checked_mono == 0.0
+            if stale and not self._refreshing:
+                self._refreshing = True
+                job_gen = self._generation
+                do_probe = True
+        if do_probe:
+            try:
+                self._run_probe(job_gen=job_gen, force=False)
+            finally:
+                with self._lock:
+                    self._refreshing = False
+        with self._lock:
+            return [dict(self._results[c["id"]]) for c in self._clients if c["id"] in self._results]

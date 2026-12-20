@@ -632,6 +632,14 @@ class ProbeEngine:
         st = self.get_probes_state(devices, revision=revision, force=force, non_blocking=False)
         return st["probes"], st["events"], st["probedAt"]
 
+    def get_cached_snapshot(self):
+        """Zero-network read-only snapshot of the latest cached probe results and cache age in seconds."""
+        with self._lock:
+            if not self._cached_results or self._cached_at <= 0.0:
+                return {}, None
+            age = max(0.0, time.monotonic() - self._cached_at)
+            return dict(self._cached_results), age
+
     def _run_probes(self, devices, job_gen=None, job_rev=None, force=False):
         probed_iso = _now_iso()
         now_mono = time.monotonic()
