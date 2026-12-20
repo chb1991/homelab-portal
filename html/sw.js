@@ -1,4 +1,4 @@
-const APP_VERSION = "3.4.13";
+const APP_VERSION = "3.4.14";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -37,6 +37,9 @@ const OPTIONAL_IMAGES = [
   "/assets/devices/refined/zte-ax3000.webp",
   "/assets/devices/refined/synology-ds220-plus.webp",
   "/assets/devices/refined/brother-dcp-1519.webp",
+  "/assets/devices/refined/zte-v50.webp",
+  "/assets/devices/refined/zte-f50.webp",
+  "/assets/devices/refined/zte-u30-air.webp",
   "/brands/alidns.svg",
   "/brands/dnspod.svg",
   "/brands/google.svg",

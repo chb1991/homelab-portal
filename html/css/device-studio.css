@@ -176,9 +176,47 @@
   --device-shadow-bottom: calc(var(--studio-unit) * 0.09);
 }
 
-/* Crisp hairline contour for pure-white ZTE AX3000 on light white cards (preserves true white plastic) */
+/* 07. ZTE V50插卡版 — dark brushed metallic 5G portable WiFi (base 60.9%, slight left weight) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-v50"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-v50"]) {
+  --device-scale: 1.02;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.68);
+  --device-shadow-height: calc(var(--studio-unit) * 0.125);
+  --device-shadow-opacity: 1.02;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.088);
+  --device-shadow-shift-x: calc(var(--studio-unit) * -0.025);
+}
+
+/* 08. ZTE F50 256G 插卡版 — white rounded pocket 5G WiFi (base 79.7%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-f50"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-f50"]) {
+  --device-scale: 1.04;
+  --device-offset-y: -1px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.78);
+  --device-shadow-height: calc(var(--studio-unit) * 0.115);
+  --device-shadow-opacity: 0.96;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.088);
+}
+
+/* 09. ZTE U30 Air — tall pearl-white 5G portable WiFi (base 55.9%) */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-u30-air"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-u30-air"]) {
+  --device-scale: 1.04;
+  --device-offset-y: 0px;
+  --device-shadow-width: calc(var(--studio-unit) * 0.60);
+  --device-shadow-height: calc(var(--studio-unit) * 0.11);
+  --device-shadow-opacity: 0.95;
+  --device-shadow-bottom: calc(var(--studio-unit) * 0.084);
+}
+
+/* Crisp hairline contour for pure-white ZTE hardware on light white cards (preserves true white plastic) */
 html:not([data-theme="dark"]) .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-ax3000"]) > img,
-html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-ax3000"]) > img {
+html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-ax3000"]) > img,
+html:not([data-theme="dark"]) .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-f50"]) > img,
+html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-f50"]) > img,
+html:not([data-theme="dark"]) .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-u30-air"]) > img,
+html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/zte-u30-air"]) > img {
   filter:
     drop-shadow(0 0.5px 0.75px rgba(15, 23, 42, 0.16))
     drop-shadow(0 2px 3px rgba(15, 23, 42, 0.11))
@@ -248,6 +286,10 @@ html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo
 /* White/light devices need softer backdrop glow in dark mode so they don't look overly haloed */
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-f50"]),
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-f50"]),
+[data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-u30-air"]),
+[data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-u30-air"]),
 [data-theme="dark"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]),
 [data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]) {
   background: radial-gradient(
@@ -337,8 +379,12 @@ body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-product-photo::afte
     drop-shadow(0 0 1px rgba(255, 255, 255, 0.16));
 }
 
-/* List view & mobile row small icons: keep subtle crisp contour on white ZTE, no ground ellipse */
+/* List view & mobile row small icons: keep subtle crisp contour on white ZTE devices, no ground ellipse */
 html:not([data-theme="dark"]) .unifi-table .dev-thumb-box.is-product-photo > img[src*="zte-ax3000"],
-html:not([data-theme="dark"]) .mob-dev-row .dev-thumb.is-product-photo > img[src*="zte-ax3000"] {
+html:not([data-theme="dark"]) .mob-dev-row .dev-thumb.is-product-photo > img[src*="zte-ax3000"],
+html:not([data-theme="dark"]) .unifi-table .dev-thumb-box.is-product-photo > img[src*="zte-f50"],
+html:not([data-theme="dark"]) .mob-dev-row .dev-thumb.is-product-photo > img[src*="zte-f50"],
+html:not([data-theme="dark"]) .unifi-table .dev-thumb-box.is-product-photo > img[src*="zte-u30-air"],
+html:not([data-theme="dark"]) .mob-dev-row .dev-thumb.is-product-photo > img[src*="zte-u30-air"] {
   filter: drop-shadow(0 0.5px 0.75px rgba(15, 23, 42, 0.22));
 }

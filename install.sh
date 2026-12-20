@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.4.13}"
+REF="${REF:-v3.4.14}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -504,6 +504,9 @@ FILES=(
   "html/tv/devices/zte-ax3000.png"
   "html/tv/devices/synology-ds220-plus.png"
   "html/tv/devices/brother-dcp-1519.png"
+  "html/tv/devices/zte-v50.png"
+  "html/tv/devices/zte-f50.png"
+  "html/tv/devices/zte-u30-air.png"
   "html/sw.js"
   "html/manifest.json"
   "html/asset-map.json"
@@ -521,6 +524,9 @@ FILES=(
   "html/assets/devices/refined/zte-ax3000.webp"
   "html/assets/devices/refined/synology-ds220-plus.webp"
   "html/assets/devices/refined/brother-dcp-1519.webp"
+  "html/assets/devices/refined/zte-v50.webp"
+  "html/assets/devices/refined/zte-f50.webp"
+  "html/assets/devices/refined/zte-u30-air.webp"
   "html/brands/alidns.svg"
   "html/brands/dnspod.svg"
   "html/brands/google.svg"

@@ -5,7 +5,18 @@
     "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
     "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
     "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",
-    "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp"
+    "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp",
+    "中兴 V50插卡版": "assets/devices/refined/zte-v50.webp",
+    "中兴 V50 插卡版": "assets/devices/refined/zte-v50.webp",
+    "中兴V50插卡版": "assets/devices/refined/zte-v50.webp",
+    "中兴 V50": "assets/devices/refined/zte-v50.webp",
+    "中兴 F50 256G 插卡版": "assets/devices/refined/zte-f50.webp",
+    "中兴F50 256G 插卡版": "assets/devices/refined/zte-f50.webp",
+    "中兴 F50": "assets/devices/refined/zte-f50.webp",
+    "中兴F50": "assets/devices/refined/zte-f50.webp",
+    "中兴 U30 Air": "assets/devices/refined/zte-u30-air.webp",
+    "中兴U30 Air": "assets/devices/refined/zte-u30-air.webp",
+    "中兴 U30Air": "assets/devices/refined/zte-u30-air.webp"
   },
   "brands": {
     "阿里 DNS": "brands/alidns.svg",

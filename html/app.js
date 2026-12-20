@@ -119,7 +119,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.13";
+  const CLIENT_APP_VERSION = "3.4.14";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1443,7 +1443,18 @@
       "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
       "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
       "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",
-      "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp"
+      "兄弟 DCP-1519": "assets/devices/refined/brother-dcp-1519.webp",
+      "中兴 V50插卡版": "assets/devices/refined/zte-v50.webp",
+      "中兴 V50 插卡版": "assets/devices/refined/zte-v50.webp",
+      "中兴V50插卡版": "assets/devices/refined/zte-v50.webp",
+      "中兴 V50": "assets/devices/refined/zte-v50.webp",
+      "中兴 F50 256G 插卡版": "assets/devices/refined/zte-f50.webp",
+      "中兴F50 256G 插卡版": "assets/devices/refined/zte-f50.webp",
+      "中兴 F50": "assets/devices/refined/zte-f50.webp",
+      "中兴F50": "assets/devices/refined/zte-f50.webp",
+      "中兴 U30 Air": "assets/devices/refined/zte-u30-air.webp",
+      "中兴U30 Air": "assets/devices/refined/zte-u30-air.webp",
+      "中兴 U30Air": "assets/devices/refined/zte-u30-air.webp"
     },
     brands: {
       "阿里 DNS": "brands/alidns.svg",
@@ -1554,7 +1565,7 @@
       img.className = getDevicePhotoScaleClass(info.src);
     }
     img.src = (typeof info.src === "string" && (info.src.startsWith("devices/") || info.src.startsWith("assets/devices/")) && !info.src.includes("?"))
-      ? `${info.src}?v=342`
+      ? `${info.src}?v=3414`
       : info.src;
     img.alt = (dev && dev.name) || "设备";
     img.loading = "lazy";
