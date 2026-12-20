@@ -971,16 +971,24 @@
       const fresh = document.getElementById("infraFreshness");
       if (!sec || !host) return;
 
+      const notifyRender = (vis, cnt) => {
+        if (typeof ctx.onRender === "function") {
+          ctx.onRender({ visible: Boolean(vis), nodeCount: cnt || 0, collapsed, payload });
+        }
+      };
+
       const enabled = isEnabledByConfig();
       const layoutHidden = sec.dataset.layoutHidden === "1";
       if (!enabled || layoutHidden) {
         sec.hidden = true;
+        notifyRender(false, 0);
         return;
       }
 
       const nodes = (payload && Array.isArray(payload.nodes)) ? payload.nodes : [];
       if (payload && payload.enabled === false) {
         sec.hidden = true;
+        notifyRender(false, 0);
         return;
       }
       sec.hidden = false;
@@ -1040,7 +1048,10 @@
         fresh.hidden = !nextFresh;
       }
 
-      if (collapsed) return;
+      if (collapsed) {
+        notifyRender(true, nodes.length);
+        return;
+      }
 
       const gridCols = Math.max(1, Math.min(4, nodes.length || 1));
       const nextGridCls = `infra-grid infra-cols-${gridCols}` + (infraScrollPlayed ? " played" : "");
@@ -1089,6 +1100,7 @@
         }
         if (!infraScrollPlayed) triggerInfraScrollReveal(host);
       }
+      notifyRender(true, nodes.length);
     }
 
     let infraScrollPlayed = false;

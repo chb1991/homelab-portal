@@ -106,6 +106,7 @@
   const INET_MASK_KEY = "homelab_portal_inet_mask";
   const HOME_LAYOUT_KEY = "homelab_portal_home_layout_v1";
   const HOME_LAYOUT_MIG_V329_KEY = "homelab_portal_home_layout_mig_v329";
+  const HOME_LAYOUT_MIG_V3413_KEY = "homelab_portal_home_layout_mig_v3413";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
   const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
@@ -118,12 +119,13 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.4.12";
+  const CLIENT_APP_VERSION = "3.4.13";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 
   const DEFAULT_HOME_MODULES = [
+    { id: "summaryStrip", label: "全局状态带", visible: true },
     { id: "pinned", label: "常用设备", visible: true },
     { id: "devices", label: "全部设备", visible: true },
     { id: "navPinned", label: "常用导航", visible: true },
@@ -131,7 +133,7 @@
     { id: "presence", label: "在线终端", visible: true },
     { id: "overview", label: "网络概览", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
-    { id: "kpi", label: "核心统计指标", visible: true },
+    { id: "kpi", label: "核心统计指标", visible: false },
     { id: "donut", label: "服务健康环形图", visible: false },
     { id: "trend", label: "响应趋势折线图", visible: true },
     { id: "bar", label: "响应耗时柱状图", visible: true },
@@ -141,6 +143,7 @@
 
   // Display names & structural grouping matching actual #view-devices sections 1:1 (backward-compatible IDs)
   const HOME_LAYOUT_UI_META = {
+    summaryStrip: { group: "top",   title: "全局状态带",        sortable: false },
     pinned:    { group: "top",      title: "常用设备",          sortable: true },
     devices:   { group: "top",      title: "设备",              sortable: true },
     navPinned: { group: "top",      title: "常用导航",          sortable: true },
@@ -487,7 +490,9 @@
         // Insert any newly introduced default modules at their canonical neighbor position
         for (const def of DEFAULT_HOME_MODULES) {
           if (!byId.has(def.id)) {
-            if (def.id === "navPinned") {
+            if (def.id === "summaryStrip") {
+              out.unshift({ ...def });
+            } else if (def.id === "navPinned") {
               const devIdx = out.findIndex((x) => x.id === "devices");
               if (devIdx >= 0) out.splice(devIdx + 1, 0, { ...def });
               else out.push({ ...def });
@@ -522,6 +527,15 @@
           const dItem = out.find((x) => x.id === "donut");
           if (dItem && dItem.visible) {
             dItem.visible = false;
+            localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(out));
+          }
+        }
+        // One-time v3.4.13 migration: top summary strip replaces redundant bottom 4-card KPI grid by default (re-enable anytime)
+        if (localStorage.getItem(HOME_LAYOUT_MIG_V3413_KEY) !== "1") {
+          localStorage.setItem(HOME_LAYOUT_MIG_V3413_KEY, "1");
+          const kItem = out.find((x) => x.id === "kpi");
+          if (kItem && kItem.visible) {
+            kItem.visible = false;
             localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(out));
           }
         }
@@ -657,6 +671,7 @@
     document.body.classList.toggle("hide-inet-module", !showInet);
 
     const modNodes = {
+      summaryStrip: document.getElementById("homeTopSummaryStrip"),
       pinned: document.getElementById("pinnedSection"),
       devices: document.getElementById("allDevicesSection"),
       navPinned: document.getElementById("homeNavPinnedSection"),
@@ -704,25 +719,54 @@
     }
     // Reorder #view-devices top-level modules according to user's saved layout order
     const viewDev = document.getElementById("view-devices");
+    const midBento = document.getElementById("homeMidBento");
     if (viewDev) {
-      const pinOrd = map.get("pinned") ? map.get("pinned").order : 0;
-      const devOrd = map.get("devices") ? map.get("devices").order : 1;
-      const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 2;
-      const infraOrd = map.get("infra") ? map.get("infra").order : 3;
-      const presOrd = map.get("presence") ? map.get("presence").order : 4;
-      const ovOrd = map.get("overview") ? map.get("overview").order : 5;
+      const pinOrd = map.get("pinned") ? map.get("pinned").order : 1;
+      const devOrd = map.get("devices") ? map.get("devices").order : 2;
+      const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 3;
+      const infraOrd = map.get("infra") ? map.get("infra").order : 4;
+      const presOrd = map.get("presence") ? map.get("presence").order : 5;
+      const ovOrd = map.get("overview") ? map.get("overview").order : 6;
+      const infraEl = modNodes.infra;
+      const presEl = modNodes.presence;
+
+      // Pair Infra & Presence inside #homeMidBento when they are adjacent in the top-level order
+      const topKeysSorted = [
+        { id: "pinned", ord: pinOrd },
+        { id: "devices", ord: devOrd },
+        { id: "navPinned", ord: navPinOrd },
+        { id: "infra", ord: infraOrd },
+        { id: "presence", ord: presOrd },
+        { id: "overview", ord: ovOrd }
+      ].sort((a, b) => a.ord - b.ord).map((x) => x.id);
+      const iIdx = topKeysSorted.indexOf("infra");
+      const pIdx = topKeysSorted.indexOf("presence");
+      const canPairMid = Boolean(midBento && infraEl && presEl && Math.abs(iIdx - pIdx) === 1);
+
       const topBlocks = [
-        { els: [document.getElementById("devBriefBar")], ord: -1 },
+        { els: [document.getElementById("devBriefBar")], ord: -2 },
+        { els: [document.getElementById("homeTopSummaryStrip")], ord: -1 },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
         { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
-        { els: [document.getElementById("infraSection")], ord: infraOrd },
-        { els: [document.getElementById("presenceSection")], ord: presOrd },
         { els: [netBento], ord: ovOrd }
-      ].sort((a, b) => a.ord - b.ord);
+      ];
+      if (canPairMid) {
+        midBento.hidden = false;
+        const pairEls = iIdx < pIdx ? [infraEl, presEl] : [presEl, infraEl];
+        for (const el of pairEls) {
+          if (el) midBento.appendChild(el);
+        }
+        topBlocks.push({ els: [midBento], ord: Math.min(infraOrd, presOrd) });
+      } else {
+        if (midBento) midBento.hidden = true;
+        topBlocks.push({ els: [infraEl], ord: infraOrd });
+        topBlocks.push({ els: [presEl], ord: presOrd });
+      }
+      topBlocks.sort((a, b) => a.ord - b.ord);
       for (const blk of topBlocks) {
         for (const el of blk.els) {
-          if (el && el.parentElement === viewDev) viewDev.appendChild(el);
+          if (el) viewDev.appendChild(el);
         }
       }
     }
@@ -731,6 +775,8 @@
       infraModule.renderSection();
       infraModule.reconcilePolling();
     }
+    syncHomeMidBento();
+    renderHomeTopSummary();
     // Reorder overview top-level & paired grid blocks according to user order
     if (chartsGrid) {
       chartsGrid.classList.toggle("is-trend-bar", pairTrendBar);
@@ -6067,6 +6113,142 @@
       })
     : null;
 
+  let lastInfraRenderState = { visible: false, nodeCount: 0, collapsed: false, payload: null };
+
+  function syncHomeMidBento() {
+    const mid = document.getElementById("homeMidBento");
+    const infraEl = document.getElementById("infraSection");
+    const presEl = document.getElementById("presenceSection");
+    if (!mid || !infraEl || !presEl) return;
+    const bothInside = infraEl.parentElement === mid && presEl.parentElement === mid;
+    if (!bothInside) {
+      mid.classList.remove("is-bento-pair");
+      return;
+    }
+    const infraVis = !infraEl.hidden;
+    const presVis = !presEl.hidden;
+    mid.hidden = !infraVis && !presVis;
+    const infraExpanded = infraVis && !infraEl.classList.contains("is-collapsed");
+    const presExpanded = presVis && !presEl.classList.contains("is-collapsed");
+    const nodeCnt = lastInfraRenderState.nodeCount || (document.querySelectorAll("#infraHost .infra-card").length);
+    const pairOk = infraExpanded && presExpanded && nodeCnt > 0 && nodeCnt <= 2;
+    mid.classList.toggle("is-bento-pair", pairOk);
+  }
+
+  function renderHomeTopSummary() {
+    const strip = document.getElementById("homeTopSummaryStrip");
+    if (!strip || strip.hidden) return;
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const sites = getOrderedSites();
+    const staleNow = isStale || !navigator.onLine;
+    const hc = getHealthSummaryCounts(devices, probes, { stale: staleNow });
+    const abnormal = staleNow ? [] : devices.filter((d) => isDeviceAbnormal(d, probes));
+
+    // 1. Device reachability chip
+    const devDot = document.getElementById("htsDevDot");
+    const devVal = document.getElementById("htsDevVal");
+    const devLbl = document.getElementById("htsDevLbl");
+    if (devDot && devVal && devLbl) {
+      if (staleNow) {
+        devDot.className = "dot dot-unk";
+        devVal.textContent = "已过期";
+        devLbl.textContent = "设备状态";
+      } else if (hc.healthDenom > 0) {
+        devDot.className = `dot dot-${hc.offlineCount === 0 ? "ok" : (hc.onlineCount > 0 ? "relay" : "err")}`;
+        devVal.textContent = `${hc.onlineCount}/${hc.healthDenom}`;
+        devLbl.textContent = "设备可达";
+      } else if (hc.unknownCount > 0) {
+        devDot.className = "dot dot-unk";
+        devVal.textContent = "待检测";
+        devLbl.textContent = "设备状态";
+      } else {
+        devDot.className = "dot dot-ok";
+        devVal.textContent = String(devices.length);
+        devLbl.textContent = "台设备";
+      }
+    }
+
+    // 2. Infrastructure chip (synced from live infra payload — hidden if disabled)
+    const infraSep = document.getElementById("htsInfraSep");
+    const infraChip = document.getElementById("htsInfraChip");
+    const infraDot = document.getElementById("htsInfraDot");
+    const infraVal = document.getElementById("htsInfraVal");
+    const infraLbl = document.getElementById("htsInfraLbl");
+    const infraOn = Boolean(publicConfig && publicConfig.infrastructure && publicConfig.infrastructure.enabled);
+    if (infraSep && infraChip) {
+      infraSep.hidden = !infraOn;
+      infraChip.hidden = !infraOn;
+      if (infraOn && infraDot && infraVal && infraLbl) {
+        const ipay = lastInfraRenderState.payload || (infraModule && typeof infraModule.getPayload === "function" ? infraModule.getPayload() : null);
+        const nodes = (ipay && Array.isArray(ipay.nodes)) ? ipay.nodes : [];
+        const sum = (ipay && ipay.summary) || {};
+        const total = Number(sum.total || nodes.length || 0);
+        const reachable = sum.reachable != null ? Number(sum.reachable) : (Number(sum.ok || 0) + Number(sum.warn || 0));
+        const warn = Number(sum.warn || 0);
+        if (!ipay || total === 0) {
+          infraDot.className = "dot dot-unk";
+          infraVal.textContent = "检测中";
+          infraLbl.textContent = "基础设施";
+        } else if (reachable === total && warn === 0) {
+          infraDot.className = "dot dot-ok";
+          infraVal.textContent = `${reachable}/${total}`;
+          infraLbl.textContent = "基础设施正常";
+        } else if (reachable === total && warn > 0) {
+          infraDot.className = "dot dot-relay";
+          infraVal.textContent = `${reachable}/${total}`;
+          infraLbl.textContent = `基础设施 · ${warn} 关注`;
+        } else {
+          infraDot.className = "dot dot-err";
+          infraVal.textContent = `${reachable}/${total}`;
+          infraLbl.textContent = "基础设施异常";
+        }
+      }
+    }
+
+    // 3. Tailscale chip
+    const tsDot = document.getElementById("htsTsDot");
+    const tsVal = document.getElementById("htsTsVal");
+    const tsRunning = !staleNow && Boolean(ts.available && (!ts.backendState || ts.backendState === "Running"));
+    if (tsDot && tsVal) {
+      tsDot.className = `dot dot-${staleNow ? "unk" : (tsRunning ? "ts" : (ts.available ? "relay" : "unk"))}`;
+      tsVal.textContent = staleNow ? "未连接" : (tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入"));
+    }
+
+    // 4. Sites chip (100% dynamic from configured sites)
+    const sitesVal = document.getElementById("htsSitesVal");
+    const sitesLbl = document.getElementById("htsSitesLbl");
+    if (sitesVal && sitesLbl) {
+      sitesVal.textContent = String(sites.length);
+      const names = sites.slice(0, 3).join(" · ");
+      sitesLbl.textContent = names ? `站点（${names}${sites.length > 3 ? " 等" : ""}）` : "站点";
+    }
+
+    // 5. Right overall status pill
+    const rightBtn = document.getElementById("htsRightBtn");
+    const rightDot = document.getElementById("htsRightDot");
+    const rightTxt = document.getElementById("htsRightTxt");
+    if (rightBtn && rightDot && rightTxt) {
+      if (!statusPayload) {
+        rightBtn.className = "hts-right-pill is-unk";
+        rightDot.className = "dot dot-unk";
+        rightTxt.textContent = "检测中";
+      } else if (staleNow) {
+        rightBtn.className = "hts-right-pill is-unk";
+        rightDot.className = "dot dot-unk";
+        rightTxt.textContent = `缓存 · ${lastProbedClock}`;
+      } else if (abnormal.length > 0) {
+        rightBtn.className = "hts-right-pill is-err";
+        rightDot.className = "dot dot-err";
+        rightTxt.textContent = `${abnormal.length} 台设备异常 ›`;
+      } else {
+        rightBtn.className = "hts-right-pill is-ok";
+        rightDot.className = "dot dot-ok";
+        rightTxt.textContent = "全部无异常";
+      }
+    }
+  }
+
   const infraModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createInfraModule === "function")
     ? window.HomelabModules.createInfraModule({
         getPublicConfig: () => publicConfig,
@@ -6082,7 +6264,12 @@
         switchTab,
         openTrueModal,
         closeTrueModal,
-        showToast
+        showToast,
+        onRender: (st) => {
+          lastInfraRenderState = st || lastInfraRenderState;
+          syncHomeMidBento();
+          renderHomeTopSummary();
+        }
       })
     : null;
 
@@ -6257,6 +6444,7 @@
   }
 
   function renderOverview() {
+    renderHomeTopSummary();
     const ovSec = document.getElementById("homeOverviewSection");
     if (!isOverviewVisible() || (ovSec && ovSec.hidden)) {
       return;
@@ -6382,13 +6570,19 @@
       ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
     }
 
-    // Abnormal panel (compact when empty to eliminate wasted blank space; links to Link Diagnostics when abnormal)
+    // Abnormal panel (compact when empty; when healthy & confirmed, fold cleanly into header green pill)
     const abPanel = document.getElementById("ovAbnormalPanel");
     const abBody = document.getElementById("ovAbnormalBody");
     const botGrid = document.getElementById("ovBottomGrid");
     const jumpDiagBtn = document.getElementById("ovJumpDiagBtn");
+    const bentoOkPill = document.getElementById("homeBentoOkPill");
+    const isHealthyEmpty = Boolean(statusPayload && !isStale && !abnormal.length);
     if (jumpDiagBtn) jumpDiagBtn.hidden = isStale || !abnormal.length;
-    if (botGrid) botGrid.classList.toggle("is-ab-empty", !abnormal.length || Boolean(abPanel && abPanel.hidden));
+    if (botGrid) {
+      botGrid.classList.toggle("is-ab-empty", !abnormal.length || Boolean(abPanel && abPanel.hidden));
+      botGrid.classList.toggle("is-ab-ok", isHealthyEmpty && Boolean(abPanel && !abPanel.hidden));
+    }
+    if (bentoOkPill) bentoOkPill.hidden = !isHealthyEmpty;
     abBody.textContent = "";
     if (!statusPayload) {
       abPanel.classList.add("ov-abnormal-compact");
@@ -9823,6 +10017,7 @@
     // Custom Home Layout Modal (3 structured groups matching real Home sections 1:1)
     let draftLayout = [];
     const getHomeModuleHint = (id) => {
+      if (id === "summaryStrip") return "PC 顶部单行全局状态摘要（手机由顶栏摘要卡承担）";
       if (id === "pinned") {
         const cnt = devices.filter((d) => d && d.pinned).length;
         return cnt ? `已置顶 ${cnt} 台设备` : "无置顶设备时自动隐藏";
@@ -9833,10 +10028,10 @@
       }
       if (id === "infra") {
         const on = Boolean(publicConfig && publicConfig.infrastructure && publicConfig.infrastructure.enabled);
-        return on ? "服务器 / 路由器运行指标" : "未在设置中启用";
+        return on ? "宽屏 ≤2 节点时自动与在线终端左右并排" : "未在设置中启用";
       }
       if (id === "overview") return "含下方 6 张概览子卡片";
-      if (id === "kpi") return "站点 / 设备 / 服务可达 / Tailscale";
+      if (id === "kpi") return "已由顶部全局状态带替代，默认隐藏";
       if (id === "donut") return "默认关闭，可按需开启";
       if (id === "internet") return "PC 左侧栏 / 手机首页下方";
       return "";
@@ -9947,6 +10142,7 @@
       homeLayout = draftLayout.map((x) => ({ ...x }));
       try {
         localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
+        localStorage.setItem(HOME_LAYOUT_MIG_V3413_KEY, "1");
         localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
       } catch {}
       applyHomeLayout();
@@ -15409,6 +15605,7 @@
     if (btn) btn.setAttribute("aria-expanded", presenceCollapsed ? "false" : "true");
     if (presenceCollapsed) closePresenceMoreMenu();
     else if (changed) renderPresenceSection();
+    syncHomeMidBento();
   }
 
   function applyPresenceOfflineExpanded(expanded, persist = true) {
@@ -18439,6 +18636,11 @@
       });
     }
   }
+  const htsTsBtn = document.getElementById("htsTsChip");
+  if (htsTsBtn) htsTsBtn.addEventListener("click", () => switchTab("links"));
+  const htsRightBtn = document.getElementById("htsRightBtn");
+  if (htsRightBtn) htsRightBtn.addEventListener("click", () => switchTab("links"));
+
   initCraftGlideIndicators();
   refreshActiveViews();
   isBooting = false;

@@ -15,8 +15,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="icon.png" />
-  <link rel="stylesheet" href="app.css?v=3.4.12" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.4.12" />
+  <link rel="stylesheet" href="app.css?v=3.4.13" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.4.13" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -382,6 +382,36 @@
           <span hidden id="mobSummaryText"></span>
         </div>
 
+        <!-- PC Top Lightweight Global Status Strip (Plan A + B Combo; hidden on mobile where #devBriefBar sits) -->
+        <div class="home-top-summary" id="homeTopSummaryStrip" data-module="summaryStrip" aria-label="全局状态摘要">
+          <span class="hts-chip" id="htsDevChip">
+            <span class="dot dot-unk" id="htsDevDot" aria-hidden="true"></span>
+            <strong class="tabular" id="htsDevVal">—</strong>
+            <span id="htsDevLbl">设备可达</span>
+          </span>
+          <span class="hts-sep" id="htsInfraSep" hidden aria-hidden="true"></span>
+          <span class="hts-chip" id="htsInfraChip" hidden>
+            <span class="dot dot-unk" id="htsInfraDot" aria-hidden="true"></span>
+            <strong class="tabular" id="htsInfraVal">—</strong>
+            <span id="htsInfraLbl">基础设施</span>
+          </span>
+          <span class="hts-sep" aria-hidden="true"></span>
+          <button type="button" class="hts-chip hts-chip-btn" id="htsTsChip" title="点击查看链路与 Tailscale 详情">
+            <span class="dot dot-unk" id="htsTsDot" aria-hidden="true"></span>
+            <span>Tailscale</span>
+            <strong id="htsTsVal">检测中</strong>
+          </button>
+          <span class="hts-sep" aria-hidden="true"></span>
+          <span class="hts-chip" id="htsSitesChip">
+            <strong class="tabular" id="htsSitesVal">—</strong>
+            <span id="htsSitesLbl">站点</span>
+          </span>
+          <button type="button" class="hts-right-pill is-unk" id="htsRightBtn" title="查看网络健康与诊断">
+            <span class="dot dot-unk" id="htsRightDot" aria-hidden="true"></span>
+            <span id="htsRightTxt">检测中</span>
+          </button>
+        </div>
+
         <!-- 1. 常用设备 (Pinned Launchpad — Above the fold) -->
         <div class="launchpad-section" id="pinnedSection" data-module="pinned" hidden>
           <div class="section-bar">
@@ -474,8 +504,10 @@
           <div class="nav-pin-grid" id="homeNavPinnedHost"></div>
         </section>
 
-        <!-- Compact Infrastructure Host Monitor (Local + Restricted SSH Nodes) -->
-        <section class="infra-section" id="infraSection" data-module="infra" aria-label="基础设施" hidden>
+        <!-- Adaptive Mid Bento Row: side-by-side 50:50 on >=1440px when Infra <=2 hosts & adjacent to Presence; stacks cleanly otherwise -->
+        <div class="home-mid-bento" id="homeMidBento">
+          <!-- Compact Infrastructure Host Monitor (Local + Restricted SSH Nodes) -->
+          <section class="infra-section" id="infraSection" data-module="infra" aria-label="基础设施" hidden>
           <div class="infra-head">
             <div class="infra-head-left">
               <span class="infra-title">基础设施</span>
@@ -547,11 +579,16 @@
             <div class="presence-diag-note" id="presenceDiagNote" hidden></div>
           </div>
         </section>
+        </div>
 
         <!-- 3. Home Network Overview (Bento Grid: Mobile embeds Internet + Overview; Desktop shows Overview only without duplicating Left Sidebar) -->
         <section class="home-net-bento" id="homeNetBento" aria-label="网络概览">
           <div class="section-bar home-bento-head">
             <span class="home-bento-title">网络概览</span>
+            <span class="home-bento-ok-pill" id="homeBentoOkPill" hidden>
+              <span class="dot dot-ok" aria-hidden="true"></span>
+              <span>异常设备：无异常</span>
+            </span>
           </div>
 
           <!-- Mobile-only full Internet panel host (< 960px); empty on desktop where left sidebar is docked -->
@@ -720,7 +757,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.4.12" data-lazy-intel="js/portal-links-intel.js?v=3.4.12">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.4.13" data-lazy-intel="js/portal-links-intel.js?v=3.4.13">
         <div class="view-head view-head-tight net-view-head">
           <div class="net-head-left">
             <h1 class="view-title">链路</h1>
@@ -1734,7 +1771,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.4.12">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.4.13">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -2049,8 +2086,8 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.4.12" defer></script>
-  <script src="js/portal-infra.js?v=3.4.12" defer></script>
-  <script src="app.js?v=3.4.12" defer></script>
+  <script src="js/portal-drawer.js?v=3.4.13" defer></script>
+  <script src="js/portal-infra.js?v=3.4.13" defer></script>
+  <script src="app.js?v=3.4.13" defer></script>
 </body>
 </html>

@@ -3264,5 +3264,12 @@ await test("v3.4.12: Crafted micro-interactions (FLIP glide, SVG check morph, su
   assert.ok(CSS.includes('body[data-motion="off"] .ico-check-svg'), "Off/reduced-motion guard disables SVG check animations");
 });
 
+await test("v3.4.13: Home Plan B adaptive mid Bento + Plan A top status strip & deduplicated Overview", () => {
+  assert.ok(HTML.includes('id="homeTopSummaryStrip"') && HTML.includes('id="homeMidBento"') && HTML.includes('id="homeBentoOkPill"'), "Top status strip, adaptive mid Bento wrapper & Overview OK badge present in HTML");
+  assert.ok(APP_JS.includes('{ id: "summaryStrip", label: "全局状态带", visible: true }') && APP_JS.includes('{ id: "kpi", label: "核心统计指标", visible: false }'), "Summary strip enabled by default & redundant bottom KPI cards hidden by default");
+  assert.ok(APP_JS.includes("function syncHomeMidBento()") && APP_JS.includes("function renderHomeTopSummary()"), "Adaptive mid Bento pairing & live top summary strip functions defined");
+  assert.ok(CSS.includes("#view-devices > #homeMidBento.is-bento-pair") && CSS.includes("#ovBottomGrid.bento-bottom-grid.is-ab-empty.is-ab-ok #ovAbnormalPanel"), "Wide Bento 50:50 grid & healthy abnormal fold CSS defined");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
