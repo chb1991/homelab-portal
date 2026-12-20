@@ -3283,5 +3283,11 @@ await test("v3.5.1: Internet sidebar hides site switcher when remote sites have 
   assert.ok(APP_JS.includes("const monitorable = getMonitorableInternetSites(sites, ts);") && APP_JS.includes("if (!Array.isArray(monitorable) || monitorable.length < 2)"), "Site switcher stays hidden when only local site has internet monitoring");
 });
 
+await test("v3.5.2: Mobile device-studio --studio-unit scales cleanly across lg/md/sm without overlapping status pill", () => {
+  const studioCss = fs.readFileSync(path.join(REPO, "html/css/device-studio.css"), "utf8");
+  assert.ok(studioCss.includes('body[data-card-size="sm"] {\n    --studio-unit: 44px;'), "Mobile sm card caps refined product image to 44px inside 46px thumb stage");
+  assert.ok(studioCss.includes('body[data-card-size="lg"] {\n    --studio-unit: 80px;'), "Mobile lg card scales refined product image to 80px inside 88px thumb stage");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

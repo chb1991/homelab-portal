@@ -32,6 +32,16 @@
     --studio-unit: 64px;
     --studio-shadow-alpha: 0.92;
   }
+  body[data-card-size="lg"] {
+    --studio-unit: 80px;
+  }
+  body[data-card-size="md"] {
+    --studio-unit: 64px;
+  }
+  body[data-card-size="sm"] {
+    --studio-unit: 44px;
+    --studio-shadow-alpha: 0.84;
+  }
 }
 
 /* Stage container */
@@ -243,6 +253,14 @@ html:not([data-theme="dark"]) #pinnedHost .u-card .u-card-thumb.is-product-photo
   .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
   #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {
     --device-scale: 1.14;
+  }
+  body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {
+    --device-scale: 1.04;
+  }
+  body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]),
+  body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="assets/devices/refined/"]) {
+    margin-top: 4px;
   }
   .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]),
   #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="brother-dcp-1519"]) {
