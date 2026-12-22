@@ -121,7 +121,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.6.1";
+  const CLIENT_APP_VERSION = "3.6.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1656,6 +1656,7 @@
   let backupsCache = { rev: -1, at: 0, list: null };
   let updateCheckInFlight = false;
   let updateCheckFollowupCount = 0;
+  let lastFreshUpdateCheckAt = 0;
   let resumeDebounceTimer = null;
   let pendingResumeBfCache = false;
   let pendingResumeOnline = false;
@@ -11489,6 +11490,10 @@
     clearTimeout(inetSpeedPollTimer); inetSpeedPollTimer = null;
     clearTimeout(updatePollTimer); updatePollTimer = null;
     clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
+    updateCheckFollowupCount = 0;
+    if (updateInfo && updateInfo.checking) {
+      updateInfo = { ...updateInfo, checking: false };
+    }
     clearTimeout(proxyFollowupTimer); proxyFollowupTimer = null;
     proxyFollowupCount = 0;
     if (proxyEgressPayload && proxyEgressPayload.refreshing) {
@@ -13759,8 +13764,8 @@
     }
   }
 
-  async function checkForUpdates(force = false, silent = true) {
-    if (!force && silent) {
+  async function checkForUpdates(force = false, silent = true, isFollowup = false, _retryOnce = false) {
+    if (!force && silent && !isFollowup) {
       if (isRemoteLowPowerMode()) return;
       const lastTs = Number(sessionStorage.getItem(UPDATE_CHECK_TS_KEY) || "0");
       if (Number.isFinite(lastTs) && lastTs > 0 && (Date.now() - lastTs) < AUTO_UPDATE_CHECK_COOLDOWN_MS) return;
@@ -13771,17 +13776,20 @@
     }
     clearTimeout(updateCheckFollowup);
     updateCheckFollowup = null;
-    if (force) updateCheckFollowupCount = 0;
+    if (force && !_retryOnce) updateCheckFollowupCount = 0;
     updateCheckInFlight = true;
     renderTopbarVersionBtn(true);
     if (isUpdateModalOpen()) renderUpdateModalContent();
     try {
+      const checkUrl = force
+        ? `/api/update/check?force=1&_=${Date.now()}`
+        : `/api/update/check?_=${Date.now()}`;
       const { res, data } = await fetchJsonWithTimeout(
-        force ? "/api/update/check?force=1" : "/api/update/check",
+        checkUrl,
         { cache: "no-store" },
-        6000,
+        8000,
         "updateCheck",
-        true
+        !force
       );
       if (!res.ok || !data.ok) {
         updateCheckInFlight = false;
@@ -13794,7 +13802,9 @@
         updateCheckFollowupCount = 0;
         clearTimeout(updateCheckFollowup);
         updateCheckFollowup = null;
-        sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(Date.now()));
+        const doneNow = Date.now();
+        sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(doneNow));
+        if (!data.error) lastFreshUpdateCheckAt = doneNow;
       }
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
@@ -13809,7 +13819,7 @@
           const stepDelay = updateCheckFollowupCount <= 2 ? 2500 : (updateCheckFollowupCount <= 4 ? 3000 : 4000);
           clearTimeout(updateCheckFollowup);
           updateCheckFollowup = setTimeout(() => {
-            if (!document.hidden && navigator.onLine) checkForUpdates(false, silent);
+            if (!document.hidden && navigator.onLine) checkForUpdates(false, silent, true);
           }, stepDelay);
         } else {
           updateCheckFollowupCount = 0;
@@ -13818,13 +13828,22 @@
           if (!silent) showToast("检查更新耗时较长，请稍后重试");
         }
       } else if (!silent) {
-        if (data.hasUpdate) openUpdateModal();
-        else if (data.error) showToast(`检查更新失败：${data.error}`);
+        if (data.hasUpdate) {
+          if (!isUpdateModalOpen()) openUpdateModal({ skipAutoCheck: true });
+          else renderUpdateModalContent();
+        } else if (data.error) showToast(`检查更新失败：${data.error}`);
         else showToast(`当前已是最新版本 v${data.currentVersion}`);
       }
     } catch {
-      updateCheckFollowupCount = 0;
       updateCheckInFlight = false;
+      // iOS Safari/PWA wake-from-background frequently drops the first Keep-Alive socket; retry once cleanly!
+      if (force && !isFollowup && !_retryOnce && !document.hidden && navigator.onLine) {
+        await new Promise((r) => setTimeout(r, 350));
+        if (!document.hidden && navigator.onLine) {
+          return checkForUpdates(true, silent, false, true);
+        }
+      }
+      updateCheckFollowupCount = 0;
       renderTopbarVersionBtn(false);
       if (isUpdateModalOpen()) renderUpdateModalContent();
       if (!silent) showToast("无法连接更新检查接口");
@@ -13835,12 +13854,20 @@
     }
   }
 
-  function openUpdateModal() {
+  function openUpdateModal(opts = {}) {
     renderUpdateModalContent();
     syncMobileUpgradeBtn(false);
     openTrueModal(document.getElementById("updateModal"));
     if (activeUpgradeTaskId && !document.hidden) {
       scheduleUpgradePoll(500, false);
+      return;
+    }
+    if (!opts.skipAutoCheck && !document.hidden && navigator.onLine && !updateCheckInFlight) {
+      if (updateInfo && updateInfo.checking) {
+        checkForUpdates(false, false, true);
+      } else if (!updateInfo || (!updateInfo.hasUpdate && (Date.now() - lastFreshUpdateCheckAt) > 15000)) {
+        checkForUpdates(true, false);
+      }
     }
   }
 

@@ -3364,5 +3364,17 @@ await test("v3.6.0: TV Dashboard 20-item overhaul — pure ES5, Chromium 56 CSS,
   }
 });
 
+await test("v3.6.2: Mobile first-tap update check — followup bypasses cooldown/low-power, iOS wake retry & modal auto-check", () => {
+  const chkFn = extractFn(APP_JS, "checkForUpdates");
+  const openFn = extractFn(APP_JS, "openUpdateModal");
+  const suspFn = extractFn(APP_JS, "suspendBackgroundTasks");
+  assert.ok(chkFn.includes("if (!force && silent && !isFollowup)"), "Follow-up polls never get blocked by 30-min sessionStorage cooldown or remote low-power mode");
+  assert.ok(chkFn.includes("checkForUpdates(false, silent, true)"), "Scheduled follow-up passes isFollowup=true");
+  assert.ok(chkFn.includes("checkForUpdates(true, silent, false, true)"), "iOS wake-from-background stale Keep-Alive socket automatically retries once");
+  assert.ok(chkFn.includes("/api/update/check?force=1&_=${Date.now()}"), "Forced update check busts Safari memory cache");
+  assert.ok(openFn.includes("checkForUpdates(true, false)") && openFn.includes("lastFreshUpdateCheckAt"), "Opening update modal auto-checks when cached info is stale");
+  assert.ok(suspFn.includes("updateInfo = { ...updateInfo, checking: false }"), "Background suspend clears orphaned checking state");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

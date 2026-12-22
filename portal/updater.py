@@ -129,6 +129,8 @@ class PortalUpdater:
         self.default_proxy = os.environ.get("GH_PROXY", "https://gh-proxy.com/").strip()
 
         self._lock = threading.Lock()
+        self._check_done_ev = threading.Event()
+        self._check_done_ev.set()
         self._checking = False
         self._checked_at = 0.0
         self._checked_iso = ""
@@ -225,6 +227,8 @@ class PortalUpdater:
             headers={
                 "User-Agent": f"Homelab-Portal/{self.current_version}",
                 "Accept": "application/vnd.github+json, text/plain, */*",
+                "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
             },
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -240,33 +244,78 @@ class PortalUpdater:
         except ValueError:
             proxy = ""
 
-        try:
+        def _check_github_tags():
             raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/tags?per_page=100", timeout=3.5)
             tags = json.loads(raw)
+            best_ver = None
+            best_tag = ""
             if isinstance(tags, list):
-                best_ver = None
                 for item in tags:
                     name = (item.get("name") or "").strip() if isinstance(item, dict) else ""
                     sv = parse_semver(name)
                     if sv and (best_ver is None or sv > best_ver):
                         best_ver = sv
-                        latest_tag = normalize_tag(name)
-        except Exception as exc:
-            err = type(exc).__name__
+                        best_tag = normalize_tag(name)
+            return best_tag
 
+        def _check_version_url(u):
+            txt = self._fetch_text(u, timeout=3.5).strip()
+            return normalize_tag(txt)
+
+        # 1. Query fresh origin sources first (GitHub API tags + direct/proxied raw VERSION),
+        #    NEVER letting CDN-cached jsDelivr @main/VERSION shadow a newly pushed release!
+        fresh_results = []
+        fresh_errors = []
+        fresh_lock = threading.Lock()
+        fresh_sources = [("tags", None)]
+        if proxy:
+            fresh_sources.append(("raw_proxy", f"{proxy}https://raw.githubusercontent.com/{self.repo}/main/VERSION"))
+        fresh_sources.append(("raw_direct", f"https://raw.githubusercontent.com/{self.repo}/main/VERSION"))
+
+        def _probe_source(kind, url):
+            try:
+                tag = _check_github_tags() if kind == "tags" else _check_version_url(url)
+                if tag:
+                    with fresh_lock:
+                        fresh_results.append(tag)
+            except Exception as exc:
+                with fresh_lock:
+                    fresh_errors.append(type(exc).__name__)
+
+        workers = []
+        for kind, url in fresh_sources:
+            try:
+                wt = threading.Thread(target=_probe_source, args=(kind, url), name=f"portal-upd-{kind}", daemon=True)
+                wt.start()
+                workers.append(wt)
+            except Exception:
+                _probe_source(kind, url)
+
+        deadline = time.monotonic() + 4.0
+        for wt in workers:
+            rem = deadline - time.monotonic()
+            if rem > 0:
+                wt.join(timeout=rem)
+
+        best_sv = None
+        for cand in fresh_results:
+            sv = parse_semver(cand)
+            if sv and (best_sv is None or sv > best_sv):
+                best_sv = sv
+                latest_tag = cand
+        if not latest_tag and fresh_errors:
+            err = fresh_errors[-1]
+
+        # 2. Fallback to jsDelivr mirrors ONLY if all real-time origin sources failed
         if not latest_tag:
-            raw_urls = [
+            cdn_urls = [
                 f"https://gcore.jsdelivr.net/gh/{self.repo}@main/VERSION",
                 f"https://cdn.jsdelivr.net/gh/{self.repo}@main/VERSION",
                 f"https://fastly.jsdelivr.net/gh/{self.repo}@main/VERSION",
             ]
-            if proxy:
-                raw_urls.append(f"{proxy}https://raw.githubusercontent.com/{self.repo}/main/VERSION")
-            raw_urls.append(f"https://raw.githubusercontent.com/{self.repo}/main/VERSION")
-            for u in raw_urls:
+            for u in cdn_urls:
                 try:
-                    txt = self._fetch_text(u, timeout=3.5).strip()
-                    tag = normalize_tag(txt)
+                    tag = _check_version_url(u)
                     if tag:
                         latest_tag = tag
                         err = ""
@@ -285,7 +334,7 @@ class PortalUpdater:
             cl_urls.append(f"https://raw.githubusercontent.com/{self.repo}/{latest_tag}/CHANGELOG.md")
             for u in cl_urls:
                 try:
-                    cl_txt = self._fetch_text(u, timeout=3.5)
+                    cl_txt = self._fetch_text(u, timeout=3.0)
                     notes = _extract_latest_changelog(cl_txt, latest_tag)
                     if notes:
                         break
@@ -302,16 +351,21 @@ class PortalUpdater:
             else:
                 self._last_error = err or "check_failed"
             self._checking = False
+            self._check_done_ev.set()
 
     def check_update(self, force=False, admin_token_configured=None):
         now = time.monotonic()
         start_bg = False
+        wait_ev = None
         with self._lock:
             ttl = self._check_ttl if self._latest_tag else self._error_ttl
             stale = (self._checked_at == 0.0) or ((now - self._checked_at) >= ttl)
             if (force or stale) and not self._checking:
                 self._checking = True
+                self._check_done_ev.clear()
                 start_bg = True
+            if force and self._checking:
+                wait_ev = self._check_done_ev
         if start_bg:
             try:
                 t = threading.Thread(target=self._run_check_bg, name="portal-update-check", daemon=True)
@@ -320,7 +374,13 @@ class PortalUpdater:
                 with self._lock:
                     self._checking = False
                     self._last_error = f"thread_start_failed:{type(exc).__name__}"
+                    self._check_done_ev.set()
+                wait_ev = None
                 print(f"[WARN] Failed to start portal-update-check thread: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+        # On explicit manual force=True, wait briefly (up to 2.5s) so the VERY FIRST click returns the fresh tag!
+        if wait_ev is not None:
+            wait_ev.wait(timeout=2.5)
 
         info = self.detect_deploy_info(admin_token_configured=admin_token_configured)
         with self._lock:

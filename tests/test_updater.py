@@ -55,6 +55,33 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(st["state"], "idle")
             self.assertEqual(st["currentVersion"], "2.7.0")
 
+    def test_force_check_prefers_fresh_origin_over_cdn_and_returns_immediately(self):
+        with tempfile.TemporaryDirectory() as td:
+            u = PortalUpdater(app_dir=Path(td), data_dir=Path(td), current_version="3.6.0")
+            calls = []
+
+            def fake_fetch(url, timeout=3.5):
+                calls.append(url)
+                if "api.github.com" in url:
+                    raise OSError("github_api_blocked")
+                if "gh-proxy.com" in url and url.endswith("/main/VERSION"):
+                    return "3.6.2\n"
+                if "raw.githubusercontent.com" in url and url.endswith("/main/VERSION"):
+                    raise OSError("raw_blocked")
+                if "jsdelivr.net" in url and url.endswith("/VERSION"):
+                    return "3.6.0\n"
+                if "CHANGELOG.md" in url:
+                    return "## v3.6.2\n- Fixed mobile first check\n"
+                raise OSError("unexpected")
+
+            u._fetch_text = fake_fetch
+            info = u.check_update(force=True)
+            self.assertFalse(info["checking"])
+            self.assertTrue(info["hasUpdate"])
+            self.assertEqual(info["latestVersion"], "3.6.2")
+            self.assertEqual(info["latestTag"], "v3.6.2")
+            self.assertFalse(any("jsdelivr.net" in c and c.endswith("/VERSION") for c in calls))
+
 
 if __name__ == "__main__":
     unittest.main()
