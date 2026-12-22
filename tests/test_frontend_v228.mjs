@@ -3318,16 +3318,25 @@ await test("v3.6.0: TV Dashboard 20-item overhaul — pure ES5, Chromium 56 CSS,
     [/\b(clamp|min|max)\s*\(/, "CSS math clamp/min/max"],
     [/backdrop-filter/, "backdrop-filter"],
     [/aspect-ratio/, "aspect-ratio"],
-    [/@keyframes/, "@keyframes"],
-    [/\b(transition|animation)\s*:/, "CSS transition/animation"],
+    [/\btransition\s*:/, "CSS transition"],
     [/\bfilter\s*:/, "CSS filter"],
     [/min-height\s*:\s*0/, "min-height: 0"],
   ];
   const tvCssCode = tvCss.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const [re, label] of cssForbidden) {
-    assert.equal(re.test(tvCssCode), false, `html/tv/tv.css must stay Chromium 56 zero-animation safe (no ${label})`);
+    assert.equal(re.test(tvCssCode), false, `html/tv/tv.css must stay Chromium 56 safe (no ${label})`);
   }
   assert.equal(/style="/.test(tvHtml), false, "html/tv/index.html must have zero inline styles");
+
+  // 1b. v3.6.1 Live Broadcast FX: strictly GPU compositor-only keyframes (opacity/transform ONLY) + off/night killswitch
+  assert.ok(tvHtml.includes('id="tvLivePill"') && tvHtml.includes('id="tvClockSec"') && tvHtml.includes('id="tvChartSweep"') && tvHtml.includes('id="tvSampleBarFill"'), "v3.6.1: LIVE pill, seconds ticker, radar sweep & 10s sample countdown bar present");
+  assert.ok(tvJs.includes("STORAGE_LIVE_FX") && tvJs.includes("function reconcileSecTicker(") && tvJs.includes("function triggerSampleBarRestart(") && tvJs.includes("function triggerStatusSyncPulse("), "v3.6.1: Live FX mode preference, 1s clock ticker & sync pulse handlers present");
+  assert.ok(tvCssCode.includes("body.tv-live-off *") && tvCssCode.includes("body.tv-night-dim *") && tvCssCode.includes("animation: none !important;"), "v3.6.1: tv-live-off & tv-night-dim hard-disable all animations");
+  const kfBlocks = tvCssCode.match(/@(?:-webkit-)?keyframes\s+[\w-]+\s*\{[\s\S]*?\}\s*\}/g) || [];
+  assert.ok(kfBlocks.length >= 10, "v3.6.1: -webkit-keyframes & @keyframes pairs defined for Chromium 56");
+  for (const blk of kfBlocks) {
+    assert.equal(/\b(box-shadow|width|height|top|left|background|filter|border)\s*:/.test(blk), false, `TV keyframe must animate only compositor opacity/transform: ${blk.slice(0, 80)}`);
+  }
 
   // 2. Functional contracts across all 20 items
   assert.ok(tvHtml.includes('id="tvTopActions"') && tvHtml.indexOf('id="tvRotBadge"') < tvHtml.indexOf('id="tvTopRefreshBtn"'), "#1: Pagination pill moved cleanly into topbar actions");

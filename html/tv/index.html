@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#05070B">
   <link rel="icon" href="../icon-192.png">
   <title>Homelab Portal · Obsidian Dashboard</title>
-  <link rel="stylesheet" href="tv.css?v=3.6.0">
+  <link rel="stylesheet" href="tv.css?v=3.6.1">
 </head>
-<body class="tv-theme-dark tv-vp-compact overscan-std">
+<body class="tv-theme-dark tv-vp-compact overscan-std tv-live-on">
   <div class="tv-app" id="tvApp">
     <!-- 1. Top Global Status Bar + Lightweight Controls -->
     <header class="tv-topbar" id="tvTopbar">
@@ -22,6 +22,10 @@
         </span>
         <span class="tv-brand-title" id="tvBrandTitle">HOMELAB</span>
         <span class="tv-brand-sep"></span>
+        <span class="tv-live-pill" id="tvLivePill" aria-label="实时直播状态">
+          <span class="tv-live-beacon"><span class="tv-live-ring"></span><span class="tv-live-core"></span></span>
+          <span class="tv-live-txt" id="tvLiveTxt">LIVE</span>
+        </span>
         <span class="tv-global-status">
           <span class="tv-dot tv-dot-unk" id="tvGlobalDot"></span>
           <span class="tv-global-text" id="tvGlobalStatusText">连接中...</span>
@@ -66,7 +70,7 @@
         </div>
         <span class="tv-top-sep"></span>
         <div class="tv-clock-box" id="tvClockBox">
-          <span class="tv-clock-time" id="tvClockTime">--:--</span>
+          <span class="tv-clock-time" id="tvClockTime"><span id="tvClockHr">--</span><span class="tv-clock-colon" id="tvClockColon">:</span><span id="tvClockMin">--</span><span class="tv-clock-sec" id="tvClockSec"></span></span>
           <span class="tv-clock-date" id="tvClockDate"></span>
         </div>
       </div>
@@ -111,7 +115,11 @@
           </div>
 
           <!-- Layer 3: Static Reusable SVG Dual-Line Traffic Trend (5-Min Rolling Window) -->
-          <div class="tv-chart-box" id="tvTrafficChart"></div>
+          <div class="tv-chart-wrap" id="tvChartWrap">
+            <div class="tv-chart-box" id="tvTrafficChart"></div>
+            <div class="tv-chart-sweep" id="tvChartSweep" aria-hidden="true"></div>
+            <div class="tv-sample-bar" id="tvSampleBar" aria-hidden="true"><span class="tv-sample-bar-fill" id="tvSampleBarFill"></span></div>
+          </div>
           <div class="tv-chart-foot">
             <span class="tv-chart-src" id="tvTrafficSrc">正在采集节点流量...</span>
             <span class="tv-chart-span" id="tvTrafficSpan">--</span>
@@ -156,6 +164,7 @@
         <span class="tv-foot-item"><span class="tv-dot tv-dot-unk"></span><span>等待站点与链路状态...</span></span>
       </div>
       <div class="tv-footer-right">
+        <span class="tv-sync-dot" id="tvSyncDot" aria-hidden="true"></span>
         <span class="tv-sync-meta" id="tvSyncMeta">--:-- 探测</span>
       </div>
     </footer>
@@ -169,6 +178,6 @@
     <span class="tv-toast" id="tvToast"></span>
   </div>
 
-  <script src="tv.js?v=3.6.0"></script>
+  <script src="tv.js?v=3.6.1"></script>
 </body>
 </html>

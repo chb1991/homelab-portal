@@ -19,7 +19,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION      = "3.6.0";
+  var TV_ASSET_VERSION      = "3.6.1";
   var STORAGE_THEME         = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN      = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY       = "homelab_tv_density_v1";
@@ -32,6 +32,7 @@
   var STORAGE_HIDE_ONDEMAND = "homelab_tv_hide_ondemand_v1";
   var STORAGE_VIEW_MODE     = "homelab_tv_view_mode_v1";
   var STORAGE_GEO_CACHE     = "homelab_tv_geo_cache_v1";
+  var STORAGE_LIVE_FX       = "homelab_tv_live_fx_v1";
 
   var GRID_COLS = 3;
 
@@ -201,6 +202,9 @@
     xhrCountTotal: 0,
     nightDimActive: false,
     wakeLockSentinel: null,
+    sampleTickParity: false,
+    rateFlashParity: false,
+    syncPulseParity: false,
     recentErrors: []
   };
 
@@ -211,6 +215,7 @@
     gridLayout: "auto",  // auto | 3x2 | 3x3
     hideOnDemand: false, // hide on_demand & shortcut_only devices
     viewMode: "devices", // devices | activity | cycle
+    liveFx: "live",      // live | calm | off
     burnIn: true,        // #20: default-on 10-min 2px micro-shift
     maskIp: true,
     nightMode: false,
@@ -224,6 +229,7 @@
     followup: null,
     configRetry: null,
     clock: null,
+    secTick: null,
     burnIn: null,
     rotate: null,
     viewCycle: null,
@@ -432,13 +438,41 @@
     return { num: n >= 100 ? String(Math.round(n)) : n.toFixed(1), unit: "Mbps" };
   }
 
-  function patchRateNodes(valId, unitId, mbps) {
+  function patchRateNodes(valId, unitId, mbps, boxId) {
     var valEl = byId(valId);
     var unitEl = byId(unitId);
-    if (!valEl || !unitEl) return;
+    if (!valEl || !unitEl) return false;
     var p = formatRateParts(mbps);
-    if (valEl.textContent !== p.num) valEl.textContent = p.num;
-    if (unitEl.textContent !== p.unit) unitEl.textContent = p.unit;
+    var changed = false;
+    if (valEl.textContent !== p.num) { valEl.textContent = p.num; changed = true; }
+    if (unitEl.textContent !== p.unit) { unitEl.textContent = p.unit; changed = true; }
+    if (changed && boxId && prefs.liveFx === "live" && !state.nightDimActive && p.num !== "—") {
+      var box = byId(boxId);
+      if (box) {
+        state.rateFlashParity = !state.rateFlashParity;
+        removeClass(box, state.rateFlashParity ? "is-flash-b" : "is-flash-a");
+        addClass(box, state.rateFlashParity ? "is-flash-a" : "is-flash-b");
+      }
+    }
+    return changed;
+  }
+
+  function triggerSampleBarRestart() {
+    if (prefs.liveFx !== "live" || state.nightDimActive) return;
+    var fill = byId("tvSampleBarFill");
+    if (!fill) return;
+    state.sampleTickParity = !state.sampleTickParity;
+    removeClass(fill, state.sampleTickParity ? "is-tick-b" : "is-tick-a");
+    addClass(fill, state.sampleTickParity ? "is-tick-a" : "is-tick-b");
+  }
+
+  function triggerStatusSyncPulse() {
+    if (prefs.liveFx !== "live" || state.nightDimActive) return;
+    var syncEl = byId("tvSyncMeta");
+    if (!syncEl) return;
+    state.syncPulseParity = !state.syncPulseParity;
+    removeClass(syncEl, state.syncPulseParity ? "is-sync-b" : "is-sync-a");
+    addClass(syncEl, state.syncPulseParity ? "is-sync-a" : "is-sync-b");
   }
 
   function formatAxisRate(mbps) {
@@ -544,6 +578,17 @@
     return "devices";
   }
 
+  function normalizeLiveFxPref(raw) {
+    if (raw === "calm" || raw === "off") return raw;
+    return "live";
+  }
+
+  function liveFxLabel(v) {
+    if (v === "calm") return "极简呼吸（LIVE + 端点微光）";
+    if (v === "off") return "关闭（零动画节能）";
+    return "标准直播（秒钟 + 雷达扫光 + 呼吸灯）";
+  }
+
   function resolveEffectiveTheme(prefTheme, dateObj) {
     var mode = normalizeThemePref(prefTheme);
     if (mode === "light") return "light";
@@ -614,6 +659,7 @@
     prefs.gridLayout    = normalizeLayoutPref(readStorage(STORAGE_LAYOUT, "auto"));
     prefs.hideOnDemand  = readStorage(STORAGE_HIDE_ONDEMAND, "0") === "1";
     prefs.viewMode      = normalizeViewModePref(readStorage(STORAGE_VIEW_MODE, "devices"));
+    prefs.liveFx        = normalizeLiveFxPref(readStorage(STORAGE_LIVE_FX, "live"));
     prefs.burnIn        = readStorage(STORAGE_BURNIN, "1") !== "0"; // #20: default ON
     prefs.maskIp        = readStorage(STORAGE_MASK_IP, "1") !== "0";
     prefs.nightMode     = readStorage(STORAGE_NIGHT_MODE, "0") === "1";
@@ -777,6 +823,18 @@
     } catch (e) {}
   }
 
+  function applyLiveFxClass() {
+    var b = document.body;
+    if (!b) return;
+    removeClass(b, "tv-live-on");
+    removeClass(b, "tv-live-calm");
+    removeClass(b, "tv-live-off");
+    if (prefs.liveFx === "off") addClass(b, "tv-live-off");
+    else if (prefs.liveFx === "calm") addClass(b, "tv-live-calm");
+    else addClass(b, "tv-live-on");
+    reconcileSecTicker();
+  }
+
   function applyPrefsToBody() {
     applyThemeClass();
     var b = document.body;
@@ -786,6 +844,7 @@
     addClass(b, "overscan-" + (prefs.overscan || "std"));
     toggleClass(b, "tv-dens-large", prefs.density === "large");
     applyNightMode();
+    applyLiveFxClass();
     reconcileBurnInTimer();
     reconcileViewCycleTimer();
   }
@@ -1453,6 +1512,19 @@
       svg.appendChild(dnPath);
 
       var dotR = Math.max(2.6, Math.round(vh * 0.028 * 10) / 10);
+      var haloR = (dotR * 2.1).toFixed(1);
+      var upHalo = document.createElementNS(ns, "circle");
+      upHalo.setAttribute("class", "tv-svg-halo-up");
+      upHalo.setAttribute("data-role", "up-halo");
+      upHalo.setAttribute("r", String(haloR));
+      svg.appendChild(upHalo);
+
+      var dnHalo = document.createElementNS(ns, "circle");
+      dnHalo.setAttribute("class", "tv-svg-halo-dn");
+      dnHalo.setAttribute("data-role", "dn-halo");
+      dnHalo.setAttribute("r", String(haloR));
+      svg.appendChild(dnHalo);
+
       var upDot = document.createElementNS(ns, "circle");
       upDot.setAttribute("class", "tv-svg-dot-up");
       upDot.setAttribute("data-role", "up-dot");
@@ -1562,6 +1634,8 @@
     var dnEl = svg.querySelector("[data-role='dn']");
     var upDotEl = svg.querySelector("[data-role='up-dot']");
     var dnDotEl = svg.querySelector("[data-role='dn-dot']");
+    var upHaloEl = svg.querySelector("[data-role='up-halo']");
+    var dnHaloEl = svg.querySelector("[data-role='dn-halo']");
     if (ymaxEl && ymaxEl.textContent !== ymaxTxt) ymaxEl.textContent = ymaxTxt;
     if (ymidEl && ymidEl.textContent !== ymidTxt) ymidEl.textContent = ymidTxt;
 
@@ -1576,6 +1650,14 @@
     if (dnDotEl) {
       dnDotEl.setAttribute("cx", dnRes.ex.toFixed(1));
       dnDotEl.setAttribute("cy", dnRes.ey.toFixed(1));
+    }
+    if (upHaloEl) {
+      upHaloEl.setAttribute("cx", upRes.ex.toFixed(1));
+      upHaloEl.setAttribute("cy", upRes.ey.toFixed(1));
+    }
+    if (dnHaloEl) {
+      dnHaloEl.setAttribute("cx", dnRes.ex.toFixed(1));
+      dnHaloEl.setAttribute("cy", dnRes.ey.toFixed(1));
     }
     state.lastChartMs = Math.round((perfNow() - tStart) * 100) / 100;
   }
@@ -1624,7 +1706,23 @@
 
     var dotEl = byId("tvGlobalDot");
     var txtEl = byId("tvGlobalStatusText");
+    var livePill = byId("tvLivePill");
+    var liveTxt = byId("tvLiveTxt");
     if (!dotEl || !txtEl) return;
+
+    if (livePill && liveTxt) {
+      removeClass(livePill, "is-warn");
+      removeClass(livePill, "is-err");
+      if (state.statusFailStreak >= 2) {
+        addClass(livePill, "is-err");
+        if (liveTxt.textContent !== "RETRY") liveTxt.textContent = "RETRY";
+      } else if (isStatusDataStale()) {
+        addClass(livePill, "is-warn");
+        if (liveTxt.textContent !== "STALE") liveTxt.textContent = "STALE";
+      } else {
+        if (liveTxt.textContent !== "LIVE") liveTxt.textContent = "LIVE";
+      }
+    }
 
     var hc = getHealthCounts(state.devices);
     var countTail = hc.denom > 0
@@ -1810,9 +1908,12 @@
     }
 
     var tRate = perfNow();
-    patchRateNodes("tvDownVal", "tvDownUnit", downMbps);
-    patchRateNodes("tvUpVal", "tvUpUnit", upMbps);
+    patchRateNodes("tvDownVal", "tvDownUnit", downMbps, "tvDownRate");
+    patchRateNodes("tvUpVal", "tvUpUnit", upMbps, "tvUpRate");
     state.lastRateMs = Math.round((perfNow() - tRate) * 100) / 100;
+    if (tr.available && !tr.calibrating) {
+      triggerSampleBarRestart();
+    }
 
     var hist = mergeTrafficSeries(tr.series || []);
     // #5: If instantaneous live rates are available before 2nd series point arrives, draw clean 1-point baseline!
@@ -2410,6 +2511,7 @@
   function renderFooterSummary() {
     var box = byId("tvFooterSummary");
     var syncEl = byId("tvSyncMeta");
+    var syncDot = byId("tvSyncDot");
     var stale = isStatusDataStale();
     if (syncEl) {
       var syncLabel = state.lastProbedClock !== "--:--"
@@ -2417,6 +2519,9 @@
         : "--:-- 探测";
       if (syncEl.textContent !== syncLabel) syncEl.textContent = syncLabel;
       toggleClass(syncEl, "is-stale", stale);
+    }
+    if (syncDot) {
+      toggleClass(syncDot, "is-stale", stale);
     }
     if (!box) return;
 
@@ -2535,15 +2640,45 @@
     }
   }
 
+  function updateClockSeconds(dateOverride) {
+    var secEl = byId("tvClockSec");
+    if (!secEl) return;
+    if (prefs.liveFx !== "live" || state.nightDimActive) {
+      if (secEl.textContent !== "") secEl.textContent = "";
+      return;
+    }
+    var now = dateOverride || new Date();
+    var secTxt = ":" + pad2(now.getSeconds());
+    if (secEl.textContent !== secTxt) secEl.textContent = secTxt;
+  }
+
+  function reconcileSecTicker() {
+    if (timers.secTick) { clearInterval(timers.secTick); timers.secTick = null; }
+    updateClockSeconds();
+    if (prefs.liveFx !== "live" || state.nightDimActive || state.hostPaused || document.hidden) return;
+    timers.secTick = setInterval(function () {
+      if (state.hostPaused || document.hidden || prefs.liveFx !== "live" || state.nightDimActive) return;
+      updateClockSeconds();
+    }, 1000);
+  }
+
   function updateClock(dateOverride) {
     var now = dateOverride || new Date();
     var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " + now.getHours() + ":" + now.getMinutes();
     if (key === state.lastClockKey && !dateOverride) return;
     state.lastClockKey = key;
     var weeks = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    var hrEl = byId("tvClockHr");
+    var minEl = byId("tvClockMin");
     var tEl = byId("tvClockTime");
     var dEl = byId("tvClockDate");
-    if (tEl) tEl.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
+    if (hrEl && minEl) {
+      hrEl.textContent = pad2(now.getHours());
+      minEl.textContent = pad2(now.getMinutes());
+    } else if (tEl) {
+      tEl.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
+    }
+    updateClockSeconds(now);
     if (dEl) dEl.textContent = (now.getMonth() + 1) + "月" + now.getDate() + "日 " + weeks[now.getDay()];
 
     if (prefs.theme === "auto") {
@@ -2553,6 +2688,7 @@
       }
     }
     if (applyNightMode(now)) {
+      reconcileSecTicker();
       if (timers.traffic) scheduleTrafficLoop();
       if (timers.status) scheduleStatusLoop();
     }
@@ -2715,6 +2851,7 @@
         renderTopbar();
         renderDevicesMatrix();
         renderFooterSummary();
+        triggerStatusSyncPulse();
       } else if (err && err !== "aborted") {
         state.statusFailStreak += 1;
         renderTopbar();
@@ -2864,6 +3001,7 @@
     if (timers.followup)     { clearTimeout(timers.followup);      timers.followup = null; }
     if (timers.configRetry)  { clearTimeout(timers.configRetry);   timers.configRetry = null; }
     if (timers.clock)        { clearTimeout(timers.clock);         timers.clock = null; }
+    if (timers.secTick)      { clearInterval(timers.secTick);      timers.secTick = null; }
     if (timers.rotate)       { clearInterval(timers.rotate);       timers.rotate = null; }
     if (timers.viewCycle)    { clearInterval(timers.viewCycle);    timers.viewCycle = null; }
     if (timers.burnIn)       { clearInterval(timers.burnIn);       timers.burnIn = null; }
@@ -2921,6 +3059,7 @@
   function startPolling() {
     if (state.hostPaused || document.hidden) return;
     scheduleClock();
+    reconcileSecTicker();
     scheduleTrafficLoop();
     scheduleStatusLoop();
     scheduleInternetLoop();
@@ -3314,6 +3453,7 @@
       { act: "layout", name: "设备网格布局", desc: "自动模式下 7–9 台设备切为 3×3 单屏全显，无需翻页", val: layoutLabel(prefs.gridLayout) },
       { act: "hideondemand", name: "隐藏按需 / 免检设备", desc: "开启后仅展示常驻监控核心设备（如路由器、NAS、主机）", val: prefs.hideOnDemand ? "已隐藏" : "全部显示" },
       { act: "viewmode", name: "右侧大屏副屏模式", desc: "可单显设备矩阵、分时活跃热力图，或每 45 秒自动轮播", val: viewModeLabel(prefs.viewMode) },
+      { act: "livefx", name: "实时直播动效", desc: "LIVE 雷达脉冲、实时秒钟跳动、流量扫描光带与 10 秒采样进度条（纯 GPU 合成层）", val: liveFxLabel(prefs.liveFx) },
       { act: "overscan", name: "屏幕安全边距", desc: "适配电视边缘裁剪，避免角落信息被遮挡", val: overscanLabel(prefs.overscan) },
       { act: "density", name: "显示密度", desc: "按观看距离调整关键数字与设备名称字号（推荐远距开启大字）", val: densityLabel(prefs.density) },
       { act: "burnin", name: "防烧屏微移保护", desc: "长时间挂屏时每 10 分钟在安全边距内微移 2px（默认开启）", val: prefs.burnIn ? "开启" : "关闭" },
@@ -3486,6 +3626,14 @@
       openSettingsModal(state.modalFocusIdx);
       return;
     }
+    if (act === "livefx") {
+      prefs.liveFx = prefs.liveFx === "live" ? "calm" : (prefs.liveFx === "calm" ? "off" : "live");
+      writeStorage(STORAGE_LIVE_FX, prefs.liveFx);
+      applyLiveFxClass();
+      showToast("直播动效：" + liveFxLabel(prefs.liveFx));
+      openSettingsModal(state.modalFocusIdx);
+      return;
+    }
     if (act === "overscan") {
       prefs.overscan = prefs.overscan === "std" ? "tight" : (prefs.overscan === "tight" ? "wide" : "std");
       writeStorage(STORAGE_OVERSCAN, prefs.overscan);
@@ -3518,6 +3666,7 @@
       writeStorage(STORAGE_NIGHT_MODE, prefs.nightMode ? "1" : "0");
       var nightChanged = applyNightMode();
       if (nightChanged) {
+        reconcileSecTicker();
         if (timers.traffic) scheduleTrafficLoop();
         if (timers.status) scheduleStatusLoop();
       }
@@ -3865,6 +4014,7 @@
         hideOnDemand: prefs.hideOnDemand,
         viewMode: prefs.viewMode,
         rightView: state.rightView,
+        liveFx: prefs.liveFx,
         configLoaded: state.configLoaded,
         watchdogRecoveries: state.watchdogRecoveries,
         fromBootCache: state.fromBootCache,
