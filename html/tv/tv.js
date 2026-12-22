@@ -1,51 +1,62 @@
 /* ==========================================================================
-   Homelab Portal TV 3.0 · Obsidian Dashboard (v2.37.5 Reliability & Display)
+   Homelab Portal TV 3.6 · Obsidian Dashboard (v3.6.0 Full 20-Item Upgrade)
    Pure ES5 · Android 6.0.1 / Chromium 56 · v0.1.3 APK 100% Compatible
-   Key Upgrades (v2.37.5):
-   - T-02: High-contrast static fault pill + honest session offline duration
-     (never fabricates start time for pre-existing offline devices or Portal disconnects).
-   - T-03: 5-minute sampled node traffic peak summary (in-place textContent, zero new API).
-   - T-04: Auto Day/Night theme (07:00 Light / 19:00 Dark) piggybacked on 60s clock.
-   - T-05: Unified remote Menu key + 10s topbar idle focus auto-clear.
-   - T-06: Synced static asset version + native APK effective theme background sync.
-   - T-07: Minimal local device skeleton cache (honest "检测中" until real probe arrives)
-     + onLowMemory buffer trim hook (zero aggressive image cache eviction).
+   Key Upgrades (v3.6.0):
+   - #1-#5 Reliability: Topbar page indicator (zero overlap), Watchdog 6h-stale
+     self-healer, reliable /api/config fetch with retry, single-point traffic
+     baseline chart, clean footer without overflow.
+   - #6-#10 Visuals: Deep Obsidian dark surfaces, refined TV PNGs + elliptical
+     ground contact shadows, dark-mode white-hardware softening, calm stale
+     badges, boosted 3m living-room typography.
+   - #11-#17 Features: Adaptive 3x3 (9-device single screen) vs 3x2 grid,
+     hide on-demand/shortcut toggle, clean configured site badges, calm Google
+     "直连受限" quality label, dedicated top Infrastructure strip with 10-step
+     CSP bars, footer Online Terminals count, privacy-safe GeoIP city + IPv6.
+   - #18-#20 Experience: 7x24 All-Device Activity Heatmap secondary view (with
+     optional 45s auto-cycle), full D-Pad card focus + OK Device Detail overlay,
+     default-on 10-min burn-in micro-shift & 10s idle topbar auto-dim.
    ========================================================================== */
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION   = "3.5.2";
-  var STORAGE_THEME      = "homelab_tv_theme_v1";
-  var STORAGE_OVERSCAN   = "homelab_tv_overscan_v1";
-  var STORAGE_DENSITY    = "homelab_tv_density_v1";
-  var STORAGE_BURNIN     = "homelab_tv_burnin_v1";
-  var STORAGE_MASK_IP    = "homelab_tv_mask_ip_v1";
-  var STORAGE_BOOT_CACHE = "homelab_tv_boot_cache_v1";
-  var STORAGE_NIGHT_MODE = "homelab_tv_night_v1";
-  var STORAGE_WAKE_LOCK  = "homelab_tv_wakelock_v1";
+  var TV_ASSET_VERSION      = "3.6.0";
+  var STORAGE_THEME         = "homelab_tv_theme_v1";
+  var STORAGE_OVERSCAN      = "homelab_tv_overscan_v1";
+  var STORAGE_DENSITY       = "homelab_tv_density_v1";
+  var STORAGE_BURNIN        = "homelab_tv_burnin_v1";
+  var STORAGE_MASK_IP       = "homelab_tv_mask_ip_v1";
+  var STORAGE_BOOT_CACHE    = "homelab_tv_boot_cache_v1";
+  var STORAGE_NIGHT_MODE    = "homelab_tv_night_v1";
+  var STORAGE_WAKE_LOCK     = "homelab_tv_wakelock_v1";
+  var STORAGE_LAYOUT        = "homelab_tv_layout_v1";
+  var STORAGE_HIDE_ONDEMAND = "homelab_tv_hide_ondemand_v1";
+  var STORAGE_VIEW_MODE     = "homelab_tv_view_mode_v1";
+  var STORAGE_GEO_CACHE     = "homelab_tv_geo_cache_v1";
 
   var GRID_COLS = 3;
-  var GRID_ROWS = 2;
-  var PAGE_SIZE = GRID_COLS * GRID_ROWS; // 6 devices per screen
 
   var INTERVAL_TRAFFIC_MS       = 10000;  // 10s live traffic
   var INTERVAL_STATUS_MS        = 30000;  // 30s device probes + Tailscale + sites
   var INTERVAL_TRAFFIC_NIGHT_MS = 60000;  // 60s traffic when opt-in night mode is active
   var INTERVAL_STATUS_NIGHT_MS  = 60000;  // 60s status when opt-in night mode is active
-  var INTERVAL_INTERNET_MS = 60000;  // 60s 24h health + quality targets + full internet
-  var INTERVAL_BURNIN_MS   = 300000; // 5min opt-in 2px pixel shift
-  var INTERVAL_ROTATE_MS   = 30000;  // 30s slow rotation ONLY if >6 devices exist
-  var TOP_FOCUS_IDLE_MS    = 10000;  // 10s idle auto-clear for topbar D-Pad focus ring
-  var MAX_BACKOFF_MS       = 120000; // 120s bounded disconnect backoff
-  var STALE_THRESHOLD_SEC  = 180;    // 3min real probe age threshold (NOT 10s SWR cache TTL!)
-  var TRAFFIC_WINDOW_MS    = 300000; // 5-minute rolling traffic trend window
-  var MAX_TRAFFIC_POINTS   = 48;     // Peak-preserving bounded point cap
-  var MAX_BOOT_CACHE_DEVS  = 12;     // Bounded minimal local device skeleton cache
-  var MAX_ERROR_LOG        = 5;      // Bounded client JS error buffer
-  var AUTO_DAY_START_HOUR   = 7;      // 07:00 Light
-  var AUTO_NIGHT_START_HOUR = 19;     // 19:00 Dark
-  var NIGHT_DIM_START_HOUR  = 23;     // 23:00–07:00 opt-in night dim & 60s polling
-  var NIGHT_DIM_END_HOUR    = 7;
+  var INTERVAL_INTERNET_MS      = 60000;  // 60s 24h health + quality targets + presence + infra
+  var INTERVAL_BURNIN_MS        = 600000; // 10min default-on 2px pixel shift inside overscan
+  var INTERVAL_ROTATE_MS        = 30000;  // 30s slow rotation ONLY if devices exceed page size
+  var INTERVAL_VIEW_CYCLE_MS    = 45000;  // 45s optional devices <-> activity auto-cycle
+  var TOP_FOCUS_IDLE_MS         = 10000;  // 10s idle auto-clear for D-Pad focus ring
+  var IDLE_CHROME_MS            = 10000;  // 10s idle topbar actions soft fade
+  var WATCHDOG_STALE_MS         = 95000;  // 95s silent-XHR stall recovery threshold
+  var ACTIVITY_CACHE_MS         = 300000; // 5min cache for 7x24 activity heatmap
+  var MAX_BACKOFF_MS            = 120000; // 120s bounded disconnect backoff
+  var STALE_THRESHOLD_SEC       = 180;    // 3min real probe age threshold
+  var TRAFFIC_WINDOW_MS         = 300000; // 5-minute rolling traffic trend window
+  var MAX_TRAFFIC_POINTS        = 48;     // Peak-preserving bounded point cap
+  var MAX_BOOT_CACHE_DEVS       = 12;     // Bounded minimal local device skeleton cache
+  var MAX_ERROR_LOG             = 5;      // Bounded client JS error buffer
+  var AUTO_DAY_START_HOUR       = 7;      // 07:00 Light
+  var AUTO_NIGHT_START_HOUR     = 19;     // 19:00 Dark
+  var NIGHT_DIM_START_HOUR      = 23;     // 23:00–07:00 opt-in night dim & 60s polling
+  var NIGHT_DIM_END_HOUR        = 7;
 
   var ICON_LABELS = {
     router: "路由器",
@@ -82,20 +93,50 @@
     "default": "../fallback/network.svg"
   };
 
+  var WHITE_HW_SLUGS = {
+    "zte-ax3000": 1,
+    "brother-dcp-1519": 1,
+    "zte-f50": 1,
+    "zte-u30-air": 1
+  };
+
+  var NARROW_SHADOW_SLUGS = {
+    "xiaomi-be6500-pro": 1,
+    "fnos-oect": 1,
+    "jdcloud-ax1800-pro": 1,
+    "zte-u30-air": 1
+  };
+
+  var WIDE_SHADOW_SLUGS = {
+    "zte-ax3000": 1,
+    "brother-dcp-1519": 1,
+    "synology-ds220-plus": 1
+  };
+
+  var TV_SITE_COLORS = ["blue", "violet", "cyan", "rose", "slate"];
+
   var state = {
     devices: [],
     devicesRevision: -1,
     config: null,
+    configLoaded: false,
+    configRevision: -1,
+    configRetryCount: 0,
     status: null,
     internet: null,
     infra: null,
+    presence: null,
+    activity: null,
+    activityLoadedAt: 0,
+    activityLoading: false,
+    publicGeoByIp: {},
     assetMap: null,
     hostInfo: null,
     hostPaused: false,
     serverVersion: "--",
     healthRttMs: null,
 
-    // Strictly separated freshness timestamps (never mixed across modules!)
+    // Strictly separated freshness timestamps
     lastProbedIso: "",
     lastProbedClock: "--:--",
     statusServerAgeSec: 0,
@@ -104,15 +145,18 @@
     lastInetSeq: 0,
     lastTrafficSeq: 0,
     lastInternetAt: 0,
+    lastWakeKickMs: 0,
     statusFailStreak: 0,
     inetFailStreak: 0,
     manualRefreshing: false,
     followupCount: 0,
+    watchdogRecoveries: 0,
+    bootDone: false,
 
     // Bounded 5-minute real traffic history + cached chart dimensions
     trafficHistory: [],
     chartW: 275,
-    chartH: 122,
+    chartH: 94,
     chartCeilV: 0,
     chartSig: "",
     lastChartMs: 0,
@@ -120,20 +164,28 @@
 
     // Cached render signatures (diff-only DOM patching)
     rotPage: 0,
+    activeGridRows: 2,
+    activePageSize: 6,
+    rightView: "devices", // "devices" | "activity"
     devRenderSig: "",
+    infraSig: "",
+    activitySig: "",
     healthSig: "",
     qualitySig: "",
     footerSig: "",
     lastClockKey: "",
 
-    // Simplified UI state
-    effectiveTheme: "dark", // Resolved actual theme ("dark" | "light")
-    fromBootCache: false,   // True only before /api/devices returns when hydrated from local skeleton
-    offlineSinceById: {},   // dev.id -> { knownStart: bool, sinceMs: number }
-    lastHealthyById: {},    // dev.id -> last fresh probe boolean healthy state
+    // UI & Remote Focus state
+    effectiveTheme: "dark",
+    fromBootCache: false,
+    offlineSinceById: {},
+    lastHealthyById: {},
     lowMemTrimCount: 0,
-    topFocusIdx: -1,   // -1 (idle, zero focus ring) | 0 (refresh) | 1 (theme)
-    overlayMode: "",   // "" | "settings" | "diag"
+    focusZone: "idle", // "idle" | "top" | "grid"
+    topFocusIdx: -1,
+    gridFocusIdx: -1,
+    overlayMode: "",   // "" | "settings" | "diag" | "detail"
+    detailDevId: "",
     modalFocusIdx: 0,
     burnInStep: 0,
     lastKeyAt: 0,
@@ -153,10 +205,13 @@
   };
 
   var prefs = {
-    theme: "dark",   // dark | light | auto
-    overscan: "std", // tight | std | wide
-    density: "auto", // auto | std | large
-    burnIn: false,
+    theme: "dark",       // dark | light | auto
+    overscan: "std",     // tight | std | wide
+    density: "auto",     // auto | std | large
+    gridLayout: "auto",  // auto | 3x2 | 3x3
+    hideOnDemand: false, // hide on_demand & shortcut_only devices
+    viewMode: "devices", // devices | activity | cycle
+    burnIn: true,        // #20: default-on 10-min 2px micro-shift
     maskIp: true,
     nightMode: false,
     wakeLock: false
@@ -167,10 +222,13 @@
     status: null,
     internet: null,
     followup: null,
+    configRetry: null,
     clock: null,
     burnIn: null,
     rotate: null,
+    viewCycle: null,
     topFocusIdle: null,
+    chromeIdle: null,
     toast: null,
     resize: null,
     guard: null
@@ -200,11 +258,9 @@
     if (!iso) return NaN;
     var s = String(iso).replace(/^\s+|\s+$/g, "");
     if (!s) return NaN;
-    // Truncate >3 fractional second digits for legacy V8/Blink Date.parse compatibility
     var norm = s.replace(/\.(\d{3})\d+/, ".$1");
     var t = Date.parse(norm);
     if (!isNaN(t)) return t;
-    // Manual fallback: YYYY-MM-DDTHH:MM:SS(.mmm)?(Z|+HH:MM|-HH:MM)
     var m = norm.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):?(\d{2}))?$/);
     if (!m) return NaN;
     var ms = Date.UTC(
@@ -339,6 +395,27 @@
     return s;
   }
 
+  function maskUrlHost(rawUrl) {
+    var u = String(rawUrl || "").replace(/^\s+|\s+$/g, "");
+    if (!u) return "--";
+    if (!prefs.maskIp) return u;
+    return u.replace(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})/, "$1.$2.•••.$4");
+  }
+
+  /* ==================== #20: 10s Idle Topbar Auto-Dim ==================== */
+  function bumpUserActivity() {
+    if (document.body) removeClass(document.body, "tv-idle-chrome");
+    if (timers.chromeIdle) { clearTimeout(timers.chromeIdle); timers.chromeIdle = null; }
+    if (state.hostPaused || document.hidden) return;
+    timers.chromeIdle = setTimeout(function () {
+      timers.chromeIdle = null;
+      if (state.hostPaused || document.hidden) return;
+      if (!state.overlayMode && state.focusZone === "idle" && document.body) {
+        addClass(document.body, "tv-idle-chrome");
+      }
+    }, IDLE_CHROME_MS);
+  }
+
   /* ==================== Static Zero-Animation Rate Formatter ==================== */
   function formatRateParts(mbps) {
     if (mbps === null || mbps === undefined || isNaN(Number(mbps))) {
@@ -355,7 +432,6 @@
     return { num: n >= 100 ? String(Math.round(n)) : n.toFixed(1), unit: "Mbps" };
   }
 
-  /* Direct textContent updates on permanent static spans — ZERO DOM rebuild, ZERO animation */
   function patchRateNodes(valId, unitId, mbps) {
     var valEl = byId(valId);
     var unitEl = byId(unitId);
@@ -373,7 +449,6 @@
     return mbps.toFixed(1) + "M";
   }
 
-  /* Sticky hysteresis Y-axis scale: raises immediately on spikes, avoids jittery drop-downs */
   function computeChartCeiling(rawMax) {
     var v = Number(rawMax || 0);
     var steps = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 300, 500, 1000, 2000];
@@ -385,7 +460,6 @@
       }
     }
     if (state.chartCeilV > 0) {
-      // Immediately expand if spike exceeds current ceiling; only shrink if peak < 45% of ceiling
       if (v > state.chartCeilV) {
         state.chartCeilV = target;
       } else if (v < state.chartCeilV * 0.45 && target < state.chartCeilV) {
@@ -398,6 +472,7 @@
   }
 
   function formatWindowSpan(spanMs, count) {
+    if (count === 1) return "实时单点采样";
     if (count < 2 || spanMs <= 0) return "等待采样";
     var sec = Math.round(spanMs / 1000);
     if (sec < 90) return "近 " + sec + " 秒";
@@ -435,11 +510,11 @@
     if (had !== hasClass(document.body, "tv-has-banner")) {
       cacheChartBoxSize();
       state.chartSig = "";
-      renderTrafficChart(state.trafficHistory, "等待流量采样...");
+      renderTrafficOnly();
     }
   }
 
-  /* ==================== Native Host Bridge (v0.1.2 APK Compatible) ==================== */
+  /* ==================== Native Host Bridge (v0.1.3 APK Compatible) ==================== */
   function getNativeHost() {
     try { return window.HomelabTVHost || null; } catch (e) { return null; }
   }
@@ -459,6 +534,16 @@
     return "dark";
   }
 
+  function normalizeLayoutPref(raw) {
+    if (raw === "3x2" || raw === "3x3") return raw;
+    return "auto";
+  }
+
+  function normalizeViewModePref(raw) {
+    if (raw === "activity" || raw === "cycle") return raw;
+    return "devices";
+  }
+
   function resolveEffectiveTheme(prefTheme, dateObj) {
     var mode = normalizeThemePref(prefTheme);
     if (mode === "light") return "light";
@@ -476,6 +561,18 @@
     return mode === "light" ? "浅色" : "深色";
   }
 
+  function layoutLabel(v) {
+    if (v === "3x2") return "固定 3×2（6台/页）";
+    if (v === "3x3") return "固定 3×3（9台同屏）";
+    return "自动（≤6台 3×2 / 7-9台 3×3）";
+  }
+
+  function viewModeLabel(v) {
+    if (v === "activity") return "仅分时活跃热力图";
+    if (v === "cycle") return "自动轮播（设备 ↔ 活跃 45s）";
+    return "仅设备矩阵";
+  }
+
   function syncThemeToNativeHost(effectiveTheme) {
     var host = getNativeHost();
     if (host && typeof host.syncTheme === "function") {
@@ -483,15 +580,46 @@
     }
   }
 
+  function loadGeoCacheFromStorage() {
+    var raw = readStorage(STORAGE_GEO_CACHE, "");
+    if (!raw) return;
+    try {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") state.publicGeoByIp = parsed;
+    } catch (e) {}
+  }
+
+  function saveGeoCacheToStorage() {
+    try {
+      var keys = [];
+      for (var k in state.publicGeoByIp) {
+        if (hasOwn(state.publicGeoByIp, k)) keys.push(k);
+      }
+      if (keys.length > 6) {
+        var trimmed = {};
+        for (var i = keys.length - 6; i < keys.length; i++) {
+          trimmed[keys[i]] = state.publicGeoByIp[keys[i]];
+        }
+        state.publicGeoByIp = trimmed;
+      }
+      writeStorage(STORAGE_GEO_CACHE, JSON.stringify(state.publicGeoByIp));
+    } catch (e) {}
+  }
+
   function loadPrefs() {
-    state.chromeMajor = parseChromeMajor(navigator.userAgent);
-    prefs.theme    = normalizeThemePref(readStorage(STORAGE_THEME, "dark"));
-    prefs.overscan = readStorage(STORAGE_OVERSCAN, "std");
-    prefs.density  = readStorage(STORAGE_DENSITY, "auto");
-    prefs.burnIn    = readStorage(STORAGE_BURNIN, "0") === "1";
-    prefs.maskIp    = readStorage(STORAGE_MASK_IP, "1") !== "0";
-    prefs.nightMode = readStorage(STORAGE_NIGHT_MODE, "0") === "1";
-    prefs.wakeLock  = readStorage(STORAGE_WAKE_LOCK, "0") === "1";
+    state.chromeMajor   = parseChromeMajor(navigator.userAgent);
+    prefs.theme         = normalizeThemePref(readStorage(STORAGE_THEME, "dark"));
+    prefs.overscan      = readStorage(STORAGE_OVERSCAN, "std");
+    prefs.density       = readStorage(STORAGE_DENSITY, "auto");
+    prefs.gridLayout    = normalizeLayoutPref(readStorage(STORAGE_LAYOUT, "auto"));
+    prefs.hideOnDemand  = readStorage(STORAGE_HIDE_ONDEMAND, "0") === "1";
+    prefs.viewMode      = normalizeViewModePref(readStorage(STORAGE_VIEW_MODE, "devices"));
+    prefs.burnIn        = readStorage(STORAGE_BURNIN, "1") !== "0"; // #20: default ON
+    prefs.maskIp        = readStorage(STORAGE_MASK_IP, "1") !== "0";
+    prefs.nightMode     = readStorage(STORAGE_NIGHT_MODE, "0") === "1";
+    prefs.wakeLock      = readStorage(STORAGE_WAKE_LOCK, "0") === "1";
+    state.rightView     = (prefs.viewMode === "activity") ? "activity" : "devices";
+    loadGeoCacheFromStorage();
   }
 
   function overscanLabel(v) {
@@ -506,7 +634,6 @@
     return "自动";
   }
 
-  /* Instant single-class theme apply: ZERO transitions, ZERO XHR, ZERO image reload */
   function applyThemeClass(dateObj) {
     var eff = resolveEffectiveTheme(prefs.theme, dateObj);
     state.effectiveTheme = eff;
@@ -525,7 +652,7 @@
     if (sunEl) toggleClass(sunEl, "tv-hidden", !isLight);
     if (moonEl) toggleClass(moonEl, "tv-hidden", isLight);
     var meta = document.querySelector("meta[name='theme-color']");
-    if (meta) meta.setAttribute("content", isLight ? "#F0F3F7" : "#0B1016");
+    if (meta) meta.setAttribute("content", isLight ? "#F0F3F7" : "#05070B");
     syncThemeToNativeHost(eff);
   }
 
@@ -545,7 +672,6 @@
   }
 
   /* ==================== Minimal Local Device Skeleton Cache (T-07) ==================== */
-  /* Caches ONLY device metadata (id/name/site/icon/assetKey/monitorMode); NEVER pretends cached items are online */
   function saveBootDeviceCache(devices) {
     if (!devices || !devices.length) return;
     var slim = [];
@@ -661,6 +787,7 @@
     toggleClass(b, "tv-dens-large", prefs.density === "large");
     applyNightMode();
     reconcileBurnInTimer();
+    reconcileViewCycleTimer();
   }
 
   function clearBurnInClasses() {
@@ -807,9 +934,6 @@
     return "always";
   }
 
-  /* Clock-skew-proof probe age (in seconds):
-     Uses server-side (respondedAt - probedAt) + local elapsed time since response arrived.
-     NEVER mistakes the backend's 10s SWR cache TTL flag (probeStale:true) for real expiration! */
   function getCurrentProbeAgeSec() {
     if (!state.status || !state.lastStatusRecvMs) return 0;
     var localElapsed = Math.max(0, (nowMs() - state.lastStatusRecvMs) / 1000);
@@ -818,15 +942,12 @@
 
   function isStatusDataStale() {
     if (!state.status) return false;
-    // Empty probedAt while not actively probing on cold start
     if (!state.lastProbedIso && !state.status.probeRefreshing) return true;
     if (!state.lastProbedIso) return false;
     return getCurrentProbeAgeSec() > STALE_THRESHOLD_SEC;
   }
 
   /* ==================== Honest Offline Duration Tracking (T-02) ==================== */
-  /* Only tracks genuine locally-observed online -> offline transitions; never fabricates
-     start timestamps for devices already offline at boot or when Portal itself is unreachable. */
   function reconcileOfflineTracking(probes, devices, nowEpochMs, isStale, disconnected) {
     if (isStale || disconnected || !probes || !devices) return;
     var activeIds = {};
@@ -890,6 +1011,7 @@
     return false;
   }
 
+  /* #9: Calm status indicators (healthy = clean green dot, stale = concise "缓存" rather than 6x "上次在线") */
   function getDeviceStatus(dev) {
     var mode = getDeviceMonitorMode(dev);
     if (mode === "shortcut_only") {
@@ -909,10 +1031,8 @@
       return { dotOnly: false, label: "免检", tone: "unk", cls: "is-unk", healthy: false, abnormal: false, standby: false };
     }
     if (stale || disconnected) {
-      // Preserve last known status calmly when Portal is unreachable or data is stale;
-      // NEVER turn all devices into red offline fault alerts!
       if (p.healthy) {
-        return { dotOnly: false, label: "上次在线", tone: "unk", cls: "is-unk", healthy: true, abnormal: false, standby: false };
+        return { dotOnly: false, label: "缓存", tone: "warn", cls: "is-warn", healthy: true, abnormal: false, standby: false };
       }
       if (mode === "on_demand") {
         return { dotOnly: false, label: "按需待机", tone: "unk", cls: "is-unk", healthy: false, abnormal: false, standby: true };
@@ -929,6 +1049,7 @@
     return { dotOnly: false, label: offLabel, tone: "err", cls: "is-err is-fault-pill", healthy: false, abnormal: true, standby: false };
   }
 
+  /* P-06 Cross-Platform Parity Health Counts (strictly matches html/app.js getHealthSummaryCounts) */
   function getHealthCounts(list, probesOpt, staleOpt) {
     var arr = list || [];
     var probes = probesOpt || (state.status && state.status.probes) || {};
@@ -998,6 +1119,14 @@
     return sites.length ? sites : [];
   }
 
+  function isConfiguredSiteName(name) {
+    var cfgSites = getConfiguredSites();
+    for (var i = 0; i < cfgSites.length; i++) {
+      if (cfgSites[i] && cfgSites[i].name === name) return true;
+    }
+    return false;
+  }
+
   function getAllSiteNames() {
     var seen = {};
     var names = [];
@@ -1042,14 +1171,16 @@
     }
     if (!basePath) {
       var fb = getDeviceFallbackSrc(dev);
-      return { primary: fb, secondary: fb, fallback: fb };
+      return { primary: fb, secondary: fb, fallback: fb, slug: "" };
     }
     var fname = basePath.split("/").pop();
+    var slug = fname.replace(/\.(webp|png|jpg|jpeg)$/i, "").toLowerCase();
     var tvFname = fname.replace(/\.webp$/i, ".png");
     return {
       primary: "devices/" + tvFname + "?v=" + TV_ASSET_VERSION,
       secondary: "../" + basePath,
-      fallback: getDeviceFallbackSrc(dev)
+      fallback: getDeviceFallbackSrc(dev),
+      slug: slug
     };
   }
 
@@ -1092,8 +1223,8 @@
     if (hasDerp)      return { label: "Tailscale 中继 (DERP)", tone: "warn" };
     if (hasPeerRelay) return { label: "Tailscale Peer Relay", tone: "peer" };
     if (hasDirect)    return { label: "Tailscale 直连", tone: "ok" };
-    if (hasIdle)      return { label: "Tailscale 运行中 · 链路空闲", tone: "ok" };
-    return { label: "Tailscale 运行中 · 路径未确认", tone: "unk" };
+    if (hasIdle)      return { label: "Tailscale 空闲", tone: "ok" };
+    return { label: "Tailscale 运行中", tone: "unk" };
   }
 
   function isGoogleTarget(t) {
@@ -1117,14 +1248,13 @@
   }
 
   /* ==================== 5-Minute Rolling Real Traffic History ==================== */
-  /* Merges genuine timestamped samples without fabricating zeros; preserves spikes on decimation */
   function mergeTrafficSeries(incoming) {
     if (!incoming || !incoming.length) return state.trafficHistory;
     var byTs = {};
     var i, pt, tsMs;
     for (i = 0; i < state.trafficHistory.length; i++) {
       pt = state.trafficHistory[i];
-      byTs[pt.tsMs] = pt;
+      if (!pt.singlePoint) byTs[pt.tsMs] = pt;
     }
     for (i = 0; i < incoming.length; i++) {
       pt = incoming[i];
@@ -1152,7 +1282,6 @@
       if (keys[i] >= cutoff) windowList.push(byTs[keys[i]]);
     }
 
-    // Peak-preserving decimation ONLY if > MAX_TRAFFIC_POINTS accumulated within 5 minutes
     if (windowList.length > MAX_TRAFFIC_POINTS) {
       var decimated = [windowList[0]];
       var inner = windowList.length - 2;
@@ -1178,10 +1307,8 @@
     return state.trafficHistory;
   }
 
-  /* ==================== 5-Min Sampled Node Traffic Peak (T-03) ==================== */
-  /* Reuses existing 5-min trafficHistory only; explicitly reflects node interface peak (NOT whole-home WAN). */
   function computeTrafficPeak(list) {
-    if (!list || list.length < 2) return null;
+    if (!list || !list.length) return null;
     var maxDown = -1;
     var maxUp = -1;
     var valid = 0;
@@ -1195,7 +1322,7 @@
       if (dn !== null && dn > maxDown) maxDown = dn;
       if (up !== null && up > maxUp) maxUp = up;
     }
-    if (valid < 2 || (maxDown < 0 && maxUp < 0)) return null;
+    if (valid < 1 || (maxDown < 0 && maxUp < 0)) return null;
     return {
       downMbps: maxDown >= 0 ? maxDown : 0,
       upMbps: maxUp >= 0 ? maxUp : 0,
@@ -1218,13 +1345,13 @@
     return "↓" + formatCompactPeakRate(peak.downMbps) + "  ↑" + formatCompactPeakRate(peak.upMbps);
   }
 
-  /* ==================== Static Reusable SVG Chart (Zero Reflow, Zero Animation) ==================== */
+  /* ==================== #5: Static Reusable SVG Chart (Supports 1-Point Live Baseline!) ==================== */
   function seriesSignature(list, emptyLabel) {
     if (!list || !list.length) return "empty:" + (emptyLabel || "");
     var first = list[0];
     var last = list[list.length - 1];
     return state.chartW + "x" + state.chartH + ":" + list.length + ":" + first.tsMs + ":" + last.tsMs
-      + ":" + last.downMbps.toFixed(2) + ":" + last.upMbps.toFixed(2);
+      + ":" + last.downMbps.toFixed(3) + ":" + last.upMbps.toFixed(3);
   }
 
   function renderTrafficChart(list, emptyLabel) {
@@ -1240,7 +1367,7 @@
     state.chartSig = sig;
 
     var tStart = perfNow();
-    if (arr.length < 2) {
+    if (arr.length < 1) {
       clearEl(hostEl);
       hostEl.appendChild(mkEl("div", "tv-chart-empty", emptyLabel || "等待流量采样..."));
       state.lastChartMs = Math.round((perfNow() - tStart) * 100) / 100;
@@ -1251,11 +1378,11 @@
     var vw = state.chartW;
     var vh = state.chartH;
     var vbKey = vw + "x" + vh;
-    var fontPx = Math.max(10, Math.round(vh * 0.088));
+    var fontPx = Math.max(10, Math.round(vh * 0.095));
     var padL = Math.max(6, Math.round(vw * 0.02));
     var padR = Math.max(36, Math.round(fontPx * 3.6));
-    var padT = Math.max(10, Math.round(vh * 0.09));
-    var padB = Math.max(10, Math.round(vh * 0.09));
+    var padT = Math.max(10, Math.round(vh * 0.1));
+    var padB = Math.max(10, Math.round(vh * 0.1));
     var plotW = vw - padL - padR;
     var plotH = vh - padT - padB;
 
@@ -1306,7 +1433,7 @@
       lblZero.textContent = "0";
       svg.appendChild(lblZero);
 
-      var strokeW = Math.max(1.8, Math.round(vh * 0.016 * 10) / 10);
+      var strokeW = Math.max(1.8, Math.round(vh * 0.018 * 10) / 10);
       var upPath = document.createElementNS(ns, "path");
       upPath.setAttribute("class", "tv-svg-up");
       upPath.setAttribute("data-role", "up");
@@ -1324,6 +1451,19 @@
       dnPath.setAttribute("stroke-linejoin", "round");
       dnPath.setAttribute("stroke-width", String((strokeW + 0.4).toFixed(1)));
       svg.appendChild(dnPath);
+
+      var dotR = Math.max(2.6, Math.round(vh * 0.028 * 10) / 10);
+      var upDot = document.createElementNS(ns, "circle");
+      upDot.setAttribute("class", "tv-svg-dot-up");
+      upDot.setAttribute("data-role", "up-dot");
+      upDot.setAttribute("r", String(dotR));
+      svg.appendChild(upDot);
+
+      var dnDot = document.createElementNS(ns, "circle");
+      dnDot.setAttribute("class", "tv-svg-dot-dn");
+      dnDot.setAttribute("data-role", "dn-dot");
+      dnDot.setAttribute("r", String(dotR));
+      svg.appendChild(dnDot);
 
       hostEl.appendChild(svg);
     }
@@ -1384,19 +1524,34 @@
       return out;
     }
 
-    // Continuous even-sample-index smooth curve (matches Web v3.2.2; never breaks on restart/idle pauses)
-    function makePath(field) {
+    function valueToY(v) {
+      var val = v < 0 ? 0 : v;
+      var y = (padT + plotH) - (val / ceilV) * plotH;
+      return y < padT ? padT : (y > padT + plotH ? padT + plotH : y);
+    }
+
+    function makePathAndEnd(field) {
+      if (arr.length === 1) {
+        var y1 = valueToY(arr[0][field]);
+        return {
+          d: "M" + padL.toFixed(1) + "," + y1.toFixed(1) + " L" + (padL + plotW).toFixed(1) + "," + y1.toFixed(1),
+          ex: padL + plotW,
+          ey: y1
+        };
+      }
       var pts = [];
-      var denom = arr.length > 1 ? (arr.length - 1) : 1;
+      var denom = arr.length - 1;
       for (var k = 0; k < arr.length; k++) {
-        var pt = arr[k];
-        var v = pt[field] < 0 ? 0 : pt[field];
         var x = padL + (k / denom) * plotW;
-        var y = (padT + plotH) - (v / ceilV) * plotH;
-        if (y < padT) y = padT;
+        var y = valueToY(arr[k][field]);
         pts.push([x, y]);
       }
-      return smoothSegEs5(pts, padT, padT + plotH);
+      var lastPt = pts[pts.length - 1];
+      return {
+        d: smoothSegEs5(pts, padT, padT + plotH),
+        ex: lastPt[0],
+        ey: lastPt[1]
+      };
     }
 
     var ymaxTxt = formatAxisRate(ceilV);
@@ -1405,10 +1560,23 @@
     var ymidEl = svg.querySelector("[data-role='ymid']");
     var upEl = svg.querySelector("[data-role='up']");
     var dnEl = svg.querySelector("[data-role='dn']");
+    var upDotEl = svg.querySelector("[data-role='up-dot']");
+    var dnDotEl = svg.querySelector("[data-role='dn-dot']");
     if (ymaxEl && ymaxEl.textContent !== ymaxTxt) ymaxEl.textContent = ymaxTxt;
     if (ymidEl && ymidEl.textContent !== ymidTxt) ymidEl.textContent = ymidTxt;
-    if (upEl) upEl.setAttribute("d", makePath("upMbps"));
-    if (dnEl) dnEl.setAttribute("d", makePath("downMbps"));
+
+    var upRes = makePathAndEnd("upMbps");
+    var dnRes = makePathAndEnd("downMbps");
+    if (upEl) upEl.setAttribute("d", upRes.d);
+    if (dnEl) dnEl.setAttribute("d", dnRes.d);
+    if (upDotEl) {
+      upDotEl.setAttribute("cx", upRes.ex.toFixed(1));
+      upDotEl.setAttribute("cy", upRes.ey.toFixed(1));
+    }
+    if (dnDotEl) {
+      dnDotEl.setAttribute("cx", dnRes.ex.toFixed(1));
+      dnDotEl.setAttribute("cy", dnRes.ey.toFixed(1));
+    }
     state.lastChartMs = Math.round((perfNow() - tStart) * 100) / 100;
   }
 
@@ -1486,7 +1654,7 @@
       var localSiteObj = resolveLocalSiteObj();
       var localSiteName = (localSiteObj && localSiteObj.name) || "";
       for (var rSn in routerOff) {
-        if (!Object.prototype.hasOwnProperty.call(routerOff, rSn) || rSn === localSiteName) continue;
+        if (!hasOwn(routerOff, rSn) || rSn === localSiteName) continue;
         var rDevs = [];
         for (var rIdx = 0; rIdx < state.devices.length; rIdx++) {
           if (state.devices[rIdx].site === rSn) rDevs.push(state.devices[rIdx]);
@@ -1519,24 +1687,62 @@
     if (txt) txt.textContent = state.manualRefreshing ? "刷新中" : "刷新";
   }
 
+  function updateViewButtonUI() {
+    var btn = byId("tvTopViewBtn");
+    var txt = byId("tvTopViewTxt");
+    var isAct = (state.rightView === "activity");
+    if (btn) toggleClass(btn, "is-active", isAct);
+    if (txt) txt.textContent = isAct ? "设备" : "活跃";
+  }
+
   /* ==================== Render 2A: Left Unified Network Monitor ==================== */
+  function fetchPublicGeoOnce(ipStr) {
+    var ip = String(ipStr || "").replace(/^\s+|\s+$/g, "");
+    if (!ip || hasOwn(state.publicGeoByIp, ip)) return;
+    state.publicGeoByIp[ip] = { city: "", pending: true };
+    xhrGetJson("../api/geoip?ip=" + encodeURIComponent(ip), 7000, "geoip", false, function (err, data) {
+      if (!err && data && data.ok) {
+        var city = data.city || data.region || data.country || "";
+        state.publicGeoByIp[ip] = { city: String(city || "") };
+        saveGeoCacheToStorage();
+        renderNetworkPanel();
+      } else {
+        delete state.publicGeoByIp[ip];
+      }
+    });
+  }
+
   function renderNetworkPanel() {
     var localSite = resolveLocalSiteObj();
     var inetCfg = (localSite && localSite.internet) || {};
     var inet = state.internet;
 
-    // Layer 1: Network Identity — reads real config `plan` (and `bandwidth` fallback)
+    // Layer 1: Network Identity (#4 real config ISP/plan + #17 privacy-safe GeoIP city + IPv6 badge)
     var ispName = inetCfg.isp || "家庭宽带";
     var ispEl = byId("tvIspName");
     if (ispEl && ispEl.textContent !== ispName) ispEl.textContent = ispName;
+
+    var pubV4 = (inet && inet.publicIpv4) ? String(inet.publicIpv4) : "";
+    if (pubV4 && !hasOwn(state.publicGeoByIp, pubV4)) {
+      fetchPublicGeoOnce(pubV4);
+    }
+    var geoObj = pubV4 ? state.publicGeoByIp[pubV4] : null;
+    var geoCity = (geoObj && geoObj.city) ? String(geoObj.city) : "";
 
     var planStr = inetCfg.plan || inetCfg.bandwidth || "";
     var metaParts = [];
     if (localSite && localSite.name) metaParts.push(localSite.name);
     if (planStr && ispName.indexOf(planStr) < 0) metaParts.push(planStr);
+    if (geoCity && metaParts.join(" ").indexOf(geoCity) < 0) metaParts.push(geoCity);
     var metaTxt = metaParts.join(" · ") || "本地节点";
     var metaEl = byId("tvIspMeta");
     if (metaEl && metaEl.textContent !== metaTxt) metaEl.textContent = metaTxt;
+
+    var v6Badge = byId("tvIpv6Badge");
+    if (v6Badge) {
+      var hasV6 = Boolean(inet && inet.publicIpv6);
+      toggleClass(v6Badge, "tv-hidden", !hasV6);
+    }
 
     var logoEl = byId("tvIspLogo");
     if (logoEl) {
@@ -1583,7 +1789,7 @@
     renderQualityProbes((inet && inet.targets) || []);
   }
 
-  /* Isolated fast path for 10s traffic ticks: NEVER touches ISP logo, health bar, probes, or devices! */
+  /* Isolated fast path for 10s traffic ticks */
   function renderTrafficOnly() {
     var tr = (state.internet && state.internet.traffic) || {};
     var downMbps = (tr.available && !tr.calibrating) ? tr.downMbps : null;
@@ -1609,22 +1815,28 @@
     state.lastRateMs = Math.round((perfNow() - tRate) * 100) / 100;
 
     var hist = mergeTrafficSeries(tr.series || []);
-    renderTrafficChart(hist, emptyMsg);
+    // #5: If instantaneous live rates are available before 2nd series point arrives, draw clean 1-point baseline!
+    var chartList = hist;
+    if (hist.length === 0 && downMbps !== null && upMbps !== null) {
+      chartList = [{ tsMs: nowMs(), downMbps: downMbps, upMbps: upMbps, singlePoint: true }];
+    }
+    renderTrafficChart(chartList, emptyMsg);
 
     var srcEl = byId("tvTrafficSrc");
     var spanEl = byId("tvTrafficSpan");
     var peakEl = byId("tvTrafficPeakVal");
     if (srcEl && srcEl.textContent !== srcText) srcEl.textContent = srcText;
-    var spanMs = hist.length >= 2 ? (hist[hist.length - 1].tsMs - hist[0].tsMs) : 0;
-    var spanTxt = formatWindowSpan(spanMs, hist.length);
+    var spanMs = chartList.length >= 2 ? (chartList[chartList.length - 1].tsMs - chartList[0].tsMs) : 0;
+    var spanTxt = formatWindowSpan(spanMs, chartList.length);
     if (spanEl && spanEl.textContent !== spanTxt) spanEl.textContent = spanTxt;
     if (peakEl) {
-      var peak = computeTrafficPeak(hist);
+      var peak = computeTrafficPeak(chartList);
       var peakTxt = formatTrafficPeakText(peak, tr);
       if (peakEl.textContent !== peakTxt) peakEl.textContent = peakTxt;
     }
   }
 
+  /* #14: 3-Slot Quality Row with calm muted "直连受限" for Google timeouts */
   function renderQualityProbes(targets) {
     var box = byId("tvQualityList");
     if (!box) return;
@@ -1667,19 +1879,129 @@
         valTxt = item.ms + "ms";
         valTone = item.ms <= 80 ? "tv-c-ok" : "tv-c-text";
       } else if (!item.ok) {
-        var isTimeout = !item.error || String(item.error).toLowerCase().indexOf("timeout") >= 0 || isGoogleTarget(item);
-        valTxt = isTimeout ? "超时" : "异常";
-        valTone = (isTimeout || isGoogleTarget(item)) ? "tv-c-warn" : "tv-c-err";
+        if (isGoogleTarget(item)) {
+          valTxt = "直连受限";
+          valTone = "tv-c-dim";
+        } else {
+          var isTimeout = !item.error || String(item.error).toLowerCase().indexOf("timeout") >= 0;
+          valTxt = isTimeout ? "超时" : "异常";
+          valTone = isTimeout ? "tv-c-warn" : "tv-c-err";
+        }
       }
       chip.appendChild(mkEl("div", "tv-q-ms " + valTone, valTxt));
       box.appendChild(chip);
     }
   }
 
-  /* ==================== Render 2B: Right Pure-Display 3x2 Device Matrix ==================== */
+  /* ==================== #15: Dedicated Top Infrastructure Strip ==================== */
+  function pctToBarStep(pct) {
+    var n = Math.round(Number(pct || 0) / 10);
+    if (n < 0) n = 0;
+    if (n > 10) n = 10;
+    return n;
+  }
+
+  function renderInfraStrip() {
+    var strip = byId("tvInfraStrip");
+    if (!strip) return;
+    var icfg = state.config && state.config.infrastructure;
+    var nodes = (icfg && icfg.enabled && icfg.tvEnabled && state.infra && state.infra.nodes)
+      ? state.infra.nodes
+      : [];
+    var show = Boolean(nodes.length > 0 && state.rightView === "devices");
+    toggleClass(strip, "tv-hidden", !show);
+    toggleClass(document.body, "tv-has-infra", show);
+    if (!show) {
+      state.infraSig = "";
+      return;
+    }
+
+    var shown = nodes.slice(0, 3);
+    var sig = "";
+    var i;
+    for (i = 0; i < shown.length; i++) {
+      var n = shown[i];
+      var m = (n && n.metrics) || {};
+      sig += (n && (n.name || n.id) || i) + ":" + (n && n.status || "") + ":" + (n && n.stale ? "s" : "f")
+        + ":" + (typeof m.cpuPct === "number" ? Math.round(m.cpuPct) : "-")
+        + ":" + (typeof m.memPct === "number" ? Math.round(m.memPct) : "-")
+        + ":" + (typeof m.tempC === "number" ? Math.round(m.tempC) : "-") + "|";
+    }
+    if (state.infraSig === sig && strip.firstChild) return;
+    state.infraSig = sig;
+    clearEl(strip);
+
+    var tbl = mkEl("div", "tv-infra-tbl");
+    for (i = 0; i < shown.length; i++) {
+      var nd = shown[i];
+      if (!nd) continue;
+      var im = nd.metrics || null;
+      var nTone = nd.status === "ok" ? "ok" : (nd.status === "warn" ? "warn" : (nd.status === "checking" ? "unk" : "err"));
+      var cell = mkEl("div", "tv-infra-cell" + (i > 0 ? " tv-infra-cell-sep" : ""));
+      cell.appendChild(mkEl("span", "tv-dot tv-dot-" + nTone));
+      cell.appendChild(mkEl("span", "tv-inf-name", nd.name || nd.id || "主机"));
+
+      if (im) {
+        var added = false;
+        if (typeof im.cpuPct === "number") {
+          var cpuR = Math.round(im.cpuPct);
+          cell.appendChild(mkEl("span", "tv-inf-lbl", "CPU"));
+          cell.appendChild(mkEl("span", "tv-inf-val " + (cpuR >= 85 ? "tv-inf-err" : "tv-inf-cpu"), cpuR + "%"));
+          var cBar = mkEl("span", "tv-ibar");
+          var cFillCls = "tv-ibar-fill " + (cpuR >= 85 ? "is-err" : (cpuR >= 70 ? "is-warn" : "is-cpu")) + " tv-ibar-" + pctToBarStep(cpuR);
+          cBar.appendChild(mkEl("span", cFillCls));
+          cell.appendChild(cBar);
+          added = true;
+        }
+        if (typeof im.memPct === "number") {
+          if (added) cell.appendChild(mkEl("span", "tv-inf-dot", "·"));
+          var memR = Math.round(im.memPct);
+          cell.appendChild(mkEl("span", "tv-inf-lbl", "MEM"));
+          cell.appendChild(mkEl("span", "tv-inf-val " + (memR >= 90 ? "tv-inf-err" : "tv-inf-mem"), memR + "%"));
+          added = true;
+        }
+        if (typeof im.tempC === "number") {
+          if (added) cell.appendChild(mkEl("span", "tv-inf-dot", "·"));
+          var tmpR = Math.round(im.tempC);
+          cell.appendChild(mkEl("span", "tv-inf-val " + (tmpR >= 75 ? "tv-inf-err" : "tv-inf-tmp"), tmpR + "°C"));
+          added = true;
+        }
+        if (nd.stale) {
+          if (added) cell.appendChild(mkEl("span", "tv-inf-dot", "·"));
+          cell.appendChild(mkEl("span", "tv-inf-val tv-c-warn", "缓存"));
+        }
+      } else {
+        var errTxt = nd.status === "timeout" ? "超时" : (nd.status === "checking" ? "检测中" : "离线");
+        cell.appendChild(mkEl("span", "tv-inf-val tv-inf-err", errTxt));
+      }
+      tbl.appendChild(cell);
+    }
+    strip.appendChild(tbl);
+  }
+
+  /* ==================== Render 2B: Adaptive 3x2 / 3x3 Device Matrix (#11, #12) ==================== */
+  function getFilteredDisplayDevices() {
+    var all = state.devices || [];
+    if (!prefs.hideOnDemand) return all.slice(0);
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      var m = getDeviceMonitorMode(all[i]);
+      if (m === "always") out.push(all[i]);
+    }
+    return out.length ? out : all.slice(0);
+  }
+
+  function resolveEffectiveGrid(count) {
+    if (prefs.gridLayout === "3x3") return { rows: 3, pageSize: 9, is3x3: true };
+    if (prefs.gridLayout === "3x2") return { rows: 2, pageSize: 6, is3x3: false };
+    if (count > 6) return { rows: 3, pageSize: 9, is3x3: true };
+    return { rows: 2, pageSize: 6, is3x3: false };
+  }
+
   function getOrderedDisplayDevices() {
-    var list = state.devices.slice(0);
-    if (list.length <= PAGE_SIZE) return list;
+    var list = getFilteredDisplayDevices();
+    var g = resolveEffectiveGrid(list.length);
+    if (list.length <= g.pageSize) return list;
     var abnormal = [];
     var normal = [];
     for (var i = 0; i < list.length; i++) {
@@ -1691,16 +2013,21 @@
 
   function reconcileRotateTimer() {
     if (timers.rotate) { clearInterval(timers.rotate); timers.rotate = null; }
+    var list = getFilteredDisplayDevices();
+    var g = resolveEffectiveGrid(list.length);
     var badge = byId("tvRotBadge");
-    if (state.devices.length <= PAGE_SIZE) {
+    if (list.length <= g.pageSize) {
       state.rotPage = 0;
       if (badge) addClass(badge, "tv-hidden");
       return;
     }
     if (state.hostPaused || document.hidden) return;
     timers.rotate = setInterval(function () {
-      if (state.hostPaused || document.hidden || state.devices.length <= PAGE_SIZE) return;
-      var pages = Math.ceil(state.devices.length / PAGE_SIZE);
+      if (state.hostPaused || document.hidden || state.overlayMode || state.rightView !== "devices") return;
+      var curList = getFilteredDisplayDevices();
+      var cg = resolveEffectiveGrid(curList.length);
+      if (curList.length <= cg.pageSize) return;
+      var pages = Math.ceil(curList.length / cg.pageSize);
       state.rotPage = (state.rotPage + 1) % pages;
       renderDevicesMatrix();
     }, INTERVAL_ROTATE_MS);
@@ -1716,8 +2043,6 @@
     else if (ratio > 1.15) addClass(im, "tv-photo-wide");
     else addClass(im, "tv-photo-boxy");
   }
-
-  var TV_SITE_COLORS = ["blue", "violet", "cyan", "rose", "slate"];
 
   function getTvSiteColorKey(siteName) {
     var raw = String(siteName || "").replace(/^\s+|\s+$/g, "");
@@ -1739,19 +2064,34 @@
     return TV_SITE_COLORS[(idx >= 0 ? idx : 0) % TV_SITE_COLORS.length];
   }
 
+  function formatCardSiteLabel(rawSite) {
+    var s = String(rawSite || "").replace(/^\s+|\s+$/g, "");
+    if (!s) return "";
+    if (s === "默认" && getConfiguredSites().length > 0 && !isConfiguredSiteName("默认")) {
+      return "";
+    }
+    return s;
+  }
+
   function renderDevicesMatrix() {
     var grid = byId("tvDevicesGrid");
     if (!grid) return;
 
     var ordered = getOrderedDisplayDevices();
-    var totalPages = ordered.length > PAGE_SIZE ? Math.ceil(ordered.length / PAGE_SIZE) : 1;
-    if (state.rotPage >= totalPages) state.rotPage = 0;
-    var start = state.rotPage * PAGE_SIZE;
-    var pageItems = ordered.slice(start, start + PAGE_SIZE);
+    var g = resolveEffectiveGrid(ordered.length);
+    state.activeGridRows = g.rows;
+    state.activePageSize = g.pageSize;
+    toggleClass(grid, "tv-matrix-3x3", g.is3x3);
 
+    var totalPages = ordered.length > g.pageSize ? Math.ceil(ordered.length / g.pageSize) : 1;
+    if (state.rotPage >= totalPages) state.rotPage = 0;
+    var start = state.rotPage * g.pageSize;
+    var pageItems = ordered.slice(start, start + g.pageSize);
+
+    // #1: Pagination indicator cleanly placed inside topbar actions, never overlaps card corner
     var badge = byId("tvRotBadge");
     if (badge) {
-      if (totalPages > 1) {
+      if (totalPages > 1 && state.rightView === "devices") {
         badge.textContent = (state.rotPage + 1) + " / " + totalPages;
         removeClass(badge, "tv-hidden");
       } else {
@@ -1759,10 +2099,11 @@
       }
     }
 
-    var sig = "p" + state.rotPage + ":";
+    var sig = "r" + g.rows + ":p" + state.rotPage + ":";
     var i;
     for (i = 0; i < pageItems.length; i++) {
-      sig += pageItems[i].id + "|" + (pageItems[i].name || "") + "|" + (pageItems[i].site || "") + "|" + getTvSiteColorKey(pageItems[i].site) + "|" + (pageItems[i].assetKey || "") + "|" + (pageItems[i].icon || "") + ";";
+      var sitLbl = formatCardSiteLabel(pageItems[i].site);
+      sig += pageItems[i].id + "|" + (pageItems[i].name || "") + "|" + sitLbl + "|" + getTvSiteColorKey(sitLbl) + "|" + (pageItems[i].assetKey || "") + "|" + (pageItems[i].icon || "") + ";";
     }
 
     if (sig !== state.devRenderSig) {
@@ -1776,8 +2117,9 @@
         return;
       }
 
-      for (var r = 0; r < GRID_ROWS; r++) {
-        var rowEl = mkEl("div", r === 0 ? "tv-dev-row" : "tv-dev-row tv-dev-row-second");
+      for (var r = 0; r < g.rows; r++) {
+        var rowCls = "tv-dev-row tv-dev-row-" + r + (r === 1 ? " tv-dev-row-second" : "");
+        var rowEl = mkEl("div", rowCls);
         for (var c = 0; c < GRID_COLS; c++) {
           var idx = r * GRID_COLS + c;
           var isColLast = (c === GRID_COLS - 1);
@@ -1788,6 +2130,7 @@
           var dev = pageItems[idx];
           var card = mkEl("div", "tv-dev-card" + (isColLast ? " tv-col-last" : ""));
           card.setAttribute("data-dev-id", dev.id);
+          card.setAttribute("data-card-idx", String(idx));
 
           var top = mkEl("div", "tv-dev-card-top");
           var stWrap = mkEl("span", "tv-dev-status is-unk");
@@ -1799,11 +2142,13 @@
           stWrap.appendChild(dot);
           stWrap.appendChild(stTxt);
           top.appendChild(stWrap);
-          var sKey = getTvSiteColorKey(dev.site);
+
+          var cardSite = formatCardSiteLabel(dev.site);
+          var sKey = getTvSiteColorKey(cardSite);
           var siteEl = mkEl("span", "tv-dev-site tv-site-" + sKey);
-          if (dev.site) {
+          if (cardSite) {
             siteEl.appendChild(mkEl("span", "tv-site-dot"));
-            siteEl.appendChild(document.createTextNode(dev.site));
+            siteEl.appendChild(document.createTextNode(cardSite));
           }
           top.appendChild(siteEl);
           card.appendChild(top);
@@ -1812,10 +2157,15 @@
           var pTbl = mkEl("div", "tv-dev-photo-table");
           var pCell = mkEl("div", "tv-dev-photo-cell");
           var srcs = resolveDevicePhotoSources(dev);
+          var stageCls = "tv-photo-stage"
+            + (NARROW_SHADOW_SLUGS[srcs.slug] ? " tv-hw-narrow" : (WIDE_SHADOW_SLUGS[srcs.slug] ? " tv-hw-wide" : ""))
+            + (!srcs.slug ? " tv-hw-fallback" : "");
+          var pStage = mkEl("div", stageCls);
           var img = document.createElement("img");
-          img.className = "tv-dev-photo tv-photo-boxy";
+          var isWhiteHw = Boolean(WHITE_HW_SLUGS[srcs.slug]);
+          img.className = "tv-dev-photo tv-photo-boxy" + (isWhiteHw ? " tv-hw-white" : "");
           img.alt = dev.name || "";
-          (function (im, sObj) {
+          (function (im, stg, sObj, whiteFlag) {
             var stage = 0;
             im.onload = function () {
               if (!hasClass(im, "tv-photo-fallback")) classifyPhotoAspect(im);
@@ -1826,13 +2176,15 @@
                 im.src = sObj.secondary;
               } else {
                 im.onerror = null;
-                im.className = "tv-dev-photo tv-photo-fallback";
+                im.className = "tv-dev-photo tv-photo-fallback" + (whiteFlag ? " tv-hw-white" : "");
+                addClass(stg, "tv-hw-fallback");
                 im.src = sObj.fallback;
               }
             };
-          })(img, srcs);
+          })(img, pStage, srcs, isWhiteHw);
           img.src = srcs.primary;
-          pCell.appendChild(img);
+          pStage.appendChild(img);
+          pCell.appendChild(pStage);
           pTbl.appendChild(pCell);
           pBox.appendChild(pTbl);
           card.appendChild(pBox);
@@ -1850,6 +2202,9 @@
           rowEl.appendChild(card);
         }
         grid.appendChild(rowEl);
+      }
+      if (state.focusZone === "grid") {
+        setGridFocus(Math.min(state.gridFocusIdx, Math.max(0, pageItems.length - 1)));
       }
     }
 
@@ -1901,14 +2256,151 @@
     }
   }
 
-  /* ==================== Render 3: Bottom Dynamic Sites & Tailscale Strip ==================== */
+  /* ==================== #18: Secondary View — 7x24 Activity Heatmap ==================== */
+  function fetchActivityForTv(force) {
+    if (state.activityLoading && !force) return;
+    if (!force && state.activity && (nowMs() - state.activityLoadedAt) < ACTIVITY_CACHE_MS) {
+      renderActivityPane();
+      return;
+    }
+    state.activityLoading = true;
+    xhrGetJson("../api/activity?scope=all&days=30", 8000, "activity", Boolean(force), function (err, data) {
+      state.activityLoading = false;
+      if (!err && data && data.ok) {
+        state.activity = data;
+        state.activityLoadedAt = nowMs();
+        state.activitySig = "";
+        if (state.rightView === "activity") renderActivityPane();
+      } else if (state.rightView === "activity") {
+        renderActivityPane();
+      }
+    });
+  }
+
+  function setRightView(targetView, silentToast) {
+    var next = (targetView === "activity") ? "activity" : "devices";
+    state.rightView = next;
+    var grid = byId("tvDevicesGrid");
+    var actPane = byId("tvActivityPane");
+    if (grid) toggleClass(grid, "tv-hidden", next !== "devices");
+    if (actPane) toggleClass(actPane, "tv-hidden", next !== "activity");
+    if (next === "activity" && state.focusZone === "grid") {
+      clearAllMainFocus();
+    }
+    renderInfraStrip();
+    renderDevicesMatrix();
+    updateViewButtonUI();
+    if (next === "activity") {
+      renderActivityPane();
+      fetchActivityForTv(false);
+    }
+    if (!silentToast) {
+      showToast(next === "activity" ? "已切换至全设备分时活跃视图" : "已切换至设备监控矩阵");
+    }
+  }
+
+  function reconcileViewCycleTimer() {
+    if (timers.viewCycle) { clearInterval(timers.viewCycle); timers.viewCycle = null; }
+    if (prefs.viewMode !== "cycle" || state.hostPaused || document.hidden) return;
+    timers.viewCycle = setInterval(function () {
+      if (state.hostPaused || document.hidden || state.overlayMode || state.focusZone === "grid") return;
+      setRightView(state.rightView === "devices" ? "activity" : "devices", true);
+    }, INTERVAL_VIEW_CYCLE_MS);
+  }
+
+  function renderActivityPane() {
+    var pane = byId("tvActivityPane");
+    if (!pane || state.rightView !== "activity") return;
+    var data = state.activity;
+    var hourly = (data && data.hourly) || null;
+    var cal = (data && data.calendar) || null;
+    var sig = (data && data.generatedAt ? data.generatedAt : "empty") + ":" + (hourly ? hourly.totalSamples : 0) + ":" + (state.activityLoading ? "1" : "0");
+    if (state.activitySig === sig && pane.firstChild) return;
+    state.activitySig = sig;
+    clearEl(pane);
+
+    var head = mkEl("div", "tv-act-head");
+    var hLeft = mkEl("div", "");
+    hLeft.appendChild(mkEl("div", "tv-act-title", "全设备分时活跃 · 7×24 热力图"));
+    hLeft.appendChild(mkEl("div", "tv-act-sub", "近 30 天本地低功耗采样 · 覆盖核心设备与在线终端"));
+    head.appendChild(hLeft);
+
+    var badges = mkEl("div", "tv-act-badges");
+    var peakWin = (hourly && hourly.peakWindow) ? hourly.peakWindow : "--";
+    var peakAvg = (hourly && typeof hourly.peakAvg === "number" && hourly.totalSamples > 0) ? (hourly.peakAvg + " 台") : "--";
+    var b1 = mkEl("span", "tv-act-stat", "高峰时段");
+    b1.appendChild(mkEl("strong", "", peakWin));
+    var b2 = mkEl("span", "tv-act-stat", "均值在线");
+    b2.appendChild(mkEl("strong", "", peakAvg));
+    badges.appendChild(b1);
+    badges.appendChild(b2);
+    head.appendChild(badges);
+    pane.appendChild(head);
+
+    var wrap = mkEl("div", "tv-act-grid-wrap");
+    var tbl = document.createElement("table");
+    tbl.className = "tv-act-tbl";
+    var tbody = document.createElement("tbody");
+    var dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    var matrix = (hourly && hourly.matrix) || null;
+    var r, h;
+    for (r = 0; r < 7; r++) {
+      var tr = document.createElement("tr");
+      var tdLbl = mkEl("td", "tv-act-day-lbl", dayNames[r]);
+      tr.appendChild(tdLbl);
+      for (h = 0; h < 24; h++) {
+        var cellObj = (matrix && matrix[r] && matrix[r][h]) ? matrix[r][h] : null;
+        var lvCls = "tv-act-lv-none";
+        if (cellObj && typeof cellObj.level === "number" && cellObj.level >= 0) {
+          var lv = cellObj.level > 5 ? 5 : cellObj.level;
+          lvCls = "tv-act-lv-" + lv;
+        }
+        var td = mkEl("td", "tv-act-cell " + lvCls);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+
+    var hrRow = document.createElement("tr");
+    hrRow.className = "tv-act-hr-row";
+    hrRow.appendChild(document.createElement("td"));
+    for (h = 0; h < 24; h++) {
+      var htd = document.createElement("td");
+      if (h % 3 === 0) htd.textContent = pad2(h);
+      hrRow.appendChild(htd);
+    }
+    tbody.appendChild(hrRow);
+    tbl.appendChild(tbody);
+    wrap.appendChild(tbl);
+    pane.appendChild(wrap);
+
+    var foot = mkEl("div", "tv-act-foot");
+    var footTxt = state.activityLoading
+      ? "正在读取分时活跃历史..."
+      : (cal && cal.totalSamples > 0
+        ? ("近 12 周活跃 " + cal.activeDays + " 天 · 峰值日 " + (cal.peakDate || "--") + "（均值 " + cal.peakAvg + " 台）· 累计 " + hourly.totalSamples + " 次采样")
+        : "采样积累中 · 每 15 分钟静默记录一次");
+    foot.appendChild(mkEl("span", "", footTxt));
+
+    var leg = mkEl("span", "tv-act-legend");
+    leg.appendChild(document.createTextNode("少 "));
+    var levels = ["tv-act-lv-none", "tv-act-lv-1", "tv-act-lv-2", "tv-act-lv-3", "tv-act-lv-4", "tv-act-lv-5"];
+    for (var li = 0; li < levels.length; li++) {
+      leg.appendChild(mkEl("span", "tv-act-leg-sw " + levels[li]));
+    }
+    leg.appendChild(document.createTextNode(" 多"));
+    foot.appendChild(leg);
+    pane.appendChild(foot);
+  }
+
+  /* ==================== Render 3: Clean Bottom Sites, Tailscale & Terminals Strip (#2, #13, #16) ==================== */
   function getSiteRouterOfflineMap() {
     var out = {};
     var ts = state.status && state.status.tailscale;
     var links = ts && ts.siteLinks;
     if (!links) return out;
     for (var sn in links) {
-      if (!Object.prototype.hasOwnProperty.call(links, sn)) continue;
+      if (!hasOwn(links, sn)) continue;
       var st = links[sn] && links[sn].state;
       if (st === "device_offline" || st === "offline") out[sn] = true;
     }
@@ -1924,10 +2416,12 @@
         ? (stale ? ("上次探测 " + state.lastProbedClock) : (state.lastProbedClock + " 探测"))
         : "--:-- 探测";
       if (syncEl.textContent !== syncLabel) syncEl.textContent = syncLabel;
+      toggleClass(syncEl, "is-stale", stale);
     }
     if (!box) return;
 
     var siteNames = getAllSiteNames();
+    var cfgSites = getConfiguredSites();
     var localSite = resolveLocalSiteObj();
     var localName = (localSite && localSite.name) || (siteNames[0] || "");
     var remoteNames = [];
@@ -1937,31 +2431,41 @@
     var routerOff = getSiteRouterOfflineMap();
     for (i = 0; i < siteNames.length; i++) {
       var sn = siteNames[i];
-      if (sn !== localName) remoteNames.push(sn);
+      // #13: Filter unconfigured placeholder "默认" site when real sites are configured and no always-monitored devices live there
       var sDevs = [];
+      var hasAlways = false;
       for (var k = 0; k < state.devices.length; k++) {
-        if (state.devices[k].site === sn) sDevs.push(state.devices[k]);
+        if (state.devices[k].site === sn) {
+          sDevs.push(state.devices[k]);
+          if (getDeviceMonitorMode(state.devices[k]) === "always") hasAlways = true;
+        }
       }
       if (!sDevs.length && state.devices.length > 0) continue;
+      if (sn === "默认" && cfgSites.length > 0 && !isConfiguredSiteName("默认") && !hasAlways) {
+        continue;
+      }
+
+      if (sn !== localName) remoteNames.push(sn);
+      var displaySn = (sn === "默认" && cfgSites.length > 0 && !isConfiguredSiteName("默认")) ? "其他" : sn;
       var shc = getHealthCounts(sDevs);
       var sTone = !state.status ? "unk" : (stale ? "warn" : (shc.abnormal > 0 ? "err" : (shc.denom > 0 ? "ok" : "unk")));
       var sText;
       if (stale) {
-        sText = shc.lastDenom > 0 ? (sn + " 上次 " + shc.lastHealthy + "/" + shc.lastDenom) : (sn + " " + shc.total + " 台");
+        sText = shc.lastDenom > 0 ? (displaySn + " 上次 " + shc.lastHealthy + "/" + shc.lastDenom) : (displaySn + " " + shc.total + " 台");
       } else if (shc.abnormal > 0) {
         if (sn !== localName && shc.abnormal >= 2 && routerOff[sn]) {
-          sText = sn + " " + shc.healthy + "/" + shc.denom + " (疑路由离线)";
+          sText = displaySn + " " + shc.healthy + "/" + shc.denom + " (疑路由离线)";
         } else {
-          sText = sn + " " + shc.healthy + "/" + shc.denom + " (" + shc.abnormal + " 异常)";
+          sText = displaySn + " " + shc.healthy + "/" + shc.denom + " (" + shc.abnormal + " 异常)";
         }
       } else if (shc.denom > 0) {
-        sText = sn + " " + shc.healthy + "/" + shc.denom + " 在线";
+        sText = displaySn + " " + shc.healthy + "/" + shc.denom + " 在线";
       } else if (shc.unknown > 0) {
-        sText = sn + " 待检测";
+        sText = displaySn + " 待检测";
       } else {
-        sText = sn + " " + shc.total + " 台免检/按需";
+        sText = displaySn + " " + shc.total + " 台按需";
       }
-      items.push({ kind: "site", isLocal: (sn === localName), tone: sTone, siteName: sn, siteColor: getTvSiteColorKey(sn), text: sText });
+      items.push({ kind: "site", isLocal: (sn === localName), tone: sTone, siteName: displaySn, siteColor: getTvSiteColorKey(sn), text: sText });
     }
 
     var ts = (state.status && state.status.tailscale) || null;
@@ -1972,40 +2476,14 @@
     ordered.push({ kind: "ts", tone: tsDesc.tone, text: tsDesc.label });
     for (i = 0; i < items.length; i++) if (!items[i].isLocal) ordered.push(items[i]);
 
-    // Optional compact Infrastructure telemetry in footer (strictly opt-in via config.infrastructure.tvEnabled)
-    var icfg = state.config && state.config.infrastructure;
-    if (icfg && icfg.enabled && icfg.tvEnabled && state.infra && state.infra.nodes && state.infra.nodes.length) {
-      var infraNodes = state.infra.nodes;
-      var shownInfra = 0;
-      for (i = 0; i < infraNodes.length && shownInfra < 3; i++) {
-        var nd = infraNodes[i];
-        if (!nd) continue;
-        var im = nd.metrics || null;
-        var nTone = nd.status === "ok" ? "ok" : (nd.status === "warn" ? "warn" : (nd.status === "checking" ? "unk" : "err"));
-        var parts = [];
-        if (im) {
-          if (typeof im.cpuPct === "number") parts.push({ cls: "tv-inf-cpu", val: Math.round(im.cpuPct) + "%" });
-          if (typeof im.memPct === "number") parts.push({ cls: "tv-inf-mem", val: Math.round(im.memPct) + "%" });
-          if (typeof im.tempC === "number") parts.push({ cls: "tv-inf-tmp", val: Math.round(im.tempC) + "°C" });
-          if (nd.stale) parts.push({ cls: "tv-inf-err", val: "缓存" });
-        } else {
-          var errTxt = nd.status === "timeout" ? "超时" : (nd.status === "checking" ? "检测中" : "离线");
-          parts.push({ cls: "tv-inf-err", val: errTxt });
-        }
-        if (!parts.length) continue;
-        var partStr = "";
-        for (var pIdx = 0; pIdx < parts.length; pIdx++) {
-          partStr += (pIdx > 0 ? "·" : "") + parts[pIdx].val;
-        }
-        ordered.push({
-          kind: "infra",
-          tone: nTone,
-          name: nd.name || nd.id,
-          parts: parts,
-          text: (nd.name || nd.id) + " " + partStr
-        });
-        shownInfra += 1;
-      }
+    // #16: Concise Online Terminals count in footer (replaces truncated infra dump!)
+    if (state.presence && typeof state.presence.total === "number" && state.presence.total > 0) {
+      var pOn = typeof state.presence.onlineCount === "number" ? state.presence.onlineCount : 0;
+      ordered.push({
+        kind: "presence",
+        tone: pOn > 0 ? "ok" : "unk",
+        text: "终端 " + pOn + "/" + state.presence.total + " 在线"
+      });
     }
 
     var sig = "";
@@ -2017,15 +2495,9 @@
     for (i = 0; i < ordered.length; i++) {
       if (i > 0) box.appendChild(mkEl("span", "tv-foot-sep"));
       var it = ordered[i];
-      var seg = mkEl("span", "tv-foot-item" + (it.kind === "ts" ? " tv-foot-muted" : (it.kind === "infra" ? " tv-foot-infra" : "")));
+      var seg = mkEl("span", "tv-foot-item" + (it.kind === "ts" ? " tv-foot-muted" : ""));
       seg.appendChild(mkEl("span", "tv-dot tv-dot-" + it.tone));
-      if (it.kind === "infra" && it.parts) {
-        seg.appendChild(mkEl("span", "tv-inf-name", it.name));
-        for (var j = 0; j < it.parts.length; j++) {
-          if (j > 0) seg.appendChild(mkEl("span", "tv-inf-dot", "·"));
-          seg.appendChild(mkEl("span", "tv-inf-val " + it.parts[j].cls, it.parts[j].val));
-        }
-      } else if (it.kind === "site" && it.siteName && it.text.indexOf(it.siteName) === 0) {
+      if (it.kind === "site" && it.siteName && it.text.indexOf(it.siteName) === 0) {
         seg.appendChild(mkEl("span", "tv-foot-site-name tv-site-" + (it.siteColor || "slate"), it.siteName));
         seg.appendChild(mkEl("span", "", it.text.slice(it.siteName.length)));
       } else {
@@ -2035,7 +2507,34 @@
     }
   }
 
-  /* ==================== Live Clock (Aligned to 60s Minute Boundary) ==================== */
+  /* ==================== Live Clock + #3 Watchdog Self-Healer (Zero Extra Timers!) ==================== */
+  function runPollingWatchdog() {
+    if (!state.bootDone || state.hostPaused || document.hidden) return;
+    var now = nowMs();
+    var statusSilenceMs = state.lastStatusRecvMs > 0 ? (now - state.lastStatusRecvMs) : 0;
+    var statusDead = (!timers.status && !activeXhr.status) || (statusSilenceMs > WATCHDOG_STALE_MS);
+    if (statusDead) {
+      state.watchdogRecoveries += 1;
+      abortChannel("status");
+      fetchStatus(true, true, function () {
+        scheduleStatusLoop();
+      });
+    }
+    var inetSilenceMs = state.lastInternetAt > 0 ? (now - state.lastInternetAt) : 0;
+    if ((!timers.internet && !activeXhr.internet) || (inetSilenceMs > WATCHDOG_STALE_MS * 2)) {
+      abortChannel("internet");
+      fetchInternet(false, function () {
+        scheduleInternetLoop();
+      });
+    }
+    if (!timers.traffic) {
+      scheduleTrafficLoop();
+    }
+    if (!state.configLoaded) {
+      fetchConfig(0);
+    }
+  }
+
   function updateClock(dateOverride) {
     var now = dateOverride || new Date();
     var key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + " " + now.getHours() + ":" + now.getMinutes();
@@ -2047,21 +2546,22 @@
     if (tEl) tEl.textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
     if (dEl) dEl.textContent = (now.getMonth() + 1) + "月" + now.getDate() + "日 " + weeks[now.getDay()];
 
-    // T-04: Piggyback Auto Day/Night theme check on the existing 60s clock tick (ZERO new timers!)
     if (prefs.theme === "auto") {
       var targetEff = resolveEffectiveTheme("auto", now);
       if (targetEff !== state.effectiveTheme) {
         applyThemeClass(now);
       }
     }
-    // v3.4.1: Piggyback optional night dim & 60s polling window on existing 60s clock tick (ZERO new timers!)
     if (applyNightMode(now)) {
       if (timers.traffic) scheduleTrafficLoop();
       if (timers.status) scheduleStatusLoop();
     }
-    // T-02: Refresh known offline duration text on 60s clock tick only if any device is actively tracked offline
     if (hasTrackedKnownOffline() && state.statusFailStreak < 2 && !isStatusDataStale()) {
       renderDevicesMatrix();
+    }
+    // #3: Piggyback Watchdog onto 60s clock tick so WebView standby/Wi-Fi glitches never freeze status for hours!
+    if (!dateOverride) {
+      runPollingWatchdog();
     }
   }
 
@@ -2088,6 +2588,36 @@
     });
   }
 
+  /* #4: Dedicated /api/config fetch with bounded retry so real ISP, plan, logo & site colors always populate */
+  function fetchConfig(retryCount) {
+    var attempt = typeof retryCount === "number" ? retryCount : 0;
+    if (timers.configRetry) { clearTimeout(timers.configRetry); timers.configRetry = null; }
+    xhrGetJson("../api/config", 8000, "config", attempt > 0, function (err, data) {
+      if (!err && data && data.config) {
+        state.config = data.config;
+        state.configLoaded = true;
+        state.configRetryCount = 0;
+        if (typeof data.config.configRevision === "number") {
+          state.configRevision = data.config.configRevision;
+        }
+        state.devRenderSig = "";
+        state.footerSig = "";
+        ensureTvInfraLoaded();
+        renderTopbar();
+        renderNetworkPanel();
+        renderDevicesMatrix();
+        renderFooterSummary();
+      } else if (err && err !== "aborted" && attempt < 3 && !state.hostPaused && !document.hidden) {
+        state.configRetryCount = attempt + 1;
+        var backoff = 3000 * Math.pow(2, attempt);
+        timers.configRetry = setTimeout(function () {
+          timers.configRetry = null;
+          fetchConfig(attempt + 1);
+        }, backoff);
+      }
+    });
+  }
+
   function fetchDevices(cb) {
     xhrGetJson("../api/devices", 8000, "devices", false, function (err, data) {
       if (!err && data && data.devices) {
@@ -2097,6 +2627,7 @@
         if (typeof data.revision === "number") state.devicesRevision = data.revision;
         if (data.config) {
           state.config = data.config;
+          state.configLoaded = true;
           ensureTvInfraLoaded();
         }
         if (state.status && state.status.probes) {
@@ -2140,11 +2671,14 @@
         if (data.version) state.serverVersion = data.version;
         if (data.config) {
           state.config = data.config;
+          state.configLoaded = true;
           ensureTvInfraLoaded();
+        }
+        if (typeof data.configRevision === "number" && state.configRevision >= 0 && data.configRevision !== state.configRevision) {
+          fetchConfig(0);
         }
         if (state.healthRttMs === null) state.healthRttMs = rtt;
 
-        // Calculate true server-side probe age (immune to TV-vs-server clock drift!)
         if (data.probedAt) {
           state.lastProbedIso = data.probedAt;
           var hm = formatIsoClockHm(data.probedAt);
@@ -2165,13 +2699,12 @@
 
         setBanner(false, "");
 
-        // Re-fetch /api/devices ONLY if server revision actually changed
         if (typeof data.revision === "number" && state.devicesRevision >= 0 && data.revision !== state.devicesRevision) {
           fetchDevices();
         }
 
-        // Bounded follow-up ONLY on manual refresh or cold empty probe (never double-polls 30s ticks)
-        if (data.probeRefreshing && (isManualOrCold || !data.probedAt)) {
+        // #3: Follow up when server is actively refreshing on cold start, manual refresh, OR stale probe recovery!
+        if (data.probeRefreshing && (isManualOrCold || !data.probedAt || isStatusDataStale())) {
           scheduleStatusFollowup();
         } else {
           state.followupCount = 0;
@@ -2198,6 +2731,15 @@
     if (!started && cb) cb("inflight");
   }
 
+  function fetchPresenceForTv() {
+    xhrGetJson("../api/presence", 7000, "presence", false, function (err, data) {
+      if (!err && data && data.ok) {
+        state.presence = data;
+        renderFooterSummary();
+      }
+    });
+  }
+
   function fetchInternet(force, cb) {
     state.lastInetSeq += 1;
     var reqSeq = state.lastInetSeq;
@@ -2218,6 +2760,7 @@
         renderNetworkPanel();
       }
       fetchInfraForTv(Boolean(force));
+      fetchPresenceForTv();
       if (cb) cb(err);
     });
     if (!started && cb) cb("inflight");
@@ -2227,9 +2770,10 @@
     var icfg = state.config && state.config.infrastructure;
     if (icfg && icfg.enabled && icfg.tvEnabled) {
       if (!state.infra) fetchInfraForTv(false);
+      else renderInfraStrip();
     } else if (state.infra) {
       state.infra = null;
-      renderFooterSummary();
+      renderInfraStrip();
     }
   }
 
@@ -2238,7 +2782,7 @@
     if (!icfg || !icfg.enabled || !icfg.tvEnabled) {
       if (state.infra) {
         state.infra = null;
-        renderFooterSummary();
+        renderInfraStrip();
       }
       return;
     }
@@ -2246,7 +2790,7 @@
     xhrGetJson(url, 8000, "infra", Boolean(force), function (err, data) {
       if (!err && data && data.ok) {
         state.infra = data;
-        renderFooterSummary();
+        renderInfraStrip();
       }
     });
   }
@@ -2260,7 +2804,6 @@
       if (!err && data && data.traffic) {
         if (!state.internet) state.internet = {};
         state.internet.traffic = data.traffic;
-        // Strictly updates ONLY live rate text & SVG paths (never touches device sync time!)
         renderTrafficOnly();
       }
     });
@@ -2279,7 +2822,6 @@
     });
   }
 
-  /* Coalesced manual data refresh: zero page reload, zero image reload, zero duplicate XHRs */
   function triggerManualRefresh() {
     if (state.manualRefreshing) return;
     state.manualRefreshing = true;
@@ -2297,15 +2839,16 @@
         if (hadErr) {
           showToast("部分数据刷新失败，已保留最近有效数据");
         }
-        // Reset background loops cleanly so auto-poll does not fire right after manual refresh
         scheduleTrafficLoop();
         scheduleStatusLoop();
         scheduleInternetLoop();
       }
     }
 
+    if (!state.configLoaded) fetchConfig(0);
     fetchStatus(true, true, oneDone);
     fetchInternet(true, oneDone);
+    if (state.rightView === "activity") fetchActivityForTv(true);
   }
 
   function nextBackoffDelay(baseMs, failStreak) {
@@ -2315,17 +2858,20 @@
   }
 
   function stopPolling() {
-    if (timers.traffic)  { clearTimeout(timers.traffic);  timers.traffic = null; }
-    if (timers.status)   { clearTimeout(timers.status);   timers.status = null; }
-    if (timers.internet) { clearTimeout(timers.internet); timers.internet = null; }
-    if (timers.followup) { clearTimeout(timers.followup); timers.followup = null; }
-    if (timers.clock)    { clearTimeout(timers.clock);    timers.clock = null; }
-    if (timers.rotate)       { clearInterval(timers.rotate);      timers.rotate = null; }
-    if (timers.burnIn)       { clearInterval(timers.burnIn);      timers.burnIn = null; }
-    if (timers.topFocusIdle) { clearTimeout(timers.topFocusIdle); timers.topFocusIdle = null; }
-    if (timers.toast)        { clearTimeout(timers.toast);        timers.toast = null; addClass(byId("tvToastWrap"), "tv-hidden"); }
-    if (timers.guard)    { clearTimeout(timers.guard);    timers.guard = null; }
-    if (timers.resize)   { clearTimeout(timers.resize);   timers.resize = null; }
+    if (timers.traffic)      { clearTimeout(timers.traffic);       timers.traffic = null; }
+    if (timers.status)       { clearTimeout(timers.status);        timers.status = null; }
+    if (timers.internet)     { clearTimeout(timers.internet);      timers.internet = null; }
+    if (timers.followup)     { clearTimeout(timers.followup);      timers.followup = null; }
+    if (timers.configRetry)  { clearTimeout(timers.configRetry);   timers.configRetry = null; }
+    if (timers.clock)        { clearTimeout(timers.clock);         timers.clock = null; }
+    if (timers.rotate)       { clearInterval(timers.rotate);       timers.rotate = null; }
+    if (timers.viewCycle)    { clearInterval(timers.viewCycle);    timers.viewCycle = null; }
+    if (timers.burnIn)       { clearInterval(timers.burnIn);       timers.burnIn = null; }
+    if (timers.topFocusIdle) { clearTimeout(timers.topFocusIdle);  timers.topFocusIdle = null; }
+    if (timers.chromeIdle)   { clearTimeout(timers.chromeIdle);    timers.chromeIdle = null; }
+    if (timers.toast)        { clearTimeout(timers.toast);         timers.toast = null; addClass(byId("tvToastWrap"), "tv-hidden"); }
+    if (timers.guard)        { clearTimeout(timers.guard);         timers.guard = null; }
+    if (timers.resize)       { clearTimeout(timers.resize);        timers.resize = null; }
     state.manualRefreshing = false;
     updateRefreshButtonUI();
     abortAllXhr();
@@ -2380,7 +2926,9 @@
     scheduleInternetLoop();
     reconcileBurnInTimer();
     reconcileRotateTimer();
+    reconcileViewCycleTimer();
     syncWebWakeLock();
+    bumpUserActivity();
   }
 
   /* ==================== One-Shot Anti-Blank Layout Guard ==================== */
@@ -2426,6 +2974,7 @@
       ["#tvNetCol", byId("tvNetCol")],
       ["#tvTrafficChart", byId("tvTrafficChart")],
       ["#tvDevCol", byId("tvDevCol")],
+      ["#tvInfraStrip", byId("tvInfraStrip")],
       ["#tvDevicesGrid", grid],
       ["devRow0", row0],
       ["devRow1", row1],
@@ -2450,11 +2999,15 @@
       activeTimers: countActiveTimers(),
       inFlightXhr: countInFlightXhr(),
       xhrCountTotal: state.xhrCountTotal,
+      watchdogRecoveries: state.watchdogRecoveries,
       lastChartMs: state.lastChartMs,
       lastRateMs: state.lastRateMs,
       probeAgeSec: getCurrentProbeAgeSec(),
       probeStale: isStatusDataStale(),
       theme: prefs.theme,
+      gridLayout: prefs.gridLayout,
+      activeGridRows: state.activeGridRows,
+      rightView: state.rightView,
       lastLayoutGuard: state.lastLayoutGuard,
       legacyFallback: state.legacyFallbackApplied,
       errors: state.recentErrors.slice(0)
@@ -2469,9 +3022,9 @@
       state.lastLayoutGuard = "main_collapsed_" + Math.round(mr.width) + "x" + Math.round(mr.height);
       return false;
     }
-    if (state.devices.length > 0) {
+    if (state.rightView === "devices" && state.devices.length > 0) {
       var card0 = byId("tvDevicesGrid") ? byId("tvDevicesGrid").querySelector(".tv-dev-card") : null;
-      if (card0 && card0.getBoundingClientRect().height < 60) {
+      if (card0 && card0.getBoundingClientRect().height < 52) {
         state.lastLayoutGuard = "card_collapsed_h=" + Math.round(card0.getBoundingClientRect().height);
         return false;
       }
@@ -2503,7 +3056,7 @@
     }, 180);
   }
 
-  /* ==================== Simplified 2-Button Topbar Focus + 10s Idle Clear (T-05) ==================== */
+  /* ==================== #19: Full D-Pad Focus (Topbar + Device Grid) + 10s Idle Clear ==================== */
   function clearTopFocusIdleTimer() {
     if (timers.topFocusIdle) {
       clearTimeout(timers.topFocusIdle);
@@ -2511,31 +3064,85 @@
     }
   }
 
-  function scheduleTopFocusIdleClear() {
+  function scheduleFocusIdleClear() {
     clearTopFocusIdleTimer();
-    if (state.topFocusIdx < 0 || state.overlayMode || state.hostPaused || document.hidden) return;
+    if (state.focusZone === "idle" || state.overlayMode || state.hostPaused || document.hidden) return;
     timers.topFocusIdle = setTimeout(function () {
       timers.topFocusIdle = null;
-      if (state.topFocusIdx >= 0 && !state.overlayMode) {
-        setTopFocus(-1);
+      if (state.focusZone !== "idle" && !state.overlayMode) {
+        clearAllMainFocus();
       }
     }, TOP_FOCUS_IDLE_MS);
   }
 
-  function setTopFocus(idx) {
-    var btns = [byId("tvTopRefreshBtn"), byId("tvTopThemeBtn")];
-    state.topFocusIdx = idx;
-    for (var i = 0; i < btns.length; i++) {
-      if (btns[i]) toggleClass(btns[i], "tv-focused", i === idx);
+  function getVisibleTopButtons() {
+    var ids = ["tvRotBadge", "tvTopViewBtn", "tvTopRefreshBtn", "tvTopThemeBtn"];
+    var out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var el = byId(ids[i]);
+      if (el && !hasClass(el, "tv-hidden")) out.push(el);
     }
-    if (idx >= 0) {
-      scheduleTopFocusIdleClear();
-    } else {
-      clearTopFocusIdleTimer();
-    }
+    return out;
   }
 
-  /* ==================== On-Demand Hidden Settings & Diagnostics Overlay ==================== */
+  function getVisibleGridCards() {
+    var grid = byId("tvDevicesGrid");
+    if (!grid || state.rightView !== "devices") return [];
+    var all = grid.querySelectorAll(".tv-dev-card");
+    var out = [];
+    for (var i = 0; i < all.length; i++) out.push(all[i]);
+    return out;
+  }
+
+  function clearAllMainFocus() {
+    var topIds = ["tvRotBadge", "tvTopViewBtn", "tvTopRefreshBtn", "tvTopThemeBtn"];
+    var i;
+    for (i = 0; i < topIds.length; i++) {
+      var tel = byId(topIds[i]);
+      if (tel) removeClass(tel, "tv-focused");
+    }
+    var cards = getVisibleGridCards();
+    for (i = 0; i < cards.length; i++) removeClass(cards[i], "tv-focused");
+    state.focusZone = "idle";
+    state.topFocusIdx = -1;
+    state.gridFocusIdx = -1;
+    clearTopFocusIdleTimer();
+  }
+
+  function setTopFocus(idx) {
+    clearAllMainFocus();
+    if (idx < 0) return;
+    var btns = getVisibleTopButtons();
+    if (!btns.length) return;
+    if (idx >= btns.length) idx = btns.length - 1;
+    state.focusZone = "top";
+    state.topFocusIdx = idx;
+    addClass(btns[idx], "tv-focused");
+    scheduleFocusIdleClear();
+  }
+
+  function setGridFocus(idx) {
+    var cards = getVisibleGridCards();
+    if (!cards.length) { clearAllMainFocus(); return; }
+    clearAllMainFocus();
+    if (idx < 0) idx = 0;
+    if (idx >= cards.length) idx = cards.length - 1;
+    state.focusZone = "grid";
+    state.gridFocusIdx = idx;
+    addClass(cards[idx], "tv-focused");
+    scheduleFocusIdleClear();
+  }
+
+  function cycleDevicePage(delta) {
+    var list = getOrderedDisplayDevices();
+    var pages = list.length > state.activePageSize ? Math.ceil(list.length / state.activePageSize) : 1;
+    if (pages <= 1) return false;
+    state.rotPage = (state.rotPage + delta + pages) % pages;
+    renderDevicesMatrix();
+    return true;
+  }
+
+  /* ==================== On-Demand Settings, Device Detail (#19) & Diagnostics Overlay ==================== */
   function getModalFocusables() {
     var root = byId("tvOverlayRoot");
     if (!root) return [];
@@ -2567,14 +3174,116 @@
     if (!state.overlayMode) return false;
     clearEl(byId("tvOverlayRoot"));
     state.overlayMode = "";
+    state.detailDevId = "";
     state.modalFocusIdx = 0;
+    bumpUserActivity();
     return true;
+  }
+
+  function findDeviceById(id) {
+    for (var i = 0; i < state.devices.length; i++) {
+      if (state.devices[i] && state.devices[i].id === id) return state.devices[i];
+    }
+    return null;
+  }
+
+  function describeDeviceLinkForDetail(dev) {
+    var localSite = resolveLocalSiteObj();
+    var localName = (localSite && localSite.name) || "";
+    var ts = (state.status && state.status.tailscale) || {};
+    var links = ts.siteLinks || {};
+    if (dev.site && dev.site === localName) return "本地局域网 (LAN)";
+    var sl = dev.site ? links[dev.site] : null;
+    if (sl && sl.state) {
+      if (sl.state === "ts_direct") return "Tailscale 直连";
+      if (sl.state === "ts_derp_relay") return "Tailscale DERP 中继" + (sl.relay ? (" (" + sl.relay + ")") : "");
+      if (sl.state === "ts_peer_relay") return "Tailscale Peer Relay";
+      if (sl.state === "link_idle") return "Tailscale 链路空闲";
+      if (sl.state === "device_offline") return "对端站点离线";
+    }
+    return "按服务端探测路径";
+  }
+
+  /* #19: Big-Text TV Device Detail Overlay (opened by OK on focused card or mouse click) */
+  function openDeviceDetailModal(dev) {
+    if (!dev) return;
+    var root = byId("tvOverlayRoot");
+    if (!root) return;
+    state.overlayMode = "detail";
+    state.detailDevId = dev.id || "";
+    clearEl(root);
+
+    var mask = mkEl("div", "tv-modal-mask");
+    mask.id = "tvDetailModal";
+    var box = mkEl("div", "tv-modal-box tv-modal-box-detail");
+
+    var head = mkEl("div", "tv-modal-head");
+    var hLeft = mkEl("div", "");
+    hLeft.appendChild(mkEl("div", "tv-modal-title", dev.name || "设备详情"));
+    var cardSite = formatCardSiteLabel(dev.site);
+    hLeft.appendChild(mkEl("div", "tv-modal-sub", (cardSite ? (cardSite + " · ") : "") + (ICON_LABELS[dev.icon] || "网络设备")));
+    head.appendChild(hLeft);
+
+    var actions = mkEl("div", "tv-modal-actions");
+    var refBtn = mkEl("button", "tv-btn tv-modal-focusable", "立即刷新");
+    refBtn.type = "button";
+    refBtn.setAttribute("data-act", "refresh");
+    var closeBtn = mkEl("button", "tv-btn tv-btn-primary tv-modal-focusable", "关闭");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-act", "close");
+    actions.appendChild(refBtn);
+    actions.appendChild(closeBtn);
+    head.appendChild(actions);
+    box.appendChild(head);
+
+    var body = mkEl("div", "tv-detail-body");
+    var pCol = mkEl("div", "tv-detail-photo-col");
+    var srcs = resolveDevicePhotoSources(dev);
+    var im = document.createElement("img");
+    im.className = "tv-detail-photo" + (WHITE_HW_SLUGS[srcs.slug] ? " tv-hw-white" : "");
+    im.alt = dev.name || "";
+    im.src = srcs.primary;
+    pCol.appendChild(im);
+    body.appendChild(pCol);
+
+    var mCol = mkEl("div", "tv-detail-meta-col");
+    var st = getDeviceStatus(dev);
+    var probes = (state.status && state.status.probes) || {};
+    var p = probes[dev.id] || {};
+    var mode = getDeviceMonitorMode(dev);
+    var modeLabel = mode === "on_demand" ? "按需探测（不计入离线告警）" : (mode === "shortcut_only" ? "仅快捷访问（免检）" : "常驻监控");
+    var stLabel = st.dotOnly ? "在线正常" : (st.label || "待检测");
+    var latStr = (typeof p.httpMs === "number" ? ("HTTP " + p.httpMs + "ms") : "")
+      + (typeof p.tcpMs === "number" ? ((typeof p.httpMs === "number" ? " / " : "") + "TCP " + p.tcpMs + "ms") : "");
+    if (!latStr) latStr = mode === "shortcut_only" ? "免检" : "--";
+
+    var kvs = [
+      ["运行状态", stLabel, st.tone === "ok" ? "tv-c-ok" : (st.tone === "err" ? "tv-c-err" : (st.tone === "warn" ? "tv-c-warn" : ""))],
+      ["探测延迟", latStr, "tv-mono"],
+      ["链路方式", describeDeviceLinkForDetail(dev), ""],
+      ["监控策略", modeLabel, ""],
+      ["访问地址", maskUrlHost(dev.url || dev.lanUrl || ""), "tv-mono"],
+      ["最近探测", state.lastProbedClock !== "--:--" ? (state.lastProbedClock + "（距今 " + getCurrentProbeAgeSec() + "s）") : "--", "tv-mono"]
+    ];
+    for (var i = 0; i < kvs.length; i++) {
+      var row = mkEl("div", "tv-detail-kv");
+      row.appendChild(mkEl("span", "tv-detail-k", kvs[i][0]));
+      row.appendChild(mkEl("span", "tv-detail-v " + kvs[i][2], kvs[i][1]));
+      mCol.appendChild(row);
+    }
+    body.appendChild(mCol);
+    box.appendChild(body);
+
+    box.appendChild(mkEl("div", "tv-modal-hint", "遥控器：左右键切换按钮 · 确认键执行 · 返回键回到大屏"));
+    mask.appendChild(box);
+    root.appendChild(mask);
+    setModalFocus(1);
   }
 
   function openSettingsModal(preserveIdx) {
     var root = byId("tvOverlayRoot");
     if (!root) return;
-    setTopFocus(-1);
+    clearAllMainFocus();
     state.overlayMode = "settings";
     clearEl(root);
 
@@ -2585,7 +3294,7 @@
     var head = mkEl("div", "tv-modal-head");
     var hLeft = mkEl("div", "");
     hLeft.appendChild(mkEl("div", "tv-modal-title", "大屏设置与维护"));
-    hLeft.appendChild(mkEl("div", "tv-modal-sub", "Homelab Portal v" + state.serverVersion + " · " + state.viewportLabel + " · 零动画低资源模式已全局启用"));
+    hLeft.appendChild(mkEl("div", "tv-modal-sub", "Homelab Portal v" + state.serverVersion + " · TV v" + TV_ASSET_VERSION + " · " + state.viewportLabel));
     head.appendChild(hLeft);
 
     var actions = mkEl("div", "tv-modal-actions");
@@ -2601,12 +3310,15 @@
 
     var host = getNativeHost();
     var items = [
-      { act: "theme", name: "显示主题", desc: "支持深色、浅色及自动昼浅夜深（07:00 浅色 / 19:00 深色，零动画）", val: themeLabel(prefs.theme, state.effectiveTheme) },
+      { act: "theme", name: "显示主题", desc: "深色 Obsidian、浅色及自动昼浅夜深（07:00 浅色 / 19:00 深色）", val: themeLabel(prefs.theme, state.effectiveTheme) },
+      { act: "layout", name: "设备网格布局", desc: "自动模式下 7–9 台设备切为 3×3 单屏全显，无需翻页", val: layoutLabel(prefs.gridLayout) },
+      { act: "hideondemand", name: "隐藏按需 / 免检设备", desc: "开启后仅展示常驻监控核心设备（如路由器、NAS、主机）", val: prefs.hideOnDemand ? "已隐藏" : "全部显示" },
+      { act: "viewmode", name: "右侧大屏副屏模式", desc: "可单显设备矩阵、分时活跃热力图，或每 45 秒自动轮播", val: viewModeLabel(prefs.viewMode) },
       { act: "overscan", name: "屏幕安全边距", desc: "适配电视边缘裁剪，避免角落信息被遮挡", val: overscanLabel(prefs.overscan) },
       { act: "density", name: "显示密度", desc: "按观看距离调整关键数字与设备名称字号（推荐远距开启大字）", val: densityLabel(prefs.density) },
-      { act: "burnin", name: "防烧屏微移保护", desc: "长时间挂屏时每 5 分钟在安全边距内微移 2px", val: prefs.burnIn ? "开启" : "关闭" },
+      { act: "burnin", name: "防烧屏微移保护", desc: "长时间挂屏时每 10 分钟在安全边距内微移 2px（默认开启）", val: prefs.burnIn ? "开启" : "关闭" },
       { act: "nightmode", name: "夜间低亮节能", desc: "23:00–07:00 自动柔和降亮并将流量/状态轮询放宽至 60 秒", val: prefs.nightMode ? (state.nightDimActive ? "开启（生效中）" : "开启") : "关闭" },
-      { act: "maskip", name: "公网 IP 隐私遮挡", desc: "在系统诊断中遮挡公网 IP 末段", val: prefs.maskIp ? "开启" : "关闭" }
+      { act: "maskip", name: "公网 IP 隐私遮挡", desc: "在设备详情与系统诊断中遮挡 IP 末段", val: prefs.maskIp ? "开启" : "关闭" }
     ];
     if (host && typeof host.toggleKeepScreenOn === "function") {
       var keepOn = Boolean(state.hostInfo && state.hostInfo.keepScreenOn);
@@ -2616,9 +3328,9 @@
     }
     items.push({ act: "health", name: "测试服务端连通性", desc: "按需请求 /api/health 校验 Portal 版本与延迟", val: state.healthRttMs !== null ? (state.healthRttMs + "ms") : "测试", actionVal: true });
     items.push({ act: "refresh", name: "立即刷新全部数据", desc: "原位刷新设备状态、网络健康与实时流量（不重载图片）", val: "刷新", actionVal: true });
-    items.push({ act: "diag", name: "系统、网络与布局诊断", desc: "查看公网 IP/NAT、探测时效、DOM 尺寸及性能指标", val: "打开诊断", actionVal: true });
+    items.push({ act: "diag", name: "系统、网络与布局诊断", desc: "查看公网 IP/NAT、看门狗恢复、DOM 尺寸及性能指标", val: "打开诊断", actionVal: true });
     if (host && typeof host.openServerSetup === "function") {
-      items.push({ act: "setup", name: "修改服务地址 / 重新配网", desc: "切换 Portal IP / 端口或入口模式（断网时按菜单键也可进入客户端设置）", val: "配置", actionVal: true });
+      items.push({ act: "setup", name: "修改服务地址 / 重新配网", desc: "切换 Portal IP / 端口或入口模式", val: "配置", actionVal: true });
     }
     if (host && typeof host.reloadPortal === "function") {
       items.push({ act: "reload", name: "重载电视端页面", desc: "重新拉取最新版本静态资源", val: "重载", actionVal: true });
@@ -2638,7 +3350,7 @@
     }
 
     box.appendChild(listBox);
-    box.appendChild(mkEl("div", "tv-modal-hint", "遥控器：上下键选择 · 确认键切换/执行 · 返回键关闭 · 主屏左右键切换顶部刷新与主题"));
+    box.appendChild(mkEl("div", "tv-modal-hint", "遥控器：主屏方向键浏览设备卡片 · 确认键查看设备详情 · 菜单键进入设置"));
     mask.appendChild(box);
     root.appendChild(mask);
     setModalFocus(typeof preserveIdx === "number" ? preserveIdx : 1);
@@ -2658,7 +3370,7 @@
     var head = mkEl("div", "tv-modal-head");
     var hLeft = mkEl("div", "");
     hLeft.appendChild(mkEl("div", "tv-modal-title", "系统、网络与实机布局诊断"));
-    hLeft.appendChild(mkEl("div", "tv-modal-sub", "按需采集 · 守护=" + d.lastLayoutGuard + " · 探测距今=" + d.probeAgeSec + "s · 主题=" + themeLabel(prefs.theme, state.effectiveTheme)));
+    hLeft.appendChild(mkEl("div", "tv-modal-sub", "按需采集 · 守护=" + d.lastLayoutGuard + " · 探测距今=" + d.probeAgeSec + "s · 看门狗恢复=" + d.watchdogRecoveries));
     head.appendChild(hLeft);
 
     var actions = mkEl("div", "tv-modal-actions");
@@ -2689,9 +3401,9 @@
       : "浏览器运行环境";
     var apkStr = (state.hostInfo && state.hostInfo.appVersion) ? ("APK v" + state.hostInfo.appVersion) : "Web 访问";
     var wvPkg = (state.hostInfo && state.hostInfo.webViewPkg) ? (" · " + state.hostInfo.webViewPkg) : "";
-    addLine("Portal: v" + state.serverVersion + (state.healthRttMs !== null ? (" (" + state.healthRttMs + "ms)") : "") + " | " + apkStr + " | " + androidStr);
-    addLine("WebView: Chromium " + (state.chromeMajor || "未知") + wvPkg + " | 视口=" + state.viewportW + "x" + state.viewportH + " DPR=" + state.viewportDpr);
-    addLine("设备探测: probedAt=" + (state.lastProbedIso || "无") + " | 距今=" + d.probeAgeSec + "s (阈值 " + STALE_THRESHOLD_SEC + "s) | 过期=" + (d.probeStale ? "是" : "否"), d.probeStale ? "is-warn" : "is-ok");
+    addLine("Portal: v" + state.serverVersion + " | TV: v" + TV_ASSET_VERSION + (state.healthRttMs !== null ? (" (" + state.healthRttMs + "ms)") : "") + " | " + apkStr + " | " + androidStr);
+    addLine("WebView: Chromium " + (state.chromeMajor || "未知") + wvPkg + " | 视口=" + state.viewportW + "x" + state.viewportH + " DPR=" + state.viewportDpr + " | 网格=" + state.activeGridRows + "x3");
+    addLine("设备探测: probedAt=" + (state.lastProbedIso || "无") + " | 距今=" + d.probeAgeSec + "s (阈值 " + STALE_THRESHOLD_SEC + "s) | 过期=" + (d.probeStale ? "是" : "否") + " | 看门狗恢复=" + d.watchdogRecoveries, d.probeStale ? "is-warn" : "is-ok");
 
     addSec("[2. 低频网络技术信息（公网 / 网关 / NAT / Tailscale）]");
     var inet = state.internet || {};
@@ -2701,7 +3413,7 @@
       ? (nc.mappingVariesByDestIP === false ? "锥形 NAT" : (nc.mappingVariesByDestIP === true ? "对称 NAT" : "未知"))
       : "--";
     var selfHostStr = ts.selfHost || "";
-    addLine("公网 IPv4: " + maskIp(inet.publicIpv4 || "") + " | 默认网关: " + maskIp(inet.gatewayDetected || ""));
+    addLine("公网 IPv4: " + maskIp(inet.publicIpv4 || "") + " | IPv6: " + (inet.publicIpv6 ? "可用" : "无") + " | 默认网关: " + maskIp(inet.gatewayDetected || ""));
     addLine("NAT: " + natTypeStr + (nc.preferredDERP ? (" · DERP " + nc.preferredDERP) : "") + " | Tailscale: " + (ts.backendState || "未知") + (selfHostStr ? (" (" + selfHostStr + ")") : ""));
 
     addSec("[3. 零动画性能与资源遥测]");
@@ -2737,11 +3449,40 @@
 
   function runModalAction(act) {
     if (!act) return;
+    bumpUserActivity();
     if (act === "close") { closeOverlay(); return; }
     if (act === "back_settings") { openSettingsModal(1); return; }
     if (act === "diag") { openDiagModal(); return; }
     if (act === "theme") {
       toggleTheme();
+      openSettingsModal(state.modalFocusIdx);
+      return;
+    }
+    if (act === "layout") {
+      prefs.gridLayout = prefs.gridLayout === "auto" ? "3x3" : (prefs.gridLayout === "3x3" ? "3x2" : "auto");
+      writeStorage(STORAGE_LAYOUT, prefs.gridLayout);
+      state.rotPage = 0;
+      state.devRenderSig = "";
+      renderDevicesMatrix();
+      reconcileRotateTimer();
+      openSettingsModal(state.modalFocusIdx);
+      return;
+    }
+    if (act === "hideondemand") {
+      prefs.hideOnDemand = !prefs.hideOnDemand;
+      writeStorage(STORAGE_HIDE_ONDEMAND, prefs.hideOnDemand ? "1" : "0");
+      state.rotPage = 0;
+      state.devRenderSig = "";
+      renderDevicesMatrix();
+      reconcileRotateTimer();
+      openSettingsModal(state.modalFocusIdx);
+      return;
+    }
+    if (act === "viewmode") {
+      prefs.viewMode = prefs.viewMode === "devices" ? "cycle" : (prefs.viewMode === "cycle" ? "activity" : "devices");
+      writeStorage(STORAGE_VIEW_MODE, prefs.viewMode);
+      setRightView(prefs.viewMode === "activity" ? "activity" : "devices", true);
+      reconcileViewCycleTimer();
       openSettingsModal(state.modalFocusIdx);
       return;
     }
@@ -2751,7 +3492,7 @@
       applyPrefsToBody();
       cacheChartBoxSize();
       state.chartSig = "";
-      renderTrafficChart(state.trafficHistory, "等待流量采样...");
+      renderTrafficOnly();
       openSettingsModal(state.modalFocusIdx);
       return;
     }
@@ -2761,7 +3502,7 @@
       applyPrefsToBody();
       cacheChartBoxSize();
       state.chartSig = "";
-      renderTrafficChart(state.trafficHistory, "等待流量采样...");
+      renderTrafficOnly();
       openSettingsModal(state.modalFocusIdx);
       return;
     }
@@ -2828,16 +3569,25 @@
     }
   }
 
-  /* ==================== Simplified Remote Control Input Handler ==================== */
+  function runTopbarAction(ta) {
+    if (ta === "page") {
+      cycleDevicePage(1);
+    } else if (ta === "view") {
+      setRightView(state.rightView === "devices" ? "activity" : "devices", false);
+    } else if (ta === "refresh") {
+      triggerManualRefresh();
+    } else if (ta === "theme") {
+      toggleTheme();
+    }
+  }
+
+  /* ==================== #19: Full Remote Control D-Pad Input Handler ==================== */
   function handleAction(action) {
-    // 1. Inside on-demand Settings / Diagnostics overlay
+    bumpUserActivity();
+
+    // 1. Inside Settings / Diagnostics / Device Detail overlay
     if (state.overlayMode) {
-      if (action === "menu") {
-        if (state.overlayMode === "diag") { openSettingsModal(1); return "handled"; }
-        closeOverlay();
-        return "handled";
-      }
-      if (action === "back") {
+      if (action === "menu" || action === "back") {
         if (state.overlayMode === "diag") { openSettingsModal(1); return "handled"; }
         closeOverlay();
         return "handled";
@@ -2867,44 +3617,7 @@
       return "handled";
     }
 
-    // 2. Main Monitoring Dashboard (only 2 topbar buttons focusable via Left/Right; idle has 0 focus rings!)
-    if (action === "left") {
-      setTopFocus(state.topFocusIdx <= 0 ? 0 : state.topFocusIdx - 1);
-      return "handled";
-    }
-    if (action === "right") {
-      setTopFocus(state.topFocusIdx < 0 ? 0 : (state.topFocusIdx >= 1 ? 1 : state.topFocusIdx + 1));
-      return "handled";
-    }
-    if (action === "up") {
-      if (state.topFocusIdx < 0) setTopFocus(0);
-      return "handled";
-    }
-    if (action === "down") {
-      if (state.topFocusIdx >= 0) {
-        setTopFocus(-1);
-        return "handled";
-      }
-      return "ignored";
-    }
-    if (action === "ok") {
-      var tOk = nowMs();
-      if (tOk - state.lastOkAt < 200) return "handled";
-      state.lastOkAt = tOk;
-      if (state.topFocusIdx === 0) {
-        scheduleTopFocusIdleClear();
-        triggerManualRefresh();
-        return "handled";
-      }
-      if (state.topFocusIdx === 1) {
-        scheduleTopFocusIdleClear();
-        toggleTheme();
-        return "handled";
-      }
-      // Pressing OK from pure idle state opens on-demand Settings & Diagnostics
-      openSettingsModal(1);
-      return "handled";
-    }
+    // 2. Main Dashboard Navigation (Idle <-> Topbar <-> Device Grid)
     if (action === "menu") {
       openSettingsModal(1);
       return "handled";
@@ -2914,13 +3627,115 @@
       return "handled";
     }
     if (action === "back") {
-      if (state.topFocusIdx >= 0) {
-        setTopFocus(-1);
+      if (state.focusZone !== "idle") {
+        clearAllMainFocus();
         return "handled";
       }
       return "exit_ready";
     }
+
+    if (state.focusZone === "grid") {
+      var cards = getVisibleGridCards();
+      if (!cards.length) { clearAllMainFocus(); return "handled"; }
+      var idx = state.gridFocusIdx;
+      var col = idx % GRID_COLS;
+      if (action === "left") {
+        if (col > 0) setGridFocus(idx - 1);
+        else if (cycleDevicePage(-1)) setGridFocus(0);
+        return "handled";
+      }
+      if (action === "right") {
+        if (idx + 1 < cards.length && col < GRID_COLS - 1) setGridFocus(idx + 1);
+        else if (cycleDevicePage(1)) setGridFocus(0);
+        return "handled";
+      }
+      if (action === "up") {
+        if (idx - GRID_COLS >= 0) setGridFocus(idx - GRID_COLS);
+        else setTopFocus(0);
+        return "handled";
+      }
+      if (action === "down") {
+        if (idx + GRID_COLS < cards.length) setGridFocus(idx + GRID_COLS);
+        return "handled";
+      }
+      if (action === "ok") {
+        var tOkG = nowMs();
+        if (tOkG - state.lastOkAt < 200) return "handled";
+        state.lastOkAt = tOkG;
+        var fCard = cards[idx];
+        var did = fCard ? fCard.getAttribute("data-dev-id") : "";
+        var dev = findDeviceById(did);
+        if (dev) openDeviceDetailModal(dev);
+        return "handled";
+      }
+      return "ignored";
+    }
+
+    if (state.focusZone === "top") {
+      var topBtns = getVisibleTopButtons();
+      if (action === "left") {
+        setTopFocus(state.topFocusIdx <= 0 ? 0 : state.topFocusIdx - 1);
+        return "handled";
+      }
+      if (action === "right") {
+        setTopFocus(state.topFocusIdx + 1 >= topBtns.length ? topBtns.length - 1 : state.topFocusIdx + 1);
+        return "handled";
+      }
+      if (action === "down") {
+        if (getVisibleGridCards().length > 0) setGridFocus(0);
+        else clearAllMainFocus();
+        return "handled";
+      }
+      if (action === "up") {
+        scheduleFocusIdleClear();
+        return "handled";
+      }
+      if (action === "ok") {
+        var tOkT = nowMs();
+        if (tOkT - state.lastOkAt < 200) return "handled";
+        state.lastOkAt = tOkT;
+        var curBtn = topBtns[state.topFocusIdx];
+        if (curBtn) {
+          scheduleFocusIdleClear();
+          runTopbarAction(curBtn.getAttribute("data-top-act"));
+        }
+        return "handled";
+      }
+      return "ignored";
+    }
+
+    // Idle zone
+    if (action === "left" || action === "right" || action === "up") {
+      setTopFocus(0);
+      return "handled";
+    }
+    if (action === "down") {
+      if (getVisibleGridCards().length > 0) {
+        setGridFocus(0);
+        return "handled";
+      }
+      return "ignored";
+    }
+    if (action === "ok") {
+      var tOkI = nowMs();
+      if (tOkI - state.lastOkAt < 200) return "handled";
+      state.lastOkAt = tOkI;
+      openSettingsModal(1);
+      return "handled";
+    }
     return "ignored";
+  }
+
+  function wakeUpRecovery() {
+    if (state.hostPaused || document.hidden) return;
+    var now = nowMs();
+    if (now - state.lastWakeKickMs < 10000) return;
+    state.lastWakeKickMs = now;
+    if (!state.configLoaded) fetchConfig(0);
+    if (isStatusDataStale() || state.statusFailStreak > 0 || (state.lastStatusRecvMs > 0 && now - state.lastStatusRecvMs > 45000)) {
+      fetchStatus(true, true, function () { scheduleStatusLoop(); });
+      fetchInternet(false, function () { scheduleInternetLoop(); });
+    }
   }
 
   function bindGlobalEvents() {
@@ -2946,8 +3761,9 @@
       }
     }, false);
 
-    // Single delegated click listener for topbar controls, clock settings trigger & modal controls
+    // Single delegated click listener for topbar controls, device cards, clock settings & modals
     document.addEventListener("click", function (e) {
+      bumpUserActivity();
       var t = e.target;
       while (t && t !== document.body) {
         if (t.getAttribute && t.getAttribute("data-act")) {
@@ -2955,9 +3771,12 @@
           return;
         }
         if (t.getAttribute && t.getAttribute("data-top-act")) {
-          var ta = t.getAttribute("data-top-act");
-          if (ta === "refresh") triggerManualRefresh();
-          else if (ta === "theme") toggleTheme();
+          runTopbarAction(t.getAttribute("data-top-act"));
+          return;
+        }
+        if (t.getAttribute && t.getAttribute("data-dev-id") && !state.overlayMode) {
+          var dev = findDeviceById(t.getAttribute("data-dev-id"));
+          if (dev) openDeviceDetailModal(dev);
           return;
         }
         if (t.id === "tvClockBox" && !state.overlayMode) {
@@ -2968,21 +3787,29 @@
       }
     }, false);
 
+    document.addEventListener("mousemove", function () {
+      if (hasClass(document.body, "tv-idle-chrome")) bumpUserActivity();
+    }, false);
+
     window.addEventListener("resize", function () {
       if (timers.resize) clearTimeout(timers.resize);
       timers.resize = setTimeout(function () {
         timers.resize = null;
         applyViewportLayout();
         state.chartSig = "";
-        renderTrafficChart(state.trafficHistory, "等待流量采样...");
+        renderTrafficOnly();
       }, 150);
     }, false);
+
+    window.addEventListener("online", wakeUpRecovery, false);
+    window.addEventListener("focus", wakeUpRecovery, false);
 
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
         stopPolling();
       } else if (!state.hostPaused) {
         updateClock();
+        if (!state.configLoaded) fetchConfig(0);
         fetchStatus(false, true);
         fetchInternet(false);
         startPolling();
@@ -3007,12 +3834,12 @@
       state.hostPaused = false;
       applyViewportLayout();
       updateClock();
+      if (!state.configLoaded) fetchConfig(0);
       fetchStatus(false, true);
       fetchInternet(false);
       startPolling();
     },
     onLowMemory: function () {
-      // T-07: Gentle JS memory trim on Android onTrimMemory/onLowMemory (zero image cache eviction!)
       state.lowMemTrimCount += 1;
       state.recentErrors = [];
       if (state.trafficHistory.length > 24) {
@@ -3030,11 +3857,21 @@
     getDiagnostics: function () {
       return {
         mode: "single_dashboard",
+        tvVersion: TV_ASSET_VERSION,
         theme: prefs.theme,
         effectiveTheme: state.effectiveTheme,
+        gridLayout: prefs.gridLayout,
+        activeGridRows: state.activeGridRows,
+        hideOnDemand: prefs.hideOnDemand,
+        viewMode: prefs.viewMode,
+        rightView: state.rightView,
+        configLoaded: state.configLoaded,
+        watchdogRecoveries: state.watchdogRecoveries,
         fromBootCache: state.fromBootCache,
         lowMemTrimCount: state.lowMemTrimCount,
+        focusZone: state.focusZone,
         topFocusIdx: state.topFocusIdx,
+        gridFocusIdx: state.gridFocusIdx,
         overlayMode: state.overlayMode,
         manualRefreshing: state.manualRefreshing,
         viewportTier: state.viewportTier,
@@ -3061,17 +3898,16 @@
     collectLayoutDiagnostics: collectLayoutDiagnostics
   };
 
-  /* ==================== Boot (Zero-FOUC Theme Apply + Minimal Skeleton Cache) ==================== */
+  /* ==================== Boot (Zero-FOUC Theme Apply + Config + Minimal Skeleton Cache) ==================== */
   function init() {
     pullNativeHostInfo();
     loadPrefs();
     applyViewportLayout();
     applyPrefsToBody();
     updateClock();
+    updateViewButtonUI();
     bindGlobalEvents();
 
-    // T-07: Hydrate minimal local device skeleton before /api/devices returns
-    // (honest "检测中" status ONLY; NEVER pretends cached devices are online!)
     var cachedDevices = loadBootDeviceCache();
     if (cachedDevices.length) {
       state.devices = cachedDevices;
@@ -3081,15 +3917,20 @@
       renderFooterSummary();
     }
 
+    if (state.rightView === "activity") {
+      setRightView("activity", true);
+    }
+
     fetchAssetMap();
+    fetchConfig(0);
     fetchDevices(function () {
       fetchStatus(false, true);
     });
     fetchInternet(false);
     startPolling();
+    state.bootDone = true;
   }
 
-  // Apply persisted theme synchronously before first paint when body is already parsed
   if (document.body) {
     var earlyTheme = normalizeThemePref(readStorage(STORAGE_THEME, "dark"));
     if (earlyTheme === "light" || earlyTheme === "auto") {

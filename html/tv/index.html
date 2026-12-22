@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#0B1016">
+  <meta name="theme-color" content="#05070B">
   <link rel="icon" href="../icon-192.png">
   <title>Homelab Portal · Obsidian Dashboard</title>
-  <link rel="stylesheet" href="tv.css?v=3.5.2">
+  <link rel="stylesheet" href="tv.css?v=3.6.0">
 </head>
 <body class="tv-theme-dark tv-vp-compact overscan-std">
   <div class="tv-app" id="tvApp">
-    <!-- 1. Top Global Status Bar + Lightweight Refresh & Theme Controls -->
+    <!-- 1. Top Global Status Bar + Lightweight Controls -->
     <header class="tv-topbar" id="tvTopbar">
       <div class="tv-brand">
         <span class="tv-logo-mark" aria-hidden="true">
@@ -29,6 +29,16 @@
       </div>
       <div class="tv-top-right">
         <div class="tv-top-actions" id="tvTopActions">
+          <button type="button" class="tv-top-btn tv-rot-btn tv-hidden" id="tvRotBadge" data-top-act="page" aria-label="切换设备分页">1 / 2</button>
+          <button type="button" class="tv-top-btn" id="tvTopViewBtn" data-top-act="view" aria-label="切换设备与分时活跃视图">
+            <svg class="tv-top-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+            <span class="tv-top-btn-txt" id="tvTopViewTxt">活跃</span>
+          </button>
           <button type="button" class="tv-top-btn" id="tvTopRefreshBtn" data-top-act="refresh" aria-label="刷新数据">
             <svg class="tv-top-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="23 4 23 10 17 10"></polyline>
@@ -78,7 +88,10 @@
               <span class="tv-dot tv-dot-unk" id="tvNetDot"></span>
               <span class="tv-net-label">网络概览</span>
             </div>
-            <img class="tv-isp-logo tv-hidden" id="tvIspLogo" alt="">
+            <div class="tv-net-head-right">
+              <span class="tv-ipv6-pill tv-hidden" id="tvIpv6Badge">IPv6</span>
+              <img class="tv-isp-logo tv-hidden" id="tvIspLogo" alt="">
+            </div>
           </div>
           <div class="tv-isp-row">
             <span class="tv-isp-name" id="tvIspName">--</span>
@@ -129,14 +142,15 @@
         </section>
       </aside>
 
-      <!-- Right 66%: Pure Display 3x2 Device Matrix -->
+      <!-- Right 66%: Dedicated Infrastructure Strip + Adaptive 3x2/3x3 Device Matrix + Secondary Activity View -->
       <section class="tv-dev-col" id="tvDevCol">
+        <div class="tv-infra-strip tv-hidden" id="tvInfraStrip"></div>
         <div class="tv-dev-matrix" id="tvDevicesGrid"></div>
-        <div class="tv-rot-badge tv-hidden" id="tvRotBadge"></div>
+        <div class="tv-activity-pane tv-hidden" id="tvActivityPane"></div>
       </section>
     </main>
 
-    <!-- 3. Bottom Sites & Tailscale Operational Summary Strip -->
+    <!-- 3. Bottom Sites, Tailscale & Terminals Summary Strip -->
     <footer class="tv-footer" id="tvFooter">
       <div class="tv-footer-items" id="tvFooterSummary">
         <span class="tv-foot-item"><span class="tv-dot tv-dot-unk"></span><span>等待站点与链路状态...</span></span>
@@ -155,6 +169,6 @@
     <span class="tv-toast" id="tvToast"></span>
   </div>
 
-  <script src="tv.js?v=3.5.2"></script>
+  <script src="tv.js?v=3.6.0"></script>
 </body>
 </html>

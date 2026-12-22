@@ -3289,5 +3289,71 @@ await test("v3.5.2: Mobile device-studio --studio-unit scales cleanly across lg/
   assert.ok(studioCss.includes('body[data-card-size="lg"] {\n    --studio-unit: 80px;'), "Mobile lg card scales refined product image to 80px inside 88px thumb stage");
 });
 
+await test("v3.6.0: TV Dashboard 20-item overhaul — pure ES5, Chromium 56 CSS, strict CSP, watchdog, config, 3x3, infra strip, activity & D-Pad detail", () => {
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  const tvCss = fs.readFileSync(path.join(REPO, "html/tv/tv.css"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
+
+  // 1. Strict ES5 & Strict CSP verification for Xiaomi Mi TV 4 (Android 6.0.1 / Chromium 56)
+  new vm.Script(tvJs, { filename: "html/tv/tv.js" });
+  const jsForbidden = [
+    [/\b(const|let)\s+/, "ES6 let/const"],
+    [/=>/, "ES6 arrow function"],
+    [/`/, "ES6 template literal"],
+    [/\?\./, "ES2020 optional chaining"],
+    [/\b(async|await)\s+/, "ES2017 async/await"],
+    [/\bfetch\s*\(/, "fetch() API"],
+    [/\bnew\s+Promise\b/, "Promise constructor"],
+    [/innerHTML/, "innerHTML"],
+    [/\.style\./, "inline .style. mutation"],
+  ];
+  for (const [re, label] of jsForbidden) {
+    assert.equal(re.test(tvJs), false, `html/tv/tv.js must remain pure ES5 & strict CSP (no ${label})`);
+  }
+  const cssForbidden = [
+    [/var\(--/, "CSS var()"],
+    [/display\s*:\s*grid/, "CSS Grid"],
+    [/\bgap\s*:/, "CSS gap"],
+    [/\binset\s*:/, "CSS inset"],
+    [/\b(clamp|min|max)\s*\(/, "CSS math clamp/min/max"],
+    [/backdrop-filter/, "backdrop-filter"],
+    [/aspect-ratio/, "aspect-ratio"],
+    [/@keyframes/, "@keyframes"],
+    [/\b(transition|animation)\s*:/, "CSS transition/animation"],
+    [/\bfilter\s*:/, "CSS filter"],
+    [/min-height\s*:\s*0/, "min-height: 0"],
+  ];
+  const tvCssCode = tvCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const [re, label] of cssForbidden) {
+    assert.equal(re.test(tvCssCode), false, `html/tv/tv.css must stay Chromium 56 zero-animation safe (no ${label})`);
+  }
+  assert.equal(/style="/.test(tvHtml), false, "html/tv/index.html must have zero inline styles");
+
+  // 2. Functional contracts across all 20 items
+  assert.ok(tvHtml.includes('id="tvTopActions"') && tvHtml.indexOf('id="tvRotBadge"') < tvHtml.indexOf('id="tvTopRefreshBtn"'), "#1: Pagination pill moved cleanly into topbar actions");
+  assert.ok(tvHtml.includes('id="tvInfraStrip"') && tvHtml.includes('id="tvActivityPane"') && tvHtml.includes('id="tvIpv6Badge"'), "#15/#17/#18: Infra strip, Activity heatmap pane & IPv6 badge mounted");
+  assert.ok(tvJs.includes("function fetchConfig(") && tvJs.includes("../api/config"), "#4: Dedicated /api/config fetch with retry");
+  assert.ok(tvJs.includes("function runPollingWatchdog(") && tvJs.includes("WATCHDOG_STALE_MS"), "#3: 60s-clock piggybacked polling watchdog");
+  assert.ok(tvJs.includes("singlePoint: true") && tvJs.includes("实时单点采样"), "#5: 1-point live traffic baseline rendering");
+  assert.ok(tvCss.includes("background-color: #05070B;") && tvCss.includes(".tv-photo-stage::after") && tvCss.includes(".tv-dev-photo.tv-hw-white"), "#6/#7/#8: Deep Obsidian surfaces, ground shadows & dark-mode white hardware softening");
+  assert.ok(tvJs.includes("STORAGE_LAYOUT") && tvJs.includes("STORAGE_HIDE_ONDEMAND") && tvCss.includes(".tv-dev-matrix.tv-matrix-3x3"), "#11/#12: Adaptive 3x3 single-screen layout & hide on-demand toggle");
+  assert.ok(tvJs.includes("直连受限") && tvJs.includes("function renderInfraStrip(") && tvJs.includes("function fetchPresenceForTv("), "#14/#15/#16: Calm Google label, top infra strip & footer presence count");
+  assert.ok(tvJs.includes("function fetchPublicGeoOnce(") && tvJs.includes("../api/geoip?ip="), "#17: Privacy-safe GeoIP city lookup");
+  assert.ok(tvJs.includes("function renderActivityPane(") && tvJs.includes("../api/activity?scope=all&days=30"), "#18: Secondary 7x24 Activity Heatmap view");
+  assert.ok(tvJs.includes("function openDeviceDetailModal(") && tvJs.includes("function setGridFocus("), "#19: Full D-Pad card focus & OK Device Detail overlay");
+  assert.ok(tvJs.includes('readStorage(STORAGE_BURNIN, "1") !== "0"') && tvCss.includes("body.tv-idle-chrome .tv-top-actions"), "#20: Default-on 10-min burn-in & 10s idle topbar auto-dim");
+
+  // 3. All 9 TV device PNGs exist and are valid PNGs
+  const tvPngs = [
+    "xiaomi-be6500-pro.png", "jdcloud-ax1800-pro.png", "fnos-oect.png",
+    "brother-dcp-1519.png", "synology-ds220-plus.png", "zte-ax3000.png",
+    "zte-v50.png", "zte-f50.png", "zte-u30-air.png"
+  ];
+  for (const fn of tvPngs) {
+    const buf = fs.readFileSync(path.join(REPO, "html/tv/devices", fn));
+    assert.equal(buf[0], 0x89 && buf[1] === 0x50 ? 0x89 : -1, `TV PNG magic valid for ${fn}`);
+  }
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
