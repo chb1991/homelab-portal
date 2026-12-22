@@ -3376,5 +3376,14 @@ await test("v3.6.2: Mobile first-tap update check — followup bypasses cooldown
   assert.ok(suspFn.includes("updateInfo = { ...updateInfo, checking: false }"), "Background suspend clears orphaned checking state");
 });
 
+await test("v3.6.3: Brand app icons (512px & 192px) updated across HTML, manifest, topbar & version-aware SW media cache", () => {
+  const icon512 = fs.readFileSync(path.join(REPO, "html/icon.png"));
+  const icon192 = fs.readFileSync(path.join(REPO, "html/icon-192.png"));
+  assert.equal(icon512[0], 0x89 && icon512[1] === 0x50 ? 0x89 : -1, "html/icon.png valid PNG");
+  assert.equal(icon192[0], 0x89 && icon192[1] === 0x50 ? 0x89 : -1, "html/icon-192.png valid PNG");
+  assert.ok(HTML.includes(`src="icon-192.png?v=${CURRENT_VERSION}"`) && CSS.includes(".brand-logo-img"), "Topbar brand logo uses versioned Apple Layers icon");
+  assert.ok(SW_JS.includes('url.searchParams.has("v")'), "SW media cache keys versioned icon URLs independently");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

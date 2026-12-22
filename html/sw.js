@@ -1,4 +1,4 @@
-const APP_VERSION = "3.6.2";
+const APP_VERSION = "3.6.3";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -327,16 +327,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static images: cache-first from persistent MEDIA_CACHE_VERSION (reused across app version upgrades)
+  // Static images: cache-first from persistent MEDIA_CACHE_VERSION (reused across app version upgrades;
+  // versioned ?v= icon URLs key separately so brand icon updates apply immediately without busting device photos)
   if (IMAGE_RE.test(url.pathname)) {
+    const mediaKey = url.searchParams.has("v") ? `${url.pathname}?v=${url.searchParams.get("v")}` : url.pathname;
     event.respondWith((async () => {
       const mediaCache = await caches.open(MEDIA_CACHE_VERSION);
-      const cached = await mediaCache.match(url.pathname);
+      const cached = await mediaCache.match(mediaKey);
       if (cached) return cached;
       try {
         const net = await fetchWithAbortTimeout(req, {}, NAV_TIMEOUT_MS);
         if (net && net.status === 200 && net.type === "basic") {
-          event.waitUntil(safeCachePut(mediaCache, url.pathname, net.clone()).then(() => pruneMediaCache(mediaCache)));
+          event.waitUntil(safeCachePut(mediaCache, mediaKey, net.clone()).then(() => pruneMediaCache(mediaCache)));
         }
         return net;
       } catch {

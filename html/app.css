@@ -4088,9 +4088,19 @@ input[type="checkbox"] {
 .brand-logo {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--brand);
   box-shadow: none;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 .brand-title {
