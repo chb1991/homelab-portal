@@ -3460,6 +3460,7 @@ await test("v3.10.0: Monochrome Precision default skin + 5 precision-instrument 
   assert.ok(motionJs.includes("renderOdometerDiff") && motionJs.includes("initHealthBarSweep"), "portal-motion.js implements per-digit odometer diffing & 24h health segmented sweep");
   assert.ok(infraJs.includes("infra-ring-ticks"), "portal-infra.js renders segmented gauge tick overlay");
   assert.ok(rackJs.includes("rk-cable-pulse"), "portal-rack.js triggers single-shot cable signal pulse on click");
+  assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--data-/.test(skinCss), false, "ui-skins.css never paints native <progress> latency bar track solid (preserves proportional value length)");
   assert.equal(motionJs.includes("innerHTML") || motionJs.includes(".style."), false, "portal-motion.js remains strict CSP / zero innerHTML / zero inline style");
 });
 

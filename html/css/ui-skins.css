@@ -64,9 +64,9 @@
   --st-unk: #A5ACB8;
   --st-unknown-bg: rgba(165, 172, 184, 0.13);
 
-  /* #6: Video-Grade Two-Tone Monochrome Data Series (Charcoal Primary vs Silver Secondary) */
+  /* #6: Video-Grade Two-Tone Monochrome Data Series (Charcoal Primary vs Crisp Mid-Slate Secondary) */
   --data-tcp: #1F232B;
-  --data-http: #9BA3B1;
+  --data-http: #7C8594;
   --inet-down: #181A1F;
   --inet-up: #8E95A3;
   --halo-blue: #2563EB;
@@ -174,7 +174,7 @@
 
   /* Dark Two-Tone Monochrome Data Series */
   --data-tcp: #F1F3F6;
-  --data-http: #6C7482;
+  --data-http: #838B99;
   --inet-down: #F3F4F6;
   --inet-up: #737B89;
   --halo-blue: #60A5FA;
@@ -753,15 +753,18 @@
   border-color: rgba(255, 255, 255, 0.10);
 }
 
-/* Restored Blue TCP & Green HTTP Latency Bars */
-:root[data-skin="monochrome-precision"] .bar-fill-tcp,
-:root[data-skin="monochrome-precision"] .bar-fill.is-tcp {
-  background: var(--data-tcp);
+/* Native <progress> latency bars must stay transparent on the element itself so value length is clearly visible on track */
+:root[data-skin="monochrome-precision"] .bar-track {
+  background: #ECEEF2;
 }
 
-:root[data-skin="monochrome-precision"] .bar-fill-http,
-:root[data-skin="monochrome-precision"] .bar-fill.is-http {
-  background: var(--data-http);
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-track {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-skin="monochrome-precision"] progress.bar-progress.bar-fill-tcp,
+:root[data-skin="monochrome-precision"] progress.bar-progress.bar-fill-http {
+  background: transparent;
 }
 
 /* Monochrome Settings Badges & Toggles (preserve green .badge-ok) */
