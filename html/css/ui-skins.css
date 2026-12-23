@@ -1,0 +1,1096 @@
+/* ==========================================================================
+   Homelab Portal — Flagship Visual Skin System (v3.7.0)
+   Standalone, zero-JS-logic, strict-CSP, independently rollbackable.
+
+   Skins (selected via :root[data-skin="..."]):
+     - liquid-glass    : Apple Liquid Glass (Luminous Frosted Light + Deep Smoked Glass Dark)
+     - obsidian-studio : Obsidian Studio (Linear / Raycast Dark + Platinum Studio Light)
+     - unifi-gallery   : UniFi Gallery (Apple Store Warm Alabaster Light + Matte Architectural Dark)
+     - classic         : Zero overrides (100% untouched v3.6.3 original appearance)
+
+   Constraints:
+     - Zero continuous keyframe loops (GPU-light static & hover states only)
+     - Respects body[data-motion="off"], body[data-motion="light"], prefers-reduced-motion
+     - Zero impact on TV (/tv/* does not load this stylesheet)
+     - Preserves mobile 3-column sm-card geometry (v3.5.2) & safe-area insets
+   ========================================================================== */
+
+
+/* ==========================================================================
+   1. APPLE LIQUID GLASS (:root[data-skin="liquid-glass"])
+      macOS Sequoia / iOS 26 luminous frosted glass · Light & Dark dual-tuned
+   ========================================================================== */
+
+:root[data-skin="liquid-glass"] {
+  --bg: #E9EFF8;
+  --bg-subtle: rgba(255, 255, 255, 0.52);
+  --bg-elevated: rgba(255, 255, 255, 0.74);
+  --rail-bg: transparent;
+  --panel: rgba(255, 255, 255, 0.66);
+  --panel-elevated: rgba(255, 255, 255, 0.84);
+  --panel-translucent: rgba(255, 255, 255, 0.68);
+  --border: rgba(255, 255, 255, 0.80);
+  --border-subtle: rgba(15, 23, 42, 0.05);
+  --border-strong: rgba(148, 163, 184, 0.28);
+  --text: #0F172A;
+  --text-secondary: #475569;
+  --text-sub: #64748B;
+  --text-muted: #7C8CA1;
+  --brand: #0071E3;
+  --brand-hover: #0062C4;
+  --brand-soft: rgba(0, 113, 227, 0.11);
+  --r-card-lg: 22px;
+  --r-card-sm: 15px;
+  --r-panel: 22px;
+  --r-btn: 12px;
+  --shadow-xs: 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 12px 32px -14px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: inset 0 1px 0 #FFFFFF, 0 18px 38px -10px rgba(0, 113, 227, 0.18), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --infra-card-bg: rgba(255, 255, 255, 0.56);
+  --topo-bg: rgba(255, 255, 255, 0.42);
+  --topo-group-bg: rgba(255, 255, 255, 0.56);
+  --topo-group-border: rgba(255, 255, 255, 0.86);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] {
+  --bg: #090E1A;
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-elevated: rgba(30, 41, 64, 0.72);
+  --rail-bg: transparent;
+  --panel: rgba(20, 28, 46, 0.62);
+  --panel-elevated: rgba(28, 39, 62, 0.76);
+  --panel-translucent: rgba(16, 23, 38, 0.72);
+  --border: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text: #F1F5FD;
+  --text-secondary: #BDCAE0;
+  --text-sub: #8FA3C2;
+  --text-muted: #768AA9;
+  --brand: #4DA3FF;
+  --brand-hover: #70B6FF;
+  --brand-soft: rgba(77, 163, 255, 0.18);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 14px 36px -14px rgba(0, 0, 0, 0.58);
+  --shadow-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 40px -10px rgba(0, 0, 0, 0.66), 0 0 24px -8px rgba(77, 163, 255, 0.30);
+  --infra-card-bg: rgba(26, 36, 58, 0.56);
+  --topo-bg: rgba(12, 18, 32, 0.56);
+  --topo-group-bg: rgba(255, 255, 255, 0.045);
+  --topo-group-border: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-skin="liquid-glass"],
+:root[data-skin="liquid-glass"] body {
+  background:
+    radial-gradient(ellipse 64% 48% at 10% 4%, rgba(56, 139, 253, 0.25), transparent 60%),
+    radial-gradient(ellipse 54% 46% at 88% 8%, rgba(167, 139, 250, 0.21), transparent 56%),
+    radial-gradient(ellipse 50% 45% at 50% 96%, rgba(56, 189, 248, 0.19), transparent 58%),
+    radial-gradient(ellipse 38% 36% at 72% 54%, rgba(244, 114, 182, 0.08), transparent 55%),
+    linear-gradient(160deg, #EAF0FA 0%, #E3ECF8 48%, #EAF2FC 100%);
+  background-attachment: fixed;
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"],
+:root[data-skin="liquid-glass"][data-theme="dark"] body {
+  background:
+    radial-gradient(ellipse 66% 46% at 12% 4%, rgba(56, 139, 253, 0.24), transparent 62%),
+    radial-gradient(ellipse 56% 44% at 88% 10%, rgba(139, 92, 246, 0.20), transparent 58%),
+    radial-gradient(ellipse 50% 44% at 48% 96%, rgba(14, 165, 233, 0.16), transparent 60%),
+    linear-gradient(165deg, #090E1A 0%, #0D1425 52%, #080D18 100%);
+  background-attachment: fixed;
+}
+
+:root[data-skin="liquid-glass"] .topbar {
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 4px 24px -10px rgba(15, 23, 42, 0.07), inset 0 -1px 0 rgba(15, 23, 42, 0.035);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .topbar {
+  background: rgba(14, 21, 36, 0.62);
+  border-bottom-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 6px 26px -10px rgba(0, 0, 0, 0.50), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+:root[data-skin="liquid-glass"] .global-search,
+:root[data-skin="liquid-glass"] .nav-inline-search,
+:root[data-skin="liquid-glass"] .settings-search-box {
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04), 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .global-search,
+:root[data-skin="liquid-glass"][data-theme="dark"] .nav-inline-search,
+:root[data-skin="liquid-glass"][data-theme="dark"] .settings-search-box {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+:root[data-skin="liquid-glass"] .topbar-site {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.06), inset 0 1px 0 #FFFFFF;
+  border-radius: 999px;
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .topbar-site {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+:root[data-skin="liquid-glass"] .btn-primary {
+  background: linear-gradient(180deg, #218EFF 0%, #0071E3 100%);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  box-shadow: 0 6px 18px -4px rgba(0, 113, 227, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  border-radius: 999px;
+}
+
+:root[data-skin="liquid-glass"] .nav-rail {
+  background: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border-right: 1px solid rgba(255, 255, 255, 0.68);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .nav-rail {
+  background: rgba(14, 21, 36, 0.48);
+  border-right-color: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-skin="liquid-glass"] .rail-btn {
+  border-radius: 13px;
+}
+
+:root[data-skin="liquid-glass"] .rail-btn.active {
+  background: rgba(255, 255, 255, 0.90);
+  color: var(--brand);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 16px -4px rgba(0, 113, 227, 0.24), inset 0 1px 0 #FFFFFF;
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .rail-btn.active {
+  background: rgba(77, 163, 255, 0.20);
+  color: #93C5FD;
+  border-color: rgba(147, 197, 253, 0.30);
+  box-shadow: 0 6px 18px -4px rgba(59, 130, 246, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+:root[data-skin="liquid-glass"] .inet-sidebar {
+  background: transparent;
+  border-right: none;
+}
+
+:root[data-skin="liquid-glass"] .inet-head {
+  background: rgba(255, 255, 255, 0.48);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .inet-head {
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-skin="liquid-glass"] .inet-sec {
+  background: rgba(255, 255, 255, 0.56);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 18px;
+  margin: 8px 10px;
+  padding: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 8px 22px -10px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .inet-sec {
+  background: rgba(22, 31, 52, 0.56);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 10px 24px -12px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-skin="liquid-glass"] .home-top-summary,
+:root[data-skin="liquid-glass"] .dev-brief-bar {
+  background: rgba(255, 255, 255, 0.64);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 8px 24px -10px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .home-top-summary,
+:root[data-skin="liquid-glass"][data-theme="dark"] .dev-brief-bar {
+  background: rgba(22, 31, 52, 0.62);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 10px 26px -12px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-skin="liquid-glass"] .panel,
+:root[data-skin="liquid-glass"] .infra-section,
+:root[data-skin="liquid-glass"] .presence-section,
+:root[data-skin="liquid-glass"] .dev-table-wrap,
+:root[data-skin="liquid-glass"] .topo-stage,
+:root[data-skin="liquid-glass"] .ios-set-group {
+  background: rgba(255, 255, 255, 0.64);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 22px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .panel,
+:root[data-skin="liquid-glass"][data-theme="dark"] .infra-section,
+:root[data-skin="liquid-glass"][data-theme="dark"] .presence-section,
+:root[data-skin="liquid-glass"][data-theme="dark"] .dev-table-wrap,
+:root[data-skin="liquid-glass"][data-theme="dark"] .topo-stage,
+:root[data-skin="liquid-glass"][data-theme="dark"] .ios-set-group {
+  background: rgba(20, 29, 48, 0.62);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-skin="liquid-glass"] .panel-head {
+  border-bottom-color: rgba(15, 23, 42, 0.045);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .panel-head {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-skin="liquid-glass"] .u-card,
+:root[data-skin="liquid-glass"] .bm-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.82) 0%, rgba(246, 250, 255, 0.58) 100%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 12px 30px -12px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .u-card,
+:root[data-skin="liquid-glass"][data-theme="dark"] .bm-card {
+  background: linear-gradient(165deg, rgba(32, 44, 70, 0.72) 0%, rgba(18, 26, 44, 0.64) 100%);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 14px 32px -12px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-skin="liquid-glass"] .u-card:hover,
+:root[data-skin="liquid-glass"] .bm-card:hover {
+  transform: translateY(-3px);
+  border-color: #FFFFFF;
+  box-shadow: var(--shadow-card-hover);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .u-card:hover,
+:root[data-skin="liquid-glass"][data-theme="dark"] .bm-card:hover {
+  border-color: rgba(147, 197, 253, 0.34);
+}
+
+:root[data-skin="liquid-glass"] .u-card-foot {
+  border-top: 1px solid rgba(15, 23, 42, 0.04);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .u-card-foot {
+  border-top-color: rgba(255, 255, 255, 0.065);
+  background: rgba(8, 12, 22, 0.24);
+}
+
+:root[data-skin="liquid-glass"] .site-tab,
+:root[data-skin="liquid-glass"] .settings-cat-btn {
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+:root[data-skin="liquid-glass"] .site-tab.active,
+:root[data-skin="liquid-glass"] .settings-cat-btn.active {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 12px -3px rgba(0, 113, 227, 0.18), inset 0 1px 0 #FFFFFF;
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .site-tab.active,
+:root[data-skin="liquid-glass"][data-theme="dark"] .settings-cat-btn.active {
+  background: rgba(77, 163, 255, 0.20);
+  border-color: rgba(147, 197, 253, 0.30);
+  color: #93C5FD;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-skin="liquid-glass"] .site-tab.active::after {
+  display: none;
+}
+
+:root[data-skin="liquid-glass"] .infra-card,
+:root[data-skin="liquid-glass"] .term-chip {
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 4px 14px -6px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .infra-card,
+:root[data-skin="liquid-glass"][data-theme="dark"] .term-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+:root[data-skin="liquid-glass"] .term-chip {
+  border-radius: 12px;
+}
+
+:root[data-skin="liquid-glass"] .view-toggle,
+:root[data-skin="liquid-glass"] .seg-group,
+:root[data-skin="liquid-glass"] .btn-secondary {
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .view-toggle,
+:root[data-skin="liquid-glass"][data-theme="dark"] .seg-group,
+:root[data-skin="liquid-glass"][data-theme="dark"] .btn-secondary {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-skin="liquid-glass"] .detail-drawer,
+:root[data-skin="liquid-glass"] .modal-box,
+:root[data-skin="liquid-glass"] .cmd-box {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .detail-drawer,
+:root[data-skin="liquid-glass"][data-theme="dark"] .modal-box,
+:root[data-skin="liquid-glass"][data-theme="dark"] .cmd-box {
+  background: rgba(16, 23, 40, 0.84);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+
+/* ==========================================================================
+   2. OBSIDIAN STUDIO (:root[data-skin="obsidian-studio"])
+      Linear / Raycast Dark Obsidian + Platinum Metallic Light
+   ========================================================================== */
+
+:root[data-skin="obsidian-studio"] {
+  --bg: #E8ECF2;
+  --bg-subtle: #F1F4F9;
+  --bg-elevated: #FFFFFF;
+  --rail-bg: rgba(235, 239, 246, 0.86);
+  --panel: rgba(255, 255, 255, 0.88);
+  --panel-elevated: #FFFFFF;
+  --panel-translucent: rgba(244, 247, 252, 0.88);
+  --border: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --text: #0C1220;
+  --text-secondary: #3E4C63;
+  --text-sub: #5F6F87;
+  --text-muted: #76859C;
+  --brand: #2563EB;
+  --brand-hover: #1D4ED8;
+  --brand-soft: rgba(37, 99, 235, 0.10);
+  --r-card-lg: 18px;
+  --r-card-sm: 13px;
+  --r-panel: 18px;
+  --r-btn: 10px;
+  --shadow-panel: inset 0 1px 0 #FFFFFF, 0 10px 26px -12px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: inset 0 1px 0 #FFFFFF, 0 16px 34px -10px rgba(37, 99, 235, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --infra-card-bg: #F5F7FB;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] {
+  --bg: #06090F;
+  --bg-subtle: #0C111B;
+  --bg-elevated: #121A28;
+  --rail-bg: rgba(9, 13, 21, 0.80);
+  --panel: rgba(17, 23, 35, 0.86);
+  --panel-elevated: rgba(24, 32, 48, 0.94);
+  --panel-translucent: rgba(12, 17, 26, 0.82);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #F2F6FC;
+  --text-secondary: #B9C6DA;
+  --text-sub: #899AB3;
+  --text-muted: #6E809B;
+  --brand: #4D9CFF;
+  --brand-hover: #6EB0FF;
+  --brand-soft: rgba(77, 156, 255, 0.16);
+  --st-ok: #34D399;
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px -16px rgba(0, 0, 0, 0.65);
+  --shadow-card-hover: inset 0 1px 0 rgba(147, 197, 253, 0.24), 0 18px 38px -10px rgba(0, 0, 0, 0.72), 0 0 28px -8px rgba(59, 130, 246, 0.34);
+  --infra-card-bg: rgba(20, 28, 43, 0.72);
+  --topo-bg: #080C14;
+  --topo-group-bg: rgba(255, 255, 255, 0.028);
+  --topo-group-border: rgba(255, 255, 255, 0.085);
+}
+
+:root[data-skin="obsidian-studio"],
+:root[data-skin="obsidian-studio"] body {
+  background:
+    radial-gradient(ellipse 68% 42% at 50% -10%, rgba(37, 99, 235, 0.10), transparent 64%),
+    linear-gradient(180deg, #ECEFF5 0%, #E5EAF2 100%);
+  background-attachment: fixed;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"],
+:root[data-skin="obsidian-studio"][data-theme="dark"] body {
+  background:
+    radial-gradient(ellipse 68% 44% at 50% -8%, rgba(56, 139, 253, 0.22), transparent 66%),
+    radial-gradient(ellipse 46% 36% at 88% 8%, rgba(139, 92, 246, 0.14), transparent 60%),
+    radial-gradient(ellipse 44% 38% at 10% 88%, rgba(14, 165, 233, 0.11), transparent 64%),
+    #06090F;
+  background-attachment: fixed;
+}
+
+:root[data-skin="obsidian-studio"] .topbar {
+  background: rgba(244, 246, 251, 0.84);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.075);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .topbar {
+  background: rgba(8, 12, 20, 0.76);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+:root[data-skin="obsidian-studio"] .global-search,
+:root[data-skin="obsidian-studio"] .nav-inline-search,
+:root[data-skin="obsidian-studio"] .settings-search-box {
+  border-radius: 999px;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .global-search,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .nav-inline-search,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .settings-search-box {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+:root[data-skin="obsidian-studio"] .topbar-site {
+  border-radius: 999px;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .topbar-site {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-skin="obsidian-studio"] .btn-primary {
+  background: linear-gradient(180deg, #3B82F6 0%, #2563EB 100%);
+  border: 1px solid rgba(147, 197, 253, 0.34);
+  box-shadow: 0 6px 20px -4px rgba(37, 99, 235, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+:root[data-skin="obsidian-studio"] .rail-btn {
+  border-radius: 12px;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .nav-rail {
+  background: rgba(8, 12, 19, 0.68);
+  border-right-color: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .rail-btn.active {
+  background: linear-gradient(180deg, rgba(77, 156, 255, 0.24) 0%, rgba(77, 156, 255, 0.12) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.30);
+  box-shadow: 0 0 18px -4px rgba(59, 130, 246, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .inet-sidebar {
+  background: rgba(9, 14, 23, 0.62);
+  border-right-color: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-skin="obsidian-studio"] .inet-sec {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  border-radius: 16px;
+  margin: 8px 10px;
+  padding: 12px;
+  box-shadow: inset 0 1px 0 #FFFFFF;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .inet-sec {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.014) 100%);
+  border-color: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+:root[data-skin="obsidian-studio"] .home-top-summary,
+:root[data-skin="obsidian-studio"] .dev-brief-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 248, 252, 0.90) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 #FFFFFF, 0 8px 22px -12px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .home-top-summary,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .dev-brief-bar {
+  background: linear-gradient(180deg, rgba(24, 33, 50, 0.80) 0%, rgba(14, 20, 32, 0.90) 100%);
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.085), 0 12px 28px -12px rgba(0, 0, 0, 0.60);
+}
+
+:root[data-skin="obsidian-studio"] .panel,
+:root[data-skin="obsidian-studio"] .infra-section,
+:root[data-skin="obsidian-studio"] .presence-section,
+:root[data-skin="obsidian-studio"] .dev-table-wrap,
+:root[data-skin="obsidian-studio"] .topo-stage,
+:root[data-skin="obsidian-studio"] .ios-set-group {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 253, 0.90) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  border-radius: 20px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .panel,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .infra-section,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .presence-section,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .dev-table-wrap,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .topo-stage,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .ios-set-group {
+  background: linear-gradient(180deg, rgba(21, 29, 43, 0.84) 0%, rgba(12, 17, 27, 0.94) 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-skin="obsidian-studio"] .u-card,
+:root[data-skin="obsidian-studio"] .bm-card {
+  background: linear-gradient(175deg, #FFFFFF 0%, #F5F7FB 100%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 #FFFFFF, 0 10px 26px -12px rgba(15, 23, 42, 0.09);
+  overflow: hidden;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .bm-card {
+  background: linear-gradient(175deg, rgba(28, 38, 56, 0.86) 0%, rgba(14, 20, 31, 0.95) 100%);
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 14px 32px -12px rgba(0, 0, 0, 0.62);
+}
+
+/* Studio hardware rim spotlight behind product photos */
+:root[data-skin="obsidian-studio"] .u-card .u-card-thumb.is-product-photo::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: calc(var(--studio-unit, 84px) * 1.32);
+  height: calc(var(--studio-unit, 84px) * 1.32);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.09) 0%, rgba(148, 163, 184, 0.03) 48%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo::before {
+  background: radial-gradient(circle, rgba(96, 165, 250, 0.22) 0%, rgba(148, 163, 184, 0.07) 48%, transparent 72%);
+}
+
+:root[data-skin="obsidian-studio"] .u-card:hover,
+:root[data-skin="obsidian-studio"] .bm-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: var(--shadow-card-hover);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card:hover,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .bm-card:hover {
+  border-color: rgba(96, 165, 250, 0.38);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card-foot {
+  border-top-color: rgba(255, 255, 255, 0.055);
+  background: rgba(6, 9, 15, 0.32);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .dot-ok {
+  box-shadow: 0 0 9px rgba(52, 211, 153, 0.70);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .dot-ts {
+  box-shadow: 0 0 9px rgba(77, 156, 255, 0.70);
+}
+
+:root[data-skin="obsidian-studio"] .site-tab,
+:root[data-skin="obsidian-studio"] .settings-cat-btn {
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+:root[data-skin="obsidian-studio"] .site-tab.active,
+:root[data-skin="obsidian-studio"] .settings-cat-btn.active {
+  background: rgba(37, 99, 235, 0.11);
+  color: #1D4ED8;
+  border-color: rgba(37, 99, 235, 0.22);
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .site-tab.active,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .settings-cat-btn.active {
+  background: rgba(77, 156, 255, 0.18);
+  color: #93C5FD;
+  border-color: rgba(96, 165, 250, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+:root[data-skin="obsidian-studio"] .site-tab.active::after {
+  display: none;
+}
+
+:root[data-skin="obsidian-studio"] .infra-card,
+:root[data-skin="obsidian-studio"] .term-chip {
+  border-radius: 15px;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .infra-card,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .term-chip {
+  background: rgba(255, 255, 255, 0.032);
+  border-color: rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+:root[data-skin="obsidian-studio"] .term-chip {
+  border-radius: 11px;
+}
+
+:root[data-skin="obsidian-studio"][data-theme="dark"] .detail-drawer,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .modal-box,
+:root[data-skin="obsidian-studio"][data-theme="dark"] .cmd-box {
+  background: linear-gradient(180deg, rgba(20, 27, 40, 0.96) 0%, rgba(11, 16, 25, 0.98) 100%);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+
+
+/* ==========================================================================
+   3. UNIFI GALLERY (:root[data-skin="unifi-gallery"])
+      Apple Store / Braun Warm Alabaster Monochrome + Matte Architectural Dark
+   ========================================================================== */
+
+:root[data-skin="unifi-gallery"] {
+  --bg: #F5F5F7;
+  --bg-subtle: #F7F7F9;
+  --bg-elevated: #FFFFFF;
+  --rail-bg: #F5F5F7;
+  --panel: #FFFFFF;
+  --panel-elevated: #FFFFFF;
+  --panel-translucent: rgba(245, 245, 247, 0.88);
+  --border: rgba(17, 24, 39, 0.045);
+  --border-subtle: rgba(17, 24, 39, 0.04);
+  --border-strong: rgba(17, 24, 39, 0.10);
+  --text: #111827;
+  --text-secondary: #4B5563;
+  --text-sub: #6B7280;
+  --text-muted: #8E95A2;
+  --brand: #111827;
+  --brand-hover: #27272A;
+  --brand-soft: rgba(17, 24, 39, 0.07);
+  --st-ok: #10B981;
+  --r-card-lg: 24px;
+  --r-card-sm: 16px;
+  --r-panel: 24px;
+  --r-btn: 999px;
+  --shadow-panel: 0 4px 20px -6px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.025);
+  --shadow-card-hover: 0 16px 36px -12px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.03);
+  --infra-card-bg: #F7F7F9;
+  --topo-bg: #F7F7F9;
+  --topo-group-bg: #EFEFF3;
+  --topo-group-border: rgba(17, 24, 39, 0.06);
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] {
+  --bg: #111113;
+  --bg-subtle: #18181B;
+  --bg-elevated: #1E1E22;
+  --rail-bg: #111113;
+  --panel: #1B1B1F;
+  --panel-elevated: #222227;
+  --panel-translucent: rgba(17, 17, 19, 0.88);
+  --border: rgba(255, 255, 255, 0.055);
+  --border-subtle: rgba(255, 255, 255, 0.04);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-sub: #8E8E96;
+  --text-muted: #71717A;
+  --brand: #F4F4F5;
+  --brand-hover: #FFFFFF;
+  --brand-soft: rgba(255, 255, 255, 0.10);
+  --shadow-panel: 0 8px 28px -10px rgba(0, 0, 0, 0.50);
+  --shadow-card-hover: 0 16px 38px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --infra-card-bg: #222227;
+  --topo-bg: #141417;
+  --topo-group-bg: rgba(255, 255, 255, 0.035);
+  --topo-group-border: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-skin="unifi-gallery"],
+:root[data-skin="unifi-gallery"] body {
+  background: var(--bg);
+  letter-spacing: -0.012em;
+}
+
+:root[data-skin="unifi-gallery"] .topbar {
+  background: rgba(245, 245, 247, 0.86);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-bottom: 1px solid rgba(17, 24, 39, 0.05);
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .topbar {
+  background: rgba(17, 17, 19, 0.84);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-skin="unifi-gallery"] .global-search,
+:root[data-skin="unifi-gallery"] .nav-inline-search,
+:root[data-skin="unifi-gallery"] .settings-search-box {
+  background: #EAEAEF;
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .global-search,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .nav-inline-search,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .settings-search-box {
+  background: #202025;
+}
+
+:root[data-skin="unifi-gallery"] .topbar-site {
+  background: #FFFFFF;
+  border: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.045);
+  border-radius: 999px;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .topbar-site {
+  background: #1D1D21;
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-gallery"] .btn-primary {
+  background: #111827;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 999px;
+  box-shadow: 0 6px 16px -4px rgba(17, 24, 39, 0.24);
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .btn-primary {
+  background: #F4F4F5;
+  color: #111113;
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-skin="unifi-gallery"] .nav-rail {
+  background: var(--rail-bg);
+  border-right: none;
+}
+
+:root[data-skin="unifi-gallery"] .rail-btn {
+  border-radius: 14px;
+}
+
+:root[data-skin="unifi-gallery"] .rail-btn.active {
+  background: #111827;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -4px rgba(17, 24, 39, 0.25);
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .rail-btn.active {
+  background: #F4F4F5;
+  color: #111113;
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.50);
+}
+
+@media (min-width: 960px) {
+  :root[data-skin="unifi-gallery"] .inet-sidebar {
+    background: var(--panel);
+    border-right: none;
+    border-radius: 24px;
+    margin: 10px 4px 10px 8px;
+    box-shadow: var(--shadow-panel);
+    overflow: hidden;
+  }
+}
+
+:root[data-skin="unifi-gallery"] .inet-head,
+:root[data-skin="unifi-gallery"] .inet-sec,
+:root[data-skin="unifi-gallery"] .panel-head {
+  border-color: var(--border);
+}
+
+:root[data-skin="unifi-gallery"] .home-top-summary,
+:root[data-skin="unifi-gallery"] .dev-brief-bar {
+  background: var(--panel);
+  border: none;
+  border-radius: 20px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="unifi-gallery"] .panel,
+:root[data-skin="unifi-gallery"] .infra-section,
+:root[data-skin="unifi-gallery"] .presence-section,
+:root[data-skin="unifi-gallery"] .dev-table-wrap,
+:root[data-skin="unifi-gallery"] .topo-stage,
+:root[data-skin="unifi-gallery"] .ios-set-group {
+  background: var(--panel);
+  border: none;
+  border-radius: 24px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="unifi-gallery"] .u-card,
+:root[data-skin="unifi-gallery"] .bm-card {
+  background: var(--panel);
+  border: none;
+  border-radius: 24px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="unifi-gallery"] .u-card:hover,
+:root[data-skin="unifi-gallery"] .bm-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* Gallery recessed product plinth — scaled safely for lg/md vs sm cards */
+:root[data-skin="unifi-gallery"] .u-card .u-card-thumb.is-product-photo {
+  background: #F7F7F9;
+  border-radius: 16px;
+  padding: 8px 10px 6px;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo {
+  background: #232329;
+}
+
+:root[data-skin="unifi-gallery"] body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo {
+  border-radius: 11px;
+  padding: 3px 4px;
+}
+
+:root[data-skin="unifi-gallery"] .u-card-title {
+  letter-spacing: -0.02em;
+}
+
+:root[data-skin="unifi-gallery"] .u-card-foot {
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+:root[data-skin="unifi-gallery"] .site-tab,
+:root[data-skin="unifi-gallery"] .settings-cat-btn {
+  border-radius: 999px;
+}
+
+:root[data-skin="unifi-gallery"] .site-tab.active,
+:root[data-skin="unifi-gallery"] .settings-cat-btn.active {
+  background: #111827;
+  color: #FFFFFF;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .site-tab.active,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .settings-cat-btn.active {
+  background: #F4F4F5;
+  color: #111113;
+}
+
+:root[data-skin="unifi-gallery"] .site-tab.active::after {
+  display: none;
+}
+
+:root[data-skin="unifi-gallery"] .infra-card,
+:root[data-skin="unifi-gallery"] .term-chip {
+  background: var(--infra-card-bg);
+  border: none;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-gallery"] .term-chip {
+  border-radius: 12px;
+}
+
+:root[data-skin="unifi-gallery"] .view-toggle,
+:root[data-skin="unifi-gallery"] .seg-group,
+:root[data-skin="unifi-gallery"] .btn-secondary {
+  background: #EFEFF3;
+  border: none;
+  border-radius: 999px;
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .view-toggle,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .seg-group,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .btn-secondary {
+  background: #242429;
+}
+
+:root[data-skin="unifi-gallery"] .seg-group button.active,
+:root[data-skin="unifi-gallery"] .view-toggle button.active {
+  background: #FFFFFF;
+  color: #111827;
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-skin="unifi-gallery"][data-theme="dark"] .seg-group button.active,
+:root[data-skin="unifi-gallery"][data-theme="dark"] .view-toggle button.active {
+  background: #F4F4F5;
+  color: #111113;
+}
+
+
+/* ==========================================================================
+   4. MOBILE FLOATING CAPSULE DOCK & SAFE-AREA SPACING (All 3 Flagship Skins)
+   ========================================================================== */
+
+@media (max-width: 959px) {
+  :root[data-skin="liquid-glass"] .main-content,
+  :root[data-skin="obsidian-studio"] .main-content,
+  :root[data-skin="unifi-gallery"] .main-content {
+    padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root[data-skin="liquid-glass"] .mobile-tabbar,
+  :root[data-skin="obsidian-studio"] .mobile-tabbar,
+  :root[data-skin="unifi-gallery"] .mobile-tabbar {
+    left: 14px;
+    right: 14px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    height: 60px;
+    padding: 5px 7px;
+    border-radius: 30px;
+    gap: 4px;
+  }
+
+  /* Liquid Glass Mobile Dock */
+  :root[data-skin="liquid-glass"] .mobile-tabbar {
+    background: rgba(255, 255, 255, 0.74);
+    backdrop-filter: blur(28px) saturate(210%);
+    -webkit-backdrop-filter: blur(28px) saturate(210%);
+    border: 1px solid rgba(255, 255, 255, 0.94);
+    box-shadow: 0 16px 38px -8px rgba(15, 23, 42, 0.20), inset 0 1px 0 #FFFFFF;
+  }
+
+  :root[data-skin="liquid-glass"][data-theme="dark"] .mobile-tabbar {
+    background: rgba(18, 26, 44, 0.78);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  :root[data-skin="liquid-glass"] .mob-tab.active,
+  :root[data-skin="obsidian-studio"] .mob-tab.active {
+    border-radius: 22px;
+  }
+
+  :root[data-skin="liquid-glass"] .mob-tab.active .mob-tab-ico,
+  :root[data-skin="obsidian-studio"] .mob-tab.active .mob-tab-ico {
+    background: transparent;
+  }
+
+  :root[data-skin="liquid-glass"] .mob-tab.active {
+    background: rgba(0, 113, 227, 0.12);
+  }
+
+  :root[data-skin="liquid-glass"][data-theme="dark"] .mob-tab.active {
+    background: rgba(77, 163, 255, 0.22);
+    color: #93C5FD;
+  }
+
+  /* Obsidian Studio Mobile Dock */
+  :root[data-skin="obsidian-studio"] .mobile-tabbar {
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: 0 14px 34px -8px rgba(15, 23, 42, 0.18), inset 0 1px 0 #FFFFFF;
+  }
+
+  :root[data-skin="obsidian-studio"][data-theme="dark"] .mobile-tabbar {
+    background: rgba(15, 21, 33, 0.84);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.70), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  }
+
+  :root[data-skin="obsidian-studio"] .mob-tab.active {
+    background: rgba(37, 99, 235, 0.12);
+  }
+
+  :root[data-skin="obsidian-studio"][data-theme="dark"] .mob-tab.active {
+    background: rgba(77, 156, 255, 0.20);
+    color: #93C5FD;
+  }
+
+  /* UniFi Gallery Mobile Dock — crisp monochrome icon pill + high-contrast ink label */
+  :root[data-skin="unifi-gallery"] .mobile-tabbar {
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(24px) saturate(165%);
+    -webkit-backdrop-filter: blur(24px) saturate(165%);
+    border: 1px solid rgba(17, 24, 39, 0.06);
+    box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.14);
+  }
+
+  :root[data-skin="unifi-gallery"][data-theme="dark"] .mobile-tabbar {
+    background: rgba(24, 24, 28, 0.90);
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  }
+
+  :root[data-skin="unifi-gallery"] .mob-tab.active {
+    background: transparent;
+    color: #111827;
+  }
+
+  :root[data-skin="unifi-gallery"] .mob-tab.active .mob-tab-ico {
+    background: #111827;
+    color: #FFFFFF;
+  }
+
+  :root[data-skin="unifi-gallery"][data-theme="dark"] .mob-tab.active {
+    background: transparent;
+    color: #F4F4F5;
+  }
+
+  :root[data-skin="unifi-gallery"][data-theme="dark"] .mob-tab.active .mob-tab-ico {
+    background: #F4F4F5;
+    color: #111113;
+  }
+}
+
+
+/* ==========================================================================
+   5. MOTION ACCESSIBILITY & 4-TIER MOTION COMPLIANCE
+   ========================================================================== */
+
+body[data-motion="off"] .u-card:hover,
+body[data-motion="off"] .bm-card:hover,
+body[data-motion="light"] .u-card:hover,
+body[data-motion="light"] .bm-card:hover {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin] .u-card:hover,
+  :root[data-skin] .bm-card:hover {
+    transform: none;
+  }
+}

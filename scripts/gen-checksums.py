@@ -38,6 +38,7 @@ def verify_versions() -> str:
         ("html/sw.js", rf'const\s+APP_VERSION\s*=\s*"{re.escape(ver)}"'),
         ("html/index.html", rf'href="app\.css\?v={re.escape(ver)}"'),
         ("html/index.html", rf'href="css/device-studio\.css\?v={re.escape(ver)}"'),
+        ("html/index.html", rf'href="css/ui-skins\.css\?v={re.escape(ver)}"'),
         ("html/index.html", rf'src="js/portal-drawer\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'data-lazy-topo="js/portal-topology\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'data-lazy-intel="js/portal-links-intel\.js\?v={re.escape(ver)}"'),

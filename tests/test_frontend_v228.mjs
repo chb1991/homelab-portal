@@ -3385,5 +3385,23 @@ await test("v3.6.3: Brand app icons (512px & 192px) updated across HTML, manifes
   assert.ok(SW_JS.includes('url.searchParams.has("v")'), "SW media cache keys versioned icon URLs independently");
 });
 
+await test("v3.7.0: Standalone 4-skin UI system (liquid-glass / obsidian-studio / unifi-gallery / classic), Settings & Ctrl+K switcher, strict CSP & TV isolation", () => {
+  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  for (const s of ['data-skin="liquid-glass"', 'data-skin="obsidian-studio"', 'data-skin="unifi-gallery"']) {
+    assert.ok(skinCss.includes(s), `ui-skins.css defines ${s}`);
+    assert.ok(skinCss.includes(`[${s}][data-theme="dark"]`), `ui-skins.css provides dark mode tuning for ${s}`);
+  }
+  assert.equal(skinCss.includes('data-skin="classic"'), false, "classic skin applies zero CSS overrides");
+  assert.equal(skinCss.includes("@keyframes"), false, "ui-skins.css has zero continuous @keyframes animations");
+  assert.ok(skinCss.includes('data-motion="off"') && skinCss.includes('data-motion="light"') && skinCss.includes("prefers-reduced-motion"), "ui-skins.css honors 4-tier motion & reduced-motion");
+  assert.ok(HTML.includes(`<link rel="stylesheet" href="css/ui-skins.css?v=${CURRENT_VERSION}" />`), "index.html loads versioned ui-skins.css");
+  assert.ok(HTML.includes('id="uiSkinSeg"') && HTML.includes('data-skin-val="liquid-glass"') && HTML.includes('data-skin-val="obsidian-studio"') && HTML.includes('data-skin-val="unifi-gallery"') && HTML.includes('data-skin-val="classic"'), "Settings exposes all 4 skin choices");
+  assert.ok(APP_JS.includes("UI_SKIN_KEY") && APP_JS.includes("function applyUiSkin(") && APP_JS.includes("syncThemeColorMeta("), "app.js persists skin selection & syncs theme-color");
+  assert.ok(installSh.includes('"html/css/ui-skins.css"') && SW_JS.includes("/css/ui-skins.css"), "OTA installer and SW precache register ui-skins.css");
+  assert.equal(tvHtml.includes("ui-skins"), false, "TV page remains completely isolated from Web UI skins");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

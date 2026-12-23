@@ -93,6 +93,25 @@
   const OWN_DRAFT_KEY = `${DRAFT_KEY_PREFIX}${TAB_INSTANCE_ID}`;
   const RECENT_KEY = "homelab_portal_recent_v1";
   const THEME_KEY = "homelab_portal_theme_mode";
+  const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";
+  const UI_SKIN_LABELS = {
+    "liquid-glass": "液态玻璃",
+    "obsidian-studio": "曜石旗舰",
+    "unifi-gallery": "极简美术馆",
+    classic: "经典原版"
+  };
+  const UI_SKIN_DESCS = {
+    "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
+    "obsidian-studio": "曜石暗夜旗舰 · Linear 金属微光与硬件聚光灯（浅色为铂金版，按终端保存）",
+    "unifi-gallery": "极简美术馆白 · Apple Store 暖白去框与单色克制（深色为暗夜美术馆，按终端保存）",
+    classic: "经典原版界面 · 保留 v3.6.3 原始精密布局样式（按终端保存）"
+  };
+  const UI_SKIN_THEME_COLORS = {
+    "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
+    "obsidian-studio": { light: "#ECEFF5", dark: "#06090F" },
+    "unifi-gallery": { light: "#F5F5F7", dark: "#111113" },
+    classic: { light: "#FFFFFF", dark: "#10141B" }
+  };
   const LAYOUT_KEY = "homelab_portal_layout_v23";
   const CARD_SIZE_KEY = "homelab_card_size_v1";
   const CARD_SIZE_LABELS = { lg: "大图标", md: "中图标", sm: "小图标" };
@@ -121,7 +140,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.6.3";
+  const CLIENT_APP_VERSION = "3.7.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2411,6 +2430,62 @@
     return (v === "light" || v === "dark" || v === "auto") ? v : "auto";
   }
 
+  function getUiSkin() {
+    const v = localStorage.getItem(UI_SKIN_KEY);
+    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "liquid-glass";
+  }
+
+  function syncThemeColorMeta(mode, resolved) {
+    const metaLight = document.getElementById("themeColorMeta");
+    const metaDark = document.getElementById("themeColorDarkMeta");
+    const iosBar = document.getElementById("iosStatusBarMeta");
+    const palette = UI_SKIN_THEME_COLORS[getUiSkin()] || UI_SKIN_THEME_COLORS.classic;
+    if (mode === "auto") {
+      if (metaLight) metaLight.setAttribute("content", palette.light);
+      if (metaDark) metaDark.setAttribute("content", palette.dark);
+    } else {
+      const hex = resolved === "dark" ? palette.dark : palette.light;
+      if (metaLight) metaLight.setAttribute("content", hex);
+      if (metaDark) metaDark.setAttribute("content", hex);
+    }
+    if (iosBar) {
+      iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+    }
+  }
+
+  function applyUiSkin(skin, announce) {
+    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "liquid-glass";
+    localStorage.setItem(UI_SKIN_KEY, resolved);
+    const root = document.documentElement;
+    const prevSkin = root.getAttribute("data-skin");
+    const isSwitch = Boolean(prevSkin && prevSkin !== resolved);
+    if (isSwitch) {
+      root.classList.add("theme-switching");
+      if (themeSwitchRaf) cancelAnimationFrame(themeSwitchRaf);
+    }
+    root.setAttribute("data-skin", resolved);
+    if (isSwitch) {
+      void root.offsetHeight;
+      themeSwitchRaf = requestAnimationFrame(() => {
+        themeSwitchRaf = 0;
+        root.classList.remove("theme-switching");
+      });
+    }
+    document.querySelectorAll("#uiSkinSeg button").forEach((b) => {
+      const hit = b.dataset.skinVal === resolved;
+      b.classList.toggle("active", hit);
+      b.setAttribute("aria-pressed", hit ? "true" : "false");
+    });
+    const descEl = document.getElementById("uiSkinDesc");
+    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["liquid-glass"];
+    const curMode = getThemeMode();
+    const curTheme = root.getAttribute("data-theme") || (curMode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : curMode);
+    syncThemeColorMeta(curMode, curTheme);
+    if (announce && typeof showToast === "function") {
+      showToast(`已切换视觉风格：${UI_SKIN_LABELS[resolved]}`);
+    }
+  }
+
   let themeSwitchRaf = 0;
 
   function applyThemeMode(mode) {
@@ -2431,17 +2506,8 @@
         root.classList.remove("theme-switching");
       });
     }
-    const metaLight = document.getElementById("themeColorMeta");
-    const metaDark = document.getElementById("themeColorDarkMeta");
+    syncThemeColorMeta(mode, resolved);
     const iosBar = document.getElementById("iosStatusBarMeta");
-    if (mode === "auto") {
-      if (metaLight) metaLight.setAttribute("content", "#FFFFFF");
-      if (metaDark) metaDark.setAttribute("content", "#10141B");
-    } else {
-      const hex = resolved === "dark" ? "#10141B" : "#FFFFFF";
-      if (metaLight) metaLight.setAttribute("content", hex);
-      if (metaDark) metaDark.setAttribute("content", hex);
-    }
     if (iosBar) {
       iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
     }
@@ -8620,6 +8686,7 @@
 
   function loadSettingsView() {
     applyThemeMode(getThemeMode());
+    applyUiSkin(getUiSkin(), false);
     document.getElementById("prioritizeLocalCheck").checked = prioritizeLocal;
     document.querySelectorAll("#motionLevelSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.motionVal === motionLevel);
@@ -9863,6 +9930,42 @@
         },
         {
           type: "action",
+          badge: "皮肤",
+          title: "视觉风格 · 液态玻璃 (Apple Liquid Glass)",
+          sub: "柔光渐变氛围与高透磨砂质感",
+          keywords: "skin ui liquid glass apple 皮肤 风格 液态玻璃 毛玻璃",
+          hint: getUiSkin() === "liquid-glass" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("liquid-glass", true)
+        },
+        {
+          type: "action",
+          badge: "皮肤",
+          title: "视觉风格 · 曜石旗舰 (Obsidian Studio)",
+          sub: "Linear 金属微光与硬件聚光灯",
+          keywords: "skin ui obsidian studio dark linear 皮肤 风格 曜石 暗黑",
+          hint: getUiSkin() === "obsidian-studio" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("obsidian-studio", true)
+        },
+        {
+          type: "action",
+          badge: "皮肤",
+          title: "视觉风格 · 极简美术馆 (UniFi Gallery)",
+          sub: "Apple Store 暖白去框与单色克制",
+          keywords: "skin ui unifi gallery minimal 皮肤 风格 极简 美术馆",
+          hint: getUiSkin() === "unifi-gallery" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("unifi-gallery", true)
+        },
+        {
+          type: "action",
+          badge: "皮肤",
+          title: "视觉风格 · 经典原版 (Classic)",
+          sub: "恢复原始 Homelab 精密风格",
+          keywords: "skin ui classic original 皮肤 风格 经典 原版 还原",
+          hint: getUiSkin() === "classic" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("classic", true)
+        },
+        {
+          type: "action",
           badge: "刷新",
           title: "刷新当前页面数据",
           sub: "快捷键 R · 上下文感知刷新当前视图",
@@ -10753,6 +10856,7 @@
     const sJumpDiag = document.getElementById("settingsJumpDiagBtn");
     if (sJumpDiag) sJumpDiag.addEventListener("click", () => switchTab("links"));
     document.querySelectorAll("#themeSeg button").forEach((b) => b.addEventListener("click", () => applyThemeMode(b.dataset.themeVal)));
+    document.querySelectorAll("#uiSkinSeg button").forEach((b) => b.addEventListener("click", () => applyUiSkin(b.dataset.skinVal, true)));
     document.querySelectorAll("#layoutSeg button").forEach((b) => b.addEventListener("click", () => applyLayoutMode(b.dataset.layoutVal)));
     document.getElementById("prioritizeLocalCheck").addEventListener("change", (e) => {
       prioritizeLocal = e.target.checked;
@@ -19129,6 +19233,7 @@
     } catch {}
   }
   hydrateBookmarksFromCache();
+  applyUiSkin(getUiSkin(), false);
   applyThemeMode(getThemeMode());
   applyMotionLevel(motionLevel, false);
   applyCardSizeMode(cardSizeMode);
