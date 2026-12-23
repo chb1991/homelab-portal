@@ -413,31 +413,7 @@
   border-radius: 9px;
 }
 
-/* #4: Hardware Gallery Matte Studio Plinth & Seamless Borderless Card Footer */
-@media (min-width: 960px) {
-  :root[data-skin="monochrome-precision"] .u-card .u-card-thumb.is-product-photo::before,
-  :root[data-skin="monochrome-precision"] #pinnedHost .u-card .u-card-thumb.is-product-photo::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -48%);
-    width: calc(var(--studio-unit) + 34px);
-    height: calc(var(--studio-unit) + 10px);
-    border-radius: 11px;
-    background: #F6F7FA;
-    border: 1px solid #ECEEF3;
-    pointer-events: none;
-  }
-
-  :root[data-skin="monochrome-precision"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo::before,
-  :root[data-skin="monochrome-precision"][data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo::before {
-    background: #0D0F14;
-    border-color: rgba(255, 255, 255, 0.055);
-  }
-}
-
+/* #4: Seamless Hardware Photo Integration & Borderless Card Footer */
 :root[data-skin="monochrome-precision"] .u-card-foot {
   border-top: 1px solid transparent;
   background: transparent;
