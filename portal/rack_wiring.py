@@ -28,9 +28,9 @@ MAX_CABLES_PER_RACK = 120
 ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
 VALID_UNIT_ROLES = {
     "patch", "switch", "router", "modem", "server",
-    "nas", "printer", "ap", "ups", "pdu", "other",
+    "nas", "printer", "ap", "stb", "ups", "pdu", "other",
 }
-VALID_PORT_KINDS = {"rj45", "rj45_25g", "sfp", "fiber", "usb", "power"}
+VALID_PORT_KINDS = {"rj45", "rj45_25g", "sfp", "fiber", "usb", "hdmi", "power"}
 VALID_PORT_GROUPS = {"main", "uplink"}
 VALID_CABLE_COLORS = {"green", "cyan", "orange", "purple", "blue", "slate"}
 

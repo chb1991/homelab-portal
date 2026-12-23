@@ -16,6 +16,7 @@
     nas: "NAS",
     printer: "打印机",
     ap: "无线 AP",
+    stb: "机顶盒 / 电视盒",
     ups: "UPS 电源",
     pdu: "PDU 插排",
     other: "设备"
@@ -27,6 +28,7 @@
     sfp: "SFP / 光口",
     fiber: "光纤 LC/SC",
     usb: "USB / Type-C",
+    hdmi: "HDMI 视频口",
     power: "电源接口"
   };
 
@@ -51,11 +53,12 @@
       ]
     },
     modem: {
-      label: "光猫",
+      label: "4口光猫",
       ports: [
         { id: "p_pon", label: "PON", kind: "fiber", speed: "1G", group: "uplink" },
         { id: "p_l1", label: "LAN1", kind: "rj45_25g", speed: "2.5G", group: "main" },
         { id: "p_l2", label: "LAN2", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l3", label: "LAN3", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_iptv", label: "IPTV", kind: "rj45", speed: "1G", group: "main" }
       ]
     },
@@ -91,6 +94,13 @@
       ports: [
         { id: "p_lan", label: "LAN", kind: "rj45", speed: "100M", group: "main" },
         { id: "p_usb", label: "USB", kind: "usb", speed: "USB2", group: "uplink" }
+      ]
+    },
+    stb: {
+      label: "机顶盒",
+      ports: [
+        { id: "p_lan", label: "LAN", kind: "rj45", speed: "100M", group: "main" },
+        { id: "p_hdmi", label: "HDMI", kind: "hdmi", speed: "4K", group: "uplink" }
       ]
     },
     ups: {
@@ -375,6 +385,12 @@
         g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4, y: cy - 1, width: 8, height: 2, rx: 0.6 }));
         return;
       }
+      if (kind === "hdmi") {
+        const hd = `M${cx - 7.2} ${cy - 3.6} L${cx + 7.2} ${cy - 3.6} L${cx + 7.2} ${cy + 1.2} L${cx + 4.8} ${cy + 3.8} L${cx - 4.8} ${cy + 3.8} L${cx - 7.2} ${cy + 1.2} Z`;
+        g.appendChild(svgEl("path", { class: "rk-port-shape", d: hd }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4.4, y: cy - 1, width: 8.8, height: 1.8, rx: 0.6 }));
+        return;
+      }
       if (kind === "power") {
         g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 7.5, y: cy - 6, width: 15, height: 12, rx: 2 }));
         g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4.5, y: cy - 2.6, width: 1.8, height: 5.2, rx: 0.5 }));
@@ -426,13 +442,13 @@
       head.appendChild(meta);
       card.appendChild(head);
 
-      // SVG Geometry Calculation
+      // SVG Geometry Calculation (generous 1U/2U height & gap so port labels sit cleanly ABOVE icons and cables exit smoothly below)
       const W = 580;
       const RAIL_W = 16;
       const PAD_Y = 12;
-      const GAP_U = 8;
-      const H_1U = 48;
-      const H_2U = 74;
+      const GAP_U = 12;
+      const H_1U = 54;
+      const H_2U = 78;
       const UNIT_X = RAIL_W + 6;
       const UNIT_W = W - (RAIL_W + 6) * 2;
       const NAME_W = 148;
@@ -571,25 +587,26 @@
           }
         }
 
-        // Calculate port slot positions (main group left-aligned or right-aligned, uplink group anchored right)
+        // Calculate port slot positions (label cleanly ABOVE icon; cable plugs smoothly into bottom-center of socket)
         const countAll = ports.length;
         if (countAll > 0) {
           const dense = countAll > 12;
-          const step = dense ? Math.max(18, Math.floor((PORT_AREA_W - 24) / countAll)) : Math.min(34, Math.floor((PORT_AREA_W - 32) / Math.max(1, countAll + (uplinkPorts.length ? 1 : 0))));
-          const portCy = y + (dense ? h / 2 : (h / 2 - 4));
+          const step = dense ? Math.max(18, Math.floor((PORT_AREA_W - 24) / countAll)) : Math.min(36, Math.floor((PORT_AREA_W - 32) / Math.max(1, countAll + (uplinkPorts.length ? 1 : 0))));
+          const portCy = y + (dense ? h / 2 : (h / 2 + 5));
 
           const renderPortGroup = (plist, startX) => {
             if (!plist.length) return;
-            const bayW = plist.length * step + 12;
-            const bayH = dense ? 24 : 32;
+            const bayW = plist.length * step + 14;
+            const bayH = dense ? 24 : 38;
             const bayY = y + (h - bayH) / 2;
-            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - 6, y: bayY, width: bayW, height: bayH, rx: 5 }));
+            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - 7, y: bayY, width: bayW, height: bayH, rx: 6 }));
 
             plist.forEach((p, idx) => {
               const cx = startX + idx * step + step / 2;
               const cy = portCy;
               const pKey = `${unit.id}:${p.id}`;
-              portCoords.set(pKey, { x: cx, y: cy, unit, port: p, unitY: y, unitH: h });
+              // Cable plugs into socket center-bottom so it never cuts across the port label above
+              portCoords.set(pKey, { x: cx, y: cy + 1.5, iconY: cy, unit, port: p, unitY: y, unitH: h });
 
               const cCol = portColorMap.get(pKey);
               const isPSel = activePortKeys.has(pKey);
@@ -605,12 +622,12 @@
                 }
                 renderSection();
               });
-              drawPortGlyph(pg, p.kind || "rj45", cx, cy);
               if (!dense) {
-                const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy + 14.5 });
+                const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy - 9.5 });
                 pl.textContent = p.label.length > 5 ? p.label.slice(0, 5) : p.label;
                 pg.appendChild(pl);
               }
+              drawPortGlyph(pg, p.kind || "rj45", cx, cy);
               const pt = svgEl("title");
               pt.textContent = `${unit.name} · ${p.label} (${PORT_KIND_LABELS[p.kind] || p.kind}${p.speed ? " " + p.speed : ""})`;
               pg.appendChild(pt);
@@ -639,11 +656,17 @@
         unitsLayer.appendChild(ug);
       }
 
-      // Draw Hanging Bézier Patch Cables
+      // Draw Smooth Hanging Bézier Patch Cables with Plug Connectors & Anti-Overlap Labels
+      const placedTags = [];
+      const allPortPts = [...portCoords.values()];
+
       cables.forEach((c, idx) => {
-        const a = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
-        const b = portCoords.get(`${c.toUnit}:${c.toPort}`);
-        if (!a || !b) return;
+        const rawA = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
+        const rawB = portCoords.get(`${c.toUnit}:${c.toPort}`);
+        if (!rawA || !rawB) return;
+        // Always route top-to-bottom (a = upper port, b = lower port) for natural gravity flow
+        const a = rawA.y <= rawB.y ? rawA : rawB;
+        const b = rawA.y <= rawB.y ? rawB : rawA;
 
         const isActive = activeCableIds.has(c.id);
         const cg = svgEl("g", {
@@ -656,59 +679,102 @@
           renderSection();
         });
 
-        // Compute natural drooping catenary Bézier control points (fanning out parallel cables)
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const fan = ((idx % 5) - 2) * 5;
-        let pathD;
-        let midX;
-        let midY;
+        const evalCubic = (t, p0, p1, p2, p3) => {
+          const u = 1 - t;
+          return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+        };
+
+        let c1x; let c1y; let c2x; let c2y;
         if (Math.abs(dy) < 6) {
-          // Same-row jumper: smooth arc downward
+          // Same-row patch jumper: graceful downward catenary
           const sag = 24 + Math.min(26, Math.abs(dx) * 0.14) + (idx % 3) * 5;
-          const c1x = a.x + dx * 0.25;
-          const c2x = a.x + dx * 0.75;
-          pathD = `M${a.x} ${a.y} C${c1x} ${a.y + sag}, ${c2x} ${b.y + sag}, ${b.x} ${b.y}`;
-          midX = (a.x + b.x) / 2;
-          midY = a.y + sag * 0.75;
+          c1x = a.x + dx * 0.22;
+          c1y = a.y + sag;
+          c2x = a.x + dx * 0.78;
+          c2y = b.y + sag;
+        } else if (Math.abs(dx) < 28) {
+          // Nearly vertical stacked ports: elegant gentle side bow so cord doesn't slice straight through stacked ports
+          const bowDir = a.x > (PORT_AREA_X + PORT_AREA_W * 0.65) ? -1 : 1;
+          const bow = (24 + (idx % 3) * 10) * bowDir;
+          c1x = a.x + bow;
+          c1y = a.y + dy * 0.34;
+          c2x = b.x + bow;
+          c2y = b.y - dy * 0.24;
         } else {
-          // Cross-U patch cord: graceful gravity drape
-          const lowY = Math.max(a.y, b.y);
-          const sag = 18 + Math.min(34, Math.abs(dx) * 0.08) + Math.abs(fan);
-          const c1x = a.x + dx * 0.22 + fan;
-          const c1y = a.y + (dy > 0 ? Math.max(24, dy * 0.52) : sag);
-          const c2x = b.x - dx * 0.22 + fan;
-          const c2y = lowY + sag * 0.78;
-          pathD = `M${a.x} ${a.y} C${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
-          // Approximate cubic Bézier midpoint at t = 0.5
-          midX = 0.125 * a.x + 0.375 * c1x + 0.375 * c2x + 0.125 * b.x;
-          midY = 0.125 * a.y + 0.375 * c1y + 0.375 * c2y + 0.125 * b.y;
+          // Diagonal cross-U patch cord: exits smoothly downward, drapes naturally into destination port
+          const fan = ((idx % 4) - 1.5) * 6;
+          const sag = 16 + Math.min(28, Math.abs(dx) * 0.075);
+          c1x = a.x + dx * 0.16 + fan;
+          c1y = a.y + Math.max(26, dy * 0.56);
+          c2x = b.x - dx * 0.24 + fan;
+          c2y = b.y + sag;
         }
 
+        const pathD = `M${a.x} ${a.y} C${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
         cg.appendChild(svgEl("path", { class: "rk-cable-shadow", d: pathD }));
         cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
         cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
 
+        // Authentic plugged-in connector heads right inside both sockets
+        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: a.x, cy: a.y, r: 3.1 }));
+        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 3.1 }));
+
         if (c.label) {
-          const lbl = c.label.length > 12 ? c.label.slice(0, 11) + "…" : c.label;
+          const lbl = c.label.length > 11 ? c.label.slice(0, 10) + "…" : c.label;
           let wUnits = 0;
-          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.65 : 1;
-          const tw = Math.max(40, Math.round(wUnits * 6.8 + 16));
+          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.6 : 1;
+          const tw = Math.max(36, Math.round(wUnits * 6.4 + 14));
+          const th = 16;
+
+          // Sample candidate points along curve (t = 0.50, 0.40, 0.60, 0.32, 0.68) and pick one with minimum port/tag collision
+          const candidates = [0.50, 0.42, 0.58, 0.34, 0.66, 0.28, 0.72];
+          let bestX = evalCubic(0.5, a.x, c1x, c2x, b.x);
+          let bestY = evalCubic(0.5, a.y, c1y, c2y, b.y);
+          let bestScore = Infinity;
+
+          for (const t of candidates) {
+            const tx = evalCubic(t, a.x, c1x, c2x, b.x);
+            const ty = evalCubic(t, a.y, c1y, c2y, b.y);
+            let penalty = Math.abs(t - 0.5) * 40;
+            // Strongly penalize overlapping ANY port icon or port label
+            for (const pp of allPortPts) {
+              if (Math.abs(tx - pp.x) < (tw / 2 + 12) && Math.abs(ty - (pp.iconY - 3)) < 20) {
+                penalty += 240;
+              }
+            }
+            // Strongly penalize overlapping already-placed cable tags
+            for (const pt of placedTags) {
+              if (Math.abs(tx - pt.x) < (tw / 2 + pt.w / 2 + 4) && Math.abs(ty - pt.y) < (th + 4)) {
+                penalty += 300;
+              }
+            }
+            if (penalty < bestScore) {
+              bestScore = penalty;
+              bestX = tx;
+              bestY = ty;
+            }
+          }
+          // Keep pill comfortably inside the inner rack width
+          bestX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, bestX));
+          placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
+
           cg.appendChild(svgEl("rect", {
             class: "rk-cable-tag-bg",
-            x: midX - tw / 2,
-            y: midY - 9.5,
+            x: bestX - tw / 2,
+            y: bestY - th / 2,
             width: tw,
-            height: 19,
-            rx: 5.5
+            height: th,
+            rx: 8
           }));
-          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: midX, y: midY + 0.5 });
+          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.5 });
           txt.textContent = lbl;
           cg.appendChild(txt);
         }
 
         const ct = svgEl("title");
-        ct.textContent = `${a.unit.name} [${a.port.label}] ⇄ ${b.unit.name} [${b.port.label}]${c.label ? " · " + c.label : ""}${c.note ? " · " + c.note : ""}`;
+        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${c.label ? " · " + c.label : ""}${c.note ? " · " + c.note : ""}`;
         cg.appendChild(ct);
         cablesLayer.appendChild(cg);
       });

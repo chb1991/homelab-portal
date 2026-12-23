@@ -1,7 +1,148 @@
 /* ==========================================================================
-   Homelab Portal — Physical Rack & Patch-Cable Wiring Module (v3.8.0)
-   Strict CSP · Zero Inline Styles · Dual Light/Dark + 4-Skin Compatible
+   Homelab Portal — Physical Rack & Patch-Cable Wiring Module (v3.8.1)
+   Strict CSP · Zero Inline Styles · Full Light/Dark & Liquid Glass Harmony
    ========================================================================== */
+
+:root {
+  /* Light Theme: Anodized Apple Silver-Aluminum Rack Tokens */
+  --rk-card-bg: #F8FAFD;
+  --rk-card-border: #E2E8F0;
+  --rk-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+  --rk-head-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 247, 252, 0.76) 100%);
+  --rk-head-border: rgba(15, 23, 42, 0.06);
+  --rk-foot-bg: rgba(241, 245, 251, 0.62);
+  --rk-title: #0F172A;
+  --rk-sub: #64748B;
+  --rk-rail-fill: #EBF0F7;
+  --rk-rail-stroke: #DCE4F0;
+  --rk-hole-fill: #CBD5E1;
+  --rk-unit-fill: #FFFFFF;
+  --rk-unit-stroke: #E2E8F0;
+  --rk-unit-hover-fill: #F8FBFF;
+  --rk-unit-hover-stroke: #BFD4F2;
+  --rk-unit-sel-fill: #F0F7FF;
+  --rk-unit-sel-stroke: #0071E3;
+  --rk-unit-shine: rgba(255, 255, 255, 0.95);
+  --rk-unit-name: #0F172A;
+  --rk-unit-role: #64748B;
+  --rk-bay-fill: #F1F5FA;
+  --rk-bay-stroke: #E1E8F2;
+  --rk-deco-fill: #F4F7FB;
+  --rk-deco-stroke: #E5ECF5;
+  --rk-port-fill: #FFFFFF;
+  --rk-port-stroke: #94A3B8;
+  --rk-port-accent: #94A3B8;
+  --rk-port-lbl: #64748B;
+  --rk-port-hover: #334155;
+  --rk-cable-shadow: rgba(15, 23, 42, 0.14);
+  --rk-tag-bg: rgba(255, 255, 255, 0.95);
+  --rk-tag-txt: #0F172A;
+  --rk-plug-core: #FFFFFF;
+  --rk-btn-bg: rgba(255, 255, 255, 0.85);
+  --rk-btn-border: rgba(15, 23, 42, 0.10);
+  --rk-btn-txt: #334155;
+  --rk-btn-hover-bg: #FFFFFF;
+  --rk-btn-hover-txt: #0F172A;
+  /* Harmonized Light-Mode Cable Palette (Rich & Readable on Silver/White) */
+  --rk-c-green: #16A34A;
+  --rk-c-green-soft: rgba(22, 163, 74, 0.13);
+  --rk-c-cyan: #0284C7;
+  --rk-c-cyan-soft: rgba(2, 132, 199, 0.13);
+  --rk-c-orange: #D97706;
+  --rk-c-orange-soft: rgba(217, 119, 6, 0.13);
+  --rk-c-purple: #7C3AED;
+  --rk-c-purple-soft: rgba(124, 58, 237, 0.13);
+  --rk-c-blue: #2563EB;
+  --rk-c-blue-soft: rgba(37, 99, 235, 0.13);
+  --rk-c-slate: #64748B;
+  --rk-c-slate-soft: rgba(100, 116, 139, 0.13);
+}
+
+:root[data-theme="dark"] {
+  /* Dark Theme: Deep Smoked Obsidian Rack Tokens */
+  --rk-card-bg: #121826;
+  --rk-card-border: rgba(255, 255, 255, 0.085);
+  --rk-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 30px -14px rgba(0, 0, 0, 0.62);
+  --rk-head-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%);
+  --rk-head-border: rgba(255, 255, 255, 0.07);
+  --rk-foot-bg: rgba(255, 255, 255, 0.024);
+  --rk-title: #F1F5FB;
+  --rk-sub: #8A9AB4;
+  --rk-rail-fill: #0E1420;
+  --rk-rail-stroke: rgba(255, 255, 255, 0.07);
+  --rk-hole-fill: #253247;
+  --rk-unit-fill: #182132;
+  --rk-unit-stroke: rgba(255, 255, 255, 0.08);
+  --rk-unit-hover-fill: #1E293E;
+  --rk-unit-hover-stroke: rgba(147, 197, 253, 0.25);
+  --rk-unit-sel-fill: #1D2B44;
+  --rk-unit-sel-stroke: #4DA3FF;
+  --rk-unit-shine: rgba(255, 255, 255, 0.08);
+  --rk-unit-name: #E8EFF9;
+  --rk-unit-role: #8394AF;
+  --rk-bay-fill: #0E1522;
+  --rk-bay-stroke: rgba(255, 255, 255, 0.06);
+  --rk-deco-fill: #131B2A;
+  --rk-deco-stroke: rgba(255, 255, 255, 0.05);
+  --rk-port-fill: #141C2B;
+  --rk-port-stroke: #64748B;
+  --rk-port-accent: #64748B;
+  --rk-port-lbl: #7B8CA8;
+  --rk-port-hover: #E2E8F0;
+  --rk-cable-shadow: rgba(0, 0, 0, 0.56);
+  --rk-tag-bg: rgba(11, 18, 32, 0.94);
+  --rk-tag-txt: #F1F5F9;
+  --rk-plug-core: #0B1220;
+  --rk-btn-bg: rgba(255, 255, 255, 0.06);
+  --rk-btn-border: rgba(255, 255, 255, 0.12);
+  --rk-btn-txt: #CBD5E1;
+  --rk-btn-hover-bg: rgba(255, 255, 255, 0.13);
+  --rk-btn-hover-txt: #FFFFFF;
+  /* Luminous Dark-Mode Cable Palette */
+  --rk-c-green: #34D399;
+  --rk-c-green-soft: rgba(52, 211, 153, 0.18);
+  --rk-c-cyan: #22D3EE;
+  --rk-c-cyan-soft: rgba(34, 211, 238, 0.18);
+  --rk-c-orange: #FBBF24;
+  --rk-c-orange-soft: rgba(251, 191, 36, 0.18);
+  --rk-c-purple: #A78BFA;
+  --rk-c-purple-soft: rgba(167, 139, 250, 0.18);
+  --rk-c-blue: #60A5FA;
+  --rk-c-blue-soft: rgba(96, 165, 250, 0.18);
+  --rk-c-slate: #94A3B8;
+  --rk-c-slate-soft: rgba(148, 163, 184, 0.16);
+}
+
+/* Liquid Glass Skin Harmony for Rack Chassis */
+:root[data-skin="liquid-glass"] {
+  --rk-card-bg: rgba(255, 255, 255, 0.58);
+  --rk-card-border: rgba(255, 255, 255, 0.88);
+  --rk-card-shadow: inset 0 1px 0 #FFFFFF, 0 10px 26px -12px rgba(15, 23, 42, 0.09);
+  --rk-head-bg: rgba(255, 255, 255, 0.45);
+  --rk-head-border: rgba(15, 23, 42, 0.05);
+  --rk-foot-bg: rgba(255, 255, 255, 0.38);
+  --rk-rail-fill: rgba(235, 241, 250, 0.72);
+  --rk-rail-stroke: rgba(255, 255, 255, 0.85);
+  --rk-unit-fill: rgba(255, 255, 255, 0.86);
+  --rk-unit-stroke: rgba(203, 213, 225, 0.65);
+  --rk-bay-fill: rgba(236, 242, 251, 0.78);
+  --rk-bay-stroke: rgba(203, 213, 225, 0.58);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] {
+  --rk-card-bg: rgba(17, 25, 42, 0.62);
+  --rk-card-border: rgba(255, 255, 255, 0.12);
+  --rk-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 34px -14px rgba(0, 0, 0, 0.58);
+  --rk-head-bg: rgba(255, 255, 255, 0.04);
+  --rk-head-border: rgba(255, 255, 255, 0.08);
+  --rk-foot-bg: rgba(255, 255, 255, 0.03);
+  --rk-rail-fill: rgba(12, 18, 32, 0.72);
+  --rk-rail-stroke: rgba(255, 255, 255, 0.08);
+  --rk-unit-fill: rgba(26, 36, 58, 0.78);
+  --rk-unit-stroke: rgba(255, 255, 255, 0.10);
+  --rk-bay-fill: rgba(11, 17, 30, 0.74);
+  --rk-bay-stroke: rgba(255, 255, 255, 0.08);
+}
 
 .rack-section {
   background: var(--panel);
@@ -40,7 +181,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: var(--fs-l6, 11.5px);
   font-weight: 500;
@@ -106,23 +247,17 @@
   }
 }
 
-/* Individual Rack Enclosure Card (Always precision industrial dark-anodized chassis inside light or dark themes) */
+/* Theme-Harmonized Rack Enclosure Card */
 .rack-card {
   display: flex;
   flex-direction: column;
-  background: #0F141D;
-  border: 1px solid #222C3D;
-  border-radius: 14px;
+  background: var(--rk-card-bg);
+  border: 1px solid var(--rk-card-border);
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px -12px rgba(15, 23, 42, 0.35);
-  color: #E6EDF7;
+  box-shadow: var(--rk-card-shadow);
+  color: var(--rk-title);
   min-width: 0;
-}
-
-:root[data-theme="dark"] .rack-card {
-  background: #0B0F17;
-  border-color: rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 10px 28px -12px rgba(0, 0, 0, 0.65);
 }
 
 .rack-card-head {
@@ -131,8 +266,8 @@
   justify-content: space-between;
   gap: 8px;
   padding: 10px 14px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--rk-head-bg);
+  border-bottom: 1px solid var(--rk-head-border);
 }
 
 .rack-card-title-row {
@@ -146,13 +281,13 @@
 .rack-card-name {
   font-size: 13.5px;
   font-weight: 600;
-  color: #F1F5FB;
+  color: var(--rk-title);
   letter-spacing: -0.01em;
 }
 
 .rack-card-sub {
   font-size: 11.5px;
-  color: #8A9AB4;
+  color: var(--rk-sub);
 }
 
 .rack-card-meta {
@@ -160,24 +295,26 @@
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
-  color: #93A4BE;
+  color: var(--rk-sub);
   flex-shrink: 0;
 }
 
 .rack-card-edit-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: #CBD5E1;
-  border-radius: 7px;
-  padding: 2px 8px;
+  border: 1px solid var(--rk-btn-border);
+  background: var(--rk-btn-bg);
+  color: var(--rk-btn-txt);
+  border-radius: 8px;
+  padding: 2px 9px;
   font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .rack-card-edit-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #FFFFFF;
+  background: var(--rk-btn-hover-bg);
+  color: var(--rk-btn-hover-txt);
+  border-color: var(--brand);
 }
 
 .rack-svg-scroll {
@@ -199,42 +336,42 @@
 
 /* SVG Chassis & Unit Faceplates */
 .rk-rail {
-  fill: #141B27;
-  stroke: #1F2A3B;
+  fill: var(--rk-rail-fill);
+  stroke: var(--rk-rail-stroke);
   stroke-width: 1;
 }
 
 .rk-hole {
-  fill: #273448;
+  fill: var(--rk-hole-fill);
 }
 
 .rk-unit-bg {
-  fill: #1A2231;
-  stroke: #2A364B;
+  fill: var(--rk-unit-fill);
+  stroke: var(--rk-unit-stroke);
   stroke-width: 1;
   cursor: pointer;
   transition: fill 140ms ease, stroke 140ms ease;
 }
 
 .rk-unit:hover .rk-unit-bg {
-  fill: #202A3C;
-  stroke: #3B4D6B;
+  fill: var(--rk-unit-hover-fill);
+  stroke: var(--rk-unit-hover-stroke);
 }
 
 .rk-unit.is-selected .rk-unit-bg {
-  fill: #1E2B42;
-  stroke: #4D9CFF;
+  fill: var(--rk-unit-sel-fill);
+  stroke: var(--rk-unit-sel-stroke);
   stroke-width: 1.4;
 }
 
 .rk-unit-shine {
-  stroke: rgba(255, 255, 255, 0.07);
+  stroke: var(--rk-unit-shine);
   stroke-width: 1;
   pointer-events: none;
 }
 
 .rk-unit-name {
-  fill: #E4ECF7;
+  fill: var(--rk-unit-name);
   font-size: 12px;
   font-weight: 600;
   font-family: var(--font-sans);
@@ -242,32 +379,32 @@
 }
 
 .rk-unit-role {
-  fill: #7F90AA;
+  fill: var(--rk-unit-role);
   font-size: 10px;
   font-family: var(--font-mono);
   pointer-events: none;
 }
 
 .rk-port-bay {
-  fill: #101621;
-  stroke: rgba(255, 255, 255, 0.06);
+  fill: var(--rk-bay-fill);
+  stroke: var(--rk-bay-stroke);
   stroke-width: 1;
 }
 
 .rk-deco-slot {
-  fill: #141B27;
-  stroke: rgba(255, 255, 255, 0.045);
+  fill: var(--rk-deco-fill);
+  stroke: var(--rk-deco-stroke);
   stroke-width: 1;
 }
 
 /* Status LEDs */
 .rk-led-ok { fill: #22C55E; }
-.rk-led-ok-halo { fill: rgba(34, 197, 94, 0.25); }
+.rk-led-ok-halo { fill: rgba(34, 197, 94, 0.22); }
 .rk-led-err { fill: #EF4444; }
-.rk-led-err-halo { fill: rgba(239, 68, 68, 0.26); }
+.rk-led-err-halo { fill: rgba(239, 68, 68, 0.24); }
 .rk-led-relay { fill: #F59E0B; }
-.rk-led-relay-halo { fill: rgba(245, 158, 11, 0.25); }
-.rk-led-passive { fill: #64748B; }
+.rk-led-relay-halo { fill: rgba(245, 158, 11, 0.22); }
+.rk-led-passive { fill: #94A3B8; }
 
 /* Ports */
 .rk-port {
@@ -275,49 +412,61 @@
 }
 
 .rk-port-shape {
-  fill: #141B27;
-  stroke: #64748B;
-  stroke-width: 1.3;
+  fill: var(--rk-port-fill);
+  stroke: var(--rk-port-stroke);
+  stroke-width: 1.25;
   transition: stroke 140ms ease, fill 140ms ease;
 }
 
 .rk-port-accent {
-  fill: #64748B;
+  fill: var(--rk-port-accent);
   pointer-events: none;
 }
 
 .rk-port-lbl {
-  fill: #6F809B;
+  fill: var(--rk-port-lbl);
   font-size: 8.5px;
+  font-weight: 600;
   font-family: var(--font-mono);
   text-anchor: middle;
   pointer-events: none;
 }
 
 .rk-port:hover .rk-port-shape {
-  stroke: #E2E8F0;
+  stroke: var(--rk-port-hover);
 }
 
 .rk-port.is-selected .rk-port-shape {
   stroke-width: 2;
-  stroke: #FFFFFF;
+  stroke: var(--brand);
 }
 
 /* Port Connected Color Tints */
-.rk-port.c-green .rk-port-shape { stroke: #22C55E; fill: rgba(34, 197, 94, 0.16); }
-.rk-port.c-green .rk-port-accent { fill: #22C55E; }
-.rk-port.c-cyan .rk-port-shape { stroke: #06B6D4; fill: rgba(6, 182, 212, 0.18); }
-.rk-port.c-cyan .rk-port-accent { fill: #06B6D4; }
-.rk-port.c-orange .rk-port-shape { stroke: #F59E0B; fill: rgba(245, 158, 11, 0.18); }
-.rk-port.c-orange .rk-port-accent { fill: #F59E0B; }
-.rk-port.c-purple .rk-port-shape { stroke: #A855F7; fill: rgba(168, 85, 247, 0.18); }
-.rk-port.c-purple .rk-port-accent { fill: #A855F7; }
-.rk-port.c-blue .rk-port-shape { stroke: #3B82F6; fill: rgba(59, 130, 246, 0.18); }
-.rk-port.c-blue .rk-port-accent { fill: #3B82F6; }
-.rk-port.c-slate .rk-port-shape { stroke: #94A3B8; fill: rgba(148, 163, 184, 0.16); }
-.rk-port.c-slate .rk-port-accent { fill: #94A3B8; }
+.rk-port.c-green .rk-port-shape { stroke: var(--rk-c-green); fill: var(--rk-c-green-soft); }
+.rk-port.c-green .rk-port-accent { fill: var(--rk-c-green); }
+.rk-port.c-green .rk-port-lbl { fill: var(--rk-c-green); }
 
-/* Patch Cables */
+.rk-port.c-cyan .rk-port-shape { stroke: var(--rk-c-cyan); fill: var(--rk-c-cyan-soft); }
+.rk-port.c-cyan .rk-port-accent { fill: var(--rk-c-cyan); }
+.rk-port.c-cyan .rk-port-lbl { fill: var(--rk-c-cyan); }
+
+.rk-port.c-orange .rk-port-shape { stroke: var(--rk-c-orange); fill: var(--rk-c-orange-soft); }
+.rk-port.c-orange .rk-port-accent { fill: var(--rk-c-orange); }
+.rk-port.c-orange .rk-port-lbl { fill: var(--rk-c-orange); }
+
+.rk-port.c-purple .rk-port-shape { stroke: var(--rk-c-purple); fill: var(--rk-c-purple-soft); }
+.rk-port.c-purple .rk-port-accent { fill: var(--rk-c-purple); }
+.rk-port.c-purple .rk-port-lbl { fill: var(--rk-c-purple); }
+
+.rk-port.c-blue .rk-port-shape { stroke: var(--rk-c-blue); fill: var(--rk-c-blue-soft); }
+.rk-port.c-blue .rk-port-accent { fill: var(--rk-c-blue); }
+.rk-port.c-blue .rk-port-lbl { fill: var(--rk-c-blue); }
+
+.rk-port.c-slate .rk-port-shape { stroke: var(--rk-c-slate); fill: var(--rk-c-slate-soft); }
+.rk-port.c-slate .rk-port-accent { fill: var(--rk-c-slate); }
+.rk-port.c-slate .rk-port-lbl { fill: var(--rk-c-slate); }
+
+/* Patch Cables & Plug Strain-Relief Connectors */
 .rk-cable {
   cursor: pointer;
   transition: opacity 160ms ease;
@@ -325,15 +474,15 @@
 
 .rk-cable-shadow {
   fill: none;
-  stroke: rgba(0, 0, 0, 0.58);
-  stroke-width: 4.2;
+  stroke: var(--rk-cable-shadow);
+  stroke-width: 4.4;
   stroke-linecap: round;
   pointer-events: none;
 }
 
 .rk-cable-line {
   fill: none;
-  stroke-width: 2.2;
+  stroke-width: 2.25;
   stroke-linecap: round;
   transition: stroke-width 140ms ease;
 }
@@ -345,28 +494,40 @@
   stroke-linecap: round;
 }
 
-.rk-cable.c-green .rk-cable-line { stroke: #22C55E; }
-.rk-cable.c-cyan .rk-cable-line { stroke: #06B6D4; }
-.rk-cable.c-orange .rk-cable-line { stroke: #F59E0B; }
-.rk-cable.c-purple .rk-cable-line { stroke: #A855F7; }
-.rk-cable.c-blue .rk-cable-line { stroke: #3B82F6; }
-.rk-cable.c-slate .rk-cable-line { stroke: #94A3B8; }
-
-.rk-cable-tag-bg {
-  fill: #0B121F;
-  stroke-width: 1;
+.rk-plug-ring {
+  stroke: var(--rk-plug-core);
+  stroke-width: 1.4;
+  pointer-events: none;
 }
 
-.rk-cable.c-green .rk-cable-tag-bg { stroke: #22C55E; }
-.rk-cable.c-cyan .rk-cable-tag-bg { stroke: #06B6D4; }
-.rk-cable.c-orange .rk-cable-tag-bg { stroke: #F59E0B; }
-.rk-cable.c-purple .rk-cable-tag-bg { stroke: #A855F7; }
-.rk-cable.c-blue .rk-cable-tag-bg { stroke: #3B82F6; }
-.rk-cable.c-slate .rk-cable-tag-bg { stroke: #94A3B8; }
+.rk-cable.c-green .rk-cable-line { stroke: var(--rk-c-green); }
+.rk-cable.c-green .rk-plug-ring { fill: var(--rk-c-green); }
+.rk-cable.c-cyan .rk-cable-line { stroke: var(--rk-c-cyan); }
+.rk-cable.c-cyan .rk-plug-ring { fill: var(--rk-c-cyan); }
+.rk-cable.c-orange .rk-cable-line { stroke: var(--rk-c-orange); }
+.rk-cable.c-orange .rk-plug-ring { fill: var(--rk-c-orange); }
+.rk-cable.c-purple .rk-cable-line { stroke: var(--rk-c-purple); }
+.rk-cable.c-purple .rk-plug-ring { fill: var(--rk-c-purple); }
+.rk-cable.c-blue .rk-cable-line { stroke: var(--rk-c-blue); }
+.rk-cable.c-blue .rk-plug-ring { fill: var(--rk-c-blue); }
+.rk-cable.c-slate .rk-cable-line { stroke: var(--rk-c-slate); }
+.rk-cable.c-slate .rk-plug-ring { fill: var(--rk-c-slate); }
+
+.rk-cable-tag-bg {
+  fill: var(--rk-tag-bg);
+  stroke-width: 1.1;
+}
+
+.rk-cable.c-green .rk-cable-tag-bg { stroke: var(--rk-c-green); }
+.rk-cable.c-cyan .rk-cable-tag-bg { stroke: var(--rk-c-cyan); }
+.rk-cable.c-orange .rk-cable-tag-bg { stroke: var(--rk-c-orange); }
+.rk-cable.c-purple .rk-cable-tag-bg { stroke: var(--rk-c-purple); }
+.rk-cable.c-blue .rk-cable-tag-bg { stroke: var(--rk-c-blue); }
+.rk-cable.c-slate .rk-cable-tag-bg { stroke: var(--rk-c-slate); }
 
 .rk-cable-tag-txt {
-  fill: #F1F5F9;
-  font-size: 9.5px;
+  fill: var(--rk-tag-txt);
+  font-size: 9px;
   font-weight: 600;
   font-family: var(--font-mono);
   text-anchor: middle;
@@ -380,7 +541,7 @@
 }
 
 .rack-svg.has-selection .rk-cable:not(.is-active) {
-  opacity: 0.18;
+  opacity: 0.16;
 }
 
 /* Inspector & Legend Strip at Bottom of Each Rack */
@@ -391,10 +552,10 @@
   gap: 10px;
   flex-wrap: wrap;
   padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.024);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--rk-foot-bg);
+  border-top: 1px solid var(--rk-head-border);
   font-size: 11.5px;
-  color: #94A3B8;
+  color: var(--rk-sub);
   min-height: 36px;
 }
 
@@ -410,7 +571,7 @@
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #94A3B8;
+  color: var(--rk-sub);
 }
 
 .rack-leg-dot {
@@ -420,12 +581,12 @@
   display: inline-block;
 }
 
-.rack-leg-dot.c-green { background: #22C55E; }
-.rack-leg-dot.c-cyan { background: #06B6D4; }
-.rack-leg-dot.c-orange { background: #F59E0B; }
-.rack-leg-dot.c-purple { background: #A855F7; }
-.rack-leg-dot.c-blue { background: #3B82F6; }
-.rack-leg-dot.c-slate { background: #94A3B8; }
+.rack-leg-dot.c-green { background: var(--rk-c-green); }
+.rack-leg-dot.c-cyan { background: var(--rk-c-cyan); }
+.rack-leg-dot.c-orange { background: var(--rk-c-orange); }
+.rack-leg-dot.c-purple { background: var(--rk-c-purple); }
+.rack-leg-dot.c-blue { background: var(--rk-c-blue); }
+.rack-leg-dot.c-slate { background: var(--rk-c-slate); }
 
 .rack-inspect {
   display: flex;
@@ -434,7 +595,7 @@
   gap: 10px;
   flex-wrap: wrap;
   width: 100%;
-  color: #E2E8F0;
+  color: var(--rk-title);
 }
 
 .rack-inspect-main {
@@ -674,7 +835,7 @@
   font-size: 12px;
 }
 
-/* Skin Harmony */
+/* Outer Section Liquid Glass Harmony */
 :root[data-skin="liquid-glass"] .rack-section {
   background: rgba(255, 255, 255, 0.64);
   backdrop-filter: blur(24px) saturate(190%);
