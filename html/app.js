@@ -96,20 +96,14 @@
   const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";
   const UI_SKIN_LABELS = {
     "liquid-glass": "液态玻璃",
-    "obsidian-studio": "曜石旗舰",
-    "unifi-gallery": "极简美术馆",
     classic: "经典原版"
   };
   const UI_SKIN_DESCS = {
     "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
-    "obsidian-studio": "曜石暗夜旗舰 · Linear 金属微光与硬件聚光灯（浅色为铂金版，按终端保存）",
-    "unifi-gallery": "极简美术馆白 · Apple Store 暖白去框与单色克制（深色为暗夜美术馆，按终端保存）",
-    classic: "经典原版界面 · 保留 v3.6.3 原始精密布局样式（按终端保存）"
+    classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
   const UI_SKIN_THEME_COLORS = {
     "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
-    "obsidian-studio": { light: "#ECEFF5", dark: "#06090F" },
-    "unifi-gallery": { light: "#F5F5F7", dark: "#111113" },
     classic: { light: "#FFFFFF", dark: "#10141B" }
   };
   const LAYOUT_KEY = "homelab_portal_layout_v23";
@@ -140,7 +134,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.7.1";
+  const CLIENT_APP_VERSION = "3.8.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -152,6 +146,7 @@
     { id: "navPinned", label: "常用导航", visible: true },
     { id: "infra", label: "基础设施", visible: true },
     { id: "presence", label: "在线终端", visible: true },
+    { id: "rackWiring", label: "物理接线", visible: true },
     { id: "overview", label: "网络概览", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
     { id: "kpi", label: "核心统计指标", visible: false },
@@ -171,6 +166,7 @@
     navPinned: { group: "top",      title: "常用导航",          sortable: true },
     infra:     { group: "top",      title: "基础设施",          sortable: true },
     presence:  { group: "top",      title: "在线终端",          sortable: true },
+    rackWiring:{ group: "top",      title: "物理接线",          sortable: true },
     overview:  { group: "top",      title: "网络概览",          sortable: true },
     kpi:       { group: "overview", title: "概览指标",          sortable: true },
     donut:     { group: "overview", title: "服务健康",          sortable: true },
@@ -704,6 +700,7 @@
       navPinned: document.getElementById("homeNavPinnedSection"),
       infra: document.getElementById("infraSection"),
       presence: document.getElementById("presenceSection"),
+      rackWiring: document.getElementById("rackWiringSection"),
       kpi: document.getElementById("modKpi"),
       donut: document.getElementById("modDonut"),
       trend: document.getElementById("modTrend"),
@@ -716,7 +713,7 @@
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
-      if (id === "pinned" || id === "navPinned" || id === "infra") {
+      if (id === "pinned" || id === "navPinned" || id === "infra" || id === "rackWiring") {
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
       } else {
@@ -754,7 +751,8 @@
       const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 3;
       const infraOrd = map.get("infra") ? map.get("infra").order : 4;
       const presOrd = map.get("presence") ? map.get("presence").order : 5;
-      const ovOrd = map.get("overview") ? map.get("overview").order : 6;
+      const rackOrd = map.get("rackWiring") ? map.get("rackWiring").order : 6;
+      const ovOrd = map.get("overview") ? map.get("overview").order : 7;
       const infraEl = modNodes.infra;
       const presEl = modNodes.presence;
 
@@ -765,6 +763,7 @@
         { id: "navPinned", ord: navPinOrd },
         { id: "infra", ord: infraOrd },
         { id: "presence", ord: presOrd },
+        { id: "rackWiring", ord: rackOrd },
         { id: "overview", ord: ovOrd }
       ].sort((a, b) => a.ord - b.ord).map((x) => x.id);
       const iIdx = topKeysSorted.indexOf("infra");
@@ -777,6 +776,7 @@
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
         { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
+        { els: [modNodes.rackWiring], ord: rackOrd },
         { els: [netBento], ord: ovOrd }
       ];
       if (canPairMid) {
@@ -802,6 +802,9 @@
     if (typeof infraModule !== "undefined" && infraModule) {
       infraModule.renderSection();
       infraModule.reconcilePolling();
+    }
+    if (typeof rackModule !== "undefined" && rackModule) {
+      rackModule.renderSection();
     }
     syncHomeMidBento();
     renderHomeTopSummary();
@@ -4438,6 +4441,9 @@
         renderRecentSection();
       }
       renderDevices();
+      if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
+        rackModule.renderSection();
+      }
     }
     if (d.presence && activeTab === "devices") renderPresenceSection();
     if (d.internet) {
@@ -6389,6 +6395,25 @@
           syncHomeMidBento();
           renderHomeTopSummary();
         }
+      })
+    : null;
+
+  const rackModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createRackWiringModule === "function")
+    ? window.HomelabModules.createRackWiringModule({
+        getDevices: () => devices,
+        getSites: () => (publicConfig && Array.isArray(publicConfig.sites) ? publicConfig.sites : []),
+        getDeviceStatus: (dev) => {
+          const st = getServiceStatus(dev);
+          return { cls: st.tone, text: st.label };
+        },
+        openDeviceDrawer: (devId) => {
+          const d = getDeviceById(devId);
+          if (d) openDeviceDrawer(d, true);
+        },
+        authHeaders,
+        openModal: openTrueModal,
+        closeModal: closeTrueModal,
+        showToast
       })
     : null;
 
@@ -9940,24 +9965,6 @@
         {
           type: "action",
           badge: "皮肤",
-          title: "视觉风格 · 曜石旗舰 (Obsidian Studio)",
-          sub: "Linear 金属微光与硬件聚光灯",
-          keywords: "skin ui obsidian studio dark linear 皮肤 风格 曜石 暗黑",
-          hint: getUiSkin() === "obsidian-studio" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("obsidian-studio", true)
-        },
-        {
-          type: "action",
-          badge: "皮肤",
-          title: "视觉风格 · 极简美术馆 (UniFi Gallery)",
-          sub: "Apple Store 暖白去框与单色克制",
-          keywords: "skin ui unifi gallery minimal 皮肤 风格 极简 美术馆",
-          hint: getUiSkin() === "unifi-gallery" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("unifi-gallery", true)
-        },
-        {
-          type: "action",
-          badge: "皮肤",
           title: "视觉风格 · 经典原版 (Classic)",
           sub: "恢复原始 Homelab 精密风格",
           keywords: "skin ui classic original 皮肤 风格 经典 原版 还原",
@@ -10325,6 +10332,9 @@
       searchQuery = e.target.value;
       if (activeTab !== "devices") switchTab("devices");
       renderDevices();
+      if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
+        rackModule.renderSection();
+      }
     });
     mSearch.addEventListener("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
@@ -19248,6 +19258,10 @@
   if (typeof infraModule !== "undefined" && infraModule) {
     infraModule.bindEvents();
     infraModule.renderSection();
+  }
+  if (typeof rackModule !== "undefined" && rackModule) {
+    rackModule.bindEvents();
+    rackModule.load(false);
   }
   renderHomePinnedNav();
   renderPresenceSection();

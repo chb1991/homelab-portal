@@ -32,6 +32,7 @@ from .notify import Notifier
 from .presence import PresenceMonitor
 from .probe import ProbeEngine
 from .proxy_egress import ProxyEgressMonitor
+from .rack_wiring import RackWiringStore
 from .security import (
     check_admin_token,
     check_same_origin,
@@ -112,6 +113,10 @@ class PortalApp:
         if self.bookmarks.recovery_status()["readOnly"]:
             self.degraded_modules["bookmarks"] = self.bookmarks.recovery_status()["reason"]
             _sec_log("bookmarks_recovery_readonly", self.bookmarks.recovery_status()["reason"])
+        self.rack_wiring = RackWiringStore(os.path.join(data_dir, "rack_wiring.json"))
+        if self.rack_wiring.recovery_status()["readOnly"]:
+            self.degraded_modules["rack_wiring"] = self.rack_wiring.recovery_status()["reason"]
+            _sec_log("rack_wiring_recovery_readonly", self.rack_wiring.recovery_status()["reason"])
 
         # Non-core monitoring collectors degrade independently on bad optional config so device access NEVER crashes
         try:
@@ -673,6 +678,13 @@ def make_handler(app: PortalApp):
                 self.send_json(200, {"ok": True, "readOnly": bool(sec.get("read_only", False) or bm_ro), **snap})
                 return
 
+            if path == "/api/rack-wiring":
+                snap = app.rack_wiring.get_snapshot()
+                sec = app.config.get("security") or {}
+                rw_ro = bool(app.rack_wiring.recovery_status().get("readOnly", False))
+                self.send_json(200, {"ok": True, "readOnly": bool(sec.get("read_only", False) or rw_ro), **snap})
+                return
+
             if path == "/api/backups":
                 self.send_json(200, {"ok": True, "backups": app.store.list_backups()})
                 return
@@ -1027,6 +1039,37 @@ def make_handler(app: PortalApp):
                         "currentRevision": exc.current_revision,
                         "expectedRevision": exc.expected_revision,
                         "latest": app.bookmarks.get_snapshot(),
+                    })
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "internal_save_error"})
+                return
+
+            if path == "/api/rack-wiring":
+                if not self._guard_write():
+                    return
+                body, err = self._read_json_body()
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                racks = body.get("racks")
+                expected_rev = body.get("expectedRevision")
+                if isinstance(expected_rev, bool) or not isinstance(expected_rev, int):
+                    self.send_json(400, {"ok": False, "error": "expectedRevision is required and must be an integer"})
+                    return
+                try:
+                    snap = app.rack_wiring.save_racks(racks, expected_revision=expected_rev)
+                    self.send_json(200, {"ok": True, **snap})
+                except StorageReadOnlyError as exc:
+                    self.send_json(503, {"ok": False, "error": "storage_recovery_readonly", "detail": str(exc)})
+                except RevisionConflictError as exc:
+                    self.send_json(409, {
+                        "ok": False,
+                        "error": "revision_conflict",
+                        "currentRevision": exc.current_revision,
+                        "expectedRevision": exc.expected_revision,
+                        "latest": app.rack_wiring.get_snapshot(),
                     })
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})

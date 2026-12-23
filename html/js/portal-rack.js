@@ -1,0 +1,1336 @@
+/* Homelab Portal — Physical Rack & Patch-Cable Wiring Module (v3.8.0)
+ * Pure native SVG + Safe DOM APIs (Zero raw HTML injection, Zero inline style, Strict CSP)
+ */
+(function (global) {
+  "use strict";
+  const NS = (global.HomelabModules = global.HomelabModules || {});
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const COLLAPSE_KEY = "homelab_rack_wiring_collapsed_v1";
+
+  const ROLE_LABELS = {
+    patch: "配线架",
+    switch: "交换机",
+    router: "路由器",
+    modem: "光猫",
+    server: "服务器",
+    nas: "NAS",
+    printer: "打印机",
+    ap: "无线 AP",
+    ups: "UPS 电源",
+    pdu: "PDU 插排",
+    other: "设备"
+  };
+
+  const PORT_KIND_LABELS = {
+    rj45: "RJ45 千兆",
+    rj45_25g: "RJ45 2.5G",
+    sfp: "SFP / 光口",
+    fiber: "光纤 LC/SC",
+    usb: "USB / Type-C",
+    power: "电源接口"
+  };
+
+  const CABLE_COLORS = [
+    { val: "green", label: "绿色 · LAN 内网" },
+    { val: "cyan", label: "青色 · WAN / 上联" },
+    { val: "orange", label: "橙色 · 光纤 / 中继" },
+    { val: "purple", label: "紫色 · 旁路 / 代理" },
+    { val: "blue", label: "蓝色 · 管理 / NAS" },
+    { val: "slate", label: "灰色 · 电源 / 备用" }
+  ];
+
+  const PORT_PRESETS = {
+    router5: {
+      label: "5口 2.5G 路由",
+      ports: [
+        { id: "p_wan", label: "WAN", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l1", label: "L1", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l2", label: "L2", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l3", label: "L3", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l4", label: "L4", kind: "rj45", speed: "1G", group: "main" }
+      ]
+    },
+    modem: {
+      label: "光猫",
+      ports: [
+        { id: "p_pon", label: "PON", kind: "fiber", speed: "1G", group: "uplink" },
+        { id: "p_l1", label: "LAN1", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l2", label: "LAN2", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_iptv", label: "IPTV", kind: "rj45", speed: "1G", group: "main" }
+      ]
+    },
+    switch8: {
+      label: "8口+2SFP交换机",
+      ports: [
+        ...Array.from({ length: 8 }, (_, i) => ({ id: `p_${i + 1}`, label: `${i + 1}`, kind: "rj45", speed: "1G", group: "main" })),
+        { id: "p_sfp1", label: "S1", kind: "sfp", speed: "10G", group: "uplink" },
+        { id: "p_sfp2", label: "S2", kind: "sfp", speed: "10G", group: "uplink" }
+      ]
+    },
+    patch12: {
+      label: "12口配线架",
+      ports: Array.from({ length: 12 }, (_, i) => ({ id: `p_${i + 1}`, label: `${i + 1}`, kind: "rj45", speed: "1G", group: "main" }))
+    },
+    nas2: {
+      label: "双口 NAS",
+      ports: [
+        { id: "p_l1", label: "LAN1", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l2", label: "LAN2", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_usb", label: "USB", kind: "usb", speed: "5G", group: "uplink" }
+      ]
+    },
+    server: {
+      label: "服务器",
+      ports: [
+        { id: "p_eth0", label: "ETH0", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_usb", label: "USB", kind: "usb", speed: "5G", group: "uplink" }
+      ]
+    },
+    printer: {
+      label: "打印机",
+      ports: [
+        { id: "p_lan", label: "LAN", kind: "rj45", speed: "100M", group: "main" },
+        { id: "p_usb", label: "USB", kind: "usb", speed: "USB2", group: "uplink" }
+      ]
+    },
+    ups: {
+      label: "UPS / 插排",
+      ports: [
+        { id: "p_ac1", label: "AC1", kind: "power", speed: "220V", group: "main" },
+        { id: "p_ac2", label: "AC2", kind: "power", speed: "220V", group: "main" },
+        { id: "p_ac3", label: "AC3", kind: "power", speed: "220V", group: "main" },
+        { id: "p_ac4", label: "AC4", kind: "power", speed: "220V", group: "main" }
+      ]
+    }
+  };
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function svgEl(tag, attrs) {
+    const n = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v !== undefined && v !== null) n.setAttribute(k, String(v));
+      }
+    }
+    return n;
+  }
+
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function uid(prefix) {
+    return `${prefix}_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  NS.createRackWiringModule = function createRackWiringModule(ctx) {
+    let state = {
+      loaded: false,
+      loading: false,
+      revision: 1,
+      readOnly: false,
+      racks: []
+    };
+    let activeSiteFilter = "ALL";
+    let collapsed = false;
+    try {
+      collapsed = window.localStorage.getItem(COLLAPSE_KEY) === "1";
+    } catch {}
+
+    // Per-rack interactive selection: rackId -> { type: 'cable'|'port'|'unit', id, unitId, portId }
+    const selections = new Map();
+
+    // Editor modal draft state
+    let draftRacks = [];
+    let draftRackIdx = 0;
+    let draftSubTab = "units"; // 'units' | 'cables'
+
+    function getDevices() {
+      return typeof ctx.getDevices === "function" ? (ctx.getDevices() || []) : [];
+    }
+
+    function getSites() {
+      return typeof ctx.getSites === "function" ? (ctx.getSites() || []) : [];
+    }
+
+    function getDeviceLiveState(devId) {
+      if (!devId) return { state: "passive", text: "无源/未关联", dev: null };
+      const dev = getDevices().find((d) => d.id === devId);
+      if (!dev) return { state: "passive", text: "设备已移除", dev: null };
+      const st = typeof ctx.getDeviceStatus === "function" ? ctx.getDeviceStatus(dev) : null;
+      if (!st) return { state: "passive", text: dev.name, dev };
+      if (st.cls === "ok") return { state: "ok", text: st.text || "在线", dev };
+      if (st.cls === "relay") return { state: "relay", text: st.text || "中继", dev };
+      if (st.cls === "err") return { state: "err", text: st.text || "离线", dev };
+      return { state: "passive", text: st.text || "待检测", dev };
+    }
+
+    async function load(force) {
+      if (state.loading) return;
+      if (state.loaded && !force) return;
+      state.loading = true;
+      try {
+        const res = await fetch("/api/rack-wiring", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.revision = Number(data.revision || 1);
+        state.readOnly = Boolean(data.readOnly);
+        state.racks = Array.isArray(data.racks) ? data.racks : [];
+        state.loaded = true;
+      } catch {
+        // Keep current in-memory state cleanly
+      } finally {
+        state.loading = false;
+        renderSection();
+      }
+    }
+
+    function inferRoleAndPreset(dev) {
+      const icon = String(dev.icon || "").toLowerCase();
+      const name = String(dev.name || "").toLowerCase();
+      if (icon === "nas" || name.includes("群晖") || name.includes("nas")) {
+        return { role: "nas", heightU: 2, preset: "nas2" };
+      }
+      if (icon === "printer" || name.includes("打印") || name.includes("brother") || name.includes("兄弟")) {
+        return { role: "printer", heightU: 1, preset: "printer" };
+      }
+      if (icon === "server" || name.includes("oect") || name.includes("飞牛") || name.includes("pve") || name.includes("服务器")) {
+        return { role: "server", heightU: 1, preset: "server" };
+      }
+      if (icon === "router" || name.includes("路由") || name.includes("ax") || name.includes("be6500") || name.includes("openwrt")) {
+        return { role: "router", heightU: 1, preset: "router5" };
+      }
+      return { role: "other", heightU: 1, preset: "server" };
+    }
+
+    function buildStarterRacksFromCurrentConfig() {
+      const devs = getDevices();
+      const sites = getSites();
+      const grouped = new Map();
+
+      // Seed configured sites first so order matches user's real sites
+      for (const s of sites) {
+        const sName = String(s.name || "").trim();
+        if (sName && !grouped.has(sName)) grouped.set(sName, []);
+      }
+      for (const d of devs) {
+        if (d.monitorMode === "shortcut_only") continue;
+        const sName = String(d.site || "").trim();
+        if (!sName || sName === "默认") continue;
+        if (!grouped.has(sName)) grouped.set(sName, []);
+        grouped.get(sName).push(d);
+      }
+
+      const racks = [];
+      for (const [siteName, siteDevs] of grouped.entries()) {
+        if (!siteDevs.length) continue;
+        const units = [];
+        const cables = [];
+        const modemId = uid("u_mod");
+        units.push({
+          id: modemId,
+          name: "光猫 / 入户宽带",
+          role: "modem",
+          heightU: 1,
+          deviceId: "",
+          note: "光纤入户终端",
+          ports: deepClone(PORT_PRESETS.modem.ports)
+        });
+
+        let firstRouter = null;
+        const otherUnits = [];
+        for (const d of siteDevs) {
+          const meta = inferRoleAndPreset(d);
+          const uId = uid("u_dev");
+          const unit = {
+            id: uId,
+            name: d.name || "未命名设备",
+            role: meta.role,
+            heightU: meta.heightU,
+            deviceId: d.id || "",
+            note: d.lanIp || d.ip || "",
+            ports: deepClone(PORT_PRESETS[meta.preset].ports)
+          };
+          units.push(unit);
+          if (meta.role === "router" && !firstRouter) {
+            firstRouter = unit;
+          } else {
+            otherUnits.push(unit);
+          }
+        }
+
+        // Connect modem LAN1 -> primary router WAN, then primary router LAN ports -> site devices
+        if (firstRouter) {
+          cables.push({
+            id: uid("c"),
+            fromUnit: modemId,
+            fromPort: "p_l1",
+            toUnit: firstRouter.id,
+            toPort: firstRouter.ports[0].id,
+            color: "cyan",
+            label: "WAN 上联",
+            note: "宽带入户主链路"
+          });
+          const lanPorts = firstRouter.ports.slice(1);
+          otherUnits.forEach((u, idx) => {
+            const fp = lanPorts[idx];
+            if (!fp || !u.ports.length) return;
+            const color = u.role === "router" ? "purple" : (u.role === "nas" || u.role === "server" ? "blue" : "green");
+            cables.push({
+              id: uid("c"),
+              fromUnit: firstRouter.id,
+              fromPort: fp.id,
+              toUnit: u.id,
+              toPort: u.ports[0].id,
+              color,
+              label: u.role === "router" ? "旁路/二级" : (fp.speed || "LAN"),
+              note: `${firstRouter.name} → ${u.name}`
+            });
+          });
+        }
+
+        const totalU = units.reduce((acc, u) => acc + (u.heightU || 1), 0);
+        racks.push({
+          id: uid("rack"),
+          name: `${siteName} · 弱电箱 / 机柜`,
+          subtitle: `${siteName}站点 · ${totalU}U`,
+          site: siteName,
+          units,
+          cables
+        });
+      }
+      if (!racks.length) {
+        racks.push({
+          id: uid("rack"),
+          name: "主弱电箱",
+          subtitle: "家庭核心网络 · 4U",
+          site: "",
+          units: [
+            { id: "u_mod", name: "光猫", role: "modem", heightU: 1, deviceId: "", note: "", ports: deepClone(PORT_PRESETS.modem.ports) },
+            { id: "u_rt", name: "主路由器", role: "router", heightU: 1, deviceId: "", note: "", ports: deepClone(PORT_PRESETS.router5.ports) }
+          ],
+          cables: [
+            { id: "c_1", fromUnit: "u_mod", fromPort: "p_l1", toUnit: "u_rt", toPort: "p_wan", color: "cyan", label: "2.5G WAN", note: "" }
+          ]
+        });
+      }
+      return racks;
+    }
+
+    async function persistRacks(nextRacks) {
+      const headers = Object.assign(
+        { "Content-Type": "application/json" },
+        typeof ctx.authHeaders === "function" ? ctx.authHeaders() : {}
+      );
+      const res = await fetch("/api/rack-wiring", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          expectedRevision: state.revision,
+          racks: nextRacks
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        if (typeof ctx.showToast === "function") ctx.showToast("需要管理员口令才能保存物理接线配置（请在设置中填写口令）");
+        return false;
+      }
+      if (res.status === 409 && data.latest) {
+        state.revision = Number(data.latest.revision || state.revision);
+        state.racks = Array.isArray(data.latest.racks) ? data.latest.racks : [];
+        if (typeof ctx.showToast === "function") ctx.showToast("服务端接线配置已更新，已同步最新版本，请重试保存");
+        renderSection();
+        return false;
+      }
+      if (!res.ok || !data.ok) {
+        if (typeof ctx.showToast === "function") ctx.showToast(`保存失败：${data.error || res.status}`);
+        return false;
+      }
+      state.revision = Number(data.revision || state.revision + 1);
+      state.racks = Array.isArray(data.racks) ? data.racks : [];
+      state.loaded = true;
+      renderSection();
+      return true;
+    }
+
+    function drawPortGlyph(g, kind, cx, cy) {
+      if (kind === "sfp") {
+        g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 7.5, y: cy - 5, width: 15, height: 10, rx: 1.8 }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4.5, y: cy - 1.5, width: 9, height: 3, rx: 0.8 }));
+        return;
+      }
+      if (kind === "fiber") {
+        g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 6, y: cy - 5.5, width: 12, height: 11, rx: 2 }));
+        g.appendChild(svgEl("circle", { class: "rk-port-accent", cx, cy, r: 2.2 }));
+        return;
+      }
+      if (kind === "usb") {
+        g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 7, y: cy - 3.6, width: 14, height: 7.2, rx: 2.8 }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4, y: cy - 1, width: 8, height: 2, rx: 0.6 }));
+        return;
+      }
+      if (kind === "power") {
+        g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 7.5, y: cy - 6, width: 15, height: 12, rx: 2 }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4.5, y: cy - 2.6, width: 1.8, height: 5.2, rx: 0.5 }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 0.9, y: cy - 2.6, width: 1.8, height: 5.2, rx: 0.5 }));
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx + 2.7, y: cy - 2.6, width: 1.8, height: 5.2, rx: 0.5 }));
+        return;
+      }
+      // RJ45 & RJ45 2.5G classic keystone silhouette with top latch notch
+      const d = `M${cx - 6.5} ${cy + 5.5} L${cx - 6.5} ${cy - 2.2} L${cx - 3.2} ${cy - 2.2} L${cx - 3.2} ${cy - 5.5} L${cx + 3.2} ${cy - 5.5} L${cx + 3.2} ${cy - 2.2} L${cx + 6.5} ${cy - 2.2} L${cx + 6.5} ${cy + 5.5} Z`;
+      g.appendChild(svgEl("path", { class: "rk-port-shape", d }));
+      if (kind === "rj45_25g") {
+        g.appendChild(svgEl("rect", { class: "rk-port-accent", x: cx - 4, y: cy + 1.8, width: 8, height: 1.9, rx: 0.6 }));
+      }
+    }
+
+    function renderRackCard(rack) {
+      const card = el("article", "rack-card");
+      card.dataset.rackId = rack.id;
+
+      // Compute live device counts for this rack
+      let linkedTotal = 0;
+      let linkedOk = 0;
+      for (const u of (rack.units || [])) {
+        if (u.deviceId) {
+          linkedTotal++;
+          const ls = getDeviceLiveState(u.deviceId);
+          if (ls.state === "ok" || ls.state === "relay") linkedOk++;
+        }
+      }
+
+      // Header
+      const head = el("div", "rack-card-head");
+      const titleRow = el("div", "rack-card-title-row");
+      titleRow.appendChild(el("span", "rack-card-name", rack.name));
+      if (rack.subtitle) titleRow.appendChild(el("span", "rack-card-sub", rack.subtitle));
+      head.appendChild(titleRow);
+
+      const meta = el("div", "rack-card-meta tabular");
+      const statsText = linkedTotal > 0
+        ? `${linkedOk}/${linkedTotal} 在线 · ${(rack.cables || []).length} 条连线`
+        : `${(rack.units || []).length} 台设备 · ${(rack.cables || []).length} 条连线`;
+      meta.appendChild(el("span", "", statsText));
+      if (!state.readOnly) {
+        const editBtn = el("button", "rack-card-edit-btn", "编辑");
+        editBtn.type = "button";
+        editBtn.addEventListener("click", () => openEditorModal(rack.id));
+        meta.appendChild(editBtn);
+      }
+      head.appendChild(meta);
+      card.appendChild(head);
+
+      // SVG Geometry Calculation
+      const W = 580;
+      const RAIL_W = 16;
+      const PAD_Y = 12;
+      const GAP_U = 8;
+      const H_1U = 48;
+      const H_2U = 74;
+      const UNIT_X = RAIL_W + 6;
+      const UNIT_W = W - (RAIL_W + 6) * 2;
+      const NAME_W = 148;
+      const PORT_AREA_X = UNIT_X + NAME_W + 6;
+      const PORT_AREA_W = UNIT_W - NAME_W - 14;
+
+      const units = rack.units || [];
+      const cables = rack.cables || [];
+
+      let curY = PAD_Y;
+      const unitLayout = [];
+      for (const u of units) {
+        const h = (u.heightU >= 2) ? H_2U : H_1U;
+        unitLayout.push({ unit: u, y: curY, h });
+        curY += h + GAP_U;
+      }
+      const totalH = Math.max(120, curY + 14);
+
+      const sel = selections.get(rack.id) || null;
+      const activeCableIds = new Set();
+      const activePortKeys = new Set();
+      if (sel) {
+        if (sel.type === "cable") {
+          activeCableIds.add(sel.id);
+          const c = cables.find((x) => x.id === sel.id);
+          if (c) {
+            activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
+            activePortKeys.add(`${c.toUnit}:${c.toPort}`);
+          }
+        } else if (sel.type === "port") {
+          activePortKeys.add(`${sel.unitId}:${sel.portId}`);
+          for (const c of cables) {
+            if ((c.fromUnit === sel.unitId && c.fromPort === sel.portId) || (c.toUnit === sel.unitId && c.toPort === sel.portId)) {
+              activeCableIds.add(c.id);
+              activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
+              activePortKeys.add(`${c.toUnit}:${c.toPort}`);
+            }
+          }
+        } else if (sel.type === "unit") {
+          for (const c of cables) {
+            if (c.fromUnit === sel.unitId || c.toUnit === sel.unitId) {
+              activeCableIds.add(c.id);
+              activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
+              activePortKeys.add(`${c.toUnit}:${c.toPort}`);
+            }
+          }
+        }
+      }
+
+      // Map port -> connected cable color
+      const portColorMap = new Map();
+      for (const c of cables) {
+        portColorMap.set(`${c.fromUnit}:${c.fromPort}`, c.color || "green");
+        portColorMap.set(`${c.toUnit}:${c.toPort}`, c.color || "green");
+      }
+
+      const scrollWrap = el("div", "rack-svg-scroll");
+      const svg = svgEl("svg", {
+        class: "rack-svg" + (sel ? " has-selection" : ""),
+        viewBox: `0 0 ${W} ${totalH}`,
+        role: "img",
+        "aria-label": `${rack.name} 物理接线图`
+      });
+
+      // Click blank canvas clears selection
+      svg.addEventListener("click", (e) => {
+        if (e.target === svg || e.target.classList.contains("rk-rail")) {
+          if (selections.has(rack.id)) {
+            selections.delete(rack.id);
+            renderSection();
+          }
+        }
+      });
+
+      // Left & Right 19" Rails with mounting holes
+      svg.appendChild(svgEl("rect", { class: "rk-rail", x: 1, y: 2, width: RAIL_W, height: totalH - 4, rx: 4 }));
+      svg.appendChild(svgEl("rect", { class: "rk-rail", x: W - RAIL_W - 1, y: 2, width: RAIL_W, height: totalH - 4, rx: 4 }));
+      for (let hy = 12; hy < totalH - 10; hy += 12) {
+        svg.appendChild(svgEl("rect", { class: "rk-hole", x: 5, y: hy, width: 8, height: 4, rx: 1.5 }));
+        svg.appendChild(svgEl("rect", { class: "rk-hole", x: W - 13, y: hy, width: 8, height: 4, rx: 1.5 }));
+      }
+
+      const unitsLayer = svgEl("g", { class: "rk-units-layer" });
+      const cablesLayer = svgEl("g", { class: "rk-cables-layer" });
+      svg.appendChild(unitsLayer);
+      svg.appendChild(cablesLayer);
+
+      const portCoords = new Map();
+
+      for (const item of unitLayout) {
+        const { unit, y, h } = item;
+        const isUnitSel = Boolean(sel && sel.type === "unit" && sel.unitId === unit.id);
+        const ug = svgEl("g", { class: "rk-unit" + (isUnitSel ? " is-selected" : "") });
+
+        const bg = svgEl("rect", { class: "rk-unit-bg", x: UNIT_X, y, width: UNIT_W, height: h, rx: 7 });
+        bg.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (isUnitSel) selections.delete(rack.id);
+          else selections.set(rack.id, { type: "unit", unitId: unit.id });
+          renderSection();
+        });
+        ug.appendChild(bg);
+        ug.appendChild(svgEl("line", { class: "rk-unit-shine", x1: UNIT_X + 8, y1: y + 1, x2: UNIT_X + UNIT_W - 8, y2: y + 1 }));
+
+        // Status LED
+        const live = getDeviceLiveState(unit.deviceId);
+        const ledCy = y + (h >= 70 ? 24 : h / 2);
+        if (live.state !== "passive") {
+          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: UNIT_X + 14, cy: ledCy, r: 6 }));
+        }
+        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: UNIT_X + 14, cy: ledCy, r: 3.1 }));
+
+        // Unit name & role subtitle
+        const shortName = unit.name.length > 13 ? unit.name.slice(0, 12) + "…" : unit.name;
+        const titleEl = svgEl("text", { class: "rk-unit-name", x: UNIT_X + 26, y: y + (h >= 70 ? 28 : 23) });
+        titleEl.textContent = shortName;
+        ug.appendChild(titleEl);
+
+        const roleSub = svgEl("text", { class: "rk-unit-role", x: UNIT_X + 26, y: y + (h >= 70 ? 44 : 37) });
+        roleSub.textContent = unit.deviceId ? `${ROLE_LABELS[unit.role] || "设备"} · ${live.text}` : (ROLE_LABELS[unit.role] || "设备");
+        ug.appendChild(roleSub);
+
+        const tip = svgEl("title");
+        tip.textContent = `${unit.name} (${ROLE_LABELS[unit.role] || "设备"})${unit.note ? " · " + unit.note : ""}`;
+        ug.appendChild(tip);
+
+        // Decorative 2U drive bays / vents for NAS / UPS / Server when ports take less space
+        const ports = unit.ports || [];
+        const mainPorts = ports.filter((p) => p.group !== "uplink");
+        const uplinkPorts = ports.filter((p) => p.group === "uplink");
+
+        if (h >= 70 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server") && ports.length <= 6) {
+          for (let b = 0; b < 4; b++) {
+            ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 12, width: 38, height: 22, rx: 3 }));
+            ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 39, width: 38, height: 22, rx: 3 }));
+          }
+        }
+
+        // Calculate port slot positions (main group left-aligned or right-aligned, uplink group anchored right)
+        const countAll = ports.length;
+        if (countAll > 0) {
+          const dense = countAll > 12;
+          const step = dense ? Math.max(18, Math.floor((PORT_AREA_W - 24) / countAll)) : Math.min(34, Math.floor((PORT_AREA_W - 32) / Math.max(1, countAll + (uplinkPorts.length ? 1 : 0))));
+          const portCy = y + (dense ? h / 2 : (h / 2 - 4));
+
+          const renderPortGroup = (plist, startX) => {
+            if (!plist.length) return;
+            const bayW = plist.length * step + 12;
+            const bayH = dense ? 24 : 32;
+            const bayY = y + (h - bayH) / 2;
+            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - 6, y: bayY, width: bayW, height: bayH, rx: 5 }));
+
+            plist.forEach((p, idx) => {
+              const cx = startX + idx * step + step / 2;
+              const cy = portCy;
+              const pKey = `${unit.id}:${p.id}`;
+              portCoords.set(pKey, { x: cx, y: cy, unit, port: p, unitY: y, unitH: h });
+
+              const cCol = portColorMap.get(pKey);
+              const isPSel = activePortKeys.has(pKey);
+              const pg = svgEl("g", {
+                class: "rk-port" + (cCol ? ` c-${cCol}` : "") + (isPSel ? " is-selected" : "")
+              });
+              pg.addEventListener("click", (e) => {
+                e.stopPropagation();
+                if (sel && sel.type === "port" && sel.unitId === unit.id && sel.portId === p.id) {
+                  selections.delete(rack.id);
+                } else {
+                  selections.set(rack.id, { type: "port", unitId: unit.id, portId: p.id });
+                }
+                renderSection();
+              });
+              drawPortGlyph(pg, p.kind || "rj45", cx, cy);
+              if (!dense) {
+                const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy + 14.5 });
+                pl.textContent = p.label.length > 5 ? p.label.slice(0, 5) : p.label;
+                pg.appendChild(pl);
+              }
+              const pt = svgEl("title");
+              pt.textContent = `${unit.name} · ${p.label} (${PORT_KIND_LABELS[p.kind] || p.kind}${p.speed ? " " + p.speed : ""})`;
+              pg.appendChild(pt);
+              ug.appendChild(pg);
+            });
+          };
+
+          const uplinkW = uplinkPorts.length ? (uplinkPorts.length * step + 12) : 0;
+          const mainW = mainPorts.length ? (mainPorts.length * step + 12) : 0;
+          const rightEdge = PORT_AREA_X + PORT_AREA_W;
+          if (h >= 70 && ports.length <= 6 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server")) {
+            // Place ports neatly on the right side next to 2U drive bays
+            const totalPortsW = mainW + (uplinkW ? uplinkW + 10 : 0);
+            const sx = Math.max(PORT_AREA_X + 190, rightEdge - totalPortsW + 6);
+            if (mainPorts.length) renderPortGroup(mainPorts, sx);
+            if (uplinkPorts.length) renderPortGroup(uplinkPorts, sx + mainW + (mainPorts.length ? 10 : 0));
+          } else {
+            if (mainPorts.length) renderPortGroup(mainPorts, PORT_AREA_X + 10);
+            if (uplinkPorts.length) {
+              const ux = Math.max(PORT_AREA_X + 10 + mainW + 12, rightEdge - uplinkW + 6);
+              renderPortGroup(uplinkPorts, ux);
+            }
+          }
+        }
+
+        unitsLayer.appendChild(ug);
+      }
+
+      // Draw Hanging Bézier Patch Cables
+      cables.forEach((c, idx) => {
+        const a = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
+        const b = portCoords.get(`${c.toUnit}:${c.toPort}`);
+        if (!a || !b) return;
+
+        const isActive = activeCableIds.has(c.id);
+        const cg = svgEl("g", {
+          class: `rk-cable c-${c.color || "green"}` + (isActive ? " is-active" : "")
+        });
+        cg.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (sel && sel.type === "cable" && sel.id === c.id) selections.delete(rack.id);
+          else selections.set(rack.id, { type: "cable", id: c.id });
+          renderSection();
+        });
+
+        // Compute natural drooping catenary Bézier control points (fanning out parallel cables)
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const fan = ((idx % 5) - 2) * 5;
+        let pathD;
+        let midX;
+        let midY;
+        if (Math.abs(dy) < 6) {
+          // Same-row jumper: smooth arc downward
+          const sag = 24 + Math.min(26, Math.abs(dx) * 0.14) + (idx % 3) * 5;
+          const c1x = a.x + dx * 0.25;
+          const c2x = a.x + dx * 0.75;
+          pathD = `M${a.x} ${a.y} C${c1x} ${a.y + sag}, ${c2x} ${b.y + sag}, ${b.x} ${b.y}`;
+          midX = (a.x + b.x) / 2;
+          midY = a.y + sag * 0.75;
+        } else {
+          // Cross-U patch cord: graceful gravity drape
+          const lowY = Math.max(a.y, b.y);
+          const sag = 18 + Math.min(34, Math.abs(dx) * 0.08) + Math.abs(fan);
+          const c1x = a.x + dx * 0.22 + fan;
+          const c1y = a.y + (dy > 0 ? Math.max(24, dy * 0.52) : sag);
+          const c2x = b.x - dx * 0.22 + fan;
+          const c2y = lowY + sag * 0.78;
+          pathD = `M${a.x} ${a.y} C${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
+          // Approximate cubic Bézier midpoint at t = 0.5
+          midX = 0.125 * a.x + 0.375 * c1x + 0.375 * c2x + 0.125 * b.x;
+          midY = 0.125 * a.y + 0.375 * c1y + 0.375 * c2y + 0.125 * b.y;
+        }
+
+        cg.appendChild(svgEl("path", { class: "rk-cable-shadow", d: pathD }));
+        cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
+        cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
+
+        if (c.label) {
+          const lbl = c.label.length > 12 ? c.label.slice(0, 11) + "…" : c.label;
+          let wUnits = 0;
+          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.65 : 1;
+          const tw = Math.max(40, Math.round(wUnits * 6.8 + 16));
+          cg.appendChild(svgEl("rect", {
+            class: "rk-cable-tag-bg",
+            x: midX - tw / 2,
+            y: midY - 9.5,
+            width: tw,
+            height: 19,
+            rx: 5.5
+          }));
+          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: midX, y: midY + 0.5 });
+          txt.textContent = lbl;
+          cg.appendChild(txt);
+        }
+
+        const ct = svgEl("title");
+        ct.textContent = `${a.unit.name} [${a.port.label}] ⇄ ${b.unit.name} [${b.port.label}]${c.label ? " · " + c.label : ""}${c.note ? " · " + c.note : ""}`;
+        cg.appendChild(ct);
+        cablesLayer.appendChild(cg);
+      });
+
+      scrollWrap.appendChild(svg);
+      card.appendChild(scrollWrap);
+
+      // Footer: Inspector when selected, compact Cable Legend otherwise
+      const foot = el("div", "rack-card-foot");
+      if (sel) {
+        const insp = el("div", "rack-inspect");
+        const main = el("div", "rack-inspect-main");
+        const acts = el("div", "rack-inspect-acts");
+
+        if (sel.type === "cable") {
+          const c = cables.find((x) => x.id === sel.id);
+          const a = c ? portCoords.get(`${c.fromUnit}:${c.fromPort}`) : null;
+          const b = c ? portCoords.get(`${c.toUnit}:${c.toPort}`) : null;
+          if (c && a && b) {
+            main.appendChild(el("span", `rack-leg-dot c-${c.color || "green"}`));
+            main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ⇄ ${b.unit.name} · ${b.port.label}`));
+            const extra = [c.label, a.port.speed || b.port.speed, c.note].filter(Boolean).join(" · ");
+            if (extra) main.appendChild(el("span", "rack-card-sub", extra));
+          }
+        } else if (sel.type === "port") {
+          const pc = portCoords.get(`${sel.unitId}:${sel.portId}`);
+          if (pc) {
+            const cCol = portColorMap.get(`${sel.unitId}:${sel.portId}`);
+            if (cCol) main.appendChild(el("span", `rack-leg-dot c-${cCol}`));
+            main.appendChild(el("strong", "", `${pc.unit.name} · ${pc.port.label}`));
+            const peerCables = cables.filter((c) => (c.fromUnit === sel.unitId && c.fromPort === sel.portId) || (c.toUnit === sel.unitId && c.toPort === sel.portId));
+            const desc = peerCables.length
+              ? `已连接 ${peerCables.length} 条线 · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`
+              : `空闲端口 · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`;
+            main.appendChild(el("span", "rack-card-sub", desc));
+          }
+        } else if (sel.type === "unit") {
+          const u = units.find((x) => x.id === sel.unitId);
+          if (u) {
+            const live = getDeviceLiveState(u.deviceId);
+            const usedCnt = (u.ports || []).filter((p) => portColorMap.has(`${u.id}:${p.id}`)).length;
+            main.appendChild(el("strong", "", u.name));
+            main.appendChild(el("span", "rack-card-sub", `${ROLE_LABELS[u.role] || "设备"} · 端口 ${usedCnt}/${(u.ports || []).length} 已接 · ${live.text}${u.note ? " · " + u.note : ""}`));
+            if (live.dev && typeof ctx.openDeviceDrawer === "function") {
+              const jumpBtn = el("button", "rack-card-edit-btn", "设备详情");
+              jumpBtn.type = "button";
+              jumpBtn.addEventListener("click", () => ctx.openDeviceDrawer(live.dev.id));
+              acts.appendChild(jumpBtn);
+            }
+          }
+        }
+
+        const clrBtn = el("button", "rack-card-edit-btn", "清除");
+        clrBtn.type = "button";
+        clrBtn.addEventListener("click", () => {
+          selections.delete(rack.id);
+          renderSection();
+        });
+        acts.appendChild(clrBtn);
+        insp.appendChild(main);
+        insp.appendChild(acts);
+        foot.appendChild(insp);
+      } else {
+        const leg = el("div", "rack-legend");
+        const usedColors = new Set(cables.map((c) => c.color || "green"));
+        const showList = CABLE_COLORS.filter((x) => usedColors.size === 0 || usedColors.has(x.val)).slice(0, 5);
+        for (const item of showList) {
+          const li = el("span", "rack-leg-item");
+          li.appendChild(el("i", `rack-leg-dot c-${item.val}`));
+          li.appendChild(document.createTextNode(item.label.split(" · ")[1] || item.label));
+          leg.appendChild(li);
+        }
+        foot.appendChild(leg);
+        foot.appendChild(el("span", "rack-card-sub", "点击端口或连线查看详情"));
+      }
+      card.appendChild(foot);
+      return card;
+    }
+
+    function renderSection() {
+      const sec = document.getElementById("rackWiringSection");
+      const host = document.getElementById("rackWiringHost");
+      const body = document.getElementById("rackWiringBody");
+      const pill = document.getElementById("rackWiringSummary");
+      const siteTabs = document.getElementById("rackSiteTabs");
+      const collapseBtn = document.getElementById("rackCollapseBtn");
+      const manageBtn = document.getElementById("rackManageBtn");
+      if (!sec || !host || !body) return;
+
+      if (sec.dataset.layoutHidden === "1") {
+        sec.hidden = true;
+        return;
+      }
+      sec.hidden = false;
+      body.classList.toggle("is-collapsed", collapsed);
+      if (collapseBtn) collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      if (manageBtn) manageBtn.hidden = Boolean(state.readOnly);
+
+      const racks = state.racks || [];
+      const totalCables = racks.reduce((acc, r) => acc + (r.cables ? r.cables.length : 0), 0);
+      if (pill) {
+        pill.textContent = racks.length ? `${racks.length} 个机柜 · ${totalCables} 条连线` : "未配置";
+      }
+
+      // Site filter tabs when >= 2 racks exist
+      if (siteTabs) {
+        siteTabs.textContent = "";
+        const sites = [...new Set(racks.map((r) => r.site || r.name).filter(Boolean))];
+        if (racks.length >= 2 && sites.length >= 2) {
+          siteTabs.hidden = false;
+          if (activeSiteFilter !== "ALL" && !sites.includes(activeSiteFilter)) activeSiteFilter = "ALL";
+          const mkTab = (val, lbl) => {
+            const b = el("button", "rack-site-tab" + (activeSiteFilter === val ? " active" : ""), lbl);
+            b.type = "button";
+            b.addEventListener("click", () => {
+              activeSiteFilter = val;
+              renderSection();
+            });
+            return b;
+          };
+          siteTabs.appendChild(mkTab("ALL", `全部 (${racks.length})`));
+          for (const s of sites) siteTabs.appendChild(mkTab(s, s));
+        } else {
+          siteTabs.hidden = true;
+          activeSiteFilter = "ALL";
+        }
+      }
+
+      host.textContent = "";
+      if (!racks.length) {
+        const empty = el("div", "rack-empty");
+        empty.appendChild(el("div", "rack-empty-title", "可视化物理机柜与网口接线图"));
+        empty.appendChild(el("div", "rack-empty-desc", "将弱电箱、路由器、交换机、NAS 与光猫的真实端口和跳线关系画在一张图里，并自动联动 Homelab 实时在线指示灯。"));
+        if (!state.readOnly) {
+          const acts = el("div", "rack-empty-acts");
+          const genBtn = el("button", "btn btn-primary", "按当前站点一键生成初始接线架");
+          genBtn.type = "button";
+          genBtn.addEventListener("click", async () => {
+            const starter = buildStarterRacksFromCurrentConfig();
+            const ok = await persistRacks(starter);
+            if (ok && typeof ctx.showToast === "function") {
+              ctx.showToast("已按当前站点生成初始接线架，点击右上角「编辑」可自由调整端口与跳线");
+            }
+          });
+          const manBtn = el("button", "btn btn-secondary", "手动新建机柜");
+          manBtn.type = "button";
+          manBtn.addEventListener("click", () => openEditorModal(null));
+          acts.appendChild(genBtn);
+          acts.appendChild(manBtn);
+          empty.appendChild(acts);
+        }
+        host.appendChild(empty);
+        return;
+      }
+
+      const visibleRacks = activeSiteFilter === "ALL"
+        ? racks
+        : racks.filter((r) => (r.site || r.name) === activeSiteFilter);
+
+      const grid = el("div", "rack-grid" + (visibleRacks.length === 1 ? " is-single" : ""));
+      for (const r of visibleRacks) {
+        grid.appendChild(renderRackCard(r));
+      }
+      host.appendChild(grid);
+    }
+
+    /* ==================== Visual Editor Modal ==================== */
+    function openEditorModal(targetRackId) {
+      const modal = document.getElementById("rackWiringModal");
+      if (!modal) return;
+      draftRacks = deepClone(state.racks || []);
+      if (!draftRacks.length) {
+        draftRacks = buildStarterRacksFromCurrentConfig();
+      }
+      draftRackIdx = targetRackId ? Math.max(0, draftRacks.findIndex((r) => r.id === targetRackId)) : 0;
+      draftSubTab = "units";
+      renderEditorBody();
+      if (typeof ctx.openModal === "function") ctx.openModal(modal);
+      else modal.classList.add("open");
+    }
+
+    function closeEditorModal() {
+      const modal = document.getElementById("rackWiringModal");
+      if (!modal) return;
+      if (typeof ctx.closeModal === "function") ctx.closeModal(modal);
+      else modal.classList.remove("open");
+    }
+
+    function renderEditorBody() {
+      const body = document.getElementById("rackEditorBody");
+      if (!body) return;
+      body.textContent = "";
+
+      if (draftRackIdx >= draftRacks.length) draftRackIdx = Math.max(0, draftRacks.length - 1);
+      const rack = draftRacks[draftRackIdx];
+
+      // 1. Top Rack Selector Bar
+      const bar = el("div", "rack-ed-bar");
+      const tabs = el("div", "rack-ed-tabs");
+      draftRacks.forEach((r, idx) => {
+        const b = el("button", "rack-ed-rack-btn" + (idx === draftRackIdx ? " active" : ""), r.name || `机柜 ${idx + 1}`);
+        b.type = "button";
+        b.addEventListener("click", () => {
+          draftRackIdx = idx;
+          renderEditorBody();
+        });
+        tabs.appendChild(b);
+      });
+      bar.appendChild(tabs);
+
+      const barActs = el("div", "rack-ed-tabs");
+      const addRackBtn = el("button", "btn btn-secondary btn-xs", "+ 新建机柜");
+      addRackBtn.type = "button";
+      addRackBtn.addEventListener("click", () => {
+        if (draftRacks.length >= 12) return;
+        draftRacks.push({
+          id: uid("rack"),
+          name: `新机柜 ${draftRacks.length + 1}`,
+          subtitle: "弱电箱 · 4U",
+          site: "",
+          units: [
+            { id: uid("u"), name: "主路由器", role: "router", heightU: 1, deviceId: "", note: "", ports: deepClone(PORT_PRESETS.router5.ports) }
+          ],
+          cables: []
+        });
+        draftRackIdx = draftRacks.length - 1;
+        renderEditorBody();
+      });
+      barActs.appendChild(addRackBtn);
+
+      if (draftRacks.length > 0) {
+        const delRackBtn = el("button", "btn btn-ghost btn-xs", "删除当前机柜");
+        delRackBtn.type = "button";
+        delRackBtn.addEventListener("click", () => {
+          draftRacks.splice(draftRackIdx, 1);
+          draftRackIdx = Math.max(0, draftRackIdx - 1);
+          renderEditorBody();
+        });
+        barActs.appendChild(delRackBtn);
+      }
+      bar.appendChild(barActs);
+      body.appendChild(bar);
+
+      if (!rack) {
+        body.appendChild(el("p", "setting-desc", "当前没有任何机柜，点击上方「+ 新建机柜」或下方「按站点生成」。"));
+        return;
+      }
+
+      // 2. Rack Basic Info (Name / Subtitle / Site)
+      const infoGrid = el("div", "rack-ed-grid-3");
+      const mkField = (lbl, val, ph, onChange) => {
+        const wrap = el("label", "field");
+        wrap.appendChild(el("span", "", lbl));
+        const inp = el("input", "rack-ed-input");
+        inp.type = "text";
+        inp.value = val || "";
+        inp.placeholder = ph;
+        inp.addEventListener("input", () => onChange(inp.value));
+        wrap.appendChild(inp);
+        return wrap;
+      };
+      infoGrid.appendChild(mkField("机柜 / 弱电箱名称", rack.name, "例如：嘉森 · 弱电箱", (v) => { rack.name = v; }));
+      infoGrid.appendChild(mkField("副标题 / 规格", rack.subtitle, "例如：主网络 · 6U", (v) => { rack.subtitle = v; }));
+      infoGrid.appendChild(mkField("所属站点", rack.site, "例如：嘉森 / 金叶", (v) => { rack.site = v; }));
+      body.appendChild(infoGrid);
+
+      // 3. Sub-tab switch: Units & Ports vs Cables
+      const subBar = el("div", "rack-ed-subtabs");
+      const seg = el("div", "seg-group");
+      const uTab = el("button", draftSubTab === "units" ? "active" : "", `① 设备与端口 (${rack.units.length})`);
+      uTab.type = "button";
+      uTab.addEventListener("click", () => { draftSubTab = "units"; renderEditorBody(); });
+      const cTab = el("button", draftSubTab === "cables" ? "active" : "", `② 物理连线 (${rack.cables.length})`);
+      cTab.type = "button";
+      cTab.addEventListener("click", () => { draftSubTab = "cables"; renderEditorBody(); });
+      seg.appendChild(uTab);
+      seg.appendChild(cTab);
+      subBar.appendChild(seg);
+
+      if (draftSubTab === "units") {
+        const addUBtn = el("button", "btn btn-secondary btn-xs", "+ 添加设备单元");
+        addUBtn.type = "button";
+        addUBtn.addEventListener("click", () => {
+          rack.units.push({
+            id: uid("u"),
+            name: "新网络设备",
+            role: "switch",
+            heightU: 1,
+            deviceId: "",
+            note: "",
+            ports: deepClone(PORT_PRESETS.router5.ports)
+          });
+          renderEditorBody();
+        });
+        subBar.appendChild(addUBtn);
+      } else {
+        const addCBtn = el("button", "btn btn-secondary btn-xs", "+ 添加跳线连接");
+        addCBtn.type = "button";
+        addCBtn.addEventListener("click", () => {
+          const u0 = rack.units[0];
+          const u1 = rack.units[1] || rack.units[0];
+          if (!u0 || !u0.ports.length || !u1 || !u1.ports.length) {
+            if (typeof ctx.showToast === "function") ctx.showToast("请先在「设备与端口」中添加带端口的设备");
+            return;
+          }
+          const fp = u0.ports[0].id;
+          const tp = (u1.id === u0.id && u1.ports[1]) ? u1.ports[1].id : u1.ports[0].id;
+          rack.cables.push({
+            id: uid("c"),
+            fromUnit: u0.id,
+            fromPort: fp,
+            toUnit: u1.id,
+            toPort: tp,
+            color: "green",
+            label: "LAN",
+            note: ""
+          });
+          renderEditorBody();
+        });
+        subBar.appendChild(addCBtn);
+      }
+      body.appendChild(subBar);
+
+      const list = el("div", "rack-ed-list");
+      const allDevs = getDevices();
+
+      if (draftSubTab === "units") {
+        rack.units.forEach((u, uIdx) => {
+          const card = el("div", "rack-ed-unit-card");
+          const top = el("div", "rack-ed-unit-top");
+
+          const nameInp = el("input", "rack-ed-input");
+          nameInp.value = u.name;
+          nameInp.placeholder = "设备名称";
+          nameInp.addEventListener("input", () => { u.name = nameInp.value; });
+          top.appendChild(nameInp);
+
+          const roleSel = el("select", "rack-ed-select");
+          for (const [k, v] of Object.entries(ROLE_LABELS)) {
+            const opt = el("option", "", v);
+            opt.value = k;
+            if (u.role === k) opt.selected = true;
+            roleSel.appendChild(opt);
+          }
+          roleSel.addEventListener("change", () => { u.role = roleSel.value; });
+          top.appendChild(roleSel);
+
+          const hSel = el("select", "rack-ed-select");
+          [1, 2].forEach((hv) => {
+            const opt = el("option", "", `${hv}U`);
+            opt.value = String(hv);
+            if ((u.heightU || 1) === hv) opt.selected = true;
+            hSel.appendChild(opt);
+          });
+          hSel.addEventListener("change", () => { u.heightU = Number(hSel.value); });
+          top.appendChild(hSel);
+
+          const devSel = el("select", "rack-ed-select");
+          const noneOpt = el("option", "", "不关联在线灯");
+          noneOpt.value = "";
+          devSel.appendChild(noneOpt);
+          for (const d of allDevs) {
+            const opt = el("option", "", `联动 · ${d.name}`);
+            opt.value = d.id;
+            if (u.deviceId === d.id) opt.selected = true;
+            devSel.appendChild(opt);
+          }
+          devSel.addEventListener("change", () => { u.deviceId = devSel.value; });
+          top.appendChild(devSel);
+
+          const uActs = el("div", "rack-ed-unit-acts");
+          const upB = el("button", "icon-btn", "↑");
+          upB.type = "button";
+          upB.title = "上移";
+          upB.disabled = uIdx === 0;
+          upB.addEventListener("click", () => {
+            const tmp = rack.units[uIdx - 1];
+            rack.units[uIdx - 1] = u;
+            rack.units[uIdx] = tmp;
+            renderEditorBody();
+          });
+          const dnB = el("button", "icon-btn", "↓");
+          dnB.type = "button";
+          dnB.title = "下移";
+          dnB.disabled = uIdx === rack.units.length - 1;
+          dnB.addEventListener("click", () => {
+            const tmp = rack.units[uIdx + 1];
+            rack.units[uIdx + 1] = u;
+            rack.units[uIdx] = tmp;
+            renderEditorBody();
+          });
+          const rmB = el("button", "icon-btn", "×");
+          rmB.type = "button";
+          rmB.title = "删除设备";
+          rmB.addEventListener("click", () => {
+            rack.units.splice(uIdx, 1);
+            rack.cables = rack.cables.filter((c) => c.fromUnit !== u.id && c.toUnit !== u.id);
+            renderEditorBody();
+          });
+          uActs.appendChild(upB);
+          uActs.appendChild(dnB);
+          uActs.appendChild(rmB);
+          top.appendChild(uActs);
+          card.appendChild(top);
+
+          // Quick port presets
+          const presets = el("div", "rack-ed-presets");
+          presets.appendChild(el("span", "setting-desc", "端口模板："));
+          for (const [pk, pv] of Object.entries(PORT_PRESETS)) {
+            const pb = el("button", "rack-preset-btn", pv.label);
+            pb.type = "button";
+            pb.addEventListener("click", () => {
+              u.ports = deepClone(pv.ports);
+              renderEditorBody();
+            });
+            presets.appendChild(pb);
+          }
+          const addPortB = el("button", "rack-preset-btn", "+ 加 1 个端口");
+          addPortB.type = "button";
+          addPortB.addEventListener("click", () => {
+            if (u.ports.length >= 24) return;
+            u.ports.push({ id: uid("p"), label: `P${u.ports.length + 1}`, kind: "rj45", speed: "1G", group: "main" });
+            renderEditorBody();
+          });
+          presets.appendChild(addPortB);
+          card.appendChild(presets);
+
+          // Collapsible port list
+          const det = el("details");
+          if (u.ports.length <= 6) det.open = true;
+          det.appendChild(el("summary", "setting-desc", `展开编辑 ${u.ports.length} 个端口`));
+          const pList = el("div", "rack-ed-ports-list mt-6");
+          u.ports.forEach((p, pIdx) => {
+            const pr = el("div", "rack-ed-port-row");
+            const pl = el("input", "rack-ed-input");
+            pl.value = p.label;
+            pl.placeholder = "端口名 (如 WAN)";
+            pl.addEventListener("input", () => { p.label = pl.value; });
+            pr.appendChild(pl);
+
+            const pkSel = el("select", "rack-ed-select");
+            for (const [k, v] of Object.entries(PORT_KIND_LABELS)) {
+              const opt = el("option", "", v);
+              opt.value = k;
+              if (p.kind === k) opt.selected = true;
+              pkSel.appendChild(opt);
+            }
+            pkSel.addEventListener("change", () => { p.kind = pkSel.value; });
+            pr.appendChild(pkSel);
+
+            const sp = el("input", "rack-ed-input");
+            sp.value = p.speed || "";
+            sp.placeholder = "速率 2.5G";
+            sp.addEventListener("input", () => { p.speed = sp.value; });
+            pr.appendChild(sp);
+
+            const grpSel = el("select", "rack-ed-select");
+            [["main", "左侧主口"], ["uplink", "右侧上联/光口"]].forEach(([gv, gl]) => {
+              const opt = el("option", "", gl);
+              opt.value = gv;
+              if ((p.group || "main") === gv) opt.selected = true;
+              grpSel.appendChild(opt);
+            });
+            grpSel.addEventListener("change", () => { p.group = grpSel.value; });
+            pr.appendChild(grpSel);
+
+            const delP = el("button", "icon-btn", "×");
+            delP.type = "button";
+            delP.title = "删除端口";
+            delP.addEventListener("click", () => {
+              u.ports.splice(pIdx, 1);
+              rack.cables = rack.cables.filter((c) => !(c.fromUnit === u.id && c.fromPort === p.id) && !(c.toUnit === u.id && c.toPort === p.id));
+              renderEditorBody();
+            });
+            pr.appendChild(delP);
+            pList.appendChild(pr);
+          });
+          det.appendChild(pList);
+          card.appendChild(det);
+          list.appendChild(card);
+        });
+      } else {
+        if (!rack.cables.length) {
+          list.appendChild(el("p", "setting-desc", "暂未添加物理连线，点击右上角「+ 添加跳线连接」。"));
+        }
+        rack.cables.forEach((c, cIdx) => {
+          const row = el("div", "rack-ed-cable-row");
+          const g1 = el("div", "rack-ed-cable-grid");
+
+          const buildUnitSelect = (curUnitId, onChange) => {
+            const s = el("select", "rack-ed-select");
+            for (const u of rack.units) {
+              const o = el("option", "", u.name);
+              o.value = u.id;
+              if (u.id === curUnitId) o.selected = true;
+              s.appendChild(o);
+            }
+            s.addEventListener("change", () => onChange(s.value));
+            return s;
+          };
+          const buildPortSelect = (unitId, curPortId, onChange) => {
+            const s = el("select", "rack-ed-select");
+            const u = rack.units.find((x) => x.id === unitId);
+            for (const p of (u ? u.ports : [])) {
+              const o = el("option", "", `${p.label}${p.speed ? " (" + p.speed + ")" : ""}`);
+              o.value = p.id;
+              if (p.id === curPortId) o.selected = true;
+              s.appendChild(o);
+            }
+            s.addEventListener("change", () => onChange(s.value));
+            return s;
+          };
+
+          g1.appendChild(buildUnitSelect(c.fromUnit, (val) => {
+            c.fromUnit = val;
+            const nu = rack.units.find((x) => x.id === val);
+            c.fromPort = nu && nu.ports[0] ? nu.ports[0].id : "";
+            renderEditorBody();
+          }));
+          g1.appendChild(buildPortSelect(c.fromUnit, c.fromPort, (val) => { c.fromPort = val; }));
+          g1.appendChild(buildUnitSelect(c.toUnit, (val) => {
+            c.toUnit = val;
+            const nu = rack.units.find((x) => x.id === val);
+            c.toPort = nu && nu.ports[0] ? nu.ports[0].id : "";
+            renderEditorBody();
+          }));
+          g1.appendChild(buildPortSelect(c.toUnit, c.toPort, (val) => { c.toPort = val; }));
+
+          const colSel = el("select", "rack-ed-select");
+          for (const cc of CABLE_COLORS) {
+            const o = el("option", "", cc.label);
+            o.value = cc.val;
+            if ((c.color || "green") === cc.val) o.selected = true;
+            colSel.appendChild(o);
+          }
+          colSel.addEventListener("change", () => { c.color = colSel.value; });
+          g1.appendChild(colSel);
+
+          const delC = el("button", "icon-btn", "×");
+          delC.type = "button";
+          delC.title = "删除连线";
+          delC.addEventListener("click", () => {
+            rack.cables.splice(cIdx, 1);
+            renderEditorBody();
+          });
+          g1.appendChild(delC);
+          row.appendChild(g1);
+
+          const g2 = el("div", "rack-ed-cable-sub");
+          const lblInp = el("input", "rack-ed-input");
+          lblInp.value = c.label || "";
+          lblInp.placeholder = "线缆标签（如 2.5G WAN / uplink / IPTV）";
+          lblInp.addEventListener("input", () => { c.label = lblInp.value; });
+          const noteInp = el("input", "rack-ed-input");
+          noteInp.value = c.note || "";
+          noteInp.placeholder = "备注（如 超六类网线 · 客厅墙插）";
+          noteInp.addEventListener("input", () => { c.note = noteInp.value; });
+          g2.appendChild(lblInp);
+          g2.appendChild(noteInp);
+          row.appendChild(g2);
+
+          list.appendChild(row);
+        });
+      }
+      body.appendChild(list);
+    }
+
+    function bindEvents() {
+      const collapseBtn = document.getElementById("rackCollapseBtn");
+      if (collapseBtn) {
+        collapseBtn.addEventListener("click", () => {
+          collapsed = !collapsed;
+          try { window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0"); } catch {}
+          renderSection();
+        });
+      }
+      const manageBtn = document.getElementById("rackManageBtn");
+      if (manageBtn) {
+        manageBtn.addEventListener("click", () => openEditorModal(null));
+      }
+      const closeBtn = document.getElementById("rackModalCloseBtn");
+      if (closeBtn) closeBtn.addEventListener("click", closeEditorModal);
+      const cancelBtn = document.getElementById("rackModalCancelBtn");
+      if (cancelBtn) cancelBtn.addEventListener("click", closeEditorModal);
+      const genBtn = document.getElementById("rackModalGenBtn");
+      if (genBtn) {
+        genBtn.addEventListener("click", () => {
+          draftRacks = buildStarterRacksFromCurrentConfig();
+          draftRackIdx = 0;
+          renderEditorBody();
+          if (typeof ctx.showToast === "function") ctx.showToast("已按当前站点与设备重新生成草稿，确认后点击保存");
+        });
+      }
+      const saveBtn = document.getElementById("rackModalSaveBtn");
+      if (saveBtn) {
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          try {
+            const ok = await persistRacks(draftRacks);
+            if (ok) {
+              closeEditorModal();
+              if (typeof ctx.showToast === "function") ctx.showToast("物理接线图已保存");
+            }
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+      }
+      const modal = document.getElementById("rackWiringModal");
+      if (modal) {
+        modal.addEventListener("click", (e) => {
+          if (e.target === modal) closeEditorModal();
+        });
+      }
+    }
+
+    return {
+      load,
+      bindEvents,
+      renderSection,
+      openEditorModal,
+      getState: () => state
+    };
+  };
+})(window);

@@ -3385,19 +3385,18 @@ await test("v3.6.3: Brand app icons (512px & 192px) updated across HTML, manifes
   assert.ok(SW_JS.includes('url.searchParams.has("v")'), "SW media cache keys versioned icon URLs independently");
 });
 
-await test("v3.7.0: Standalone 4-skin UI system (liquid-glass / obsidian-studio / unifi-gallery / classic), Settings & Ctrl+K switcher, strict CSP & TV isolation", () => {
+await test("v3.7.0: Standalone Liquid Glass & Classic UI skin system, Settings & Ctrl+K switcher, strict CSP & TV isolation", () => {
   const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
-  for (const s of ['data-skin="liquid-glass"', 'data-skin="obsidian-studio"', 'data-skin="unifi-gallery"']) {
-    assert.ok(skinCss.includes(s), `ui-skins.css defines ${s}`);
-    assert.ok(skinCss.includes(`[${s}][data-theme="dark"]`), `ui-skins.css provides dark mode tuning for ${s}`);
-  }
+  assert.ok(skinCss.includes('data-skin="liquid-glass"') && skinCss.includes('[data-skin="liquid-glass"][data-theme="dark"]'), "ui-skins.css defines liquid-glass light & dark");
+  assert.equal(skinCss.includes("obsidian-studio") || skinCss.includes("unifi-gallery"), false, "Deprecated skins removed cleanly");
   assert.equal(skinCss.includes('data-skin="classic"'), false, "classic skin applies zero CSS overrides");
   assert.equal(skinCss.includes("@keyframes"), false, "ui-skins.css has zero continuous @keyframes animations");
   assert.ok(skinCss.includes('data-motion="off"') && skinCss.includes('data-motion="light"') && skinCss.includes("prefers-reduced-motion"), "ui-skins.css honors 4-tier motion & reduced-motion");
   assert.ok(HTML.includes(`<link rel="stylesheet" href="css/ui-skins.css?v=${CURRENT_VERSION}" />`), "index.html loads versioned ui-skins.css");
-  assert.ok(HTML.includes('id="uiSkinSeg"') && HTML.includes('data-skin-val="liquid-glass"') && HTML.includes('data-skin-val="obsidian-studio"') && HTML.includes('data-skin-val="unifi-gallery"') && HTML.includes('data-skin-val="classic"'), "Settings exposes all 4 skin choices");
+  assert.ok(HTML.includes('id="uiSkinSeg"') && HTML.includes('data-skin-val="liquid-glass"') && HTML.includes('data-skin-val="classic"'), "Settings exposes Liquid Glass & Classic choices");
+  assert.equal(HTML.includes("obsidian-studio") || HTML.includes("unifi-gallery"), false, "Settings does not expose removed skins");
   assert.ok(APP_JS.includes("UI_SKIN_KEY") && APP_JS.includes("function applyUiSkin(") && APP_JS.includes("syncThemeColorMeta("), "app.js persists skin selection & syncs theme-color");
   assert.ok(installSh.includes('"html/css/ui-skins.css"') && SW_JS.includes("/css/ui-skins.css"), "OTA installer and SW precache register ui-skins.css");
   assert.equal(tvHtml.includes("ui-skins"), false, "TV page remains completely isolated from Web UI skins");
@@ -3406,6 +3405,23 @@ await test("v3.7.0: Standalone 4-skin UI system (liquid-glass / obsidian-studio 
   assert.ok(skinCss.includes("@media (hover: none), (pointer: coarse)") && skinCss.includes("backdrop-filter: none"), "Touch devices disable card backdrop-filter & sticky hover white-ring");
   assert.ok(skinCss.includes("width: min(292px, calc(100vw - 48px))") && skinCss.includes("height: 54px"), "Mobile floating Dock uses compact Apple HIG centered pill geometry");
   assert.equal(CSS.includes("animation: haloAngleSpin"), false, "Legacy spinning rainbow conic-gradient hover removed from device cards");
+});
+
+await test("v3.8.0: Home Physical Rack & Patch-Cable Visualizer — strict CSP, visual editor, customizer & TV isolation", () => {
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  const rackCss = fs.readFileSync(path.join(REPO, "html/css/rack-wiring.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  assert.ok(HTML.includes(`<link rel="stylesheet" href="css/rack-wiring.css?v=${CURRENT_VERSION}" />`), "index.html loads versioned rack-wiring.css");
+  assert.ok(HTML.includes(`<script src="js/portal-rack.js?v=${CURRENT_VERSION}" defer></script>`), "index.html loads versioned portal-rack.js");
+  assert.ok(HTML.includes('id="rackWiringSection"') && HTML.includes('data-module="rackWiring"') && HTML.includes('id="rackWiringModal"'), "Home module & editor modal DOM present");
+  assert.ok(APP_JS.includes('id: "rackWiring"') && APP_JS.includes("createRackWiringModule"), "app.js wires rackWiring into Home layout customizer & live status");
+  assert.equal(rackJs.includes("innerHTML"), false, "portal-rack.js uses zero innerHTML (strict XSS/CSP)");
+  assert.equal(rackJs.includes(".style."), false, "portal-rack.js uses zero inline .style writes (strict CSP)");
+  assert.ok(rackCss.includes(".rack-grid") && rackCss.includes(".rk-cable-line") && rackCss.includes(".rack-card"), "rack-wiring.css defines rack chassis & cable styles");
+  assert.ok(installSh.includes('"portal/rack_wiring.py"') && installSh.includes('"html/css/rack-wiring.css"') && installSh.includes('"html/js/portal-rack.js"'), "install.sh includes all v3.8.0 rack files");
+  assert.ok(SW_JS.includes("/css/rack-wiring.css") && SW_JS.includes("/js/portal-rack.js"), "SW precaches rack CSS & JS");
+  assert.equal(tvHtml.includes("rack-wiring") || tvHtml.includes("portal-rack"), false, "TV remains completely isolated from rack wiring module");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

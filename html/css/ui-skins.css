@@ -1,12 +1,10 @@
 /* ==========================================================================
-   Homelab Portal — Flagship Visual Skin System (v3.7.0)
+   Homelab Portal — Apple Liquid Glass Skin System (v3.8.0)
    Standalone, zero-JS-logic, strict-CSP, independently rollbackable.
 
    Skins (selected via :root[data-skin="..."]):
-     - liquid-glass    : Apple Liquid Glass (Luminous Frosted Light + Deep Smoked Glass Dark)
-     - obsidian-studio : Obsidian Studio (Linear / Raycast Dark + Platinum Studio Light)
-     - unifi-gallery   : UniFi Gallery (Apple Store Warm Alabaster Light + Matte Architectural Dark)
-     - classic         : Zero overrides (100% untouched v3.6.3 original appearance)
+     - liquid-glass : Apple Liquid Glass (Luminous Frosted Light + Deep Smoked Glass Dark)
+     - classic      : Zero overrides (100% untouched original precision appearance)
 
    Constraints:
      - Zero continuous keyframe loops (GPU-light static & hover states only)
@@ -281,7 +279,7 @@
 @media (hover: hover) and (pointer: fine) {
   :root[data-skin="liquid-glass"] .u-card:hover,
   :root[data-skin="liquid-glass"] .bm-card:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2.5px);
     border-color: #FFFFFF;
     box-shadow: var(--shadow-card-hover);
   }
@@ -380,596 +378,9 @@
 
 
 /* ==========================================================================
-   2. OBSIDIAN STUDIO (:root[data-skin="obsidian-studio"])
-      Linear / Raycast Dark Obsidian + Platinum Metallic Light
+   2. TOUCH / iOS SAFARI TAP-RING GUARD & APPLE HIG COMPACT FLOATING DOCK
    ========================================================================== */
 
-:root[data-skin="obsidian-studio"] {
-  --bg: #E8ECF2;
-  --bg-subtle: #F1F4F9;
-  --bg-elevated: #FFFFFF;
-  --rail-bg: rgba(235, 239, 246, 0.86);
-  --panel: rgba(255, 255, 255, 0.88);
-  --panel-elevated: #FFFFFF;
-  --panel-translucent: rgba(244, 247, 252, 0.88);
-  --border: rgba(15, 23, 42, 0.08);
-  --border-subtle: rgba(15, 23, 42, 0.055);
-  --border-strong: rgba(15, 23, 42, 0.14);
-  --text: #0C1220;
-  --text-secondary: #3E4C63;
-  --text-sub: #5F6F87;
-  --text-muted: #76859C;
-  --brand: #2563EB;
-  --brand-hover: #1D4ED8;
-  --brand-soft: rgba(37, 99, 235, 0.10);
-  --r-card-lg: 18px;
-  --r-card-sm: 13px;
-  --r-panel: 18px;
-  --r-btn: 10px;
-  --shadow-panel: inset 0 1px 0 #FFFFFF, 0 10px 26px -12px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-card-hover: inset 0 1px 0 #FFFFFF, 0 16px 34px -10px rgba(37, 99, 235, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
-  --infra-card-bg: #F5F7FB;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] {
-  --bg: #06090F;
-  --bg-subtle: #0C111B;
-  --bg-elevated: #121A28;
-  --rail-bg: rgba(9, 13, 21, 0.80);
-  --panel: rgba(17, 23, 35, 0.86);
-  --panel-elevated: rgba(24, 32, 48, 0.94);
-  --panel-translucent: rgba(12, 17, 26, 0.82);
-  --border: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text: #F2F6FC;
-  --text-secondary: #B9C6DA;
-  --text-sub: #899AB3;
-  --text-muted: #6E809B;
-  --brand: #4D9CFF;
-  --brand-hover: #6EB0FF;
-  --brand-soft: rgba(77, 156, 255, 0.16);
-  --st-ok: #34D399;
-  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px -16px rgba(0, 0, 0, 0.65);
-  --shadow-card-hover: inset 0 1px 0 rgba(147, 197, 253, 0.24), 0 18px 38px -10px rgba(0, 0, 0, 0.72), 0 0 28px -8px rgba(59, 130, 246, 0.34);
-  --infra-card-bg: rgba(20, 28, 43, 0.72);
-  --topo-bg: #080C14;
-  --topo-group-bg: rgba(255, 255, 255, 0.028);
-  --topo-group-border: rgba(255, 255, 255, 0.085);
-}
-
-:root[data-skin="obsidian-studio"],
-:root[data-skin="obsidian-studio"] body {
-  background:
-    radial-gradient(ellipse 68% 42% at 50% -10%, rgba(37, 99, 235, 0.10), transparent 64%),
-    linear-gradient(180deg, #ECEFF5 0%, #E5EAF2 100%);
-  background-attachment: fixed;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"],
-:root[data-skin="obsidian-studio"][data-theme="dark"] body {
-  background:
-    radial-gradient(ellipse 68% 44% at 50% -8%, rgba(56, 139, 253, 0.22), transparent 66%),
-    radial-gradient(ellipse 46% 36% at 88% 8%, rgba(139, 92, 246, 0.14), transparent 60%),
-    radial-gradient(ellipse 44% 38% at 10% 88%, rgba(14, 165, 233, 0.11), transparent 64%),
-    #06090F;
-  background-attachment: fixed;
-}
-
-:root[data-skin="obsidian-studio"] .topbar {
-  background: rgba(244, 246, 251, 0.84);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.075);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .topbar {
-  background: rgba(8, 12, 20, 0.76);
-  border-bottom-color: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.5);
-}
-
-:root[data-skin="obsidian-studio"] .global-search,
-:root[data-skin="obsidian-studio"] .nav-inline-search,
-:root[data-skin="obsidian-studio"] .settings-search-box {
-  border-radius: 999px;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .global-search,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .nav-inline-search,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .settings-search-box {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-:root[data-skin="obsidian-studio"] .topbar-site {
-  border-radius: 999px;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .topbar-site {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.09);
-}
-
-:root[data-skin="obsidian-studio"] .btn-primary {
-  background: linear-gradient(180deg, #3B82F6 0%, #2563EB 100%);
-  border: 1px solid rgba(147, 197, 253, 0.34);
-  box-shadow: 0 6px 20px -4px rgba(37, 99, 235, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  border-radius: 999px;
-}
-
-:root[data-skin="obsidian-studio"] .rail-btn {
-  border-radius: 12px;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .nav-rail {
-  background: rgba(8, 12, 19, 0.68);
-  border-right-color: rgba(255, 255, 255, 0.065);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .rail-btn.active {
-  background: linear-gradient(180deg, rgba(77, 156, 255, 0.24) 0%, rgba(77, 156, 255, 0.12) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.30);
-  box-shadow: 0 0 18px -4px rgba(59, 130, 246, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .inet-sidebar {
-  background: rgba(9, 14, 23, 0.62);
-  border-right-color: rgba(255, 255, 255, 0.065);
-}
-
-:root[data-skin="obsidian-studio"] .inet-sec {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(15, 23, 42, 0.065);
-  border-radius: 16px;
-  margin: 8px 10px;
-  padding: 12px;
-  box-shadow: inset 0 1px 0 #FFFFFF;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .inet-sec {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.014) 100%);
-  border-color: rgba(255, 255, 255, 0.065);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-:root[data-skin="obsidian-studio"] .home-top-summary,
-:root[data-skin="obsidian-studio"] .dev-brief-bar {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 248, 252, 0.90) 100%);
-  border: 1px solid rgba(15, 23, 42, 0.075);
-  border-radius: 16px;
-  box-shadow: inset 0 1px 0 #FFFFFF, 0 8px 22px -12px rgba(15, 23, 42, 0.08);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .home-top-summary,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .dev-brief-bar {
-  background: linear-gradient(180deg, rgba(24, 33, 50, 0.80) 0%, rgba(14, 20, 32, 0.90) 100%);
-  border-color: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.085), 0 12px 28px -12px rgba(0, 0, 0, 0.60);
-}
-
-:root[data-skin="obsidian-studio"] .panel,
-:root[data-skin="obsidian-studio"] .infra-section,
-:root[data-skin="obsidian-studio"] .presence-section,
-:root[data-skin="obsidian-studio"] .dev-table-wrap,
-:root[data-skin="obsidian-studio"] .topo-stage,
-:root[data-skin="obsidian-studio"] .ios-set-group {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 253, 0.90) 100%);
-  border: 1px solid rgba(15, 23, 42, 0.075);
-  border-radius: 20px;
-  box-shadow: var(--shadow-panel);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .panel,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .infra-section,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .presence-section,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .dev-table-wrap,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .topo-stage,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .ios-set-group {
-  background: linear-gradient(180deg, rgba(21, 29, 43, 0.84) 0%, rgba(12, 17, 27, 0.94) 100%);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-:root[data-skin="obsidian-studio"] .u-card,
-:root[data-skin="obsidian-studio"] .bm-card {
-  background: linear-gradient(175deg, #FFFFFF 0%, #F5F7FB 100%);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 20px;
-  box-shadow: inset 0 1px 0 #FFFFFF, 0 10px 26px -12px rgba(15, 23, 42, 0.09);
-  overflow: hidden;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .bm-card {
-  background: linear-gradient(175deg, rgba(28, 38, 56, 0.86) 0%, rgba(14, 20, 31, 0.95) 100%);
-  border-color: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 14px 32px -12px rgba(0, 0, 0, 0.62);
-}
-
-/* Studio hardware rim spotlight behind product photos */
-:root[data-skin="obsidian-studio"] .u-card .u-card-thumb.is-product-photo::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  width: calc(var(--studio-unit, 84px) * 1.32);
-  height: calc(var(--studio-unit, 84px) * 1.32);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.09) 0%, rgba(148, 163, 184, 0.03) 48%, transparent 72%);
-  pointer-events: none;
-  z-index: 0;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo::before {
-  background: radial-gradient(circle, rgba(96, 165, 250, 0.22) 0%, rgba(148, 163, 184, 0.07) 48%, transparent 72%);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  :root[data-skin="obsidian-studio"] .u-card:hover,
-  :root[data-skin="obsidian-studio"] .bm-card:hover {
-    transform: translateY(-3px);
-    border-color: rgba(37, 99, 235, 0.28);
-    box-shadow: var(--shadow-card-hover);
-  }
-
-  :root[data-skin="obsidian-studio"][data-theme="dark"] .u-card:hover,
-  :root[data-skin="obsidian-studio"][data-theme="dark"] .bm-card:hover {
-    border-color: rgba(96, 165, 250, 0.38);
-  }
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .u-card-foot {
-  border-top-color: rgba(255, 255, 255, 0.055);
-  background: rgba(6, 9, 15, 0.32);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .dot-ok {
-  box-shadow: 0 0 9px rgba(52, 211, 153, 0.70);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .dot-ts {
-  box-shadow: 0 0 9px rgba(77, 156, 255, 0.70);
-}
-
-:root[data-skin="obsidian-studio"] .site-tab,
-:root[data-skin="obsidian-studio"] .settings-cat-btn {
-  border-radius: 999px;
-  border: 1px solid transparent;
-}
-
-:root[data-skin="obsidian-studio"] .site-tab.active,
-:root[data-skin="obsidian-studio"] .settings-cat-btn.active {
-  background: rgba(37, 99, 235, 0.11);
-  color: #1D4ED8;
-  border-color: rgba(37, 99, 235, 0.22);
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .site-tab.active,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .settings-cat-btn.active {
-  background: rgba(77, 156, 255, 0.18);
-  color: #93C5FD;
-  border-color: rgba(96, 165, 250, 0.32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-:root[data-skin="obsidian-studio"] .site-tab.active::after {
-  display: none;
-}
-
-:root[data-skin="obsidian-studio"] .infra-card,
-:root[data-skin="obsidian-studio"] .term-chip {
-  border-radius: 15px;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .infra-card,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .term-chip {
-  background: rgba(255, 255, 255, 0.032);
-  border-color: rgba(255, 255, 255, 0.075);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-:root[data-skin="obsidian-studio"] .term-chip {
-  border-radius: 11px;
-}
-
-:root[data-skin="obsidian-studio"][data-theme="dark"] .detail-drawer,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .modal-box,
-:root[data-skin="obsidian-studio"][data-theme="dark"] .cmd-box {
-  background: linear-gradient(180deg, rgba(20, 27, 40, 0.96) 0%, rgba(11, 16, 25, 0.98) 100%);
-  border-color: rgba(255, 255, 255, 0.11);
-}
-
-
-/* ==========================================================================
-   3. UNIFI GALLERY (:root[data-skin="unifi-gallery"])
-      Apple Store / Braun Warm Alabaster Monochrome + Matte Architectural Dark
-   ========================================================================== */
-
-:root[data-skin="unifi-gallery"] {
-  --bg: #F5F5F7;
-  --bg-subtle: #F7F7F9;
-  --bg-elevated: #FFFFFF;
-  --rail-bg: #F5F5F7;
-  --panel: #FFFFFF;
-  --panel-elevated: #FFFFFF;
-  --panel-translucent: rgba(245, 245, 247, 0.88);
-  --border: rgba(17, 24, 39, 0.045);
-  --border-subtle: rgba(17, 24, 39, 0.04);
-  --border-strong: rgba(17, 24, 39, 0.10);
-  --text: #111827;
-  --text-secondary: #4B5563;
-  --text-sub: #6B7280;
-  --text-muted: #8E95A2;
-  --brand: #111827;
-  --brand-hover: #27272A;
-  --brand-soft: rgba(17, 24, 39, 0.07);
-  --st-ok: #10B981;
-  --r-card-lg: 24px;
-  --r-card-sm: 16px;
-  --r-panel: 24px;
-  --r-btn: 999px;
-  --shadow-panel: 0 4px 20px -6px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.025);
-  --shadow-card-hover: 0 16px 36px -12px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.03);
-  --infra-card-bg: #F7F7F9;
-  --topo-bg: #F7F7F9;
-  --topo-group-bg: #EFEFF3;
-  --topo-group-border: rgba(17, 24, 39, 0.06);
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] {
-  --bg: #111113;
-  --bg-subtle: #18181B;
-  --bg-elevated: #1E1E22;
-  --rail-bg: #111113;
-  --panel: #1B1B1F;
-  --panel-elevated: #222227;
-  --panel-translucent: rgba(17, 17, 19, 0.88);
-  --border: rgba(255, 255, 255, 0.055);
-  --border-subtle: rgba(255, 255, 255, 0.04);
-  --border-strong: rgba(255, 255, 255, 0.12);
-  --text: #F4F4F5;
-  --text-secondary: #A1A1AA;
-  --text-sub: #8E8E96;
-  --text-muted: #71717A;
-  --brand: #F4F4F5;
-  --brand-hover: #FFFFFF;
-  --brand-soft: rgba(255, 255, 255, 0.10);
-  --shadow-panel: 0 8px 28px -10px rgba(0, 0, 0, 0.50);
-  --shadow-card-hover: 0 16px 38px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  --infra-card-bg: #222227;
-  --topo-bg: #141417;
-  --topo-group-bg: rgba(255, 255, 255, 0.035);
-  --topo-group-border: rgba(255, 255, 255, 0.08);
-}
-
-:root[data-skin="unifi-gallery"],
-:root[data-skin="unifi-gallery"] body {
-  background: var(--bg);
-  letter-spacing: -0.012em;
-}
-
-:root[data-skin="unifi-gallery"] .topbar {
-  background: rgba(245, 245, 247, 0.86);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border-bottom: 1px solid rgba(17, 24, 39, 0.05);
-  box-shadow: none;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .topbar {
-  background: rgba(17, 17, 19, 0.84);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-
-:root[data-skin="unifi-gallery"] .global-search,
-:root[data-skin="unifi-gallery"] .nav-inline-search,
-:root[data-skin="unifi-gallery"] .settings-search-box {
-  background: #EAEAEF;
-  border: 1px solid transparent;
-  border-radius: 999px;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .global-search,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .nav-inline-search,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .settings-search-box {
-  background: #202025;
-}
-
-:root[data-skin="unifi-gallery"] .topbar-site {
-  background: #FFFFFF;
-  border: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.045);
-  border-radius: 999px;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .topbar-site {
-  background: #1D1D21;
-  box-shadow: none;
-}
-
-:root[data-skin="unifi-gallery"] .btn-primary {
-  background: #111827;
-  color: #FFFFFF;
-  border: none;
-  border-radius: 999px;
-  box-shadow: 0 6px 16px -4px rgba(17, 24, 39, 0.24);
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .btn-primary {
-  background: #F4F4F5;
-  color: #111113;
-  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.45);
-}
-
-:root[data-skin="unifi-gallery"] .nav-rail {
-  background: var(--rail-bg);
-  border-right: none;
-}
-
-:root[data-skin="unifi-gallery"] .rail-btn {
-  border-radius: 14px;
-}
-
-:root[data-skin="unifi-gallery"] .rail-btn.active {
-  background: #111827;
-  color: #FFFFFF;
-  box-shadow: 0 6px 16px -4px rgba(17, 24, 39, 0.25);
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .rail-btn.active {
-  background: #F4F4F5;
-  color: #111113;
-  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.50);
-}
-
-@media (min-width: 960px) {
-  :root[data-skin="unifi-gallery"] .inet-sidebar {
-    background: var(--panel);
-    border-right: none;
-    border-radius: 24px;
-    margin: 10px 4px 10px 8px;
-    box-shadow: var(--shadow-panel);
-    overflow: hidden;
-  }
-}
-
-:root[data-skin="unifi-gallery"] .inet-head,
-:root[data-skin="unifi-gallery"] .inet-sec,
-:root[data-skin="unifi-gallery"] .panel-head {
-  border-color: var(--border);
-}
-
-:root[data-skin="unifi-gallery"] .home-top-summary,
-:root[data-skin="unifi-gallery"] .dev-brief-bar {
-  background: var(--panel);
-  border: none;
-  border-radius: 20px;
-  box-shadow: var(--shadow-panel);
-}
-
-:root[data-skin="unifi-gallery"] .panel,
-:root[data-skin="unifi-gallery"] .infra-section,
-:root[data-skin="unifi-gallery"] .presence-section,
-:root[data-skin="unifi-gallery"] .dev-table-wrap,
-:root[data-skin="unifi-gallery"] .topo-stage,
-:root[data-skin="unifi-gallery"] .ios-set-group {
-  background: var(--panel);
-  border: none;
-  border-radius: 24px;
-  box-shadow: var(--shadow-panel);
-}
-
-:root[data-skin="unifi-gallery"] .u-card,
-:root[data-skin="unifi-gallery"] .bm-card {
-  background: var(--panel);
-  border: none;
-  border-radius: 24px;
-  box-shadow: var(--shadow-panel);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  :root[data-skin="unifi-gallery"] .u-card:hover,
-  :root[data-skin="unifi-gallery"] .bm-card:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-card-hover);
-  }
-}
-
-/* Gallery recessed product plinth — scaled safely for lg/md vs sm cards */
-:root[data-skin="unifi-gallery"] .u-card .u-card-thumb.is-product-photo {
-  background: #F7F7F9;
-  border-radius: 16px;
-  padding: 8px 10px 6px;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo {
-  background: #232329;
-}
-
-:root[data-skin="unifi-gallery"] body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo {
-  border-radius: 11px;
-  padding: 3px 4px;
-}
-
-:root[data-skin="unifi-gallery"] .u-card-title {
-  letter-spacing: -0.02em;
-}
-
-:root[data-skin="unifi-gallery"] .u-card-foot {
-  border-top: 1px solid var(--border);
-  background: transparent;
-}
-
-:root[data-skin="unifi-gallery"] .site-tab,
-:root[data-skin="unifi-gallery"] .settings-cat-btn {
-  border-radius: 999px;
-}
-
-:root[data-skin="unifi-gallery"] .site-tab.active,
-:root[data-skin="unifi-gallery"] .settings-cat-btn.active {
-  background: #111827;
-  color: #FFFFFF;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .site-tab.active,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .settings-cat-btn.active {
-  background: #F4F4F5;
-  color: #111113;
-}
-
-:root[data-skin="unifi-gallery"] .site-tab.active::after {
-  display: none;
-}
-
-:root[data-skin="unifi-gallery"] .infra-card,
-:root[data-skin="unifi-gallery"] .term-chip {
-  background: var(--infra-card-bg);
-  border: none;
-  border-radius: 16px;
-  box-shadow: none;
-}
-
-:root[data-skin="unifi-gallery"] .term-chip {
-  border-radius: 12px;
-}
-
-:root[data-skin="unifi-gallery"] .view-toggle,
-:root[data-skin="unifi-gallery"] .seg-group,
-:root[data-skin="unifi-gallery"] .btn-secondary {
-  background: #EFEFF3;
-  border: none;
-  border-radius: 999px;
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .view-toggle,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .seg-group,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .btn-secondary {
-  background: #242429;
-}
-
-:root[data-skin="unifi-gallery"] .seg-group button.active,
-:root[data-skin="unifi-gallery"] .view-toggle button.active {
-  background: #FFFFFF;
-  color: #111827;
-  border-radius: 999px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-}
-
-:root[data-skin="unifi-gallery"][data-theme="dark"] .seg-group button.active,
-:root[data-skin="unifi-gallery"][data-theme="dark"] .view-toggle button.active {
-  background: #F4F4F5;
-  color: #111113;
-}
-
-
-/* ==========================================================================
-   4. TOUCH / iOS SAFARI TAP-RING GUARD & APPLE HIG COMPACT FLOATING DOCK
-   ========================================================================== */
-
-/* Prevent iOS Safari sticky :hover, backdrop-filter padding white-frame artifacts,
-   and conic-gradient padding-box/border-box tap halos on touch devices */
 @media (hover: none), (pointer: coarse) {
   :root[data-skin="liquid-glass"] .u-card,
   :root[data-skin="liquid-glass"] .bm-card {
@@ -986,15 +397,7 @@
   :root[data-skin="liquid-glass"] .u-card:hover,
   :root[data-skin="liquid-glass"] .u-card:active,
   :root[data-skin="liquid-glass"] .u-card.halo-tap-flash,
-  :root[data-skin="liquid-glass"] .u-card:focus:not(:focus-visible),
-  :root[data-skin="obsidian-studio"] .u-card:hover,
-  :root[data-skin="obsidian-studio"] .u-card:active,
-  :root[data-skin="obsidian-studio"] .u-card.halo-tap-flash,
-  :root[data-skin="obsidian-studio"] .u-card:focus:not(:focus-visible),
-  :root[data-skin="unifi-gallery"] .u-card:hover,
-  :root[data-skin="unifi-gallery"] .u-card:active,
-  :root[data-skin="unifi-gallery"] .u-card.halo-tap-flash,
-  :root[data-skin="unifi-gallery"] .u-card:focus:not(:focus-visible) {
+  :root[data-skin="liquid-glass"] .u-card:focus:not(:focus-visible) {
     outline: none;
     background-origin: border-box;
     background-clip: border-box;
@@ -1004,51 +407,34 @@
   :root[data-skin="liquid-glass"] body[data-motion="enhanced"] .u-card:active,
   :root[data-skin="liquid-glass"] body[data-motion="enhanced"] .u-card.halo-tap-flash,
   :root[data-skin="liquid-glass"] body[data-motion="enhanced"] #pinnedHost .u-card:active,
-  :root[data-skin="liquid-glass"] body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash,
-  :root[data-skin="obsidian-studio"] body[data-motion="enhanced"] .u-card:active,
-  :root[data-skin="obsidian-studio"] body[data-motion="enhanced"] .u-card.halo-tap-flash,
-  :root[data-skin="obsidian-studio"] body[data-motion="enhanced"] #pinnedHost .u-card:active,
-  :root[data-skin="obsidian-studio"] body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash,
-  :root[data-skin="unifi-gallery"] body[data-motion="enhanced"] .u-card:active,
-  :root[data-skin="unifi-gallery"] body[data-motion="enhanced"] .u-card.halo-tap-flash,
-  :root[data-skin="unifi-gallery"] body[data-motion="enhanced"] #pinnedHost .u-card:active,
-  :root[data-skin="unifi-gallery"] body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
+  :root[data-skin="liquid-glass"] body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
     border-color: var(--border);
     background-image: none;
     box-shadow: var(--shadow-panel);
     animation: none;
   }
 
-  :root[data-skin="liquid-glass"] .u-card:hover:not(:active),
-  :root[data-skin="obsidian-studio"] .u-card:hover:not(:active),
-  :root[data-skin="unifi-gallery"] .u-card:hover:not(:active) {
+  :root[data-skin="liquid-glass"] .u-card:hover:not(:active) {
     transform: none;
   }
 
-  :root[data-skin="liquid-glass"] .u-card:hover:not(:active) .u-card-title,
-  :root[data-skin="obsidian-studio"] .u-card:hover:not(:active) .u-card-title,
-  :root[data-skin="unifi-gallery"] .u-card:hover:not(:active) .u-card-title {
+  :root[data-skin="liquid-glass"] .u-card:hover:not(:active) .u-card-title {
     color: var(--text);
   }
 
-  :root[data-skin="liquid-glass"] .u-card:hover:not(:active) .launch-arrow,
-  :root[data-skin="obsidian-studio"] .u-card:hover:not(:active) .launch-arrow,
-  :root[data-skin="unifi-gallery"] .u-card:hover:not(:active) .launch-arrow {
+  :root[data-skin="liquid-glass"] .u-card:hover:not(:active) .launch-arrow {
     color: var(--text-muted);
     background: transparent;
     transform: none;
   }
 
-  :root[data-skin="liquid-glass"] .u-card:active,
-  :root[data-skin="obsidian-studio"] .u-card:active,
-  :root[data-skin="unifi-gallery"] .u-card:active {
+  :root[data-skin="liquid-glass"] .u-card:active {
     transform: scale(0.975);
     opacity: 0.92;
   }
 }
 
 @media (max-width: 959px) {
-  /* Also drop card backdrop-filter below 960px to guarantee zero iOS WebKit tap white-frame artifacts */
   :root[data-skin="liquid-glass"] .u-card,
   :root[data-skin="liquid-glass"] .bm-card {
     backdrop-filter: none;
@@ -1061,16 +447,12 @@
     background: linear-gradient(165deg, rgba(30, 42, 66, 0.86) 0%, rgba(18, 26, 44, 0.84) 100%);
   }
 
-  :root[data-skin="liquid-glass"] .main-content,
-  :root[data-skin="obsidian-studio"] .main-content,
-  :root[data-skin="unifi-gallery"] .main-content {
+  :root[data-skin="liquid-glass"] .main-content {
     padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Apple iOS 26 HIG Compact Centered Floating Capsule Tab Bar (292px x 54px) */
-  :root[data-skin="liquid-glass"] .mobile-tabbar,
-  :root[data-skin="obsidian-studio"] .mobile-tabbar,
-  :root[data-skin="unifi-gallery"] .mobile-tabbar {
+  :root[data-skin="liquid-glass"] .mobile-tabbar {
     left: 50%;
     right: auto;
     transform: translateX(-50%);
@@ -1084,49 +466,6 @@
     border-radius: 999px;
     gap: 2px;
     align-items: center;
-  }
-
-  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab,
-  :root[data-skin="obsidian-studio"] .mobile-tabbar .mob-tab,
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab {
-    height: 46px;
-    min-height: 46px;
-    padding: 3px 2px;
-    gap: 1px;
-    border-radius: 999px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-  }
-
-  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab-ico,
-  :root[data-skin="obsidian-studio"] .mobile-tabbar .mob-tab-ico,
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab-ico {
-    width: 22px;
-    height: 22px;
-    background: transparent;
-    border-radius: 999px;
-  }
-
-  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab svg,
-  :root[data-skin="obsidian-studio"] .mobile-tabbar .mob-tab svg,
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab svg {
-    width: 19px;
-    height: 19px;
-  }
-
-  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab > span:last-child,
-  :root[data-skin="obsidian-studio"] .mobile-tabbar .mob-tab > span:last-child,
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab > span:last-child {
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: 0.01em;
-  }
-
-  /* Liquid Glass Floating Pill Dock */
-  :root[data-skin="liquid-glass"] .mobile-tabbar {
     background: rgba(248, 251, 255, 0.88);
     backdrop-filter: blur(34px) saturate(210%);
     -webkit-backdrop-filter: blur(34px) saturate(210%);
@@ -1138,6 +477,37 @@
     background: rgba(19, 27, 45, 0.88);
     border-color: rgba(255, 255, 255, 0.16);
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  }
+
+  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab {
+    height: 46px;
+    min-height: 46px;
+    padding: 3px 2px;
+    gap: 1px;
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab-ico {
+    width: 22px;
+    height: 22px;
+    background: transparent;
+    border-radius: 999px;
+  }
+
+  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab > span:last-child {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
   }
 
   :root[data-skin="liquid-glass"] .mobile-tabbar .mob-tab.active {
@@ -1152,68 +522,6 @@
     box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
   }
 
-  /* Obsidian Studio Floating Pill Dock */
-  :root[data-skin="obsidian-studio"] .mobile-tabbar {
-    background: rgba(250, 251, 254, 0.92);
-    backdrop-filter: blur(30px) saturate(185%);
-    -webkit-backdrop-filter: blur(30px) saturate(185%);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.18), inset 0 1px 0 #FFFFFF;
-  }
-
-  :root[data-skin="obsidian-studio"][data-theme="dark"] .mobile-tabbar {
-    background: rgba(15, 21, 33, 0.90);
-    border-color: rgba(255, 255, 255, 0.13);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  }
-
-  :root[data-skin="obsidian-studio"] .mobile-tabbar .mob-tab.active {
-    background: rgba(37, 99, 235, 0.12) !important;
-    color: #2563EB;
-  }
-
-  :root[data-skin="obsidian-studio"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
-    background: rgba(77, 156, 255, 0.22) !important;
-    color: #93C5FD;
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
-  }
-
-  /* UniFi Gallery Floating Pill Dock — crisp monochrome capsule */
-  :root[data-skin="unifi-gallery"] .mobile-tabbar {
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(30px) saturate(170%);
-    -webkit-backdrop-filter: blur(30px) saturate(170%);
-    border: 1px solid rgba(17, 24, 39, 0.06);
-    box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.15);
-  }
-
-  :root[data-skin="unifi-gallery"][data-theme="dark"] .mobile-tabbar {
-    background: rgba(24, 24, 28, 0.92);
-    border-color: rgba(255, 255, 255, 0.10);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
-  }
-
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab.active {
-    background: #111827 !important;
-    color: #FFFFFF;
-  }
-
-  :root[data-skin="unifi-gallery"] .mobile-tabbar .mob-tab.active .mob-tab-ico {
-    background: transparent;
-    color: #FFFFFF;
-  }
-
-  :root[data-skin="unifi-gallery"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
-    background: #F4F4F5 !important;
-    color: #111113;
-  }
-
-  :root[data-skin="unifi-gallery"][data-theme="dark"] .mobile-tabbar .mob-tab.active .mob-tab-ico {
-    background: transparent;
-    color: #111113;
-  }
-
-  /* Motion off/light high-opacity fallback when backdrop-filter is disabled */
   :root[data-skin="liquid-glass"] body[data-motion="off"] .mobile-tabbar,
   :root[data-skin="liquid-glass"] body[data-motion="light"] .mobile-tabbar {
     background: rgba(248, 251, 255, 0.97);
@@ -1227,7 +535,7 @@
 
 
 /* ==========================================================================
-   5. MOTION ACCESSIBILITY & 4-TIER MOTION COMPLIANCE
+   3. MOTION ACCESSIBILITY & 4-TIER MOTION COMPLIANCE
    ========================================================================== */
 
 body[data-motion="off"] .u-card:hover,
