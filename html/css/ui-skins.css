@@ -48,41 +48,41 @@
   --brand-soft: rgba(24, 26, 31, 0.07);
   --brand-ring: rgba(24, 26, 31, 0.18);
 
-  /* Pure Tonal Status & Chart Tokens (Differentiated Strictly by Lightness Depth) */
-  --st-ok: #181A1F;
-  --st-ok-soft: rgba(24, 26, 31, 0.07);
-  --st-minor: #6B7280;
-  --st-ts: #374151;
+  /* Restored Functional Green & Blue Semantic/Chart Tokens (Non-green/blue noise stays monochrome) */
+  --st-ok: #159A77;
+  --st-ok-soft: rgba(21, 154, 119, 0.10);
+  --st-minor: #7CC88E;
+  --st-ts: #087DF0;
   --st-socks: #525866;
   --st-relay: #7A8291;
   --st-relay-soft: rgba(122, 130, 145, 0.11);
-  --st-peer: #4B5260;
-  --st-peer-soft: rgba(75, 82, 96, 0.10);
+  --st-peer: #0891B2;
+  --st-peer-soft: rgba(8, 145, 178, 0.11);
   --st-err: #3F444E;
   --st-err-soft: rgba(17, 19, 24, 0.10);
   --st-unk: #A5ACB8;
   --st-unknown-bg: rgba(165, 172, 184, 0.14);
 
-  /* Monochrome Data Series (Primary Deep Charcoal vs Secondary Mid-Silver) */
-  --data-tcp: #181A1F;
-  --data-http: #8E95A3;
+  /* Restored Blue TCP & Green HTTP Chart Series; Real-time Traffic stays crisp Monochrome */
+  --data-tcp: #3B82F6;
+  --data-http: #10B981;
   --inet-down: #181A1F;
   --inet-up: #8E95A3;
-  --halo-blue: #374151;
+  --halo-blue: #3B82F6;
   --halo-purple: #6B7280;
-  --halo-cyan: #525866;
-  --halo-green: #181A1F;
-  --halo-mint: #4B5260;
+  --halo-cyan: #0891B2;
+  --halo-green: #159A77;
+  --halo-mint: #35C69B;
 
-  /* Monochrome Infrastructure Tokens */
-  --infra-cpu: #181A1F;
-  --infra-cpu-soft: rgba(24, 26, 31, 0.075);
-  --infra-mem: #374151;
-  --infra-mem-soft: rgba(55, 65, 81, 0.08);
+  /* Infrastructure Tokens: Green Online/Services & Sky-Blue Host Icon, Monochrome Warn/Disk */
+  --infra-cpu: #10B981;
+  --infra-cpu-soft: rgba(16, 185, 129, 0.11);
+  --infra-mem: #0EA5E9;
+  --infra-mem-soft: rgba(14, 165, 233, 0.11);
   --infra-disk: #6B7280;
   --infra-disk-soft: rgba(107, 114, 128, 0.09);
-  --infra-up: #181A1F;
-  --infra-down: #8E95A3;
+  --infra-up: #10B981;
+  --infra-down: #3B82F6;
   --infra-warn: #525866;
   --infra-warn-soft: rgba(82, 88, 102, 0.10);
   --infra-crit: #111318;
@@ -104,7 +104,7 @@
   --topo-group-bg: #F3F5F8;
   --topo-group-border: #E5E7EC;
 
-  /* Monochrome Rack Wiring Tonal Cables & Chassis */
+  /* Rack Wiring Chassis (Monochrome Enclosure + Restored Green/Blue/Cyan Cables) */
   --rk-card-bg: #FAFBFD;
   --rk-card-border: #E5E7EC;
   --rk-card-shadow: none;
@@ -117,16 +117,16 @@
   --rk-unit-stroke: #E5E7EC;
   --rk-bay-fill: #F4F5F8;
   --rk-bay-stroke: #E5E7EC;
-  --rk-c-green: #181A1F;
-  --rk-c-green-soft: rgba(24, 26, 31, 0.08);
-  --rk-c-cyan: #374151;
-  --rk-c-cyan-soft: rgba(55, 65, 81, 0.09);
+  --rk-c-green: #16A34A;
+  --rk-c-green-soft: rgba(22, 163, 74, 0.12);
+  --rk-c-cyan: #0284C7;
+  --rk-c-cyan-soft: rgba(2, 132, 199, 0.12);
   --rk-c-orange: #525866;
   --rk-c-orange-soft: rgba(82, 88, 102, 0.10);
   --rk-c-purple: #68707E;
   --rk-c-purple-soft: rgba(104, 112, 126, 0.10);
-  --rk-c-blue: #464D5A;
-  --rk-c-blue-soft: rgba(70, 77, 90, 0.09);
+  --rk-c-blue: #2563EB;
+  --rk-c-blue-soft: rgba(37, 99, 235, 0.12);
   --rk-c-slate: #8E95A3;
   --rk-c-slate-soft: rgba(142, 149, 163, 0.10);
 }
@@ -158,39 +158,39 @@
   --brand-soft: rgba(243, 244, 246, 0.10);
   --brand-ring: rgba(243, 244, 246, 0.24);
 
-  /* Dark Tonal Status & Chart Tokens */
-  --st-ok: #F3F4F6;
-  --st-ok-soft: rgba(243, 244, 246, 0.11);
-  --st-minor: #A5ACB8;
-  --st-ts: #D4D8DF;
+  /* Dark Restored Functional Green & Blue Tokens */
+  --st-ok: #35C69B;
+  --st-ok-soft: rgba(53, 198, 155, 0.14);
+  --st-minor: #7FD49A;
+  --st-ts: #4295FF;
   --st-socks: #B4BBC7;
   --st-relay: #9299A6;
   --st-relay-soft: rgba(146, 153, 166, 0.14);
-  --st-peer: #C6CBD4;
-  --st-peer-soft: rgba(198, 203, 212, 0.13);
+  --st-peer: #22D3EE;
+  --st-peer-soft: rgba(34, 211, 238, 0.14);
   --st-err: #D4D8DF;
   --st-err-soft: rgba(255, 255, 255, 0.14);
   --st-unk: #5E6572;
   --st-unknown-bg: rgba(94, 101, 114, 0.16);
 
-  --data-tcp: #F3F4F6;
-  --data-http: #737B89;
+  --data-tcp: #60A5FA;
+  --data-http: #34D399;
   --inet-down: #F3F4F6;
   --inet-up: #737B89;
-  --halo-blue: #D4D8DF;
+  --halo-blue: #4295FF;
   --halo-purple: #9CA3AF;
-  --halo-cyan: #B8BFC9;
-  --halo-green: #F3F4F6;
-  --halo-mint: #CBD5E1;
+  --halo-cyan: #22D3EE;
+  --halo-green: #35C69B;
+  --halo-mint: #35C69B;
 
-  --infra-cpu: #F3F4F6;
-  --infra-cpu-soft: rgba(243, 244, 246, 0.11);
-  --infra-mem: #C8CDD6;
-  --infra-mem-soft: rgba(200, 205, 214, 0.11);
+  --infra-cpu: #34D399;
+  --infra-cpu-soft: rgba(52, 211, 153, 0.14);
+  --infra-mem: #38BDF8;
+  --infra-mem-soft: rgba(56, 189, 248, 0.14);
   --infra-disk: #9299A6;
   --infra-disk-soft: rgba(146, 153, 166, 0.12);
-  --infra-up: #F3F4F6;
-  --infra-down: #737B89;
+  --infra-up: #34D399;
+  --infra-down: #60A5FA;
   --infra-warn: #B8BFC9;
   --infra-warn-soft: rgba(184, 191, 201, 0.14);
   --infra-crit: #FFFFFF;
@@ -218,41 +218,34 @@
   --rk-unit-stroke: rgba(255, 255, 255, 0.08);
   --rk-bay-fill: #0F1117;
   --rk-bay-stroke: rgba(255, 255, 255, 0.07);
-  --rk-c-green: #F3F4F6;
-  --rk-c-green-soft: rgba(243, 244, 246, 0.12);
-  --rk-c-cyan: #D4D8DF;
-  --rk-c-cyan-soft: rgba(212, 216, 223, 0.12);
+  --rk-c-green: #34D399;
+  --rk-c-green-soft: rgba(52, 211, 153, 0.16);
+  --rk-c-cyan: #22D3EE;
+  --rk-c-cyan-soft: rgba(34, 211, 238, 0.16);
   --rk-c-orange: #B4BBC7;
   --rk-c-orange-soft: rgba(180, 187, 199, 0.12);
   --rk-c-purple: #98A0AE;
   --rk-c-purple-soft: rgba(152, 160, 174, 0.12);
-  --rk-c-blue: #C4C9D4;
-  --rk-c-blue-soft: rgba(196, 201, 212, 0.12);
+  --rk-c-blue: #60A5FA;
+  --rk-c-blue-soft: rgba(96, 165, 250, 0.16);
   --rk-c-slate: #7A8291;
   --rk-c-slate-soft: rgba(122, 130, 145, 0.12);
 }
 
-/* Monochrome Form Controls & Brand/Third-Party Icons (Hardware photos stay natural!) */
+/* Monochrome Form Controls (Keep Homelab blue brand logo & China Mobile blue logo natural!) */
 :root[data-skin="monochrome-precision"] input[type="checkbox"],
 :root[data-skin="monochrome-precision"] input[type="radio"],
 :root[data-skin="monochrome-precision"] input[type="range"] {
   accent-color: var(--brand);
 }
 
-:root[data-skin="monochrome-precision"] .brand-logo-img,
-:root[data-skin="monochrome-precision"] .isp-badge img,
-:root[data-skin="monochrome-precision"] .isp-badge svg,
 :root[data-skin="monochrome-precision"] .inet-target-ico img,
 :root[data-skin="monochrome-precision"] .inet-target-ico svg,
 :root[data-skin="monochrome-precision"] .net-q-ico img,
 :root[data-skin="monochrome-precision"] .net-q-ico svg,
 :root[data-skin="monochrome-precision"] .ipe-flag-svg,
 :root[data-skin="monochrome-precision"] .bm-icon-img {
-  filter: grayscale(1) contrast(1.08);
-}
-
-:root[data-skin="monochrome-precision"][data-theme="dark"] .brand-logo-img {
-  filter: grayscale(1) brightness(1.12) contrast(1.08);
+  filter: grayscale(1) contrast(1.06);
 }
 
 :root[data-skin="monochrome-precision"],
@@ -533,33 +526,14 @@
   background: var(--bg-subtle);
 }
 
-/* Monochrome Site Chips (5 distinct tonal depths) */
-:root[data-skin="monochrome-precision"] .site-c-blue   { --sc-fg: #181A1F; --sc-dot: #181A1F; --sc-bg: rgba(24, 26, 31, 0.08); }
+/* Site Chips: Blue primary site preserved; other decorative hues stay calm monochrome */
 :root[data-skin="monochrome-precision"] .site-c-violet { --sc-fg: #3B404C; --sc-dot: #525866; --sc-bg: rgba(82, 88, 102, 0.09); }
-:root[data-skin="monochrome-precision"] .site-c-cyan   { --sc-fg: #525866; --sc-dot: #7D8594; --sc-bg: rgba(125, 133, 148, 0.10); }
 :root[data-skin="monochrome-precision"] .site-c-rose   { --sc-fg: #2A2E37; --sc-dot: #3F4552; --sc-bg: rgba(63, 69, 82, 0.085); }
 :root[data-skin="monochrome-precision"] .site-c-slate  { --sc-fg: #6B7280; --sc-dot: #9CA3AF; --sc-bg: rgba(156, 163, 175, 0.10); }
 
-:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-blue   { --sc-fg: #F3F4F6; --sc-dot: #F3F4F6; --sc-bg: rgba(243, 244, 246, 0.12); }
 :root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-violet { --sc-fg: #D4D8DF; --sc-dot: #B8BFC9; --sc-bg: rgba(184, 191, 201, 0.12); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-cyan   { --sc-fg: #B8BFC9; --sc-dot: #9299A6; --sc-bg: rgba(146, 153, 166, 0.13); }
 :root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-rose   { --sc-fg: #E5E7EB; --sc-dot: #CBD5E1; --sc-bg: rgba(203, 213, 225, 0.12); }
 :root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-slate  { --sc-fg: #9CA3AF; --sc-dot: #737B89; --sc-bg: rgba(115, 123, 137, 0.13); }
-
-/* Monochrome Activity Heatmap (6-step Paper -> Obsidian Tonal Ramp) */
-:root[data-skin="monochrome-precision"] .act-lv-0 { background: #F1F3F6; }
-:root[data-skin="monochrome-precision"] .act-lv-1 { background: #DFE3EA; }
-:root[data-skin="monochrome-precision"] .act-lv-2 { background: #BFC6D2; }
-:root[data-skin="monochrome-precision"] .act-lv-3 { background: #8A93A3; }
-:root[data-skin="monochrome-precision"] .act-lv-4 { background: #4B5260; }
-:root[data-skin="monochrome-precision"] .act-lv-5 { background: #181A1F; }
-
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-0 { background: rgba(255, 255, 255, 0.045); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-1 { background: rgba(255, 255, 255, 0.13); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-2 { background: rgba(255, 255, 255, 0.25); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-3 { background: rgba(255, 255, 255, 0.44); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-4 { background: rgba(255, 255, 255, 0.68); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-5 { background: #F3F4F6; }
 
 /* Monochrome Online Terminals (Crisp Ink Online vs Muted Ash Offline) */
 :root[data-skin="monochrome-precision"] .presence-tile.is-on .presence-ico {
@@ -604,13 +578,7 @@
 :root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-violet  { background: #9CA3B0; }
 :root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-slate   { background: #B5BCC8; }
 
-/* Monochrome Links View Chips & Diagnostics Layers */
-:root[data-skin="monochrome-precision"] .ts-layer-chip.is-yes {
-  background: rgba(24, 26, 31, 0.085);
-  color: #111318;
-  border-color: rgba(24, 26, 31, 0.18);
-}
-
+/* Links View Chips: Restore original Green is-yes; keep partial/no monochrome */
 :root[data-skin="monochrome-precision"] .ts-layer-chip.is-partial {
   background: rgba(107, 114, 128, 0.10);
   color: #4B5260;
@@ -621,12 +589,6 @@
   background: #F4F5F8;
   color: #6B7280;
   border-color: #D5D9E0;
-}
-
-:root[data-skin="monochrome-precision"][data-theme="dark"] .ts-layer-chip.is-yes {
-  background: rgba(243, 244, 246, 0.14);
-  color: #F4F5F7;
-  border-color: rgba(243, 244, 246, 0.24);
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] .ts-layer-chip.is-partial {
@@ -641,53 +603,21 @@
   border-color: rgba(255, 255, 255, 0.10);
 }
 
-/* Monochrome Rack LEDs */
-:root[data-skin="monochrome-precision"] .rk-led-ok { fill: #181A1F; }
-:root[data-skin="monochrome-precision"] .rk-led-ok-halo { fill: rgba(24, 26, 31, 0.16); }
-:root[data-skin="monochrome-precision"] .rk-led-relay { fill: #6B7280; }
-:root[data-skin="monochrome-precision"] .rk-led-relay-halo { fill: rgba(107, 114, 128, 0.18); }
-:root[data-skin="monochrome-precision"] .rk-led-err { fill: #A1A7B3; }
-:root[data-skin="monochrome-precision"] .rk-led-err-halo { fill: rgba(161, 167, 179, 0.20); }
-
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-ok { fill: #F3F4F6; }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-ok-halo { fill: rgba(243, 244, 246, 0.22); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-relay { fill: #9CA3AF; }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-relay-halo { fill: rgba(156, 163, 175, 0.22); }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-err { fill: #5E6572; }
-:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-err-halo { fill: rgba(94, 101, 114, 0.22); }
-
-/* Monochrome Latency Bars (Deep Charcoal TCP vs Silver HTTP) */
+/* Restored Blue TCP & Green HTTP Latency Bars */
 :root[data-skin="monochrome-precision"] .bar-fill-tcp,
 :root[data-skin="monochrome-precision"] .bar-fill.is-tcp {
-  background: #181A1F;
+  background: var(--data-tcp);
 }
 
 :root[data-skin="monochrome-precision"] .bar-fill-http,
 :root[data-skin="monochrome-precision"] .bar-fill.is-http {
-  background: #9CA3AF;
+  background: var(--data-http);
 }
 
-:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill-tcp,
-:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-tcp {
-  background: #F3F4F6;
-}
-
-:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill-http,
-:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-http {
-  background: #6B7280;
-}
-
-:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-tcp,
-:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-http {
-  background: var(--brand);
-}
-
-/* Monochrome Settings Badges & Toggles */
+/* Monochrome Settings Badges & Toggles (preserve green .badge-ok) */
 :root[data-skin="monochrome-precision"] .update-badge,
-:root[data-skin="monochrome-precision"] .badge-ok,
 :root[data-skin="monochrome-precision"] .badge-warn,
-:root[data-skin="monochrome-precision"] .badge-err,
-:root[data-skin="monochrome-precision"] .status-pill {
+:root[data-skin="monochrome-precision"] .badge-err {
   background: var(--bg-subtle);
   color: var(--text);
   border-color: var(--border-strong);
