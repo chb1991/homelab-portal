@@ -155,6 +155,9 @@
 
     // Per-rack interactive selection: rackId -> { type: 'cable'|'port'|'unit', id, unitId, portId }
     const selections = new Map();
+    let lastMeasuredGridW = 0;
+    let resizeRaf = 0;
+    let resizeObs = null;
 
     // Editor modal draft state
     let draftRacks = [];
@@ -175,10 +178,62 @@
       if (!dev) return { state: "passive", text: "设备已移除", dev: null };
       const st = typeof ctx.getDeviceStatus === "function" ? ctx.getDeviceStatus(dev) : null;
       if (!st) return { state: "passive", text: dev.name, dev };
-      if (st.cls === "ok") return { state: "ok", text: st.text || "在线", dev };
+      if (st.cls === "ok") return { state: "ok", text: st.text || "正常", dev };
       if (st.cls === "relay") return { state: "relay", text: st.text || "中继", dev };
       if (st.cls === "err") return { state: "err", text: st.text || "离线", dev };
       return { state: "passive", text: st.text || "待检测", dev };
+    }
+
+    // Infer online state for unlinked upstream hardware (modem / switch / patch / router)
+    // when at least one physically cabled peer/downstream unit in the same rack is live online.
+    function resolveUnitLiveState(rack, unit) {
+      const direct = getDeviceLiveState(unit.deviceId);
+      if (unit.deviceId) return direct;
+      const cables = rack.cables || [];
+      const units = rack.units || [];
+      const uMap = new Map(units.map((x) => [x.id, x]));
+      // BFS through wired neighbors inside this rack to find any directly or transitively wired online device
+      const visited = new Set([unit.id]);
+      const queue = [unit.id];
+      let foundOnline = false;
+      while (queue.length) {
+        const curId = queue.shift();
+        for (const c of cables) {
+          let peerId = null;
+          if (c.fromUnit === curId) peerId = c.toUnit;
+          else if (c.toUnit === curId) peerId = c.fromUnit;
+          if (!peerId || visited.has(peerId)) continue;
+          visited.add(peerId);
+          const peerU = uMap.get(peerId);
+          if (!peerU) continue;
+          if (peerU.deviceId) {
+            const pst = getDeviceLiveState(peerU.deviceId);
+            if (pst.state === "ok" || pst.state === "relay") {
+              foundOnline = true;
+              break;
+            }
+          } else {
+            queue.push(peerId);
+          }
+        }
+        if (foundOnline) break;
+      }
+      if (foundOnline && (unit.role === "modem" || unit.role === "switch" || unit.role === "patch" || unit.role === "router")) {
+        return { state: "ok", text: "在线 · 下游连通", inferred: true, dev: null };
+      }
+      return direct;
+    }
+
+    function formatUnitDisplayModel(unit) {
+      const roleLbl = ROLE_LABELS[unit.role] || "设备";
+      const rawName = String(unit.name || "").trim();
+      // Strip redundant leading role prefix like "光猫 / 入户宽带" -> model "入户宽带"
+      let model = rawName;
+      if (rawName.startsWith(roleLbl)) {
+        const rest = rawName.slice(roleLbl.length).replace(/^[\s·/／\-—:：]+/, "").trim();
+        if (rest) model = rest;
+      }
+      return { roleLbl, model };
     }
 
     async function load(force) {
@@ -406,18 +461,18 @@
       }
     }
 
-    function renderRackCard(rack) {
+    function renderRackCard(rack, targetSvgWidth) {
       const card = el("article", "rack-card");
       card.dataset.rackId = rack.id;
 
-      // Compute live device counts for this rack
-      let linkedTotal = 0;
-      let linkedOk = 0;
+      // Compute live device counts (including wired-online upstream modems/switches)
+      let activeTotal = 0;
+      let activeOk = 0;
       for (const u of (rack.units || [])) {
-        if (u.deviceId) {
-          linkedTotal++;
-          const ls = getDeviceLiveState(u.deviceId);
-          if (ls.state === "ok" || ls.state === "relay") linkedOk++;
+        const ls = resolveUnitLiveState(rack, u);
+        if (u.deviceId || ls.inferred) {
+          activeTotal++;
+          if (ls.state === "ok" || ls.state === "relay") activeOk++;
         }
       }
 
@@ -429,8 +484,8 @@
       head.appendChild(titleRow);
 
       const meta = el("div", "rack-card-meta tabular");
-      const statsText = linkedTotal > 0
-        ? `${linkedOk}/${linkedTotal} 在线 · ${(rack.cables || []).length} 条连线`
+      const statsText = activeTotal > 0
+        ? `${activeOk}/${activeTotal} 在线 · ${(rack.cables || []).length} 条连线`
         : `${(rack.units || []).length} 台设备 · ${(rack.cables || []).length} 条连线`;
       meta.appendChild(el("span", "", statsText));
       if (!state.readOnly) {
@@ -442,18 +497,18 @@
       head.appendChild(meta);
       card.appendChild(head);
 
-      // SVG Geometry Calculation (generous 1U/2U height & gap so port labels sit cleanly ABOVE icons and cables exit smoothly below)
-      const W = 580;
-      const RAIL_W = 16;
-      const PAD_Y = 12;
-      const GAP_U = 12;
-      const H_1U = 54;
-      const H_2U = 78;
+      // 1:1 CSS-pixel SVG Geometry Calculation (prevents giant oversized text on 2K/4K monitors)
+      const W = Math.max(540, Math.min(1120, Math.round(targetSvgWidth || 660)));
+      const RAIL_W = 14;
+      const PAD_Y = 10;
+      const GAP_U = 10;
+      const H_1U = 52;
+      const H_2U = 74;
       const UNIT_X = RAIL_W + 6;
       const UNIT_W = W - (RAIL_W + 6) * 2;
-      const NAME_W = 148;
-      const PORT_AREA_X = UNIT_X + NAME_W + 6;
-      const PORT_AREA_W = UNIT_W - NAME_W - 14;
+      const NAME_W = Math.min(256, Math.max(182, Math.round(UNIT_W * 0.34)));
+      const PORT_AREA_X = UNIT_X + NAME_W + 8;
+      const PORT_AREA_W = UNIT_W - NAME_W - 16;
 
       const units = rack.units || [];
       const cables = rack.cables || [];
@@ -553,26 +608,46 @@
         ug.appendChild(bg);
         ug.appendChild(svgEl("line", { class: "rk-unit-shine", x1: UNIT_X + 8, y1: y + 1, x2: UNIT_X + UNIT_W - 8, y2: y + 1 }));
 
-        // Status LED
-        const live = getDeviceLiveState(unit.deviceId);
-        const ledCy = y + (h >= 70 ? 24 : h / 2);
+        // Status LED (live linked device OR inferred online for upstream modem/switch with live downstream)
+        const live = resolveUnitLiveState(rack, unit);
+        const ledCy = y + (h >= 70 ? 26 : h / 2);
         if (live.state !== "passive") {
-          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: UNIT_X + 14, cy: ledCy, r: 6 }));
+          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: UNIT_X + 14, cy: ledCy, r: 5.5 }));
         }
-        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: UNIT_X + 14, cy: ledCy, r: 3.1 }));
+        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: UNIT_X + 14, cy: ledCy, r: 3 }));
 
-        // Unit name & role subtitle
-        const shortName = unit.name.length > 13 ? unit.name.slice(0, 12) + "…" : unit.name;
-        const titleEl = svgEl("text", { class: "rk-unit-name", x: UNIT_X + 26, y: y + (h >= 70 ? 28 : 23) });
-        titleEl.textContent = shortName;
+        // Unified Display Format: Line 1 = "类型 · 型号" (e.g. "光猫 · HUAWEI B610-4E"), Line 2 = Status & IP/Note
+        const { roleLbl, model } = formatUnitDisplayModel(unit);
+        const fullHeading = model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl;
+        const maxChars = Math.max(14, Math.floor((NAME_W - 34) / 8.5));
+        const clippedHeading = fullHeading.length > maxChars ? fullHeading.slice(0, maxChars - 1) + "…" : fullHeading;
+
+        const titleEl = svgEl("text", { class: "rk-unit-name", x: UNIT_X + 26, y: y + (h >= 70 ? 29 : 23) });
+        if (model && model !== roleLbl && clippedHeading.includes(" · ")) {
+          const idxSep = clippedHeading.indexOf(" · ");
+          const tsType = svgEl("tspan", { class: "rk-unit-type" });
+          tsType.textContent = clippedHeading.slice(0, idxSep + 3);
+          const tsModel = svgEl("tspan");
+          tsModel.textContent = clippedHeading.slice(idxSep + 3);
+          titleEl.appendChild(tsType);
+          titleEl.appendChild(tsModel);
+        } else {
+          titleEl.textContent = clippedHeading;
+        }
         ug.appendChild(titleEl);
 
-        const roleSub = svgEl("text", { class: "rk-unit-role", x: UNIT_X + 26, y: y + (h >= 70 ? 44 : 37) });
-        roleSub.textContent = unit.deviceId ? `${ROLE_LABELS[unit.role] || "设备"} · ${live.text}` : (ROLE_LABELS[unit.role] || "设备");
+        const subParts = [];
+        if (live.state !== "passive") subParts.push(live.text);
+        else subParts.push("未关联探测");
+        const ipHint = (live.dev && (live.dev.lanIp || live.dev.ip)) || unit.note || "";
+        if (ipHint && ipHint !== live.text) subParts.push(ipHint);
+        const roleSub = svgEl("text", { class: "rk-unit-role", x: UNIT_X + 26, y: y + (h >= 70 ? 46 : 39) });
+        const subStr = subParts.join(" · ");
+        roleSub.textContent = subStr.length > maxChars + 4 ? subStr.slice(0, maxChars + 3) + "…" : subStr;
         ug.appendChild(roleSub);
 
         const tip = svgEl("title");
-        tip.textContent = `${unit.name} (${ROLE_LABELS[unit.role] || "设备"})${unit.note ? " · " + unit.note : ""}`;
+        tip.textContent = `${fullHeading}${subStr ? " · " + subStr : ""}`;
         ug.appendChild(tip);
 
         // Decorative 2U drive bays / vents for NAS / UPS / Server when ports take less space
@@ -814,10 +889,11 @@
         } else if (sel.type === "unit") {
           const u = units.find((x) => x.id === sel.unitId);
           if (u) {
-            const live = getDeviceLiveState(u.deviceId);
+            const live = resolveUnitLiveState(rack, u);
+            const { roleLbl, model } = formatUnitDisplayModel(u);
             const usedCnt = (u.ports || []).filter((p) => portColorMap.has(`${u.id}:${p.id}`)).length;
-            main.appendChild(el("strong", "", u.name));
-            main.appendChild(el("span", "rack-card-sub", `${ROLE_LABELS[u.role] || "设备"} · 端口 ${usedCnt}/${(u.ports || []).length} 已接 · ${live.text}${u.note ? " · " + u.note : ""}`));
+            main.appendChild(el("strong", "", model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl));
+            main.appendChild(el("span", "rack-card-sub", `端口 ${usedCnt}/${(u.ports || []).length} 已接 · ${live.text}${u.note ? " · " + u.note : ""}`));
             if (live.dev && typeof ctx.openDeviceDrawer === "function") {
               const jumpBtn = el("button", "rack-card-edit-btn", "设备详情");
               jumpBtn.type = "button";
@@ -934,9 +1010,17 @@
         ? racks
         : racks.filter((r) => (r.site || r.name) === activeSiteFilter);
 
+      // Compute exact 1:1 CSS pixel width for each rack SVG from container width
+      const hostW = Math.round(host.clientWidth || (sec.clientWidth ? sec.clientWidth - 32 : 0) || 1200);
+      lastMeasuredGridW = hostW;
+      const isTwoCol = visibleRacks.length >= 2 && window.innerWidth >= 1160;
+      const perCardInnerW = isTwoCol
+        ? Math.floor((hostW - 14) / 2) - 24
+        : hostW - 24;
+
       const grid = el("div", "rack-grid" + (visibleRacks.length === 1 ? " is-single" : ""));
       for (const r of visibleRacks) {
-        grid.appendChild(renderRackCard(r));
+        grid.appendChild(renderRackCard(r, perCardInnerW));
       }
       host.appendChild(grid);
     }
@@ -1388,6 +1472,21 @@
         modal.addEventListener("click", (e) => {
           if (e.target === modal) closeEditorModal();
         });
+      }
+      // Coalesced ResizeObserver keeps 1:1 CSS pixel typography sharp across window resize & sidebar toggle
+      const host = document.getElementById("rackWiringHost");
+      if (host && typeof ResizeObserver === "function" && !resizeObs) {
+        resizeObs = new ResizeObserver((entries) => {
+          const ent = entries && entries[0];
+          const w = ent ? Math.round(ent.contentRect.width) : 0;
+          if (!w || Math.abs(w - lastMeasuredGridW) < 12) return;
+          if (resizeRaf) cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            if (!collapsed && state.racks && state.racks.length) renderSection();
+          });
+        });
+        resizeObs.observe(host);
       }
     }
 

@@ -329,12 +329,12 @@
 .rack-svg {
   display: block;
   width: 100%;
-  min-width: 480px;
+  min-width: 540px;
   height: auto;
   user-select: none;
 }
 
-/* SVG Chassis & Unit Faceplates */
+/* SVG Chassis & Unit Faceplates (1:1 CSS pixel scale matching v3.4.7 6-tier typography) */
 .rk-rail {
   fill: var(--rk-rail-fill);
   stroke: var(--rk-rail-stroke);
@@ -370,9 +370,17 @@
   pointer-events: none;
 }
 
+.rk-unit-type {
+  fill: var(--rk-unit-role);
+  font-size: 11px;
+  font-weight: 500;
+  font-family: var(--font-sans);
+  pointer-events: none;
+}
+
 .rk-unit-name {
   fill: var(--rk-unit-name);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   font-family: var(--font-sans);
   pointer-events: none;
@@ -380,8 +388,8 @@
 
 .rk-unit-role {
   fill: var(--rk-unit-role);
-  font-size: 10px;
-  font-family: var(--font-mono);
+  font-size: 11px;
+  font-family: var(--font-sans);
   pointer-events: none;
 }
 
@@ -425,7 +433,7 @@
 
 .rk-port-lbl {
   fill: var(--rk-port-lbl);
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 600;
   font-family: var(--font-mono);
   text-anchor: middle;
@@ -527,7 +535,7 @@
 
 .rk-cable-tag-txt {
   fill: var(--rk-tag-txt);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   text-anchor: middle;

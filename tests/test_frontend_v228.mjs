@@ -3422,6 +3422,30 @@ await test("v3.8.0: Home Physical Rack & Patch-Cable Visualizer — strict CSP, 
   assert.ok(installSh.includes('"portal/rack_wiring.py"') && installSh.includes('"html/css/rack-wiring.css"') && installSh.includes('"html/js/portal-rack.js"'), "install.sh includes all v3.8.0 rack files");
   assert.ok(SW_JS.includes("/css/rack-wiring.css") && SW_JS.includes("/js/portal-rack.js"), "SW precaches rack CSS & JS");
   assert.equal(tvHtml.includes("rack-wiring") || tvHtml.includes("portal-rack"), false, "TV remains completely isolated from rack wiring module");
+  assert.ok(rackJs.includes("resolveUnitLiveState") && rackJs.includes("formatUnitDisplayModel") && rackJs.includes("ResizeObserver"), "v3.9.0 rack 2K 1:1 viewport, downstream modem online inference & type-model formatting present");
+});
+
+await test("v3.9.0: Crafted Motion & Glass Surface System (7 effects) — strict CSP, zero idle loops, 4-tier guards & TV isolation", () => {
+  const motionCss = fs.readFileSync(path.join(REPO, "html/css/crafted-motion.css"), "utf8");
+  const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  new vm.Script(motionJs, { filename: "html/js/portal-motion.js" });
+  assert.ok(HTML.includes(`<link rel="stylesheet" href="css/crafted-motion.css?v=${CURRENT_VERSION}" />`), "index.html loads versioned crafted-motion.css");
+  assert.ok(HTML.includes(`<script src="js/portal-motion.js?v=${CURRENT_VERSION}" defer></script>`), "index.html loads versioned portal-motion.js");
+  assert.equal(motionJs.includes("innerHTML"), false, "portal-motion.js uses zero innerHTML");
+  assert.equal(motionJs.includes(".style."), false, "portal-motion.js uses zero inline style writes (strict CSP)");
+  assert.equal(motionJs.includes("setInterval"), false, "portal-motion.js has zero idle polling intervals");
+  assert.equal(motionCss.includes("@keyframes"), false, "crafted-motion.css has zero continuous @keyframes animations");
+  const motionCssCode = motionCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.equal(/\.mobile-tabbar\s*[,{][^}]*position\s*:\s*relative/.test(motionCssCode), false, "crafted-motion.css never overrides mobile-tabbar fixed positioning");
+  assert.ok(motionCss.includes(".hl-spot-orb") && motionCss.includes(".hl-nav-pill-ghost") && motionCss.includes("prefers-reduced-motion") && motionCss.includes('data-motion="off"'), "crafted-motion.css defines spotlight, floating pill & motion accessibility guards");
+  for (const sym of ["initSpotlight", "initSlidingNumbers", "initBlurReveal", "bindFloatingPillGlide", "initSmoothDisclosure", "initMicroIcons"]) {
+    assert.ok(motionJs.includes(sym), `portal-motion.js implements ${sym}`);
+  }
+  assert.ok(installSh.includes('"html/css/crafted-motion.css"') && installSh.includes('"html/js/portal-motion.js"'), "install.sh includes crafted-motion assets");
+  assert.ok(SW_JS.includes("/css/crafted-motion.css") && SW_JS.includes("/js/portal-motion.js"), "sw.js precaches crafted-motion assets");
+  assert.equal(tvHtml.includes("crafted-motion") || tvHtml.includes("portal-motion"), false, "TV remains completely isolated from Web crafted-motion layer");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

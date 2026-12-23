@@ -1,0 +1,231 @@
+/* ==========================================================================
+   Homelab Portal — Crafted Motion & Glass Surface System (v3.9.0)
+   Inspired by React Bits, Motion Primitives, Aceternity UI, Cult UI, Animate UI
+   Pure CSS + WAAPI · Zero External Deps · Strict CSP · Zero Idle Loops
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. React Bits · Spotlight Card (Desktop fine-pointer soft radial follow)
+   -------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  body:not([data-motion="off"]):not([data-motion="light"]) .u-card,
+  body:not([data-motion="off"]):not([data-motion="light"]) .infra-card,
+  body:not([data-motion="off"]):not([data-motion="light"]) .rack-card,
+  body:not([data-motion="off"]):not([data-motion="light"]) .bm-card {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .hl-spot-orb {
+    position: absolute;
+    top: -115px;
+    left: -115px;
+    width: 230px;
+    height: 230px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    will-change: transform, opacity;
+    background: radial-gradient(
+      circle at center,
+      rgba(0, 113, 227, 0.105) 0%,
+      rgba(56, 189, 248, 0.045) 38%,
+      transparent 72%
+    );
+  }
+
+  :root[data-theme="dark"] .hl-spot-orb {
+    background: radial-gradient(
+      circle at center,
+      rgba(96, 165, 250, 0.145) 0%,
+      rgba(139, 92, 246, 0.06) 40%,
+      transparent 72%
+    );
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. React Bits · Glass Surface (Physical Slab Refraction for Liquid Glass)
+   -------------------------------------------------------------------------- */
+:root[data-skin="liquid-glass"] .topbar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.50) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.045),
+    0 6px 26px -12px rgba(15, 23, 42, 0.09);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .topbar {
+  background-image: linear-gradient(
+    180deg,
+    rgba(24, 34, 56, 0.72) 0%,
+    rgba(13, 20, 35, 0.58) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+    0 8px 28px -12px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-skin="liquid-glass"] .u-card,
+:root[data-skin="liquid-glass"] .panel,
+:root[data-skin="liquid-glass"] .infra-section,
+:root[data-skin="liquid-glass"] .presence-section,
+:root[data-skin="liquid-glass"] .rack-section {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.035),
+    0 12px 32px -14px rgba(15, 23, 42, 0.10),
+    0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-skin="liquid-glass"][data-theme="dark"] .u-card,
+:root[data-skin="liquid-glass"][data-theme="dark"] .panel,
+:root[data-skin="liquid-glass"][data-theme="dark"] .infra-section,
+:root[data-skin="liquid-glass"][data-theme="dark"] .presence-section,
+:root[data-skin="liquid-glass"][data-theme="dark"] .rack-section {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.17),
+    inset 1px 0 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 14px 36px -14px rgba(0, 0, 0, 0.60);
+}
+
+@media (max-width: 959px) {
+  :root[data-skin="liquid-glass"] .mobile-tabbar {
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.93) 0%,
+      rgba(244, 248, 255, 0.84) 100%
+    );
+    box-shadow:
+      0 0 0 0.5px rgba(15, 23, 42, 0.07),
+      inset 0 1.5px 0 rgba(255, 255, 255, 1),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+      0 14px 34px -8px rgba(15, 23, 42, 0.22);
+  }
+
+  :root[data-skin="liquid-glass"][data-theme="dark"] .mobile-tabbar {
+    background-image: linear-gradient(
+      180deg,
+      rgba(28, 39, 64, 0.90) 0%,
+      rgba(16, 23, 40, 0.86) 100%
+    );
+    box-shadow:
+      0 0 0 0.5px rgba(255, 255, 255, 0.14),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.20),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+      0 16px 38px rgba(0, 0, 0, 0.72);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Motion Primitives · Sliding Number Containment
+   -------------------------------------------------------------------------- */
+.hl-num-roll-host {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+/* --------------------------------------------------------------------------
+   4. Aceternity UI · Floating Liquid Pill Ghost (Mobile Dock & Left Rail)
+   (Note: .mobile-tabbar is already position: fixed — never override it!)
+   -------------------------------------------------------------------------- */
+.rail-items {
+  position: relative;
+}
+
+.hl-nav-pill-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.13);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.72);
+  will-change: transform, width, height;
+}
+
+.hl-nav-pill-ghost.is-rail {
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.90);
+  box-shadow: 0 6px 16px -4px rgba(0, 113, 227, 0.22), inset 0 1px 0 #FFFFFF;
+}
+
+:root[data-theme="dark"] .hl-nav-pill-ghost {
+  background: rgba(77, 163, 255, 0.22);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.15);
+}
+
+:root[data-theme="dark"] .hl-nav-pill-ghost.is-rail {
+  background: rgba(77, 163, 255, 0.20);
+  box-shadow: 0 6px 18px -4px rgba(59, 130, 246, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.mobile-tabbar .mob-tab,
+.rail-items .rail-btn {
+  position: relative;
+  z-index: 1;
+}
+
+.mob-tab.hl-pill-gliding,
+.rail-btn.hl-pill-gliding {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. Animate UI · Micro-Animated Icons & Spring Popovers / Modals / Drawer
+   -------------------------------------------------------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  body:not([data-motion="off"]) .rail-btn[data-tab="settings"] svg,
+  body:not([data-motion="off"]) .rail-btn[data-tab="nav"] svg,
+  body:not([data-motion="off"]) .rail-btn[data-tab="links"] svg,
+  body:not([data-motion="off"]) #quickThemeBtn svg {
+    transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);
+  }
+
+  body:not([data-motion="off"]) .rail-btn[data-tab="settings"]:hover svg {
+    transform: rotate(36deg);
+  }
+
+  body:not([data-motion="off"]) .rail-btn[data-tab="nav"]:hover svg {
+    transform: rotate(18deg) scale(1.05);
+  }
+
+  body:not([data-motion="off"]) .rail-btn[data-tab="links"]:hover svg {
+    transform: scale(1.08);
+  }
+
+  body:not([data-motion="off"]) #quickThemeBtn:hover svg {
+    transform: rotate(-16deg) scale(1.06);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   6. Motion Accessibility & 4-Tier Guards
+   -------------------------------------------------------------------------- */
+body[data-motion="off"] .hl-spot-orb,
+body[data-motion="light"] .hl-spot-orb {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hl-spot-orb,
+  .hl-nav-pill-ghost {
+    display: none !important;
+  }
+  .rail-btn svg,
+  #quickThemeBtn svg {
+    transition: none !important;
+    transform: none !important;
+  }
+}

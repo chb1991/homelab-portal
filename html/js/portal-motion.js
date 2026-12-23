@@ -1,0 +1,437 @@
+/* Homelab Portal — Crafted Motion Engine (v3.9.0)
+ * Pure Web Animations API · Zero inline styles · Strict CSP · Zero idle CPU
+ * Implements:
+ *   1. React Bits Spotlight Card (desktop fine-pointer radial follow)
+ *   3. Motion Primitives Sliding Number (telemetry odometer roll)
+ *   4. Motion Primitives Blur-Reveal (tab & drawer heading reveal)
+ *   5. Aceternity Floating Liquid Pill (mobile Dock & PC Rail FLIP glide)
+ *   6. Cult UI Smooth Disclosure (<details> & section smooth reveal)
+ *   7. Animate UI Micro-Animated Icons (refresh spin, theme morph, spring ctx)
+ */
+(function (global) {
+  "use strict";
+
+  const reducedMQ = global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)");
+  const finePointerMQ = global.matchMedia && global.matchMedia("(hover: hover) and (pointer: fine)");
+
+  function getMotionTier() {
+    if (reducedMQ && reducedMQ.matches) return "off";
+    const t = document.body && document.body.dataset ? document.body.dataset.motion : "standard";
+    return t || "standard";
+  }
+
+  function canAnimate(minTier) {
+    const t = getMotionTier();
+    if (t === "off") return false;
+    if (minTier === "standard") return t === "standard" || t === "enhanced";
+    return true;
+  }
+
+  function safeAnimate(el, frames, opts) {
+    if (!el || typeof el.animate !== "function") return null;
+    try {
+      return el.animate(frames, opts);
+    } catch {
+      return null;
+    }
+  }
+
+  /* =========================================================================
+     1. React Bits · Spotlight Card (Desktop fine-pointer only, zero inline CSS)
+     ========================================================================= */
+  const SPOT_SEL = ".u-card, .infra-card, .rack-card, .bm-card";
+  let activeSpotCard = null;
+  let activeSpotOrb = null;
+  let spotAnim = null;
+  let spotRaf = 0;
+  let spotPending = null;
+
+  function clearSpotlight() {
+    if (spotRaf) {
+      cancelAnimationFrame(spotRaf);
+      spotRaf = 0;
+    }
+    spotPending = null;
+    if (activeSpotOrb) {
+      const orb = activeSpotOrb;
+      activeSpotOrb = null;
+      const fade = safeAnimate(orb, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards", easing: "ease-out" });
+      if (fade) {
+        fade.onfinish = () => { if (orb.parentNode) orb.parentNode.removeChild(orb); };
+      } else if (orb.parentNode) {
+        orb.parentNode.removeChild(orb);
+      }
+    }
+    if (spotAnim) {
+      try { spotAnim.cancel(); } catch {}
+      spotAnim = null;
+    }
+    activeSpotCard = null;
+  }
+
+  function flushSpotlight() {
+    spotRaf = 0;
+    if (!spotPending || !activeSpotOrb || !activeSpotCard) return;
+    const { x, y } = spotPending;
+    spotPending = null;
+    spotAnim = safeAnimate(
+      activeSpotOrb,
+      [{ transform: `translate3d(${x}px, ${y}px, 0)`, opacity: 1 }],
+      { duration: 95, fill: "forwards", easing: "cubic-bezier(0.2, 0, 0, 1)" }
+    );
+  }
+
+  function initSpotlight() {
+    if (!finePointerMQ || !finePointerMQ.matches) return;
+    document.addEventListener("pointerover", (e) => {
+      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      if (!canAnimate("standard")) return;
+      const card = e.target && e.target.closest ? e.target.closest(SPOT_SEL) : null;
+      if (!card || card === activeSpotCard) return;
+      clearSpotlight();
+      activeSpotCard = card;
+      const orb = document.createElement("span");
+      orb.className = "hl-spot-orb";
+      orb.setAttribute("aria-hidden", "true");
+      card.insertBefore(orb, card.firstChild);
+      activeSpotOrb = orb;
+      const rect = card.getBoundingClientRect();
+      const x = Math.round(e.clientX - rect.left);
+      const y = Math.round(e.clientY - rect.top);
+      safeAnimate(
+        orb,
+        [
+          { transform: `translate3d(${x}px, ${y}px, 0) scale(0.82)`, opacity: 0 },
+          { transform: `translate3d(${x}px, ${y}px, 0) scale(1)`, opacity: 1 }
+        ],
+        { duration: 200, fill: "forwards", easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+    }, { passive: true });
+
+    document.addEventListener("pointermove", (e) => {
+      if (!activeSpotCard || !activeSpotOrb) return;
+      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      if (!canAnimate("standard")) { clearSpotlight(); return; }
+      const inside = e.target && e.target.closest ? e.target.closest(SPOT_SEL) : null;
+      if (inside !== activeSpotCard) {
+        clearSpotlight();
+        return;
+      }
+      const rect = activeSpotCard.getBoundingClientRect();
+      spotPending = {
+        x: Math.round(e.clientX - rect.left),
+        y: Math.round(e.clientY - rect.top)
+      };
+      if (!spotRaf) spotRaf = requestAnimationFrame(flushSpotlight);
+    }, { passive: true });
+
+    document.addEventListener("pointerleave", () => clearSpotlight(), { passive: true });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) clearSpotlight(); });
+  }
+
+  /* =========================================================================
+     3. Motion Primitives · Sliding Number (Odometer roll on real value change)
+     ========================================================================= */
+  const NUM_IDS = [
+    "inetDownVal", "inetUpVal",
+    "homeSumDown", "homeSumUp", "homeSumLatency",
+    "htsDevVal", "htsInfraVal", "devBriefCount"
+  ];
+  const lastNumState = new WeakMap();
+
+  function parseLeadingNum(txt) {
+    const m = String(txt || "").match(/-?\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  }
+
+  function triggerNumberRoll(el) {
+    if (!canAnimate("light") || document.hidden) return;
+    const raw = (el.textContent || "").trim();
+    if (!raw || raw === "—" || raw === "--") return;
+    const prev = lastNumState.get(el);
+    const now = Date.now();
+    const num = parseLeadingNum(raw);
+    if (!prev) {
+      lastNumState.set(el, { raw, num, ts: now });
+      return;
+    }
+    if (prev.raw === raw) return;
+    lastNumState.set(el, { raw, num, ts: now });
+    if (now - prev.ts < 320) return;
+
+    const dir = (num !== null && prev.num !== null && num < prev.num) ? -1 : 1;
+    const offset = dir * 6;
+    safeAnimate(
+      el,
+      [
+        { transform: `translate3d(0, ${offset}px, 0)`, opacity: 0.35 },
+        { transform: "translate3d(0, 0, 0)", opacity: 1 }
+      ],
+      { duration: 250, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
+  }
+
+  function initSlidingNumbers() {
+    if (typeof MutationObserver !== "function") return;
+    const attach = (el) => {
+      if (!el || el.dataset.hlRollBound === "1") return;
+      el.dataset.hlRollBound = "1";
+      el.classList.add("hl-num-roll-host");
+      lastNumState.set(el, { raw: (el.textContent || "").trim(), num: parseLeadingNum(el.textContent), ts: 0 });
+      const mo = new MutationObserver(() => triggerNumberRoll(el));
+      mo.observe(el, { childList: true, characterData: true, subtree: true });
+    };
+    for (const id of NUM_IDS) attach(document.getElementById(id));
+  }
+
+  /* =========================================================================
+     4. Motion Primitives · Blur-Reveal (Tab Switch & Drawer Title Reveal)
+     ========================================================================= */
+  function runBlurReveal(el, delayMs) {
+    if (!el || !canAnimate("light")) return;
+    const useBlur = canAnimate("standard");
+    const frames = useBlur
+      ? [
+          { opacity: 0, transform: "translate3d(0, 5px, 0)", filter: "blur(4px)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)", filter: "blur(0px)" }
+        ]
+      : [
+          { opacity: 0, transform: "translate3d(0, 3px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ];
+    safeAnimate(el, frames, {
+      duration: useBlur ? 240 : 160,
+      delay: delayMs || 0,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "backwards"
+    });
+  }
+
+  function initBlurReveal() {
+    if (typeof MutationObserver !== "function") return;
+    const panes = document.querySelectorAll(".view-pane");
+    panes.forEach((pane) => {
+      const mo = new MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.attributeName === "class" && pane.classList.contains("active")) {
+            const title = pane.querySelector(".view-title");
+            if (title) runBlurReveal(title, 0);
+            const hero = pane.querySelector(".home-top-summary, .dev-brief-bar, .net-env-bar");
+            if (hero && !hero.hidden) runBlurReveal(hero, 35);
+          }
+        }
+      });
+      mo.observe(pane, { attributes: true, attributeFilter: ["class"] });
+    });
+
+    const drawer = document.getElementById("detailDrawer");
+    if (drawer) {
+      const dmo = new MutationObserver(() => {
+        if (drawer.classList.contains("open")) {
+          const dt = document.getElementById("drawerTitle");
+          if (dt) runBlurReveal(dt, 30);
+        }
+      });
+      dmo.observe(drawer, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
+  /* =========================================================================
+     5. Aceternity UI · Floating Liquid Pill Glide (Mobile Dock & PC Rail)
+     ========================================================================= */
+  function bindFloatingPillGlide(containerSel, itemSel, isRail) {
+    const container = document.querySelector(containerSel);
+    if (!container) return;
+
+    // Capture phase reads the exact previously active tab before app.js switches .active
+    container.addEventListener("click", (e) => {
+      const target = e.target && e.target.closest ? e.target.closest(itemSel) : null;
+      if (!target || !container.contains(target)) return;
+      if (!canAnimate("standard")) return;
+      const prev = container.querySelector(`${itemSel}.active`);
+      if (!prev || prev === target) return;
+
+      const cRect = container.getBoundingClientRect();
+      const fromR = prev.getBoundingClientRect();
+      const toR = target.getBoundingClientRect();
+      if (fromR.width <= 0 || toR.width <= 0) return;
+
+      const oldGhost = container.querySelector(".hl-nav-pill-ghost");
+      if (oldGhost && oldGhost.parentNode) oldGhost.parentNode.removeChild(oldGhost);
+
+      const ghost = document.createElement("span");
+      ghost.className = "hl-nav-pill-ghost" + (isRail ? " is-rail" : "");
+      ghost.setAttribute("aria-hidden", "true");
+      container.insertBefore(ghost, container.firstChild);
+
+      target.classList.add("hl-pill-gliding");
+      const fx = Math.round(fromR.left - cRect.left);
+      const fy = Math.round(fromR.top - cRect.top);
+      const tx = Math.round(toR.left - cRect.left);
+      const ty = Math.round(toR.top - cRect.top);
+
+      const anim = safeAnimate(
+        ghost,
+        [
+          {
+            transform: `translate3d(${fx}px, ${fy}px, 0)`,
+            width: `${Math.round(fromR.width)}px`,
+            height: `${Math.round(fromR.height)}px`
+          },
+          {
+            transform: `translate3d(${tx}px, ${ty}px, 0)`,
+            width: `${Math.round(toR.width)}px`,
+            height: `${Math.round(toR.height)}px`
+          }
+        ],
+        { duration: 290, easing: "cubic-bezier(0.32, 1.18, 0.56, 1)", fill: "forwards" }
+      );
+
+      // Subtle spring settle on target icon
+      const ico = target.querySelector("svg");
+      if (ico) {
+        safeAnimate(
+          ico,
+          [
+            { transform: "scale(0.88)" },
+            { transform: "scale(1.08)" },
+            { transform: "scale(1)" }
+          ],
+          { duration: 280, easing: "cubic-bezier(0.34, 1.32, 0.64, 1)" }
+        );
+      }
+
+      const cleanup = () => {
+        target.classList.remove("hl-pill-gliding");
+        if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      };
+      if (anim) {
+        anim.onfinish = cleanup;
+        anim.oncancel = cleanup;
+      } else {
+        cleanup();
+      }
+    }, true);
+  }
+
+  /* =========================================================================
+     6. Cult UI · Smooth Disclosure (<details> smooth reveal)
+     ========================================================================= */
+  function initSmoothDisclosure() {
+    document.addEventListener("toggle", (e) => {
+      const det = e.target;
+      if (!det || det.tagName !== "DETAILS" || !det.open) return;
+      if (!canAnimate("light")) return;
+      const children = Array.from(det.children).filter((c) => c.tagName !== "SUMMARY");
+      children.forEach((child, idx) => {
+        safeAnimate(
+          child,
+          [
+            { opacity: 0, transform: "translate3d(0, -6px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" }
+          ],
+          {
+            duration: 210,
+            delay: Math.min(idx * 24, 72),
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards"
+          }
+        );
+      });
+    }, true);
+  }
+
+  /* =========================================================================
+     7. Animate UI · Micro-Animated Icons (Refresh spin, Theme morph, Ctx pop)
+     ========================================================================= */
+  const REFRESH_IDS = new Set([
+    "globalRefreshBtn",
+    "inetRefreshBtn",
+    "ipEgressRefreshBtn",
+    "infraRefreshBtn",
+    "mobileRefreshBtn"
+  ]);
+
+  function initMicroIcons() {
+    document.addEventListener("click", (e) => {
+      if (!canAnimate("light")) return;
+      const btn = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!btn) return;
+      if (REFRESH_IDS.has(btn.id)) {
+        const svg = btn.querySelector("svg");
+        if (svg) {
+          safeAnimate(
+            svg,
+            [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+            { duration: 460, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+        }
+      } else if (btn.id === "quickThemeBtn") {
+        const svg = btn.querySelector("svg");
+        if (svg) {
+          safeAnimate(
+            svg,
+            [
+              { transform: "rotate(-90deg) scale(0.75)", opacity: 0.4 },
+              { transform: "rotate(0deg) scale(1)", opacity: 1 }
+            ],
+            { duration: 320, easing: "cubic-bezier(0.34, 1.32, 0.64, 1)" }
+          );
+        }
+      }
+    });
+
+    // Context menu, modal & command-palette spring pop-in
+    const ctxMenu = document.getElementById("devContextMenu");
+    if (ctxMenu && typeof MutationObserver === "function") {
+      const mo = new MutationObserver(() => {
+        if (!ctxMenu.hidden && canAnimate("light")) {
+          safeAnimate(
+            ctxMenu,
+            [
+              { opacity: 0, transform: "scale(0.94) translate3d(0, -4px, 0)" },
+              { opacity: 1, transform: "scale(1) translate3d(0, 0, 0)" }
+            ],
+            { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+        }
+      });
+      mo.observe(ctxMenu, { attributes: true, attributeFilter: ["hidden"] });
+    }
+
+    if (typeof MutationObserver === "function") {
+      document.querySelectorAll(".modal-mask, .cmd-mask").forEach((mask) => {
+        const mmo = new MutationObserver(() => {
+          if (!mask.classList.contains("open") || !canAnimate("light")) return;
+          const box = mask.querySelector(".modal-box, .cmd-box");
+          if (!box) return;
+          safeAnimate(
+            box,
+            [
+              { opacity: 0, transform: "translate3d(0, 10px, 0) scale(0.968)" },
+              { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }
+            ],
+            { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+        });
+        mmo.observe(mask, { attributes: true, attributeFilter: ["class"] });
+      });
+    }
+  }
+
+  function boot() {
+    initSpotlight();
+    initSlidingNumbers();
+    initBlurReveal();
+    bindFloatingPillGlide(".mobile-tabbar", ".mob-tab", false);
+    bindFloatingPillGlide(".rail-items", ".rail-btn", true);
+    initSmoothDisclosure();
+    initMicroIcons();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
+  }
+})(window);
