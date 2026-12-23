@@ -3401,6 +3401,11 @@ await test("v3.7.0: Standalone 4-skin UI system (liquid-glass / obsidian-studio 
   assert.ok(APP_JS.includes("UI_SKIN_KEY") && APP_JS.includes("function applyUiSkin(") && APP_JS.includes("syncThemeColorMeta("), "app.js persists skin selection & syncs theme-color");
   assert.ok(installSh.includes('"html/css/ui-skins.css"') && SW_JS.includes("/css/ui-skins.css"), "OTA installer and SW precache register ui-skins.css");
   assert.equal(tvHtml.includes("ui-skins"), false, "TV page remains completely isolated from Web UI skins");
+  // v3.7.1: Touch hover/tap white-ring guard + Apple HIG compact centered floating dock
+  assert.ok(skinCss.includes("@media (hover: hover) and (pointer: fine)"), "Card hover elevation scoped strictly to fine-pointer desktop");
+  assert.ok(skinCss.includes("@media (hover: none), (pointer: coarse)") && skinCss.includes("backdrop-filter: none"), "Touch devices disable card backdrop-filter & sticky hover white-ring");
+  assert.ok(skinCss.includes("width: min(292px, calc(100vw - 48px))") && skinCss.includes("height: 54px"), "Mobile floating Dock uses compact Apple HIG centered pill geometry");
+  assert.equal(CSS.includes("animation: haloAngleSpin"), false, "Legacy spinning rainbow conic-gradient hover removed from device cards");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

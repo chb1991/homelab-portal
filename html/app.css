@@ -6788,21 +6788,7 @@ html.theme-switching *::after {
 
 body[data-motion="enhanced"] .u-card.u-card-enter,
 body[data-motion="enhanced"] #pinnedHost .u-card.u-card-enter {
-  background-color: transparent;
-  background-image:
-    linear-gradient(var(--panel), var(--panel)),
-    conic-gradient(
-      from var(--halo-angle, 135deg),
-      rgba(67, 142, 255, 0.12) 0deg,
-      #0877ED 56deg,
-      var(--halo-blue) 114deg,
-      var(--halo-purple) 186deg,
-      var(--halo-cyan) 256deg,
-      rgba(67, 142, 255, 0.12) 360deg
-    );
-  background-origin: padding-box, border-box;
-  background-clip: padding-box, border-box;
-  animation: haloCardEnter 280ms var(--ease-enter) both, haloCardEnterBorder 720ms var(--ease-enter) both;
+  animation: haloCardEnter 280ms var(--ease-enter) both;
 }
 
 .u-card.u-card-enter .u-card-thumb img,
@@ -6835,33 +6821,9 @@ body[data-motion="enhanced"] #pinnedHost .u-card.u-card-enter {
 body[data-motion="enhanced"] .u-card.selected,
 body[data-motion="enhanced"] #pinnedHost .u-card.selected,
 body[data-motion="enhanced"] .u-card.halo-tap-flash,
-body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash,
-body[data-motion="enhanced"] .u-card:active,
-body[data-motion="enhanced"] #pinnedHost .u-card:active {
-  border-color: transparent;
-  background-color: transparent;
-  background-image:
-    linear-gradient(var(--panel), var(--panel)),
-    conic-gradient(
-      from var(--halo-angle, 135deg),
-      rgba(67, 142, 255, 0.18) 0deg,
-      #0877ED 54deg,
-      var(--halo-blue) 114deg,
-      var(--halo-purple) 188deg,
-      var(--halo-cyan) 262deg,
-      rgba(67, 142, 255, 0.18) 360deg
-    );
-  background-origin: padding-box, border-box;
-  background-clip: padding-box, border-box;
-  box-shadow:
-    0 5px 15px rgba(8, 119, 237, 0.11),
-    0 0 12px rgba(67, 142, 255, 0.16),
-    0 0 6px rgba(176, 139, 255, 0.11);
-}
-
-body[data-motion="enhanced"] .u-card.halo-tap-flash,
 body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
-  animation: haloAngleSpin 560ms var(--ease) 1 forwards;
+  border-color: rgba(8, 125, 240, 0.42);
+  box-shadow: 0 6px 18px -6px rgba(8, 125, 240, 0.16), 0 0 0 1px rgba(8, 125, 240, 0.12);
 }
 
 .u-card.selected .launch-arrow,
@@ -6887,38 +6849,25 @@ body[data-motion="enhanced"] #pinnedHost .u-card.halo-tap-flash {
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(59, 130, 246, 0.14);
   }
 
-  /* Enhanced Hover: adds restrained single-sweep blue-purple-cyan gradient edge halo */
+  /* Enhanced Hover: calm Apple/Linear lift + subtle ambient depth (zero spinning rainbow border) */
   body[data-motion="enhanced"] .u-card:hover,
   body[data-motion="enhanced"] #pinnedHost .u-card:hover {
-    border-color: transparent;
-    background-color: transparent;
-    background-image:
-      linear-gradient(var(--panel), var(--panel)),
-      conic-gradient(
-        from var(--halo-angle, 135deg),
-        rgba(67, 142, 255, 0.16) 0deg,
-        #0877ED 54deg,
-        var(--halo-blue) 114deg,
-        var(--halo-purple) 188deg,
-        var(--halo-cyan) 262deg,
-        rgba(67, 142, 255, 0.16) 360deg
-      );
-    background-origin: padding-box, border-box;
-    background-clip: padding-box, border-box;
+    transform: translateY(-2.5px);
+    border-color: color-mix(in srgb, var(--brand) 32%, var(--border));
     box-shadow:
-      0 6px 18px rgba(8, 119, 237, 0.11),
-      0 0 12px rgba(67, 142, 255, 0.16),
-      0 0 7px rgba(176, 139, 255, 0.11);
-    animation: haloAngleSpin 1400ms var(--ease) 1 forwards;
+      inset 0 1px 0 rgba(255, 255, 255, 0.94),
+      0 12px 28px -10px rgba(15, 23, 42, 0.12),
+      0 2px 6px rgba(15, 23, 42, 0.04);
   }
 
   [data-theme="dark"] body[data-motion="enhanced"] .u-card:hover,
   [data-theme="dark"] body[data-motion="enhanced"] #pinnedHost .u-card:hover {
-    border-color: transparent;
+    transform: translateY(-2.5px);
+    border-color: rgba(96, 165, 250, 0.36);
     box-shadow:
-      0 8px 22px rgba(0, 0, 0, 0.38),
-      0 0 12px rgba(67, 142, 255, 0.20),
-      0 0 7px rgba(176, 139, 255, 0.14);
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 14px 32px -10px rgba(0, 0, 0, 0.52),
+      0 0 0 1px rgba(96, 165, 250, 0.14);
   }
 
   .u-card:hover .u-card-thumb.is-product-photo img,
@@ -7139,15 +7088,8 @@ body.page-hidden .topo-relay-flow {
 
 .global-search:focus-within,
 .global-search-trigger:focus-visible {
-  border: 1.5px solid transparent;
-  background-image:
-    linear-gradient(var(--panel), var(--panel)),
-    linear-gradient(120deg, var(--halo-blue), var(--halo-purple), var(--halo-cyan));
-  background-origin: border-box;
-  background-clip: padding-box, border-box;
-  box-shadow:
-    0 0 10px rgba(67, 142, 255, 0.18),
-    0 0 6px rgba(176, 139, 255, 0.14);
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--border));
+  box-shadow: 0 0 0 3px var(--brand-soft);
 }
 
 @media (hover: hover) and (pointer: fine) {
