@@ -26,7 +26,17 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from . import __version__
-from .security import ALLOWED_URL_KEYS, is_allowed_probe_ip, parse_networks
+from .security import ALLOWED_URL_KEYS, is_allowed_probe_ip, is_tailscale_ip, parse_networks
+
+
+def _is_tailscale_url(url_str):
+    try:
+        host = (urlparse(str(url_str or "").strip()).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return bool(is_tailscale_ip(host) or host.endswith(".ts.net"))
 
 
 def _now_iso():
@@ -380,7 +390,16 @@ class ProbeEngine:
         return (
             generation,
             revision,
-            tuple((d["id"], d["url"], tuple(sorted((d.get("urls") or {}).items()))) for d in devices),
+            tuple(
+                (
+                    d["id"],
+                    d["url"],
+                    str(d.get("preferredUrl") or d.get("preferred_url") or "auto"),
+                    str(d.get("monitorMode") or d.get("monitor_mode") or "always"),
+                    tuple(sorted((d.get("urls") or {}).items())),
+                )
+                for d in devices
+            ),
         )
 
     def _invoke_run_probes(self, devices, job_gen, job_rev=None, force=False):
@@ -708,8 +727,10 @@ class ProbeEngine:
                     dev_urls.append(u)
             for u in dev_urls:
                 unique_urls.add(u)
-                url_timeouts[u] = max(url_timeouts.get(u, timeout_sec), eff_timeout)
-                if was_healthy or is_remote_site:
+                u_is_ts = _is_tailscale_url(u)
+                u_eff_timeout = min(10.0, max(timeout_sec, 4.0)) if ((is_remote_site or u_is_ts) and timeout_sec > 0.5) else eff_timeout
+                url_timeouts[u] = max(url_timeouts.get(u, timeout_sec), u_eff_timeout)
+                if was_healthy or is_remote_site or u_is_ts:
                     url_retry_on_transient.add(u)
 
         def _call_probe_target(u, eff_to, want_get):
@@ -808,7 +829,32 @@ class ProbeEngine:
                     continue
 
                 primary_url = dev["url"]
-                res = url_results.get(primary_url, {})
+                dev_urls_map = dev.get("urls") or {}
+                pref_key = str(dev.get("preferredUrl") or dev.get("preferred_url") or "auto").strip().lower()
+                ordered_candidates = []
+                seen_cand_urls = set()
+
+                def _push_cand(ck, cu):
+                    if not cu or cu in seen_cand_urls:
+                        return
+                    seen_cand_urls.add(cu)
+                    ordered_candidates.append((ck, cu))
+
+                if pref_key in ALLOWED_URL_KEYS and dev_urls_map.get(pref_key):
+                    _push_cand(pref_key, dev_urls_map[pref_key])
+                _push_cand("lan", primary_url)
+                for ck in ALLOWED_URL_KEYS:
+                    _push_cand(ck, dev_urls_map.get(ck))
+
+                active_key, active_url = ordered_candidates[0] if ordered_candidates else ("lan", primary_url)
+                res = url_results.get(active_url, {})
+                if not res.get("healthy"):
+                    for ck, cu in ordered_candidates[1:]:
+                        cand_res = url_results.get(cu, {})
+                        if cand_res.get("healthy"):
+                            active_key, active_url, res = ck, cu, cand_res
+                            break
+
                 hkey = (did, primary_url)
                 hist = self._history.setdefault(hkey, {"fails": 0, "lastOnlineAt": "", "lastState": "unknown", "nextDueMono": 0.0})
 
@@ -845,7 +891,7 @@ class ProbeEngine:
 
                 url_probes = {}
                 for k in ALLOWED_URL_KEYS:
-                    u = (dev.get("urls") or {}).get(k)
+                    u = dev_urls_map.get(k)
                     if u and u in url_results:
                         ur = url_results[u]
                         url_probes[k] = {
@@ -865,6 +911,8 @@ class ProbeEngine:
                     "serviceState": res.get("serviceState", "unreachable"),
                     "monitorMode": mon_mode,
                     "healthy": bool(res.get("healthy")),
+                    "activeUrlKey": active_key,
+                    "activeUrl": active_url,
                     "tcpOk": bool(res.get("tcpOk")),
                     "httpOk": bool(res.get("httpOk")),
                     "tcpMs": res.get("tcpMs"),

@@ -90,7 +90,7 @@ class TestProbeAndServer(unittest.TestCase):
                 ts_sock="/nonexistent.sock",
             )
             pub = app.public_config()
-            self.assertEqual(pub["version"], "3.11.2")
+            self.assertEqual(pub["version"], "3.11.3")
             self.assertNotIn("admin_token", pub)
 
             snap = app.store.save_devices(
@@ -207,6 +207,55 @@ class TestProbeAndServer(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_multi_url_fallback_promotes_healthy_tailscale_endpoint(self):
+        from portal.security import sanitize_device
+
+        cfg = {
+            "probe": {"timeout_sec": 0.3, "cache_ttl_sec": 0, "max_workers": 2, "fail_threshold": 2},
+            "security": {"allow_probe_cidrs": ["192.168.0.0/16", "100.64.0.0/10"]},
+        }
+        engine = ProbeEngine(cfg)
+        dev = sanitize_device({
+            "id": "mifi_1",
+            "name": "5G MiFi",
+            "url": "HTTP://192.168.77.1",
+            "desc": "HTTP:",
+            "urls": {
+                "lan": "HTTP://192.168.77.1",
+                "tailscale": "HTTP://100.64.10.20",
+            },
+            "preferredUrl": "auto",
+            "monitorMode": "always",
+        })
+        self.assertEqual(dev["url"], "http://192.168.77.1")
+        self.assertEqual(dev["urls"]["tailscale"], "http://100.64.10.20")
+        self.assertEqual(dev["desc"], "")
+
+        def fake_probe(url, *args, **kwargs):
+            if "100.64.10.20" in url:
+                return {
+                    "healthy": True, "tcpOk": True, "httpOk": True,
+                    "serviceState": "http_ok", "tcpMs": 18, "httpMs": 32,
+                    "httpStatus": 200, "error": "", "resolvedIp": "100.64.10.20",
+                }
+            return {
+                "healthy": False, "tcpOk": False, "httpOk": False,
+                "serviceState": "timeout", "tcpMs": None, "httpMs": None,
+                "httpStatus": None, "error": "tcp_timeout", "resolvedIp": "192.168.77.1",
+            }
+
+        with patch("portal.probe.probe_single_target", side_effect=fake_probe):
+            res, _, _ = engine.get_probes([dev], revision=1, force=True)
+            entry = res["mifi_1"]
+            self.assertTrue(entry["healthy"])
+            self.assertEqual(entry["state"], "reachable")
+            self.assertEqual(entry["serviceState"], "http_ok")
+            self.assertEqual(entry["activeUrlKey"], "tailscale")
+            self.assertEqual(entry["activeUrl"], "http://100.64.10.20")
+            self.assertEqual(entry["tcpMs"], 18)
+            self.assertFalse(entry["urlProbes"]["lan"]["healthy"])
+            self.assertTrue(entry["urlProbes"]["tailscale"]["healthy"])
 
 
 if __name__ == "__main__":

@@ -674,6 +674,18 @@ def sanitize_text(val, max_len):
     return text[:max_len]
 
 
+def normalize_http_scheme(url_str):
+    """Lowercase http:// / https:// scheme while preserving host/port/path."""
+    s = str(url_str or "").strip()
+    if not s:
+        return ""
+    if s[:7].lower() == "http://":
+        return "http://" + s[7:]
+    if s[:8].lower() == "https://":
+        return "https://" + s[8:]
+    return s
+
+
 def sanitize_device(raw, index=0):
     """Validate and sanitize a single device dict; raises ValueError on invalid input."""
     if not isinstance(raw, dict):
@@ -683,7 +695,7 @@ def sanitize_device(raw, index=0):
     if not name:
         raise ValueError(f"device[{index}].name is required")
 
-    url = str(raw.get("url") or raw.get("lan_url") or "").strip()
+    url = normalize_http_scheme(raw.get("url") or raw.get("lan_url") or "")
     if not is_valid_http_url(url):
         raise ValueError(f"device[{index}].url must be a valid http/https URL without credentials")
 
@@ -692,6 +704,8 @@ def sanitize_device(raw, index=0):
         dev_id = f"dev_{index + 1}"
 
     desc = sanitize_text(raw.get("desc"), 120)
+    if desc.lower() in ("http:", "https:"):
+        desc = ""
     ssh = sanitize_text(raw.get("ssh"), 160)
     site = sanitize_text(raw.get("site") or "默认", 40) or "默认"
     note = sanitize_text(raw.get("note"), 200)
@@ -725,7 +739,7 @@ def sanitize_device(raw, index=0):
     urls = {}
     for key in ALLOWED_URL_KEYS:
         alias = raw.get(f"{key}_url") if key in ("lan", "tailscale", "magicdns", "custom", "fallback") else ""
-        val = str(raw_urls.get(key) or alias or "").strip()
+        val = normalize_http_scheme(raw_urls.get(key) or alias or "")
         if val:
             if not is_valid_http_url(val):
                 raise ValueError(f"device[{index}].urls.{key} must be a valid http/https URL")

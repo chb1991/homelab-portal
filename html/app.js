@@ -138,7 +138,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.11.2";
+  const CLIENT_APP_VERSION = "3.11.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1257,6 +1257,18 @@
     renderRecentSection();
   }
 
+  function normalizeHttpUrlInput(urlStr) {
+    const s = String(urlStr || "").trim();
+    if (!s) return "";
+    return s.replace(/^https?:\/\//i, (m) => m.toLowerCase());
+  }
+
+  function sanitizeDisplayDesc(desc) {
+    const s = String(desc || "").trim();
+    if (!s || /^https?:$/i.test(s)) return "";
+    return s;
+  }
+
   function stripHttpScheme(urlStr) {
     return String(urlStr || "").replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   }
@@ -1329,6 +1341,29 @@
       const fb = clientAutoFallback[dev.id];
       if (fb.netGen === networkGen && urls[fb.key] === fb.url && isSafeHttpUrl(fb.url)) {
         chosen = { key: fb.key, url: fb.url, reason: "已自动回退至可达备用地址", subnetRoute: false };
+        autoFallback = true;
+      }
+    }
+
+    // Server-probe-backed fallback: if primary LAN failed on Portal server while another configured endpoint (e.g. Tailscale) is healthy
+    const srvProbesMap = (typeof statusPayload !== "undefined" && statusPayload && statusPayload.probes) ? statusPayload.probes : null;
+    if (pref === "auto" && !autoFallback && dev && chosen.key === "lan" && srvProbesMap) {
+      const sp = srvProbesMap[dev.id];
+      const actKey = sp && sp.activeUrlKey;
+      const lanProbe = sp && sp.urlProbes && sp.urlProbes.lan;
+      const actProbe = actKey && sp.urlProbes && sp.urlProbes[actKey];
+      if (
+        sp && sp.healthy && actKey && actKey !== "lan" &&
+        lanProbe && lanProbe.healthy === false &&
+        actProbe && actProbe.healthy === true &&
+        urls[actKey] && isSafeHttpUrl(urls[actKey])
+      ) {
+        chosen = {
+          key: actKey,
+          url: urls[actKey],
+          reason: `主地址不可达，已自动切换至在线 ${URL_KEY_LABELS[actKey] || actKey}`,
+          subnetRoute: false
+        };
         autoFallback = true;
       }
     }
@@ -3051,11 +3086,31 @@
     return d;
   }
 
+  function matchTailscalePeerForHost(host, ts) {
+    const clean = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    if (!clean || !ts || !Array.isArray(ts.peers)) return null;
+    for (const p of ts.peers) {
+      if (!p) continue;
+      if (Array.isArray(p.ips) && p.ips.some((ip) => String(ip || "").trim().toLowerCase() === clean)) {
+        return p;
+      }
+      const dns = String(p.dnsName || "").trim().toLowerCase().replace(/\.$/, "");
+      if (dns && dns === clean) return p;
+    }
+    return null;
+  }
+
   function getServerLinkStatus(dev) {
     if (!navigator.onLine || isStale || !statusPayload) return { tone: "unk", label: "未知" };
     const ts = statusPayload.tailscale || {};
+    const sp = (statusPayload.probes || {})[dev.id];
+    const effectiveUrl = (sp && sp.activeUrl) ? sp.activeUrl : dev.url;
     let devHost = "";
-    try { devHost = new URL(dev.url).hostname; } catch {}
+    try { devHost = new URL(effectiveUrl).hostname; } catch {}
+    const directPeer = (devHost && typeof matchTailscalePeerForHost === "function") ? matchTailscalePeerForHost(devHost, ts) : null;
+    if (directPeer) {
+      return formatLink(directPeer);
+    }
     const matchedRouter = devHost ? matchSubnetRouterForHost(devHost, ts) : null;
     if (matchedRouter && !matchedRouter.isSelf) {
       const linkRes = formatLink(matchedRouter);
@@ -3106,11 +3161,14 @@
     const clientKnownSite = Boolean(clientLoc && clientLoc !== "remote" && clientLoc !== "unknown");
     const isOutdoorTs = isRemoteAccess && !clientKnownSite;
 
+    const sp = (typeof statusPayload !== "undefined" && statusPayload && statusPayload.probes) ? statusPayload.probes[dev.id] : null;
+    const effectiveUrl = (sp && sp.activeUrl) ? sp.activeUrl : dev.url;
     let devHost = "";
-    try { devHost = new URL(dev.url).hostname; } catch {}
-    const router = devHost ? matchSubnetRouterForHost(devHost, ts) : null;
+    try { devHost = new URL(effectiveUrl).hostname; } catch {}
+    const directPeer = (devHost && typeof matchTailscalePeerForHost === "function") ? matchTailscalePeerForHost(devHost, ts) : null;
+    const router = directPeer || (devHost ? matchSubnetRouterForHost(devHost, ts) : null);
     const devIsNonSelfRouter = Boolean(router && !router.isSelf);
-    const devIsPortalLocalLan = Boolean((router && router.isSelf) || (!devIsNonSelfRouter && localSite && dev.site === localSite));
+    const devIsPortalLocalLan = Boolean(!directPeer && ((router && router.isSelf) || (!devIsNonSelfRouter && localSite && dev.site === localSite)));
 
     // Helper: pick honest label from a Tailscale link state (never disguises idle/unknown as active direct)
     const tsBadgeFromState = (st, relay, fallbackLabel, linkObj) => {
@@ -4913,6 +4971,31 @@
         if (isSafeHttpUrl(curL.url) && card.getAttribute("href") !== curL.url) {
           card.href = curL.url;
         }
+        const addrBtn = card.querySelector(".u-card-addr-btn");
+        if (addrBtn && !addrBtn.classList.contains("copied")) {
+          const cleanDesc = sanitizeDisplayDesc(dev.desc);
+          const nextDisplay = (curL.key !== "lan" || curL.autoFallback || !cleanDesc)
+            ? curL.displayHost
+            : cleanDesc;
+          const nextCompact = extractCompactIpOrHost(nextDisplay);
+          addrBtn.title = `点击复制设备后台地址 ${curL.url}`;
+          if (nextCompact && nextCompact !== nextDisplay) {
+            let fullSp = addrBtn.querySelector(".addr-full");
+            let compSp = addrBtn.querySelector(".addr-compact");
+            if (!fullSp || !compSp) {
+              addrBtn.textContent = "";
+              fullSp = document.createElement("span");
+              fullSp.className = "addr-full";
+              compSp = document.createElement("span");
+              compSp.className = "addr-compact";
+              addrBtn.append(fullSp, compSp);
+            }
+            if (fullSp.textContent !== nextDisplay) fullSp.textContent = nextDisplay;
+            if (compSp.textContent !== nextCompact) compSp.textContent = nextCompact;
+          } else if (addrBtn.textContent !== nextDisplay) {
+            addrBtn.textContent = nextDisplay;
+          }
+        }
         const svc = getServiceStatus(dev);
         const cardSt = getDeviceCardStatusInfo(dev, svc);
         const stEl = card.querySelector("[data-role='dev-card-status']");
@@ -5074,7 +5157,8 @@
       tr.draggable = sortMode;
 
       const launch = resolveDeviceAdminUrl(dev);
-      const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc) ? launch.displayHost : dev.desc;
+      const cleanDesc = sanitizeDisplayDesc(dev.desc);
+      const displayAddr = (launch.key !== "lan" || launch.autoFallback || !cleanDesc) ? launch.displayHost : cleanDesc;
       const svc = getServiceStatus(dev);
       const srvLink = getServerLinkStatus(dev);
       const cliReach = getClientReachStatus(dev);
@@ -5576,9 +5660,10 @@
     const hideSiteTag = Boolean(opts && opts.grouped);
     for (const dev of list) {
       const launch = resolveDeviceAdminUrl(dev);
-      const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc)
+      const cleanDesc = sanitizeDisplayDesc(dev.desc);
+      const displayAddr = (launch.key !== "lan" || launch.autoFallback || !cleanDesc)
         ? launch.displayHost
-        : dev.desc;
+        : cleanDesc;
       const svc = getServiceStatus(dev);
       const cli = getClientReachStatus(dev);
       const plugins = getDevicePlugins(dev);
@@ -5703,9 +5788,10 @@
 
   function buildLaunchCard(dev) {
     const launch = resolveDeviceAdminUrl(dev);
-    const displayAddr = (launch.key !== "lan" || launch.autoFallback || !dev.desc)
+    const cleanDesc = sanitizeDisplayDesc(dev.desc);
+    const displayAddr = (launch.key !== "lan" || launch.autoFallback || !cleanDesc)
       ? launch.displayHost
-      : dev.desc;
+      : cleanDesc;
     const svc = getServiceStatus(dev);
     const plugins = getDevicePlugins(dev);
 
@@ -9507,15 +9593,15 @@
   function saveDeviceFromModal() {
     if (imageUploading) { showToast("图片正在压缩处理，请稍候"); return; }
     const name = document.getElementById("inName").value.trim();
-    const url = document.getElementById("inUrl").value.trim();
+    const url = normalizeHttpUrlInput(document.getElementById("inUrl").value);
     if (!name) { showToast("请输入设备名称"); return; }
     if (!isSafeHttpUrl(url)) { showToast("设备主后台地址必须是合法的 http:// 或 https:// 地址"); return; }
 
     const optUrls = {
-      tailscale: document.getElementById("inUrlTs").value.trim(),
-      magicdns: document.getElementById("inUrlDns").value.trim(),
-      custom: document.getElementById("inUrlCustom").value.trim(),
-      fallback: document.getElementById("inUrlFallback").value.trim()
+      tailscale: normalizeHttpUrlInput(document.getElementById("inUrlTs").value),
+      magicdns: normalizeHttpUrlInput(document.getElementById("inUrlDns").value),
+      custom: normalizeHttpUrlInput(document.getElementById("inUrlCustom").value),
+      fallback: normalizeHttpUrlInput(document.getElementById("inUrlFallback").value)
     };
     for (const [k, v] of Object.entries(optUrls)) {
       if (v && !isSafeHttpUrl(v)) { showToast(`${URL_KEY_LABELS[k]} 格式不合法`); return; }
@@ -9562,6 +9648,12 @@
     }
 
     const existingDev = editingId ? devices.find((d) => d.id === editingId) : null;
+    const rawDesc = sanitizeDisplayDesc(document.getElementById("inDesc").value);
+    const oldAutoHost = existingDev ? stripHttpScheme(existingDev.url).replace(/\/.*$/, "") : "";
+    const newAutoHost = stripHttpScheme(url).replace(/\/.*$/, "");
+    const resolvedDesc = (!rawDesc || (existingDev && rawDesc === oldAutoHost && oldAutoHost !== newAutoHost))
+      ? newAutoHost
+      : rawDesc;
     const item = {
       id: editingId || `dev_${Date.now().toString(36)}`,
       name,
@@ -9569,7 +9661,7 @@
       urls: { lan: url, ...optUrls },
       preferredUrl: document.getElementById("inPreferredUrl").value,
       monitorMode: (document.getElementById("inMonitorMode") && document.getElementById("inMonitorMode").value) || "always",
-      desc: document.getElementById("inDesc").value.trim() || url.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+      desc: resolvedDesc,
       site: document.getElementById("inSite").value.trim() || "默认",
       icon: document.getElementById("inIcon").value,
       color: (existingDev && existingDev.color) || (editingOriginDevice && editingOriginDevice.color) || "c-slate",
