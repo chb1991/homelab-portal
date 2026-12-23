@@ -39,11 +39,13 @@ from .security import (
 
 DEFAULT_INTERNET_TARGETS = [
     {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 443, "protocol": "tcp", "critical": True},
-    {"id": "dnspod", "name": "腾讯 DNS", "brand": "dnspod", "host": "1.12.12.12", "port": 443, "protocol": "tcp", "critical": True},
-    {"id": "baidu", "name": "百度", "brand": "baidu", "host": "www.baidu.com", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "apple", "name": "Apple", "brand": "apple", "host": "www.apple.com", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "cloudflare", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
+    {"id": "google", "name": "Google", "brand": "google", "host": "www.google.com", "port": 443, "protocol": "tcp", "critical": False},
+    {"id": "github", "name": "GitHub", "brand": "github", "host": "github.com", "port": 443, "protocol": "tcp", "critical": False},
 ]
 
-ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "microsoft", "google", "cloudflare", "custom"}
+ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "apple", "github", "microsoft", "google", "cloudflare", "custom"}
 DEFAULT_SPEEDTEST_URL = "https://speed.cloudflare.com/__down?bytes=10000000"
 
 
@@ -532,9 +534,68 @@ class InternetMonitor:
 
         self.update_config(config)
         self._load_persisted_health()
+        self._load_persisted_speedtest()
 
     def _health_file(self):
         return os.path.join(self._data_dir, "internet_health.json") if self._data_dir else ""
+
+    def _speedtest_file(self):
+        return os.path.join(self._data_dir, "speedtest_history.json") if self._data_dir else ""
+
+    def _load_persisted_speedtest(self):
+        fpath = self._speedtest_file()
+        if not fpath or not os.path.isfile(fpath):
+            return
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            items = raw.get("history") if isinstance(raw, dict) else raw
+            if not isinstance(items, list):
+                return
+            cleaned = []
+            for it in items[:12]:
+                if not isinstance(it, dict) or not it.get("at"):
+                    continue
+                dm = it.get("downMbps")
+                if not isinstance(dm, (int, float)):
+                    continue
+                cleaned.append({
+                    "at": str(it["at"])[:40],
+                    "downMbps": round(float(dm), 1),
+                    "upMbps": round(float(it["upMbps"]), 1) if isinstance(it.get("upMbps"), (int, float)) else None,
+                    "server": str(it.get("server") or "speedtest")[:80],
+                    "bytes": int(it.get("bytes") or 0),
+                    "durationSec": round(float(it.get("durationSec") or 0), 1),
+                })
+            if cleaned:
+                with self._lock:
+                    self._speedtest_state["history"] = cleaned
+                    self._speedtest_state["lastResult"] = dict(cleaned[0])
+        except Exception:
+            pass
+
+    def _write_speedtest_file(self, history_snapshot):
+        fpath = self._speedtest_file()
+        if not fpath:
+            return
+        with self._io_lock:
+            tmp_path = None
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(fpath)), exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".tmp_spd_", suffix=".json", dir=os.path.dirname(os.path.abspath(fpath)))
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"version": 1, "savedAt": _now_iso(), "history": list(history_snapshot[:12])}, f, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, fpath)
+                tmp_path = None
+            except Exception as exc:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                print(f"[WARN] Failed to persist speedtest_history.json: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     def _prune_health_buckets_locked(self, now_epoch=None):
         cutoff = (now_epoch if now_epoch is not None else time.time()) - 86400.0
@@ -1375,13 +1436,17 @@ class InternetMonitor:
                     "bytes": total_bytes,
                     "durationSec": round(dt, 1),
                 }
+                hist_to_save = None
                 with self._lock:
                     self._speedtest_state["lastResult"] = result
                     self._speedtest_state["history"].insert(0, result)
-                    self._speedtest_state["history"] = self._speedtest_state["history"][:10]
+                    self._speedtest_state["history"] = self._speedtest_state["history"][:12]
                     self._speedtest_state["progress"] = 100
                     self._speedtest_state["stage"] = "done"
                     self._speedtest_state["error"] = ""
+                    hist_to_save = list(self._speedtest_state["history"])
+                if hist_to_save is not None:
+                    self._write_speedtest_file(hist_to_save)
             except Exception as exc:
                 err_msg = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
                 with self._lock:

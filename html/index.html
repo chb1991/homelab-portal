@@ -1,25 +1,26 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-skin="monochrome-precision">
+<html lang="zh-CN" data-skin="porcelain-os">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F7F9" id="themeColorMeta" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0C0F" id="themeColorDarkMeta" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" id="themeColorMeta" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0D0E11" id="themeColorDarkMeta" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" id="iosStatusBarMeta" />
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.11.3" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.11.3" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.11.3" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.11.3" />
-  <link rel="stylesheet" href="app.css?v=3.11.3" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.11.3" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.11.3" />
-  <link rel="stylesheet" href="css/ui-skins.css?v=3.11.3" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.11.3" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.12.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.12.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.12.0" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.12.0" />
+  <link rel="stylesheet" href="app.css?v=3.12.0" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.12.0" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.12.0" />
+  <link rel="stylesheet" href="css/ui-skins.css?v=3.12.0" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.12.0" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.12.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -27,7 +28,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.11.3" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.12.0" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -142,6 +143,9 @@
         </div>
 
         <div class="inet-body">
+          <!-- 0. Porcelain OS Hero Hardware Card + 4-Stat Pill (shown in Porcelain skin) -->
+          <div class="porc-hero-card" id="porcHeroCard" hidden></div>
+
           <!-- 1. ISP & Live Throughput (Auto-Matched Default Site + Optional Monitoring Site Switcher) -->
           <div class="inet-sec">
             <div class="inet-site-seg" id="inetSiteSeg" role="tablist" aria-label="切换监测站点" hidden></div>
@@ -219,6 +223,12 @@
             </details>
           </div>
 
+          <!-- 4a. Porcelain Segmented Switcher (WAN Egress / Tailscale) -->
+          <div class="porc-rail-seg" id="porcRailSeg" role="tablist" aria-label="切换出口与 Tailscale 详情" hidden>
+            <button type="button" class="porc-rail-seg-btn active" role="tab" data-rail-tab="wan" aria-selected="true">出口 / IP</button>
+            <button type="button" class="porc-rail-seg-btn" role="tab" data-rail-tab="ts" aria-selected="false">Tailscale</button>
+          </div>
+
           <!-- 4b. Unified IP / 出口 Module (Independently Collapsible Server & Client Egress) -->
           <div class="inet-sec ipe-sec" id="inetIpEgressSec">
             <details class="ipe-details" id="ipEgressDetails" data-inet-mod="ipEgress" open>
@@ -270,7 +280,7 @@
           </div>
 
           <!-- 5. Tailscale Status (Collapsible Section + Persisted Collapsible Routes) -->
-          <div class="inet-sec">
+          <div class="inet-sec" id="inetTsSec">
             <details class="inet-fold" data-inet-mod="tailscale" open>
               <summary class="inet-fold-head inet-sec-head">
                 <span class="inet-sec-brand">
@@ -412,6 +422,35 @@
             <span id="htsRightTxt">检测中</span>
           </button>
         </div>
+
+        <!-- 0A. Bidirectional Mirrored Live Throughput Hero (Upload Blue ↑ / Download Green ↓) -->
+        <section class="porc-throughput-hero" id="porcThroughputHero" data-module="throughputHero" aria-label="互联网实时吞吐" hidden>
+          <div class="porc-tp-head">
+            <div class="porc-tp-left">
+              <span class="porc-tp-title">互联网实时吞吐</span>
+              <span class="porc-tp-live mono">
+                <span class="porc-tp-up" id="porcTpUpVal">↑ —</span>
+                <span class="porc-tp-down" id="porcTpDownVal">↓ —</span>
+              </span>
+            </div>
+            <div class="porc-tp-right">
+              <span class="mono" id="porcTpPeakVal">采集中</span>
+            </div>
+          </div>
+          <div class="porc-tp-stage" id="porcTpStage"></div>
+        </section>
+
+        <!-- 0B. Active Online Terminals Horizontal Quick Strip -->
+        <section class="porc-active-strip" id="porcActiveStrip" data-module="activeStrip" aria-label="当前活跃终端" hidden>
+          <div class="porc-active-head">
+            <div class="porc-active-title-wrap">
+              <span class="porc-active-title">当前活跃终端</span>
+              <span class="porc-active-count mono" id="porcActiveCount">—</span>
+            </div>
+            <button type="button" class="porc-active-all-btn" id="porcActiveAllBtn">查看全部 ›</button>
+          </div>
+          <div class="porc-active-row" id="porcActiveRow"></div>
+        </section>
 
         <!-- 1. 常用设备 (Pinned Launchpad — Above the fold) -->
         <div class="launchpad-section" id="pinnedSection" data-module="pinned" hidden>
@@ -731,6 +770,28 @@
               </div>
             </div>
 
+            <!-- Lightweight Network Timeline (网络时光机) -->
+            <div class="panel net-metric-card porc-timeline-panel" id="modTimeline" data-module="timeline">
+              <div class="panel-head porc-timeline-head">
+                <div class="porc-tl-left">
+                  <svg class="porc-tl-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><polyline points="12 6.5 12 12 15.5 14"/></svg>
+                  <div class="panel-title">网络时光机</div>
+                  <span class="porc-tl-badge" id="porcTlBadge">24h</span>
+                </div>
+                <div class="ov-mini-seg" id="porcTlFilterSeg" role="group" aria-label="时光机事件筛选">
+                  <button type="button" class="active" data-tl-filter="all">全部</button>
+                  <button type="button" data-tl-filter="anomaly">波动</button>
+                  <button type="button" data-tl-filter="device">设备</button>
+                  <button type="button" data-tl-filter="activity">高峰</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="porc-tl-scrubber" id="porcTlScrubber" aria-label="24 小时时段回溯条"></div>
+                <div class="porc-tl-inspect" id="porcTlInspect" hidden></div>
+                <div class="porc-tl-list" id="porcTlList"></div>
+              </div>
+            </div>
+
             <div class="ov-grid cols-2 bento-bottom-grid" id="ovBottomGrid">
               <div class="panel net-metric-card" id="modContext" data-module="context">
                 <div class="panel-head"><div class="panel-title">网络信息</div></div>
@@ -813,7 +874,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.11.3" data-lazy-intel="js/portal-links-intel.js?v=3.11.3">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.12.0" data-lazy-intel="js/portal-links-intel.js?v=3.12.0">
         <div class="view-head view-head-tight net-view-head">
           <div class="net-head-left">
             <h1 class="view-title">链路</h1>
@@ -1254,6 +1315,7 @@
                   </div>
                 </div>
                 <div class="seg-group" id="uiSkinSeg" role="group" aria-label="视觉风格">
+                  <button type="button" data-skin-val="porcelain-os">瓷白旗舰</button>
                   <button type="button" data-skin-val="monochrome-precision">精密单色</button>
                   <button type="button" data-skin-val="liquid-glass">液态玻璃</button>
                   <button type="button" data-skin-val="classic">经典原版</button>
@@ -1727,6 +1789,7 @@
       <div class="modal-form-body">
       <p class="setting-desc mb-10">支持中国大陆直连目标（百度 / 阿里 DNS / 腾讯 DNS）及海外目标（Microsoft / Google / Cloudflare）。非关键目标失败不会将整个宽带判为断网。</p>
       <div class="flex-wrap-6-mb12" id="inetPresetBtns">
+        <button type="button" class="btn btn-secondary" data-preset="porcelain5">5 图标全览（阿里/Apple/CF/Google/GitHub）</button>
         <button type="button" class="btn btn-secondary" data-preset="cn">大陆默认（百度/阿里/腾讯）</button>
         <button type="button" class="btn btn-secondary" data-preset="global">混合（百度/Cloudflare/Google）</button>
       </div>
@@ -1886,7 +1949,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.11.3">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.12.0">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -2219,10 +2282,11 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.11.3" defer></script>
-  <script src="js/portal-infra.js?v=3.11.3" defer></script>
-  <script src="js/portal-rack.js?v=3.11.3" defer></script>
-  <script src="app.js?v=3.11.3" defer></script>
-  <script src="js/portal-motion.js?v=3.11.3" defer></script>
+  <script src="js/portal-drawer.js?v=3.12.0" defer></script>
+  <script src="js/portal-infra.js?v=3.12.0" defer></script>
+  <script src="js/portal-rack.js?v=3.12.0" defer></script>
+  <script src="js/portal-porcelain.js?v=3.12.0" defer></script>
+  <script src="app.js?v=3.12.0" defer></script>
+  <script src="js/portal-motion.js?v=3.12.0" defer></script>
 </body>
 </html>

@@ -95,17 +95,21 @@
   const THEME_KEY = "homelab_portal_theme_mode";
   const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";
   const UI_SKIN_MIG_V310_KEY = "homelab_portal_ui_skin_mig_v310";
+  const UI_SKIN_MIG_V312_KEY = "homelab_portal_ui_skin_mig_v312";
   const UI_SKIN_LABELS = {
+    "porcelain-os": "瓷白旗舰",
     "monochrome-precision": "精密单色",
     "liquid-glass": "液态玻璃",
     classic: "经典原版"
   };
   const UI_SKIN_DESCS = {
+    "porcelain-os": "UniFi 瓷白纯画布 · 极细丝线无框分区、蓝上绿下双向吞吐与硬件英雄侧栏（浅色瓷白 / 深色石墨，按终端保存）",
     "monochrome-precision": "极净全单色 · 全站 4 页统一黑白灰阶深浅层次（零杂色干扰，浅色/深色均已精调，按终端保存）",
     "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
     classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
   const UI_SKIN_THEME_COLORS = {
+    "porcelain-os": { light: "#FFFFFF", dark: "#0D0E11" },
     "monochrome-precision": { light: "#F6F7F9", dark: "#0B0C0F" },
     "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
     classic: { light: "#FFFFFF", dark: "#10141B" }
@@ -138,13 +142,15 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.11.3";
+  const CLIENT_APP_VERSION = "3.12.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 
   const DEFAULT_HOME_MODULES = [
     { id: "summaryStrip", label: "全局状态带", visible: true },
+    { id: "throughputHero", label: "互联网实时吞吐", visible: true },
+    { id: "activeStrip", label: "当前活跃终端", visible: true },
     { id: "pinned", label: "常用设备", visible: true },
     { id: "devices", label: "全部设备", visible: true },
     { id: "navPinned", label: "常用导航", visible: true },
@@ -158,25 +164,29 @@
     { id: "trend", label: "响应趋势折线图", visible: true },
     { id: "bar", label: "响应耗时柱状图", visible: true },
     { id: "activity", label: "分时活跃", visible: true },
+    { id: "timeline", label: "网络时光机", visible: true },
     { id: "context", label: "当前访问与站点子网", visible: true },
     { id: "abnormal", label: "异常与不可达设备", visible: true }
   ];
 
   // Display names & structural grouping matching actual #view-devices sections 1:1 (backward-compatible IDs)
   const HOME_LAYOUT_UI_META = {
-    summaryStrip: { group: "top",   title: "全局状态带",        sortable: false },
-    pinned:    { group: "top",      title: "常用设备",          sortable: true },
-    devices:   { group: "top",      title: "设备",              sortable: true },
-    navPinned: { group: "top",      title: "常用导航",          sortable: true },
-    infra:     { group: "top",      title: "基础设施",          sortable: true },
-    presence:  { group: "top",      title: "在线终端",          sortable: true },
-    rackWiring:{ group: "top",      title: "物理接线",          sortable: true },
-    overview:  { group: "top",      title: "网络概览",          sortable: true },
-    kpi:       { group: "overview", title: "概览指标",          sortable: true },
-    donut:     { group: "overview", title: "服务健康",          sortable: true },
-    trend:     { group: "overview", title: "响应趋势",          sortable: true },
-    bar:       { group: "overview", title: "响应耗时",          sortable: true },
+    summaryStrip:   { group: "top",      title: "全局状态带",        sortable: false },
+    throughputHero: { group: "top",      title: "实时吞吐柱图",      sortable: true },
+    activeStrip:    { group: "top",      title: "活跃终端快览",      sortable: true },
+    pinned:         { group: "top",      title: "常用设备",          sortable: true },
+    devices:        { group: "top",      title: "设备",              sortable: true },
+    navPinned:      { group: "top",      title: "常用导航",          sortable: true },
+    infra:          { group: "top",      title: "基础设施",          sortable: true },
+    presence:       { group: "top",      title: "在线终端",          sortable: true },
+    rackWiring:     { group: "top",      title: "物理接线",          sortable: true },
+    overview:       { group: "top",      title: "网络概览",          sortable: true },
+    kpi:            { group: "overview", title: "概览指标",          sortable: true },
+    donut:          { group: "overview", title: "服务健康",          sortable: true },
+    trend:          { group: "overview", title: "响应趋势",          sortable: true },
+    bar:            { group: "overview", title: "响应耗时",          sortable: true },
     activity:  { group: "overview", title: "分时活跃",          sortable: true },
+    timeline:  { group: "overview", title: "网络时光机",        sortable: true },
     context:   { group: "overview", title: "网络信息",          sortable: true },
     abnormal:  { group: "overview", title: "异常设备",          sortable: true },
     internet:  { group: "sidebar",  title: "Internet 状态面板", sortable: false }
@@ -186,6 +196,8 @@
     baidu: { label: "度", color: "#2932E1" },
     alidns: { label: "阿", color: "#FF6A00" },
     dnspod: { label: "腾", color: "#00A4FF" },
+    apple: { label: "A", color: "#1D1D1F" },
+    github: { label: "GH", color: "#181717" },
     microsoft: { label: "M", color: "#0078D4" },
     google: { label: "G", color: "#4285F4" },
     cloudflare: { label: "CF", color: "#F38020" },
@@ -699,6 +711,8 @@
 
     const modNodes = {
       summaryStrip: document.getElementById("homeTopSummaryStrip"),
+      throughputHero: document.getElementById("porcThroughputHero"),
+      activeStrip: document.getElementById("porcActiveStrip"),
       pinned: document.getElementById("pinnedSection"),
       devices: document.getElementById("allDevicesSection"),
       navPinned: document.getElementById("homeNavPinnedSection"),
@@ -710,6 +724,7 @@
       trend: document.getElementById("modTrend"),
       bar: document.getElementById("modBar"),
       activity: document.getElementById("modActivity"),
+      timeline: document.getElementById("modTimeline"),
       context: document.getElementById("modContext"),
       abnormal: document.getElementById("ovAbnormalPanel")
     };
@@ -717,7 +732,7 @@
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
-      if (id === "pinned" || id === "navPinned" || id === "infra" || id === "rackWiring") {
+      if (id === "pinned" || id === "navPinned" || id === "infra" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
       } else {
@@ -738,7 +753,7 @@
       bottomGrid.hidden = visBot.length === 0;
     }
     const showOverviewSection = map.get("overview") ? map.get("overview").visible : true;
-    const anyOv = ["kpi", "donut", "trend", "bar", "activity", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
+    const anyOv = ["kpi", "donut", "trend", "bar", "activity", "timeline", "context", "abnormal"].some((k) => map.get(k) && map.get(k).visible);
     const ovVisible = showOverviewSection && anyOv;
     if (ovSec) ovSec.hidden = !ovVisible;
     if (netBentoHead) netBentoHead.hidden = !ovVisible;
@@ -750,6 +765,8 @@
     const viewDev = document.getElementById("view-devices");
     const midBento = document.getElementById("homeMidBento");
     if (viewDev) {
+      const tpOrd = map.get("throughputHero") ? map.get("throughputHero").order : 0.2;
+      const actStripOrd = map.get("activeStrip") ? map.get("activeStrip").order : 0.5;
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 1;
       const devOrd = map.get("devices") ? map.get("devices").order : 2;
       const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 3;
@@ -762,6 +779,8 @@
 
       // Pair Infra & Presence inside #homeMidBento when they are adjacent in the top-level order
       const topKeysSorted = [
+        { id: "throughputHero", ord: tpOrd },
+        { id: "activeStrip", ord: actStripOrd },
         { id: "pinned", ord: pinOrd },
         { id: "devices", ord: devOrd },
         { id: "navPinned", ord: navPinOrd },
@@ -777,6 +796,8 @@
       const topBlocks = [
         { els: [document.getElementById("devBriefBar")], ord: -2 },
         { els: [document.getElementById("homeTopSummaryStrip")], ord: -1 },
+        { els: [modNodes.throughputHero], ord: tpOrd },
+        { els: [modNodes.activeStrip], ord: actStripOrd },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
         { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
@@ -885,6 +906,7 @@
         { el: document.getElementById("ovChartsGrid"), ord: chartsOrd },
         pairTrendBar ? null : { el: document.getElementById("modBar"), ord: map.get("bar") ? map.get("bar").order : 6 },
         pairActCtx ? null : { el: modNodes.activity, ord: actOrd },
+        { el: modNodes.timeline, ord: map.get("timeline") ? map.get("timeline").order : 7.5 },
         { el: document.getElementById("ovBottomGrid"), ord: botOrd }
       ].filter(Boolean).sort((a, b) => a.ord - b.ord);
       for (const b of blockOrder) {
@@ -1581,6 +1603,8 @@
   const BRAND_KEY_TO_MAP = {
     alidns: "阿里 DNS",
     dnspod: "腾讯 DNS",
+    apple: "Apple",
+    github: "GitHub",
     google: "Google",
     cloudflare: "Cloudflare",
     microsoft: "Microsoft",
@@ -2481,7 +2505,14 @@
         localStorage.setItem(UI_SKIN_KEY, v);
       }
     }
-    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "monochrome-precision";
+    if (!localStorage.getItem(UI_SKIN_MIG_V312_KEY)) {
+      localStorage.setItem(UI_SKIN_MIG_V312_KEY, "1");
+      if (!v || v === "monochrome-precision") {
+        v = "porcelain-os";
+        localStorage.setItem(UI_SKIN_KEY, v);
+      }
+    }
+    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "porcelain-os";
   }
 
   function syncThemeColorMeta(mode, resolved) {
@@ -2503,9 +2534,10 @@
   }
 
   function applyUiSkin(skin, announce) {
-    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "monochrome-precision";
+    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "porcelain-os";
     localStorage.setItem(UI_SKIN_KEY, resolved);
     localStorage.setItem(UI_SKIN_MIG_V310_KEY, "1");
+    localStorage.setItem(UI_SKIN_MIG_V312_KEY, "1");
     const root = document.documentElement;
     const prevSkin = root.getAttribute("data-skin");
     const isSwitch = Boolean(prevSkin && prevSkin !== resolved);
@@ -2527,10 +2559,16 @@
       b.setAttribute("aria-pressed", hit ? "true" : "false");
     });
     const descEl = document.getElementById("uiSkinDesc");
-    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["monochrome-precision"];
+    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["porcelain-os"];
     const curMode = getThemeMode();
     const curTheme = root.getAttribute("data-theme") || (curMode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : curMode);
     syncThemeColorMeta(curMode, curTheme);
+    if (window.HomelabModules && window.HomelabModules.porcelain) {
+      window.HomelabModules.porcelain.syncRailTabVisibility(resolved);
+      if (isSwitch && typeof renderInternetSidebar === "function") {
+        renderInternetSidebar();
+      }
+    }
     if (announce && typeof showToast === "function") {
       showToast(`已切换视觉风格：${UI_SKIN_LABELS[resolved]}`);
     }
@@ -7034,6 +7072,7 @@
 
   function renderOverview() {
     renderHomeTopSummary();
+    if (typeof syncPorcelainModules === "function") syncPorcelainModules();
     const ovSec = document.getElementById("homeOverviewSection");
     if (!isOverviewVisible() || (ovSec && ovSec.hidden)) {
       return;
@@ -10060,6 +10099,15 @@
         {
           type: "action",
           badge: "皮肤",
+          title: "视觉风格 · 瓷白旗舰 (Porcelain OS)",
+          sub: "UniFi 瓷白纯画布、蓝上绿下双向吞吐与硬件英雄侧栏",
+          keywords: "skin ui porcelain unifi os 皮肤 风格 瓷白 旗舰",
+          hint: getUiSkin() === "porcelain-os" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("porcelain-os", true)
+        },
+        {
+          type: "action",
+          badge: "皮肤",
           title: "视觉风格 · 精密单色 (Monochrome Precision)",
           sub: "90% 极净单色灰阶、炭黑主交互与分段精密仪表",
           keywords: "skin ui monochrome precision minimal 皮肤 风格 精密 单色 极简 仪表盘",
@@ -11680,7 +11728,15 @@
     });
     document.querySelectorAll("#inetPresetBtns button").forEach((b) => {
       b.addEventListener("click", () => {
-        const presets = b.dataset.preset === "global"
+        const presets = b.dataset.preset === "porcelain5"
+          ? [
+              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
+              { id: "apple", name: "Apple", brand: "apple", host: "www.apple.com", port: 443, protocol: "tcp", critical: true },
+              { id: "cloudflare", name: "Cloudflare", brand: "cloudflare", host: "1.1.1.1", port: 443, protocol: "tcp", critical: false },
+              { id: "google", name: "Google", brand: "google", host: "www.google.com", port: 443, protocol: "tcp", critical: false },
+              { id: "github", name: "GitHub", brand: "github", host: "github.com", port: 443, protocol: "tcp", critical: false }
+            ]
+          : (b.dataset.preset === "global"
           ? [
               { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
               { id: "cf", name: "Cloudflare", brand: "cloudflare", host: "1.1.1.1", port: 443, protocol: "tcp", critical: false },
@@ -11690,7 +11746,7 @@
               { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
               { id: "dnspod", name: "腾讯 DNS", brand: "dnspod", host: "1.12.12.12", port: 443, protocol: "tcp", critical: true },
               { id: "baidu", name: "百度", brand: "baidu", host: "www.baidu.com", port: 443, protocol: "tcp", critical: true }
-            ];
+            ]);
         const ed = document.getElementById("inetTargetsEditor");
         ed.textContent = "";
         for (const t of presets) ed.appendChild(buildInetTargetRow(t));
@@ -12896,7 +12952,17 @@
     }
     renderHomeNetworkSummary();
 
-    renderTrafficSeriesSvg(chartHost, traffic.series || [], true);
+    const porc = window.HomelabModules && window.HomelabModules.porcelain;
+    if (porc && typeof porc.renderThroughputHero === "function") {
+      porc.renderThroughputHero({ traffic });
+    }
+    if (porc && document.documentElement.getAttribute("data-skin") === "porcelain-os" && typeof porc.renderMirroredThroughput === "function") {
+      if (!porc.renderMirroredThroughput(chartHost, traffic.series || [], { compact: true })) {
+        renderTrafficSeriesSvg(chartHost, traffic.series || [], true);
+      }
+    } else {
+      renderTrafficSeriesSvg(chartHost, traffic.series || [], true);
+    }
   }
 
   function resolveAutoInternetSite(sites, ts) {
@@ -13633,6 +13699,10 @@
     } else {
       spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速（节点单流下载）";
     }
+    const histEl = document.getElementById("inetSpeedHist");
+    if (histEl && window.HomelabModules && window.HomelabModules.porcelain) {
+      window.HomelabModules.porcelain.renderSpeedtestHistory(histEl, isLocal ? (sp.history || []) : []);
+    }
   }
 
   function renderInternetTailscale(ts) {
@@ -13788,6 +13858,36 @@
     renderInternetSpeedtest(isLocal);
     renderInternetTailscale(ts);
     renderHomeNetworkSummary();
+    syncPorcelainModules();
+  }
+
+  function syncPorcelainModules() {
+    const porc = window.HomelabModules && window.HomelabModules.porcelain;
+    if (!porc) return;
+    const ts = (statusPayload && statusPayload.tailscale) || {};
+    const probes = (statusPayload && statusPayload.probes) || {};
+    if (typeof porc.renderHeroRail === "function") {
+      porc.renderHeroRail({
+        devices,
+        probes,
+        tailscale: ts,
+        internet: internetPayload,
+        presence: presencePayload,
+        localSite: (publicConfig && publicConfig.localSite) || "",
+        resolveDeviceImage: (d) => getDeviceThumbSrc(d),
+        switchTab
+      });
+    }
+    if (typeof porc.renderActiveTerminalsStrip === "function") {
+      porc.renderActiveTerminalsStrip({ presence: presencePayload });
+    }
+    if (typeof porc.renderNetworkTimeline === "function") {
+      porc.renderNetworkTimeline({
+        internet: internetPayload,
+        status: statusPayload,
+        activity: activityPayload
+      });
+    }
   }
 
   function scheduleSpeedtestPoll(delayMs = 1200) {
@@ -13862,6 +13962,8 @@
     if (h === "www.google.com" || h === "google.com") return "google";
     if (h === "223.5.5.5" || h === "223.6.6.6" || h.endsWith("alidns.com")) return "alidns";
     if (h === "1.1.1.1" || h === "1.0.0.1" || h.endsWith("cloudflare.com")) return "cloudflare";
+    if (h === "www.apple.com" || h === "apple.com" || h.endsWith(".apple.com") || h.endsWith("icloud.com")) return "apple";
+    if (h === "github.com" || h.endsWith(".github.com")) return "github";
     if (h.endsWith("microsoft.com") || h.endsWith("msftconnecttest.com")) return "microsoft";
     if (h === "119.29.29.29" || h.endsWith("dnspod.cn")) return "dnspod";
     if (h.endsWith("baidu.com")) return "baidu";
@@ -16749,6 +16851,7 @@
     const isRefreshing = Boolean(p.refreshing);
 
     if (refBtn) refBtn.classList.toggle("spinning", isRefreshing);
+    if (typeof syncPorcelainModules === "function") syncPorcelainModules();
 
     if (!total) {
       presenceTileMap.clear();
@@ -19505,9 +19608,11 @@
     refreshStatus(false, false).finally(() => {
       // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
       const lowPower = isRemoteLowPowerMode();
+      const tpHeroEl = document.getElementById("porcThroughputHero");
+      const hasTopThroughput = Boolean(activeTab === "devices" && tpHeroEl && tpHeroEl.dataset.layoutHidden !== "1");
       if (!lowPower && (isInternetVisible() || activeTab === "devices")) {
         fetchInternetSnapshot(false, false);
-      } else if (lowPower && isInternetVisible()) {
+      } else if (lowPower && (isInternetVisible() || hasTopThroughput)) {
         fetchInternetSnapshot(false, false);
       }
       reconcileInternetPolling();

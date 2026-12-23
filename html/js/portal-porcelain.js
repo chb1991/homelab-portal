@@ -1,0 +1,866 @@
+/* ============================================================================
+   Homelab Portal — Porcelain OS Console Modules (v3.12.0)
+   Strict CSP: pure DOM/SVG node construction, class-driven styling only.
+   Exports under window.HomelabModules.porcelain:
+     - renderHeroRail(ctx)
+     - renderMirroredThroughput(hostEl, series, opts)
+     - renderThroughputHero(ctx)
+     - renderActiveTerminalsStrip(ctx)
+     - renderNetworkTimeline(ctx)
+     - renderSpeedtestHistory(hostEl, history)
+     - syncRailTabVisibility(skin)
+   ============================================================================ */
+(function (global) {
+  "use strict";
+
+  var root = (global.HomelabModules = global.HomelabModules || {});
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var activeRailTab = "wan"; // "wan" | "ts"
+  var activeTimelineFilter = "all"; // "all" | "anomaly" | "device" | "activity"
+  var selectedTimelineBinIdx = -1;
+  var lastTimelineCtx = null;
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function fmtHM(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function fmtShortRate(mbps) {
+    if (typeof mbps !== "number" || !Number.isFinite(mbps)) return "—";
+    if (mbps >= 1000) return (mbps / 1000).toFixed(2) + " Gbps";
+    if (mbps >= 10) return mbps.toFixed(1) + " Mbps";
+    if (mbps >= 1) return mbps.toFixed(2) + " Mbps";
+    return Math.round(mbps * 1000) + " Kbps";
+  }
+
+  function fmtCompactRate(mbps) {
+    if (typeof mbps !== "number" || !Number.isFinite(mbps)) return "--";
+    if (mbps >= 1000) return (mbps / 1000).toFixed(1) + "G";
+    if (mbps >= 10) return mbps.toFixed(1) + "M";
+    if (mbps >= 1) return mbps.toFixed(2) + "M";
+    return Math.round(mbps * 1000) + "K";
+  }
+
+  function fmtUptime(sec) {
+    if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return "运行状态正常";
+    var totalMin = Math.floor(sec / 60);
+    var days = Math.floor(totalMin / 1440);
+    var hours = Math.floor((totalMin % 1440) / 60);
+    var mins = totalMin % 60;
+    if (days > 0) return "运行 " + days + " 天 " + hours + " 小时";
+    if (hours > 0) return "运行 " + hours + " 小时 " + mins + " 分";
+    return "运行 " + Math.max(1, mins) + " 分钟";
+  }
+
+  function makeSvgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      var keys = Object.keys(attrs);
+      for (var i = 0; i < keys.length; i++) {
+        el.setAttribute(keys[i], String(attrs[keys[i]]));
+      }
+    }
+    return el;
+  }
+
+  /* ==================== 1. Sidebar Hero Hardware Card + WAN/TS Switcher ==================== */
+  function syncRailTabVisibility(skin) {
+    var ipSec = document.getElementById("inetIpEgressSec");
+    var tsSec = document.getElementById("inetTsSec");
+    var heroCard = document.getElementById("porcHeroCard");
+    var segWrap = document.getElementById("porcRailSeg");
+    var isPorcelain = skin === "porcelain-os";
+
+    if (heroCard) heroCard.hidden = !isPorcelain;
+    if (segWrap) segWrap.hidden = !isPorcelain;
+
+    if (!isPorcelain) {
+      if (ipSec) ipSec.classList.remove("porc-rail-tab-hidden");
+      if (tsSec) tsSec.classList.remove("porc-rail-tab-hidden");
+      return;
+    }
+
+    if (ipSec) ipSec.classList.toggle("porc-rail-tab-hidden", activeRailTab !== "wan");
+    if (tsSec) tsSec.classList.toggle("porc-rail-tab-hidden", activeRailTab !== "ts");
+    if (segWrap) {
+      var btns = segWrap.querySelectorAll(".porc-rail-seg-btn");
+      for (var i = 0; i < btns.length; i++) {
+        var isAct = btns[i].dataset.railTab === activeRailTab;
+        btns[i].classList.toggle("active", isAct);
+        btns[i].setAttribute("aria-selected", isAct ? "true" : "false");
+      }
+    }
+  }
+
+  function bindRailSegOnce() {
+    var segWrap = document.getElementById("porcRailSeg");
+    if (!segWrap || segWrap.dataset.bound === "1") return;
+    segWrap.dataset.bound = "1";
+    segWrap.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest(".porc-rail-seg-btn") : null;
+      if (!btn || !btn.dataset.railTab) return;
+      activeRailTab = btn.dataset.railTab === "ts" ? "ts" : "wan";
+      syncRailTabVisibility(document.documentElement.getAttribute("data-skin") || "");
+    });
+  }
+
+  function renderHeroRail(ctx) {
+    var host = document.getElementById("porcHeroCard");
+    if (!host) return;
+    bindRailSegOnce();
+    var skin = document.documentElement.getAttribute("data-skin") || "";
+    syncRailTabVisibility(skin);
+    if (skin !== "porcelain-os") return;
+
+    var devices = (ctx && Array.isArray(ctx.devices)) ? ctx.devices : [];
+    var probes = (ctx && ctx.probes) || {};
+    var ts = (ctx && ctx.tailscale) || {};
+    var inet = (ctx && ctx.internet) || {};
+    var presence = (ctx && ctx.presence) || null;
+    var localSite = String((ts && ts.localSite) || (ctx && ctx.localSite) || "");
+    var resolveImg = (ctx && typeof ctx.resolveDeviceImage === "function") ? ctx.resolveDeviceImage : null;
+
+    // Pick flagship local hardware device (prefer server -> router -> first device)
+    var localDevs = localSite ? devices.filter(function (d) { return d && d.site === localSite; }) : devices;
+    var pool = localDevs.length ? localDevs : devices;
+    var heroDev = pool.find(function (d) { return d && d.icon === "server"; })
+      || pool.find(function (d) { return d && d.icon === "router"; })
+      || pool[0]
+      || null;
+
+    var imgSrc = (heroDev && resolveImg) ? resolveImg(heroDev) : "fallback/server.svg";
+    if (!imgSrc) imgSrc = "fallback/server.svg";
+    var heroName = (heroDev && heroDev.name) ? heroDev.name : "Homelab Gateway";
+    var uptimeTxt = fmtUptime(inet && inet.hostUptimeSec);
+
+    // 4-cell concise stats: Online Devices / Sites / Active Terminals / Tailscale
+    var monitored = devices.filter(function (d) {
+      var m = String((d && (d.monitorMode || d.monitor_mode)) || "always").toLowerCase();
+      return m !== "shortcut_only";
+    });
+    var healthyCnt = monitored.filter(function (d) { return probes[d.id] && probes[d.id].healthy === true; }).length;
+    var siteSet = new Set();
+    for (var i = 0; i < devices.length; i++) {
+      if (devices[i] && devices[i].site) siteSet.add(devices[i].site);
+    }
+    var presItems = (presence && Array.isArray(presence.items)) ? presence.items : [];
+    var presOn = presItems.filter(function (it) { return it && it.online; }).length;
+    var tsVal = ts && ts.available ? "正常" : "离线";
+
+    var sig = [imgSrc, heroName, uptimeTxt, healthyCnt, monitored.length, siteSet.size, presOn, presItems.length, tsVal].join("|");
+    if (host.dataset.sig === sig) return;
+    host.dataset.sig = sig;
+
+    host.textContent = "";
+
+    var media = document.createElement("div");
+    media.className = "porc-hero-media";
+    var img = document.createElement("img");
+    img.className = "porc-hero-img";
+    img.src = imgSrc;
+    img.alt = heroName;
+    img.loading = "lazy";
+    img.decoding = "async";
+    media.appendChild(img);
+
+    var meta = document.createElement("div");
+    meta.className = "porc-hero-meta";
+    var nameEl = document.createElement("div");
+    nameEl.className = "porc-hero-name";
+    nameEl.textContent = heroName;
+    var upEl = document.createElement("div");
+    upEl.className = "porc-hero-uptime";
+    upEl.textContent = uptimeTxt;
+    meta.append(nameEl, upEl);
+
+    var stats = document.createElement("div");
+    stats.className = "porc-hero-stats";
+
+    var cells = [
+      { val: monitored.length ? (healthyCnt + "/" + monitored.length) : String(devices.length), lbl: "设备", action: "devices" },
+      { val: String(Math.max(1, siteSet.size)), lbl: "站点", action: "devices" },
+      { val: presItems.length ? String(presOn) : "—", lbl: "终端", action: "presence" },
+      { val: tsVal, lbl: "TS", action: "links" }
+    ];
+
+    for (var c = 0; c < cells.length; c++) {
+      var cellData = cells[c];
+      var cellBtn = document.createElement("button");
+      cellBtn.type = "button";
+      cellBtn.className = "porc-stat-cell";
+      cellBtn.dataset.jump = cellData.action;
+      var vSp = document.createElement("span");
+      vSp.className = "porc-stat-val";
+      vSp.textContent = cellData.val;
+      var lSp = document.createElement("span");
+      lSp.className = "porc-stat-lbl";
+      lSp.textContent = cellData.lbl;
+      cellBtn.append(vSp, lSp);
+      cellBtn.addEventListener("click", (function (act) {
+        return function () {
+          if (act === "links" && ctx && typeof ctx.switchTab === "function") {
+            ctx.switchTab("links");
+          } else if (act === "presence") {
+            var pSec = document.getElementById("presenceSection");
+            if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+          } else {
+            var dSec = document.getElementById("allDevicesSection");
+            if (dSec && dSec.scrollIntoView) dSec.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        };
+      })(cellData.action));
+      stats.appendChild(cellBtn);
+    }
+
+    host.append(media, meta, stats);
+  }
+
+  /* ==================== 2. Bidirectional Mirrored Throughput Bar Chart ==================== */
+  function renderMirroredThroughput(hostEl, series, opts) {
+    if (!hostEl || hostEl.offsetParent === null) return false;
+    var compact = Boolean(opts && opts.compact);
+    var rawList = Array.isArray(series) ? series : [];
+    var list = rawList.filter(function (p) {
+      return p && (typeof p.downMbps === "number" || typeof p.upMbps === "number");
+    });
+    if (list.length < 2) {
+      if (!compact) {
+        hostEl.textContent = "";
+        var empty = document.createElement("div");
+        empty.className = "porc-tp-empty";
+        empty.textContent = "正在采集实时双向流量样本...";
+        hostEl.appendChild(empty);
+      }
+      return false;
+    }
+
+    var vw = Math.max(compact ? 220 : 320, Math.round(hostEl.clientWidth || (compact ? 256 : 760)));
+    var vh = compact ? 62 : (global.innerWidth < 960 ? 92 : 108);
+    var padL = 2;
+    var padR = 2;
+    var padT = compact ? 4 : 18;
+    var padB = compact ? 4 : 16;
+    var spanX = Math.max(40, vw - padL - padR);
+    var midY = padT + (vh - padT - padB) * 0.44;
+    var upMaxH = Math.max(10, midY - padT - 1);
+    var dnMaxH = Math.max(12, (vh - padB) - midY - 1);
+
+    // Resample / pad gently to dense crisp bar count (up to 96 bars on desktop hero, 44 on compact rail)
+    var maxBars = compact ? 44 : (vw >= 720 ? 96 : 60);
+    var bars = list;
+    if (list.length > maxBars) {
+      bars = list.slice(list.length - maxBars);
+    }
+    var n = bars.length;
+
+    var maxUp = 0.08;
+    var maxDn = 0.15;
+    for (var i = 0; i < n; i++) {
+      var u = Number(bars[i].upMbps || 0);
+      var d = Number(bars[i].downMbps || 0);
+      if (u > maxUp) maxUp = u;
+      if (d > maxDn) maxDn = d;
+    }
+    maxUp *= 1.15;
+    maxDn *= 1.15;
+
+    var slotW = spanX / n;
+    var barW = Math.max(1.8, Math.min(compact ? 4.2 : 5.2, slotW * 0.64));
+
+    var svg = hostEl.querySelector("svg[data-porc-mirror='1']");
+    if (!svg) {
+      hostEl.textContent = "";
+      svg = makeSvgEl("svg", {
+        "data-porc-mirror": "1",
+        "class": compact ? "porc-rail-mirror-svg" : "porc-tp-svg",
+        "width": "100%",
+        "height": String(vh)
+      });
+      var axis = makeSvgEl("line", { "data-role": "axis", "class": "porc-tp-axis" });
+      var barsGrp = makeSvgEl("g", { "data-role": "bars" });
+      var ticksGrp = makeSvgEl("g", { "data-role": "ticks" });
+      var scrubGrp = makeSvgEl("g", { "data-role": "scrub", "class": "svg-hidden" });
+      var scrubLine = makeSvgEl("line", { "data-role": "scrub-line", "class": "porc-tp-scrub-line" });
+      var scrubBg = makeSvgEl("rect", { "data-role": "scrub-bg", "class": "porc-tp-scrub-bg", "height": "15", "rx": "4" });
+      var scrubTxt = makeSvgEl("text", { "data-role": "scrub-txt", "class": "porc-tp-scrub-txt" });
+      scrubGrp.append(scrubLine, scrubBg, scrubTxt);
+      svg.append(axis, barsGrp, ticksGrp, scrubGrp);
+      hostEl.appendChild(svg);
+    }
+
+    svg.setAttribute("height", String(vh));
+    svg.setAttribute("viewBox", "0 0 " + vw + " " + vh);
+
+    var axisEl = svg.querySelector("[data-role='axis']");
+    if (axisEl) {
+      axisEl.setAttribute("x1", String(padL));
+      axisEl.setAttribute("x2", String(vw - padR));
+      axisEl.setAttribute("y1", midY.toFixed(1));
+      axisEl.setAttribute("y2", midY.toFixed(1));
+    }
+
+    var barsGrpEl = svg.querySelector("[data-role='bars']");
+    barsGrpEl.textContent = "";
+    var frag = document.createDocumentFragment();
+    for (var j = 0; j < n; j++) {
+      var pt = bars[j];
+      var cx = padL + (j + 0.5) * slotW;
+      var x = cx - barW / 2;
+      var uVal = Math.max(0, Number(pt.upMbps || 0));
+      var dVal = Math.max(0, Number(pt.downMbps || 0));
+      var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.72) : 0;
+      var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.72) : 0;
+      var uh = Math.max(uVal > 0 ? 2.2 : 0.8, uRatio * upMaxH);
+      var dh = Math.max(dVal > 0 ? 2.2 : 0.8, dRatio * dnMaxH);
+      frag.appendChild(makeSvgEl("rect", {
+        "class": "porc-tp-bar-up",
+        "x": x.toFixed(1),
+        "y": (midY - uh - 0.6).toFixed(1),
+        "width": barW.toFixed(1),
+        "height": uh.toFixed(1),
+        "rx": "1"
+      }));
+      frag.appendChild(makeSvgEl("rect", {
+        "class": "porc-tp-bar-dn",
+        "x": x.toFixed(1),
+        "y": (midY + 0.8).toFixed(1),
+        "width": barW.toFixed(1),
+        "height": dh.toFixed(1),
+        "rx": "1"
+      }));
+    }
+    barsGrpEl.appendChild(frag);
+
+    var ticksGrpEl = svg.querySelector("[data-role='ticks']");
+    ticksGrpEl.textContent = "";
+    if (!compact && n >= 4) {
+      var tickCount = vw >= 620 ? 4 : 3;
+      for (var t = 0; t < tickCount; t++) {
+        var idx = Math.round((t / (tickCount - 1)) * (n - 1));
+        var lbl = t === tickCount - 1 ? "现在" : fmtHM(bars[idx] && bars[idx].ts);
+        if (!lbl) continue;
+        var tx = padL + (idx + 0.5) * slotW;
+        var anchor = t === 0 ? "start" : (t === tickCount - 1 ? "end" : "middle");
+        var txtNode = makeSvgEl("text", {
+          "class": "porc-tp-tick-txt",
+          "x": (t === 0 ? padL + 2 : (t === tickCount - 1 ? vw - padR - 2 : tx)).toFixed(1),
+          "y": String(vh - 2),
+          "text-anchor": anchor
+        });
+        txtNode.textContent = lbl;
+        ticksGrpEl.appendChild(txtNode);
+      }
+    }
+
+    svg._mirrorMeta = { bars: bars, vw: vw, vh: vh, padL: padL, spanX: spanX, padT: padT, padB: padB };
+    if (!svg._mirrorBound) {
+      svg._mirrorBound = true;
+      var onMove = function (clientX) {
+        var meta = svg._mirrorMeta;
+        var sg = svg.querySelector("[data-role='scrub']");
+        if (!meta || !sg || !meta.bars || !meta.bars.length) return;
+        var rect = svg.getBoundingClientRect();
+        if (!rect.width) return;
+        var relX = ((clientX - rect.left) / rect.width) * meta.vw;
+        var frac = Math.max(0, Math.min(1, (relX - meta.padL) / Math.max(1, meta.spanX)));
+        var bIdx = Math.min(meta.bars.length - 1, Math.max(0, Math.floor(frac * meta.bars.length)));
+        var item = meta.bars[bIdx];
+        if (!item) return;
+        var sx = meta.padL + ((bIdx + 0.5) / meta.bars.length) * meta.spanX;
+        var sl = sg.querySelector("[data-role='scrub-line']");
+        var sb = sg.querySelector("[data-role='scrub-bg']");
+        var st = sg.querySelector("[data-role='scrub-txt']");
+        if (sl) {
+          sl.setAttribute("x1", sx.toFixed(1));
+          sl.setAttribute("x2", sx.toFixed(1));
+          sl.setAttribute("y1", String(meta.padT));
+          sl.setAttribute("y2", String(meta.vh - meta.padB));
+        }
+        var tm = fmtHM(item.ts);
+        var txt = "↑" + fmtCompactRate(item.upMbps) + " ↓" + fmtCompactRate(item.downMbps) + (tm ? " · " + tm : "");
+        var pw = Math.min(meta.vw - 6, Math.max(92, Math.round(txt.length * 5.6 + 12)));
+        var px = Math.max(3, Math.min(meta.vw - pw - 3, sx - pw / 2));
+        if (sb) { sb.setAttribute("x", px.toFixed(1)); sb.setAttribute("y", "1"); sb.setAttribute("width", String(pw)); }
+        if (st) { st.setAttribute("x", (px + pw / 2).toFixed(1)); st.setAttribute("y", "11.5"); st.textContent = txt; }
+        sg.classList.remove("svg-hidden");
+      };
+      var onLeave = function () {
+        var sg = svg.querySelector("[data-role='scrub']");
+        if (sg) sg.classList.add("svg-hidden");
+      };
+      svg.addEventListener("pointermove", function (e) { onMove(e.clientX); }, { passive: true });
+      svg.addEventListener("pointerdown", function (e) { onMove(e.clientX); }, { passive: true });
+      svg.addEventListener("pointerleave", onLeave, { passive: true });
+      svg.addEventListener("pointercancel", onLeave, { passive: true });
+    }
+    return true;
+  }
+
+  function renderThroughputHero(ctx) {
+    var sec = document.getElementById("porcThroughputHero");
+    var stage = document.getElementById("porcTpStage");
+    var upEl = document.getElementById("porcTpUpVal");
+    var dnEl = document.getElementById("porcTpDownVal");
+    var peakEl = document.getElementById("porcTpPeakVal");
+    if (!sec || !stage) return;
+    if (sec.dataset.layoutHidden === "1") {
+      sec.hidden = true;
+      return;
+    }
+
+    var traffic = (ctx && ctx.traffic) || null;
+    var series = (traffic && Array.isArray(traffic.series)) ? traffic.series : [];
+    var hasLive = Boolean(traffic && traffic.available);
+    sec.hidden = !hasLive && series.length < 2;
+    if (sec.hidden) return;
+
+    var curUp = traffic ? traffic.upMbps : null;
+    var curDn = traffic ? traffic.downMbps : null;
+    if (upEl) upEl.textContent = "↑ " + fmtShortRate(curUp);
+    if (dnEl) dnEl.textContent = "↓ " + fmtShortRate(curDn);
+
+    var peakUp = 0;
+    var peakDn = 0;
+    for (var i = 0; i < series.length; i++) {
+      var u = Number((series[i] && series[i].upMbps) || 0);
+      var d = Number((series[i] && series[i].downMbps) || 0);
+      if (u > peakUp) peakUp = u;
+      if (d > peakDn) peakDn = d;
+    }
+    if (peakEl) {
+      peakEl.textContent = series.length >= 2
+        ? ("峰值 ↑ " + fmtShortRate(peakUp) + " / ↓ " + fmtShortRate(peakDn))
+        : (traffic && traffic.sourceLabel ? traffic.sourceLabel : "采集中");
+    }
+
+    renderMirroredThroughput(stage, series, { compact: false });
+  }
+
+  /* ==================== 3. Active Online Terminals Horizontal Quick Strip ==================== */
+  function makeTerminalGlyphSvg(cat) {
+    var svg = makeSvgEl("svg", {
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    if (cat === "phone") {
+      svg.append(
+        makeSvgEl("rect", { x: "7", y: "2.5", width: "10", height: "19", rx: "2.2" }),
+        makeSvgEl("line", { x1: "11", y1: "18.5", x2: "13", y2: "18.5" })
+      );
+    } else if (cat === "tv") {
+      svg.append(
+        makeSvgEl("rect", { x: "2.5", y: "4.5", width: "19", height: "12.5", rx: "2" }),
+        makeSvgEl("line", { x1: "8", y1: "20", x2: "16", y2: "20" }),
+        makeSvgEl("line", { x1: "12", y1: "17", x2: "12", y2: "20" })
+      );
+    } else if (cat === "pc" || cat === "laptop") {
+      svg.append(
+        makeSvgEl("rect", { x: "3.5", y: "4.5", width: "17", height: "11.5", rx: "1.8" }),
+        makeSvgEl("path", { d: "M2 19h20" })
+      );
+    } else if (cat === "iot" || cat === "home") {
+      svg.append(
+        makeSvgEl("path", { d: "M3 10.5L12 3l9 7.5" }),
+        makeSvgEl("path", { d: "M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" })
+      );
+    } else {
+      svg.append(
+        makeSvgEl("rect", { x: "4", y: "5", width: "16", height: "11", rx: "2" }),
+        makeSvgEl("circle", { cx: "12", cy: "18.5", r: "1" })
+      );
+    }
+    return svg;
+  }
+
+  function renderActiveTerminalsStrip(ctx) {
+    var sec = document.getElementById("porcActiveStrip");
+    var row = document.getElementById("porcActiveRow");
+    var cntEl = document.getElementById("porcActiveCount");
+    var allBtn = document.getElementById("porcActiveAllBtn");
+    if (!sec || !row) return;
+    if (sec.dataset.layoutHidden === "1") {
+      sec.hidden = true;
+      return;
+    }
+
+    var presence = (ctx && ctx.presence) || null;
+    var items = (presence && Array.isArray(presence.items)) ? presence.items : [];
+    var onlineItems = items.filter(function (it) { return it && it.online; });
+    if (!onlineItems.length) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+
+    if (cntEl) cntEl.textContent = onlineItems.length + " / " + items.length + " 在线";
+    if (allBtn && !allBtn.dataset.bound) {
+      allBtn.dataset.bound = "1";
+      allBtn.addEventListener("click", function () {
+        var pSec = document.getElementById("presenceSection");
+        if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
+    var sig = onlineItems.map(function (it) {
+      return [it.id || it.ip || "", it.name || "", it.ip || "", it.icon || it.category || ""].join(":");
+    }).join("|");
+    if (row.dataset.sig === sig) return;
+    row.dataset.sig = sig;
+
+    row.textContent = "";
+    var limit = Math.min(onlineItems.length, 12);
+    for (var i = 0; i < limit; i++) {
+      var it = onlineItems[i];
+      var tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "porc-active-tile";
+      var label = it.name || it.hostname || it.ip || "终端";
+      tile.title = label + (it.ip ? " · " + it.ip : "") + "（点击定位在线终端）";
+      var ico = document.createElement("div");
+      ico.className = "porc-active-ico";
+      var cat = String(it.icon || it.category || "").toLowerCase();
+      if (!cat) {
+        var ln = label.toLowerCase();
+        if (ln.indexOf("iphone") >= 0 || ln.indexOf("redmi") >= 0 || ln.indexOf("mi ") >= 0 || ln.indexOf("phone") >= 0) cat = "phone";
+        else if (ln.indexOf("tv") >= 0) cat = "tv";
+        else if (ln.indexOf("mac") >= 0 || ln.indexOf("pc") >= 0 || ln.indexOf("book") >= 0) cat = "pc";
+        else if (ln.indexOf("灯") >= 0 || ln.indexOf("插座") >= 0 || ln.indexOf("空调") >= 0) cat = "iot";
+      }
+      ico.appendChild(makeTerminalGlyphSvg(cat));
+      var dot = document.createElement("span");
+      dot.className = "porc-active-dot";
+      dot.setAttribute("aria-hidden", "true");
+      ico.appendChild(dot);
+
+      var nameSp = document.createElement("span");
+      nameSp.className = "porc-active-name";
+      nameSp.textContent = label;
+      var subSp = document.createElement("span");
+      subSp.className = "porc-active-sub";
+      subSp.textContent = it.ip ? it.ip.split(".").slice(-2).join(".") : "在线";
+
+      tile.append(ico, nameSp, subSp);
+      tile.addEventListener("click", function () {
+        var pSec = document.getElementById("presenceSection");
+        if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      row.appendChild(tile);
+    }
+  }
+
+  /* ==================== 4. Lightweight Network Timeline (网络时光机) ==================== */
+  function buildTimelineEntries(ctx) {
+    var entries = [];
+    var inet = (ctx && ctx.internet) || {};
+    var status = (ctx && ctx.status) || {};
+    var activity = (ctx && ctx.activity) || null;
+    var health = inet.health || {};
+    var bins48 = Array.isArray(health.bins48) ? health.bins48 : [];
+
+    // 1) Device state transition events
+    var devEvents = Array.isArray(status.events) ? status.events : [];
+    for (var i = 0; i < devEvents.length; i++) {
+      var ev = devEvents[i];
+      if (!ev || !ev.device) continue;
+      var isRec = ev.event === "recovered";
+      var tsMs = Date.parse(ev.time || "") || 0;
+      entries.push({
+        tsMs: tsMs,
+        time: fmtHM(ev.time) || "--:--",
+        kind: "device",
+        isAnomaly: !isRec,
+        tone: isRec ? "ok" : "err",
+        msg: ev.device + (isRec ? " 服务已恢复正常" : " 探测不可达 / 离线"),
+        tag: isRec ? "已恢复" : "离线事件"
+      });
+    }
+
+    // 2) 24h Internet Health fluctuation bins
+    var healthAnomalyCount = 0;
+    for (var b = 0; b < bins48.length; b++) {
+      var bin = bins48[b];
+      if (!bin || !bin.samples) continue;
+      if (bin.status === "down" || bin.status === "degraded" || bin.status === "minor") {
+        healthAnomalyCount++;
+        var bTs = Date.parse(bin.endTs || bin.ts || "") || 0;
+        var span = fmtHM(bin.startTs) && fmtHM(bin.endTs) ? (fmtHM(bin.startTs) + "–" + fmtHM(bin.endTs)) : fmtHM(bin.ts);
+        var stLbl = bin.status === "down" ? "线路中断" : (bin.status === "degraded" ? "线路降级" : "轻微波动");
+        entries.push({
+          tsMs: bTs,
+          time: fmtHM(bin.endTs || bin.ts) || "--:--",
+          kind: "anomaly",
+          isAnomaly: true,
+          tone: bin.status === "down" ? "err" : "warn",
+          msg: "外网健康 " + span + " · " + stLbl + "（" + (bin.okCount || 0) + "/" + (bin.totalCount || 0) + " 次成功）",
+          tag: stLbl,
+          binIdx: b
+        });
+      }
+    }
+
+    // 3) Probe trend latency spikes
+    var trend = Array.isArray(status.trend) ? status.trend : [];
+    if (trend.length >= 6) {
+      var tcpVals = trend
+        .map(function (p) { return p && typeof p.avgTcpMs === "number" ? p.avgTcpMs : null; })
+        .filter(function (v) { return v !== null; })
+        .sort(function (a, b) { return a - b; });
+      var medTcp = tcpVals.length ? tcpVals[Math.floor(tcpVals.length / 2)] : 0;
+      var spikeThreshold = Math.max(45, medTcp * 2.5);
+      var addedSpikes = 0;
+      for (var t = trend.length - 1; t >= 0 && addedSpikes < 4; t--) {
+        var tp = trend[t];
+        if (!tp) continue;
+        if (typeof tp.avgTcpMs === "number" && tp.avgTcpMs >= spikeThreshold) {
+          addedSpikes++;
+          entries.push({
+            tsMs: Date.parse(tp.ts || "") || 0,
+            time: fmtHM(tp.ts) || "--:--",
+            kind: "anomaly",
+            isAnomaly: true,
+            tone: "warn",
+            msg: "局域网平均 TCP 延迟冲高至 " + Math.round(tp.avgTcpMs) + " ms（基线 " + Math.round(medTcp) + " ms）",
+            tag: "延迟峰值"
+          });
+        }
+      }
+    }
+
+    // 4) Hourly activity peak summary
+    if (activity && activity.hourly && typeof activity.hourly.peakHour === "number") {
+      var pkH = activity.hourly.peakHour;
+      var pkAvg = activity.hourly.peakAvg != null ? activity.hourly.peakAvg : null;
+      entries.push({
+        tsMs: Date.now() - 1000,
+        time: pad2(pkH) + ":00",
+        kind: "activity",
+        isAnomaly: false,
+        tone: "info",
+        msg: "近周期活跃高峰 " + pad2(pkH) + ":00–" + pad2((pkH + 3) % 24) + ":00" + (pkAvg != null ? " · 均值 " + pkAvg + " 台在线" : ""),
+        tag: "活跃高峰"
+      });
+    }
+
+    // 5) Always include latest healthy checkpoint if 24h has zero anomalies
+    if (healthAnomalyCount === 0 && health.availabilityPct != null) {
+      entries.push({
+        tsMs: Date.now(),
+        time: fmtHM(inet.collectedAt) || "现在",
+        kind: "all",
+        isAnomaly: false,
+        tone: "ok",
+        msg: "近 24 小时外网线路持续稳定 · 可用率 " + health.availabilityPct + "%（" + (health.sampleCount || 0) + " 次采样）",
+        tag: "运行平稳"
+      });
+    }
+
+    entries.sort(function (a, b) { return (b.tsMs || 0) - (a.tsMs || 0); });
+    return entries;
+  }
+
+  function renderNetworkTimeline(ctx) {
+    lastTimelineCtx = ctx || lastTimelineCtx;
+    var panel = document.getElementById("modTimeline");
+    var scrubber = document.getElementById("porcTlScrubber");
+    var inspectBar = document.getElementById("porcTlInspect");
+    var listEl = document.getElementById("porcTlList");
+    var badgeEl = document.getElementById("porcTlBadge");
+    var filterSeg = document.getElementById("porcTlFilterSeg");
+    if (!panel || !scrubber || !listEl) return;
+    if (panel.dataset.layoutHidden === "1") {
+      panel.hidden = true;
+      return;
+    }
+
+    if (filterSeg && !filterSeg.dataset.bound) {
+      filterSeg.dataset.bound = "1";
+      filterSeg.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest("button[data-tl-filter]") : null;
+        if (!btn) return;
+        activeTimelineFilter = btn.dataset.tlFilter || "all";
+        var allBtns = filterSeg.querySelectorAll("button[data-tl-filter]");
+        for (var i = 0; i < allBtns.length; i++) {
+          allBtns[i].classList.toggle("active", allBtns[i].dataset.tlFilter === activeTimelineFilter);
+        }
+        renderNetworkTimeline(lastTimelineCtx);
+      });
+    }
+
+    var inet = (lastTimelineCtx && lastTimelineCtx.internet) || {};
+    var health = inet.health || {};
+    var bins48 = Array.isArray(health.bins48) && health.bins48.length === 48 ? health.bins48 : [];
+
+    // Render 48-slot interactive mini scrubber
+    scrubber.textContent = "";
+    if (bins48.length === 48) {
+      scrubber.hidden = false;
+      for (var i = 0; i < 48; i++) {
+        var b = bins48[i];
+        var st = (b && b.status) || "nodata";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "porc-tl-bin " + st + (selectedTimelineBinIdx === i ? " selected" : "");
+        var spanTxt = (fmtHM(b && b.startTs) && fmtHM(b && b.endTs)) ? (fmtHM(b.startTs) + "–" + fmtHM(b.endTs)) : ("时段 " + (i + 1));
+        btn.title = spanTxt + " · " + (st === "ok" ? "正常" : (st === "nodata" ? "未采样" : st));
+        btn.dataset.binIdx = String(i);
+        btn.addEventListener("click", (function (idx) {
+          return function () {
+            selectedTimelineBinIdx = (selectedTimelineBinIdx === idx) ? -1 : idx;
+            renderNetworkTimeline(lastTimelineCtx);
+          };
+        })(i));
+        scrubber.appendChild(btn);
+      }
+    } else {
+      scrubber.hidden = true;
+    }
+
+    // Selected bin detail banner
+    if (inspectBar) {
+      if (selectedTimelineBinIdx >= 0 && bins48[selectedTimelineBinIdx]) {
+        var sb = bins48[selectedTimelineBinIdx];
+        var sSpan = (fmtHM(sb.startTs) && fmtHM(sb.endTs)) ? (fmtHM(sb.startTs) + "–" + fmtHM(sb.endTs)) : "该时段";
+        var stMap = { ok: "正常", minor: "轻微波动", degraded: "网络降级", down: "严重异常", nodata: "未采样" };
+        inspectBar.hidden = false;
+        inspectBar.textContent = "";
+        var txtSp = document.createElement("span");
+        txtSp.textContent = sSpan + " · " + (stMap[sb.status] || "未知") + (sb.samples ? ("（" + sb.samples + " 次采样，成功 " + (sb.okCount || 0) + "/" + (sb.totalCount || 0) + "）") : "（无采样数据）");
+        var clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "porc-tl-inspect-clear";
+        clrBtn.textContent = "显示全部";
+        clrBtn.addEventListener("click", function () {
+          selectedTimelineBinIdx = -1;
+          renderNetworkTimeline(lastTimelineCtx);
+        });
+        inspectBar.append(txtSp, clrBtn);
+      } else {
+        inspectBar.hidden = true;
+      }
+    }
+
+    var allEntries = buildTimelineEntries(lastTimelineCtx);
+    var filtered = allEntries.filter(function (e) {
+      if (selectedTimelineBinIdx >= 0 && bins48[selectedTimelineBinIdx]) {
+        var sb2 = bins48[selectedTimelineBinIdx];
+        var sStart = Date.parse(sb2.startTs || "") || 0;
+        var sEnd = Date.parse(sb2.endTs || "") || 0;
+        if (e.binIdx === selectedTimelineBinIdx) return true;
+        if (sStart && sEnd && e.tsMs >= sStart && e.tsMs <= sEnd) return true;
+        return false;
+      }
+      if (activeTimelineFilter === "anomaly") return Boolean(e.isAnomaly);
+      if (activeTimelineFilter === "device") return e.kind === "device";
+      if (activeTimelineFilter === "activity") return e.kind === "activity";
+      return true;
+    });
+
+    if (badgeEl) badgeEl.textContent = filtered.length + " 条记录";
+
+    listEl.textContent = "";
+    if (!filtered.length) {
+      var emp = document.createElement("div");
+      emp.className = "porc-tl-empty";
+      emp.textContent = selectedTimelineBinIdx >= 0
+        ? "该 30 分钟时段无异常事件"
+        : (activeTimelineFilter === "anomaly" ? "近 24 小时无异常波动记录" : "暂无该分类时间轴记录");
+      listEl.appendChild(emp);
+      return;
+    }
+
+    var showCount = Math.min(filtered.length, 16);
+    for (var k = 0; k < showCount; k++) {
+      var item = filtered[k];
+      var row = document.createElement("div");
+      row.className = "porc-tl-row";
+      var tmEl = document.createElement("span");
+      tmEl.className = "porc-tl-time mono";
+      tmEl.textContent = item.time;
+      var dotEl = document.createElement("span");
+      dotEl.className = "porc-tl-dot " + (item.tone || "info");
+      dotEl.setAttribute("aria-hidden", "true");
+      var msgEl = document.createElement("span");
+      msgEl.className = "porc-tl-msg";
+      msgEl.title = item.msg;
+      msgEl.textContent = item.msg;
+      var tagEl = document.createElement("span");
+      tagEl.className = "porc-tl-tag " + (item.tone || "info");
+      tagEl.textContent = item.tag;
+      row.append(tmEl, dotEl, msgEl, tagEl);
+      listEl.appendChild(row);
+    }
+  }
+
+  /* ==================== 5. Speedtest History + Comparison Bars ==================== */
+  function renderSpeedtestHistory(hostEl, history) {
+    if (!hostEl) return;
+    var list = Array.isArray(history) ? history.filter(function (x) { return x && typeof x.downMbps === "number"; }) : [];
+    if (list.length < 2) {
+      hostEl.hidden = true;
+      hostEl.textContent = "";
+      return;
+    }
+    hostEl.hidden = false;
+    var maxMbps = 1;
+    var sumMbps = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].downMbps > maxMbps) maxMbps = list[i].downMbps;
+      sumMbps += list[i].downMbps;
+    }
+    var avgMbps = (sumMbps / list.length).toFixed(1);
+
+    hostEl.textContent = "";
+    var head = document.createElement("div");
+    head.className = "porc-spd-hist-head";
+    var hL = document.createElement("span");
+    hL.textContent = "历史对比 (" + list.length + " 次)";
+    var hR = document.createElement("span");
+    hR.className = "mono";
+    hR.textContent = "峰值 " + maxMbps.toFixed(1) + " · 均 " + avgMbps;
+    head.append(hL, hR);
+
+    var wrap = document.createElement("div");
+    wrap.className = "porc-spd-hist-list";
+    var showN = Math.min(list.length, 6);
+    for (var j = 0; j < showN; j++) {
+      var r = list[j];
+      var row = document.createElement("div");
+      row.className = "porc-spd-row";
+      var tm = document.createElement("span");
+      tm.className = "porc-spd-time mono";
+      tm.textContent = fmtHM(r.at) || ("#" + (j + 1));
+      var prog = document.createElement("progress");
+      prog.className = "porc-spd-prog";
+      prog.max = Math.max(1, Math.round(maxMbps * 10));
+      prog.value = Math.max(1, Math.round(r.downMbps * 10));
+      var val = document.createElement("span");
+      val.className = "porc-spd-val mono";
+      val.textContent = r.downMbps.toFixed(1) + "M";
+      row.title = (r.server || "测速节点") + " · 下载 " + r.downMbps + " Mbps" + (r.durationSec ? " (" + r.durationSec + "s)" : "");
+      row.append(tm, prog, val);
+      wrap.appendChild(row);
+    }
+    hostEl.append(head, wrap);
+  }
+
+  root.porcelain = {
+    renderHeroRail: renderHeroRail,
+    renderMirroredThroughput: renderMirroredThroughput,
+    renderThroughputHero: renderThroughputHero,
+    renderActiveTerminalsStrip: renderActiveTerminalsStrip,
+    renderNetworkTimeline: renderNetworkTimeline,
+    renderSpeedtestHistory: renderSpeedtestHistory,
+    syncRailTabVisibility: syncRailTabVisibility
+  };
+})(window);

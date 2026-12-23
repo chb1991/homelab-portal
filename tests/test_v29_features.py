@@ -9,10 +9,24 @@ from portal.probe import ProbeEngine
 
 class TestV29Features(unittest.TestCase):
     def test_default_targets_use_mainland_tcp_443(self):
-        self.assertEqual(len(DEFAULT_INTERNET_TARGETS), 3)
+        self.assertEqual(len(DEFAULT_INTERNET_TARGETS), 5)
         for t in DEFAULT_INTERNET_TARGETS:
             self.assertEqual(t["port"], 443)
             self.assertEqual(t["protocol"], "tcp")
+        critical_ids = [t["id"] for t in DEFAULT_INTERNET_TARGETS if t.get("critical")]
+        self.assertIn("alidns", critical_ids)
+        self.assertIn("apple", critical_ids)
+
+    def test_speedtest_history_persistence_across_restart(self):
+        with tempfile.TemporaryDirectory() as td:
+            m1 = InternetMonitor({}, data_dir=td)
+            sample = [{"at": "2026-12-23T12:00:00+00:00", "downMbps": 486.5, "upMbps": None, "server": "speed.cloudflare.com", "bytes": 10000000, "durationSec": 0.2}]
+            m1._write_speedtest_file(sample)
+            self.assertTrue((Path(td) / "speedtest_history.json").is_file())
+            m2 = InternetMonitor({}, data_dir=td)
+            snap = m2.get_snapshot()
+            self.assertEqual(len(snap["speedtest"]["history"]), 1)
+            self.assertEqual(snap["speedtest"]["history"][0]["downMbps"], 486.5)
 
     def test_internet_health_persistence_across_restart(self):
         with tempfile.TemporaryDirectory() as td:

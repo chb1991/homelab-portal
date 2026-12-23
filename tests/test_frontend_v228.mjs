@@ -3448,20 +3448,39 @@ await test("v3.9.0: Crafted Motion & Glass Surface System (7 effects) — strict
   assert.equal(tvHtml.includes("crafted-motion") || tvHtml.includes("portal-motion"), false, "TV remains completely isolated from Web crafted-motion layer");
 });
 
-await test("v3.10.0: Monochrome Precision default skin + 5 precision-instrument motion upgrades (strict CSP, zero idle loops)", () => {
+await test("v3.10.0: Monochrome Precision skin + 5 precision-instrument motion upgrades (strict CSP, zero idle loops)", () => {
   const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
   const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
   const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
   const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
-  assert.ok(HTML.includes('data-skin="monochrome-precision"') && HTML.includes('data-skin-val="monochrome-precision"'), "index.html defaults to monochrome-precision skin and exposes it in Settings");
+  assert.ok(HTML.includes('data-skin-val="monochrome-precision"'), "index.html exposes monochrome-precision in Settings");
   assert.ok(skinCss.includes(':root[data-skin="monochrome-precision"]') && skinCss.includes(':root[data-skin="monochrome-precision"][data-theme="dark"]') && skinCss.includes(".infra-ring-ticks"), "ui-skins.css defines monochrome-precision light/dark tokens and segmented gauge tick overlay");
-  assert.ok(APP_JS.includes("UI_SKIN_MIG_V310_KEY") && APP_JS.includes('"monochrome-precision": "精密单色"'), "app.js registers monochrome-precision as default with one-time migration");
+  assert.ok(APP_JS.includes("UI_SKIN_MIG_V310_KEY") && APP_JS.includes('"monochrome-precision": "精密单色"'), "app.js registers monochrome-precision with one-time migration");
   assert.ok(APP_JS.includes('data-role", "scrub-group"') && APP_JS.includes("inet-scrub-line"), "Real-time traffic SVG includes zero-inline-style interactive chart scrubbing");
   assert.ok(motionJs.includes("renderOdometerDiff") && motionJs.includes("initHealthBarSweep"), "portal-motion.js implements per-digit odometer diffing & 24h health segmented sweep");
   assert.ok(infraJs.includes("infra-ring-ticks"), "portal-infra.js renders segmented gauge tick overlay");
   assert.ok(rackJs.includes("rk-cable-pulse"), "portal-rack.js triggers single-shot cable signal pulse on click");
   assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--data-/.test(skinCss), false, "ui-skins.css never paints native <progress> latency bar track solid (preserves proportional value length)");
   assert.equal(motionJs.includes("innerHTML") || motionJs.includes(".style."), false, "portal-motion.js remains strict CSP / zero innerHTML / zero inline style");
+});
+
+await test("v3.12.0: Porcelain OS flagship skin + mirrored throughput, hero rail, 5-icon latency, Timeline, speed history & active strip", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html/asset-map.json"), "utf8"));
+  assert.ok(HTML.includes('data-skin="porcelain-os"') && HTML.includes('data-skin-val="porcelain-os"'), "index.html defaults to porcelain-os skin and exposes it in Settings");
+  assert.ok(HTML.includes('id="porcHeroCard"') && HTML.includes('id="porcRailSeg"') && HTML.includes('id="porcThroughputHero"') && HTML.includes('id="porcActiveStrip"') && HTML.includes('id="modTimeline"'), "index.html mounts Hero Rail, WAN/TS switcher, Mirrored Throughput Hero, Active Strip & Timeline");
+  assert.ok(porcCss.includes(':root[data-skin="porcelain-os"]') && porcCss.includes(':root[data-skin="porcelain-os"][data-theme="dark"]'), "porcelain-os.css defines light porcelain & dark graphite palettes");
+  assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--/.test(porcCss), false, "porcelain-os.css preserves transparent <progress> element background");
+  assert.equal(porcJs.includes("innerHTML") || porcJs.includes(".style."), false, "portal-porcelain.js obeys strict CSP (zero innerHTML, zero .style.*)");
+  assert.ok(fs.existsSync(path.join(REPO, "html/brands/apple.svg")) && fs.existsSync(path.join(REPO, "html/brands/github.svg")), "Local Apple & GitHub SVG icons exist");
+  assert.equal(assetMap.brands["Apple"], "brands/apple.svg", "asset-map.json registers Apple SVG");
+  assert.equal(assetMap.brands["GitHub"], "brands/github.svg", "asset-map.json registers GitHub SVG");
+  assert.ok(installSh.includes('"html/css/porcelain-os.css"') && installSh.includes('"html/js/portal-porcelain.js"'), "install.sh includes Porcelain OS assets");
+  assert.ok(SW_JS.includes("/css/porcelain-os.css") && SW_JS.includes("/js/portal-porcelain.js"), "sw.js precaches Porcelain OS assets");
+  assert.equal(tvHtml.includes("porcelain-os") || tvHtml.includes("portal-porcelain"), false, "TV remains completely isolated from Porcelain OS assets");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
