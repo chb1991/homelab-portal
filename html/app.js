@@ -101,7 +101,7 @@
     classic: "经典原版"
   };
   const UI_SKIN_DESCS = {
-    "monochrome-precision": "单色精密仪器 · 90% 极净灰阶画布、炭黑主交互与克制语义色（浅色/深色均已精调，按终端保存）",
+    "monochrome-precision": "极净全单色 · 全站 4 页统一黑白灰阶深浅层次（零杂色干扰，浅色/深色均已精调，按终端保存）",
     "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
     classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
@@ -138,7 +138,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.10.0";
+  const CLIENT_APP_VERSION = "3.10.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;

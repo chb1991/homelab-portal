@@ -17,29 +17,81 @@
 
 /* ==========================================================================
    0. MONOCHROME PRECISION INSTRUMENT (:root[data-skin="monochrome-precision"])
-      90% Neutral Grayscale + 10% Semantic Status · Editorial SaaS / Hardware Console
+      100% Pure Monochrome Tonal Hierarchy across ALL 4 Views (Home/Nav/Links/Settings)
+      Zero impact on liquid-glass, classic, or TV.
    ========================================================================== */
 
 :root[data-skin="monochrome-precision"] {
+  /* Surfaces & Borders */
   --bg: #F6F7F9;
-  --bg-subtle: #F1F3F6;
+  --bg-subtle: #F0F2F5;
   --bg-elevated: #FFFFFF;
   --rail-bg: #F6F7F9;
   --panel: #FFFFFF;
   --panel-elevated: #FFFFFF;
-  --panel-translucent: rgba(255, 255, 255, 0.90);
+  --panel-translucent: rgba(255, 255, 255, 0.92);
+  --hover: rgba(17, 19, 24, 0.045);
+  --hover-neutral: rgba(17, 19, 24, 0.035);
   --border: #E5E7EC;
   --border-subtle: #EFF1F5;
-  --border-strong: #D3D7DF;
+  --border-strong: #CFD4DC;
+
+  /* Ink Hierarchy */
   --text: #111318;
-  --text-secondary: #48505E;
+  --text-secondary: #484F5D;
   --text-sub: #6B7280;
-  --text-muted: #8C93A0;
+  --text-muted: #8E95A2;
+
+  /* Monochrome Primary Accent */
   --brand: #181A1F;
   --brand-hover: #2C303A;
-  --brand-soft: rgba(24, 26, 31, 0.065);
+  --brand-soft: rgba(24, 26, 31, 0.07);
+  --brand-ring: rgba(24, 26, 31, 0.18);
+
+  /* Pure Tonal Status & Chart Tokens (Differentiated Strictly by Lightness Depth) */
+  --st-ok: #181A1F;
+  --st-ok-soft: rgba(24, 26, 31, 0.07);
+  --st-minor: #6B7280;
+  --st-ts: #374151;
+  --st-socks: #525866;
+  --st-relay: #7A8291;
+  --st-relay-soft: rgba(122, 130, 145, 0.11);
+  --st-peer: #4B5260;
+  --st-peer-soft: rgba(75, 82, 96, 0.10);
+  --st-err: #3F444E;
+  --st-err-soft: rgba(17, 19, 24, 0.10);
+  --st-unk: #A5ACB8;
+  --st-unknown-bg: rgba(165, 172, 184, 0.14);
+
+  /* Monochrome Data Series (Primary Deep Charcoal vs Secondary Mid-Silver) */
+  --data-tcp: #181A1F;
+  --data-http: #8E95A3;
   --inet-down: #181A1F;
-  --inet-up: #8E96A4;
+  --inet-up: #8E95A3;
+  --halo-blue: #374151;
+  --halo-purple: #6B7280;
+  --halo-cyan: #525866;
+  --halo-green: #181A1F;
+  --halo-mint: #4B5260;
+
+  /* Monochrome Infrastructure Tokens */
+  --infra-cpu: #181A1F;
+  --infra-cpu-soft: rgba(24, 26, 31, 0.075);
+  --infra-mem: #374151;
+  --infra-mem-soft: rgba(55, 65, 81, 0.08);
+  --infra-disk: #6B7280;
+  --infra-disk-soft: rgba(107, 114, 128, 0.09);
+  --infra-up: #181A1F;
+  --infra-down: #8E95A3;
+  --infra-warn: #525866;
+  --infra-warn-soft: rgba(82, 88, 102, 0.10);
+  --infra-crit: #111318;
+  --infra-crit-soft: rgba(17, 19, 24, 0.12);
+  --infra-track: #E5E7EC;
+  --infra-card-bg: #FFFFFF;
+  --infra-card-hover-shadow: 0 6px 18px -10px rgba(17, 19, 24, 0.14), 0 1px 2px rgba(17, 19, 24, 0.04);
+
+  /* Geometry & Elevation */
   --r-card-lg: 14px;
   --r-card-sm: 10px;
   --r-panel: 14px;
@@ -47,39 +99,160 @@
   --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
   --shadow-panel: 0 1px 2px rgba(17, 19, 24, 0.035), 0 0 0 1px rgba(17, 19, 24, 0.015);
   --shadow-card-hover: 0 8px 20px -10px rgba(17, 19, 24, 0.14), 0 1px 3px rgba(17, 19, 24, 0.05);
-  --infra-card-bg: #FFFFFF;
   --topo-bg: #FAFBFD;
+  --topo-dot: rgba(17, 19, 24, 0.14);
   --topo-group-bg: #F3F5F8;
   --topo-group-border: #E5E7EC;
+
+  /* Monochrome Rack Wiring Tonal Cables & Chassis */
+  --rk-card-bg: #FAFBFD;
+  --rk-card-border: #E5E7EC;
+  --rk-card-shadow: none;
+  --rk-head-bg: #FFFFFF;
+  --rk-head-border: #EFF1F5;
+  --rk-foot-bg: #F6F7F9;
+  --rk-rail-fill: #F1F3F6;
+  --rk-rail-stroke: #E5E7EC;
+  --rk-unit-fill: #FFFFFF;
+  --rk-unit-stroke: #E5E7EC;
+  --rk-bay-fill: #F4F5F8;
+  --rk-bay-stroke: #E5E7EC;
+  --rk-c-green: #181A1F;
+  --rk-c-green-soft: rgba(24, 26, 31, 0.08);
+  --rk-c-cyan: #374151;
+  --rk-c-cyan-soft: rgba(55, 65, 81, 0.09);
+  --rk-c-orange: #525866;
+  --rk-c-orange-soft: rgba(82, 88, 102, 0.10);
+  --rk-c-purple: #68707E;
+  --rk-c-purple-soft: rgba(104, 112, 126, 0.10);
+  --rk-c-blue: #464D5A;
+  --rk-c-blue-soft: rgba(70, 77, 90, 0.09);
+  --rk-c-slate: #8E95A3;
+  --rk-c-slate-soft: rgba(142, 149, 163, 0.10);
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] {
+  /* Dark Carbon Surfaces */
   --bg: #0B0C0F;
   --bg-subtle: #14161B;
   --bg-elevated: #1A1D24;
   --rail-bg: #0B0C0F;
   --panel: #121419;
   --panel-elevated: #181B22;
-  --panel-translucent: rgba(18, 20, 25, 0.90);
+  --panel-translucent: rgba(18, 20, 25, 0.92);
+  --hover: rgba(255, 255, 255, 0.055);
+  --hover-neutral: rgba(255, 255, 255, 0.04);
   --border: rgba(255, 255, 255, 0.085);
   --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Dark Ink Hierarchy */
   --text: #F4F5F7;
   --text-secondary: #B8BFC9;
   --text-sub: #8A919E;
   --text-muted: #676E7A;
+
+  /* Dark Monochrome Primary Accent */
   --brand: #F3F4F6;
   --brand-hover: #FFFFFF;
   --brand-soft: rgba(243, 244, 246, 0.10);
+  --brand-ring: rgba(243, 244, 246, 0.24);
+
+  /* Dark Tonal Status & Chart Tokens */
+  --st-ok: #F3F4F6;
+  --st-ok-soft: rgba(243, 244, 246, 0.11);
+  --st-minor: #A5ACB8;
+  --st-ts: #D4D8DF;
+  --st-socks: #B4BBC7;
+  --st-relay: #9299A6;
+  --st-relay-soft: rgba(146, 153, 166, 0.14);
+  --st-peer: #C6CBD4;
+  --st-peer-soft: rgba(198, 203, 212, 0.13);
+  --st-err: #D4D8DF;
+  --st-err-soft: rgba(255, 255, 255, 0.14);
+  --st-unk: #5E6572;
+  --st-unknown-bg: rgba(94, 101, 114, 0.16);
+
+  --data-tcp: #F3F4F6;
+  --data-http: #737B89;
   --inet-down: #F3F4F6;
-  --inet-up: #717886;
+  --inet-up: #737B89;
+  --halo-blue: #D4D8DF;
+  --halo-purple: #9CA3AF;
+  --halo-cyan: #B8BFC9;
+  --halo-green: #F3F4F6;
+  --halo-mint: #CBD5E1;
+
+  --infra-cpu: #F3F4F6;
+  --infra-cpu-soft: rgba(243, 244, 246, 0.11);
+  --infra-mem: #C8CDD6;
+  --infra-mem-soft: rgba(200, 205, 214, 0.11);
+  --infra-disk: #9299A6;
+  --infra-disk-soft: rgba(146, 153, 166, 0.12);
+  --infra-up: #F3F4F6;
+  --infra-down: #737B89;
+  --infra-warn: #B8BFC9;
+  --infra-warn-soft: rgba(184, 191, 201, 0.14);
+  --infra-crit: #FFFFFF;
+  --infra-crit-soft: rgba(255, 255, 255, 0.16);
+  --infra-track: rgba(255, 255, 255, 0.10);
+  --infra-card-bg: #15181F;
+  --infra-card-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px -10px rgba(0, 0, 0, 0.65);
+
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 16px -8px rgba(0, 0, 0, 0.55);
   --shadow-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 24px -10px rgba(0, 0, 0, 0.72);
-  --infra-card-bg: #15181F;
   --topo-bg: #0E1015;
+  --topo-dot: rgba(255, 255, 255, 0.10);
   --topo-group-bg: rgba(255, 255, 255, 0.03);
   --topo-group-border: rgba(255, 255, 255, 0.085);
+
+  --rk-card-bg: #111318;
+  --rk-card-border: rgba(255, 255, 255, 0.085);
+  --rk-head-bg: #14171D;
+  --rk-head-border: rgba(255, 255, 255, 0.06);
+  --rk-foot-bg: #0E1014;
+  --rk-rail-fill: #0E1015;
+  --rk-rail-stroke: rgba(255, 255, 255, 0.07);
+  --rk-unit-fill: #161920;
+  --rk-unit-stroke: rgba(255, 255, 255, 0.08);
+  --rk-bay-fill: #0F1117;
+  --rk-bay-stroke: rgba(255, 255, 255, 0.07);
+  --rk-c-green: #F3F4F6;
+  --rk-c-green-soft: rgba(243, 244, 246, 0.12);
+  --rk-c-cyan: #D4D8DF;
+  --rk-c-cyan-soft: rgba(212, 216, 223, 0.12);
+  --rk-c-orange: #B4BBC7;
+  --rk-c-orange-soft: rgba(180, 187, 199, 0.12);
+  --rk-c-purple: #98A0AE;
+  --rk-c-purple-soft: rgba(152, 160, 174, 0.12);
+  --rk-c-blue: #C4C9D4;
+  --rk-c-blue-soft: rgba(196, 201, 212, 0.12);
+  --rk-c-slate: #7A8291;
+  --rk-c-slate-soft: rgba(122, 130, 145, 0.12);
+}
+
+/* Monochrome Form Controls & Brand/Third-Party Icons (Hardware photos stay natural!) */
+:root[data-skin="monochrome-precision"] input[type="checkbox"],
+:root[data-skin="monochrome-precision"] input[type="radio"],
+:root[data-skin="monochrome-precision"] input[type="range"] {
+  accent-color: var(--brand);
+}
+
+:root[data-skin="monochrome-precision"] .brand-logo-img,
+:root[data-skin="monochrome-precision"] .isp-badge img,
+:root[data-skin="monochrome-precision"] .isp-badge svg,
+:root[data-skin="monochrome-precision"] .inet-target-ico img,
+:root[data-skin="monochrome-precision"] .inet-target-ico svg,
+:root[data-skin="monochrome-precision"] .net-q-ico img,
+:root[data-skin="monochrome-precision"] .net-q-ico svg,
+:root[data-skin="monochrome-precision"] .ipe-flag-svg,
+:root[data-skin="monochrome-precision"] .bm-icon-img {
+  filter: grayscale(1) contrast(1.08);
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .brand-logo-img {
+  filter: grayscale(1) brightness(1.12) contrast(1.08);
 }
 
 :root[data-skin="monochrome-precision"],
@@ -319,11 +492,24 @@
 }
 
 :root[data-skin="monochrome-precision"] .infra-ring-arc.is-warn {
-  stroke: #D97706 !important;
+  stroke: #525866 !important;
 }
 
 :root[data-skin="monochrome-precision"] .infra-ring-arc.is-crit {
-  stroke: #DC2626 !important;
+  stroke: #111318 !important;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-warn {
+  stroke: #A5ACB8 !important;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-crit {
+  stroke: #FFFFFF !important;
+}
+
+:root[data-skin="monochrome-precision"] .infra-card.is-warn,
+:root[data-skin="monochrome-precision"] .infra-card.is-err {
+  border-color: var(--border-strong);
 }
 
 /* Discrete tick separator overlay creates 32 crisp segmented gauge ticks without changing progress math */
@@ -347,57 +533,198 @@
   background: var(--bg-subtle);
 }
 
-/* Monochrome Latency Bars (Grayscale idle -> Charcoal hover focus) */
-:root[data-skin="monochrome-precision"] .bar-fill.is-tcp,
-:root[data-skin="monochrome-precision"] .bar-fill.is-http {
-  background: #4B5262;
+/* Monochrome Site Chips (5 distinct tonal depths) */
+:root[data-skin="monochrome-precision"] .site-c-blue   { --sc-fg: #181A1F; --sc-dot: #181A1F; --sc-bg: rgba(24, 26, 31, 0.08); }
+:root[data-skin="monochrome-precision"] .site-c-violet { --sc-fg: #3B404C; --sc-dot: #525866; --sc-bg: rgba(82, 88, 102, 0.09); }
+:root[data-skin="monochrome-precision"] .site-c-cyan   { --sc-fg: #525866; --sc-dot: #7D8594; --sc-bg: rgba(125, 133, 148, 0.10); }
+:root[data-skin="monochrome-precision"] .site-c-rose   { --sc-fg: #2A2E37; --sc-dot: #3F4552; --sc-bg: rgba(63, 69, 82, 0.085); }
+:root[data-skin="monochrome-precision"] .site-c-slate  { --sc-fg: #6B7280; --sc-dot: #9CA3AF; --sc-bg: rgba(156, 163, 175, 0.10); }
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-blue   { --sc-fg: #F3F4F6; --sc-dot: #F3F4F6; --sc-bg: rgba(243, 244, 246, 0.12); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-violet { --sc-fg: #D4D8DF; --sc-dot: #B8BFC9; --sc-bg: rgba(184, 191, 201, 0.12); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-cyan   { --sc-fg: #B8BFC9; --sc-dot: #9299A6; --sc-bg: rgba(146, 153, 166, 0.13); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-rose   { --sc-fg: #E5E7EB; --sc-dot: #CBD5E1; --sc-bg: rgba(203, 213, 225, 0.12); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-c-slate  { --sc-fg: #9CA3AF; --sc-dot: #737B89; --sc-bg: rgba(115, 123, 137, 0.13); }
+
+/* Monochrome Activity Heatmap (6-step Paper -> Obsidian Tonal Ramp) */
+:root[data-skin="monochrome-precision"] .act-lv-0 { background: #F1F3F6; }
+:root[data-skin="monochrome-precision"] .act-lv-1 { background: #DFE3EA; }
+:root[data-skin="monochrome-precision"] .act-lv-2 { background: #BFC6D2; }
+:root[data-skin="monochrome-precision"] .act-lv-3 { background: #8A93A3; }
+:root[data-skin="monochrome-precision"] .act-lv-4 { background: #4B5260; }
+:root[data-skin="monochrome-precision"] .act-lv-5 { background: #181A1F; }
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-0 { background: rgba(255, 255, 255, 0.045); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-1 { background: rgba(255, 255, 255, 0.13); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-2 { background: rgba(255, 255, 255, 0.25); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-3 { background: rgba(255, 255, 255, 0.44); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-4 { background: rgba(255, 255, 255, 0.68); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-5 { background: #F3F4F6; }
+
+/* Monochrome Online Terminals (Crisp Ink Online vs Muted Ash Offline) */
+:root[data-skin="monochrome-precision"] .presence-tile.is-on .presence-ico {
+  background: #ECEEF2;
+  color: #181A1F;
 }
 
+:root[data-skin="monochrome-precision"][data-theme="dark"] .presence-tile.is-on .presence-ico {
+  background: rgba(255, 255, 255, 0.10);
+  color: #F3F4F6;
+}
+
+/* Monochrome Nav View Bookmarks (8 Subtle Tonal Depths) */
+:root[data-skin="monochrome-precision"] .bm-c-blue    { background: #ECEEF2; color: #111318; border-color: #DFE3EA; }
+:root[data-skin="monochrome-precision"] .bm-c-indigo  { background: #EFF1F5; color: #242830; border-color: #E2E5EC; }
+:root[data-skin="monochrome-precision"] .bm-c-teal    { background: #F1F3F6; color: #343A46; border-color: #E5E7EC; }
+:root[data-skin="monochrome-precision"] .bm-c-emerald { background: #ECEEF2; color: #1F232B; border-color: #DFE3EA; }
+:root[data-skin="monochrome-precision"] .bm-c-amber   { background: #F3F4F6; color: #444B58; border-color: #E5E7EC; }
+:root[data-skin="monochrome-precision"] .bm-c-rose    { background: #EFF1F5; color: #2D323C; border-color: #E2E5EC; }
+:root[data-skin="monochrome-precision"] .bm-c-violet  { background: #F1F3F6; color: #3D4450; border-color: #E5E7EC; }
+:root[data-skin="monochrome-precision"] .bm-c-slate   { background: #F4F5F8; color: #525866; border-color: #E6E8EE; }
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-blue,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-indigo,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-teal,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-emerald,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-amber,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-rose,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-violet,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bm-c-slate {
+  background: rgba(255, 255, 255, 0.08);
+  color: #E5E7EB;
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-blue    { background: #111318; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-indigo  { background: #2A2E37; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-teal    { background: #414754; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-emerald { background: #565E6D; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-amber   { background: #6E7686; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-rose    { background: #858D9C; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-violet  { background: #9CA3B0; }
+:root[data-skin="monochrome-precision"] .bm-color-dot.bm-c-slate   { background: #B5BCC8; }
+
+/* Monochrome Links View Chips & Diagnostics Layers */
+:root[data-skin="monochrome-precision"] .ts-layer-chip.is-yes {
+  background: rgba(24, 26, 31, 0.085);
+  color: #111318;
+  border-color: rgba(24, 26, 31, 0.18);
+}
+
+:root[data-skin="monochrome-precision"] .ts-layer-chip.is-partial {
+  background: rgba(107, 114, 128, 0.10);
+  color: #4B5260;
+  border-color: rgba(107, 114, 128, 0.22);
+}
+
+:root[data-skin="monochrome-precision"] .ts-layer-chip.is-no {
+  background: #F4F5F8;
+  color: #6B7280;
+  border-color: #D5D9E0;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .ts-layer-chip.is-yes {
+  background: rgba(243, 244, 246, 0.14);
+  color: #F4F5F7;
+  border-color: rgba(243, 244, 246, 0.24);
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .ts-layer-chip.is-partial {
+  background: rgba(156, 163, 175, 0.12);
+  color: #CBD5E1;
+  border-color: rgba(156, 163, 175, 0.22);
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .ts-layer-chip.is-no {
+  background: rgba(255, 255, 255, 0.04);
+  color: #8A919E;
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+/* Monochrome Rack LEDs */
+:root[data-skin="monochrome-precision"] .rk-led-ok { fill: #181A1F; }
+:root[data-skin="monochrome-precision"] .rk-led-ok-halo { fill: rgba(24, 26, 31, 0.16); }
+:root[data-skin="monochrome-precision"] .rk-led-relay { fill: #6B7280; }
+:root[data-skin="monochrome-precision"] .rk-led-relay-halo { fill: rgba(107, 114, 128, 0.18); }
+:root[data-skin="monochrome-precision"] .rk-led-err { fill: #A1A7B3; }
+:root[data-skin="monochrome-precision"] .rk-led-err-halo { fill: rgba(161, 167, 179, 0.20); }
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-ok { fill: #F3F4F6; }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-ok-halo { fill: rgba(243, 244, 246, 0.22); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-relay { fill: #9CA3AF; }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-relay-halo { fill: rgba(156, 163, 175, 0.22); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-err { fill: #5E6572; }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rk-led-err-halo { fill: rgba(94, 101, 114, 0.22); }
+
+/* Monochrome Latency Bars (Deep Charcoal TCP vs Silver HTTP) */
+:root[data-skin="monochrome-precision"] .bar-fill-tcp,
+:root[data-skin="monochrome-precision"] .bar-fill.is-tcp {
+  background: #181A1F;
+}
+
+:root[data-skin="monochrome-precision"] .bar-fill-http,
 :root[data-skin="monochrome-precision"] .bar-fill.is-http {
   background: #9CA3AF;
 }
 
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill-tcp,
 :root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-tcp {
-  background: #D1D5DB;
+  background: #F3F4F6;
 }
 
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill-http,
 :root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-http {
   background: #6B7280;
 }
 
-:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill.is-tcp,
-:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill.is-http {
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-tcp,
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-http {
   background: var(--brand);
 }
 
-/* Monochrome Rack Chassis Integration */
-:root[data-skin="monochrome-precision"] {
-  --rk-card-bg: #FAFBFD;
-  --rk-card-border: #E5E7EC;
-  --rk-card-shadow: none;
-  --rk-head-bg: #FFFFFF;
-  --rk-head-border: #EFF1F5;
-  --rk-foot-bg: #F6F7F9;
-  --rk-rail-fill: #F1F3F6;
-  --rk-rail-stroke: #E5E7EC;
-  --rk-unit-fill: #FFFFFF;
-  --rk-unit-stroke: #E5E7EC;
-  --rk-bay-fill: #F4F5F8;
-  --rk-bay-stroke: #E5E7EC;
+/* Monochrome Settings Badges & Toggles */
+:root[data-skin="monochrome-precision"] .update-badge,
+:root[data-skin="monochrome-precision"] .badge-ok,
+:root[data-skin="monochrome-precision"] .badge-warn,
+:root[data-skin="monochrome-precision"] .badge-err,
+:root[data-skin="monochrome-precision"] .status-pill {
+  background: var(--bg-subtle);
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
-:root[data-skin="monochrome-precision"][data-theme="dark"] {
-  --rk-card-bg: #111318;
-  --rk-card-border: rgba(255, 255, 255, 0.085);
-  --rk-head-bg: #14171D;
-  --rk-head-border: rgba(255, 255, 255, 0.06);
-  --rk-foot-bg: #0E1014;
-  --rk-rail-fill: #0E1015;
-  --rk-rail-stroke: rgba(255, 255, 255, 0.07);
-  --rk-unit-fill: #161920;
-  --rk-unit-stroke: rgba(255, 255, 255, 0.08);
-  --rk-bay-fill: #0F1117;
-  --rk-bay-stroke: rgba(255, 255, 255, 0.07);
+:root[data-skin="monochrome-precision"] .legend-toggle.active {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-skin="monochrome-precision"] .ios-row-ico {
+  background: #ECEEF2 !important;
+  color: #181A1F !important;
+  border-color: #E2E5EC !important;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .ios-row-ico {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #E5E7EB !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+:root[data-skin="monochrome-precision"] .nav-pin-btn.is-pinned,
+:root[data-skin="monochrome-precision"] .nav-pin-btn:hover {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+:root[data-skin="monochrome-precision"] .ios-switch input:checked + .ios-slider,
+:root[data-skin="monochrome-precision"] .switch input:checked + .slider {
+  background: var(--brand);
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .ios-switch input:checked + .ios-slider::before,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .switch input:checked + .slider::before {
+  background: #0B0C0F;
 }
 
 /* Monochrome Mobile Precision Floating Capsule Dock (iOS 26 proportions + Monochrome Ink) */
