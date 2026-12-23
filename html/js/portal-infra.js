@@ -528,7 +528,14 @@
         cy: "32",
         r: "26"
       });
-      svg.append(bgCircle, arc, ticks);
+      const notch = mkSvgEl("line", {
+        class: "infra-ring-notch",
+        x1: "32",
+        y1: "2.2",
+        x2: "32",
+        y2: "5.8"
+      });
+      svg.append(bgCircle, arc, ticks, notch);
 
       const valEl = document.createElement("span");
       valEl.className = "infra-m-val tabular";

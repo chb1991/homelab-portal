@@ -17,222 +17,224 @@
 
 /* ==========================================================================
    0. MONOCHROME PRECISION INSTRUMENT (:root[data-skin="monochrome-precision"])
-      100% Pure Monochrome Tonal Hierarchy across ALL 4 Views (Home/Nav/Links/Settings)
+      10-Point Swiss / Linear / Apple Hardware Console System
+      3-Tier Depth Ladder · 1 Monochrome Scale + 2 Desaturated Functional Tones
       Zero impact on liquid-glass, classic, or TV.
    ========================================================================== */
 
 :root[data-skin="monochrome-precision"] {
-  /* Surfaces & Borders */
-  --bg: #F6F7F9;
-  --bg-subtle: #F0F2F5;
+  /* #1 & #2: L0 Canvas & Crisp Neutral Monochrome Scale */
+  --bg: #F4F5F7;
+  --bg-subtle: #EFF1F4;
   --bg-elevated: #FFFFFF;
-  --rail-bg: #F6F7F9;
+  --rail-bg: #F4F5F7;
   --panel: #FFFFFF;
   --panel-elevated: #FFFFFF;
   --panel-translucent: rgba(255, 255, 255, 0.92);
-  --hover: rgba(17, 19, 24, 0.045);
-  --hover-neutral: rgba(17, 19, 24, 0.035);
-  --border: #E5E7EC;
-  --border-subtle: #EFF1F5;
-  --border-strong: #CFD4DC;
+  --hover: rgba(17, 19, 24, 0.04);
+  --hover-neutral: rgba(17, 19, 24, 0.032);
+  --border: #E4E6EB;
+  --border-subtle: #EDF0F4;
+  --border-strong: #C5CBD6;
 
   /* Ink Hierarchy */
   --text: #111318;
-  --text-secondary: #484F5D;
-  --text-sub: #6B7280;
-  --text-muted: #8E95A2;
+  --text-secondary: #474E5C;
+  --text-sub: #69707E;
+  --text-muted: #8E95A3;
 
   /* Monochrome Primary Accent */
   --brand: #181A1F;
   --brand-hover: #2C303A;
-  --brand-soft: rgba(24, 26, 31, 0.07);
-  --brand-ring: rgba(24, 26, 31, 0.18);
+  --brand-soft: rgba(24, 26, 31, 0.065);
+  --brand-ring: rgba(24, 26, 31, 0.20);
 
-  /* Restored Functional Green & Blue Semantic/Chart Tokens (Non-green/blue noise stays monochrome) */
-  --st-ok: #159A77;
-  --st-ok-soft: rgba(21, 154, 119, 0.10);
-  --st-minor: #7CC88E;
-  --st-ts: #087DF0;
+  /* #2: Strictly 2 Desaturated Nordic Functional Tones (Sage-Emerald Online + Slate-Cobalt TS) */
+  --st-ok: #15803D;
+  --st-ok-soft: rgba(21, 128, 61, 0.085);
+  --st-minor: #6EB484;
+  --st-ts: #2563EB;
   --st-socks: #525866;
   --st-relay: #7A8291;
-  --st-relay-soft: rgba(122, 130, 145, 0.11);
-  --st-peer: #0891B2;
-  --st-peer-soft: rgba(8, 145, 178, 0.11);
-  --st-err: #3F444E;
-  --st-err-soft: rgba(17, 19, 24, 0.10);
+  --st-relay-soft: rgba(122, 130, 145, 0.10);
+  --st-peer: #4B5260;
+  --st-peer-soft: rgba(75, 82, 96, 0.10);
+  --st-err: #B91C1C;
+  --st-err-soft: rgba(185, 28, 28, 0.085);
   --st-unk: #A5ACB8;
-  --st-unknown-bg: rgba(165, 172, 184, 0.14);
+  --st-unknown-bg: rgba(165, 172, 184, 0.13);
 
-  /* Restored Blue TCP & Green HTTP Chart Series; Real-time Traffic stays crisp Monochrome */
-  --data-tcp: #3B82F6;
-  --data-http: #10B981;
+  /* #6: Video-Grade Two-Tone Monochrome Data Series (Charcoal Primary vs Silver Secondary) */
+  --data-tcp: #1F232B;
+  --data-http: #9BA3B1;
   --inet-down: #181A1F;
   --inet-up: #8E95A3;
-  --halo-blue: #3B82F6;
+  --halo-blue: #2563EB;
   --halo-purple: #6B7280;
-  --halo-cyan: #0891B2;
-  --halo-green: #159A77;
-  --halo-mint: #35C69B;
+  --halo-cyan: #4B5260;
+  --halo-green: #15803D;
+  --halo-mint: #16A34A;
 
-  /* Infrastructure Tokens: Green Online/Services & Sky-Blue Host Icon, Monochrome Warn/Disk */
-  --infra-cpu: #10B981;
-  --infra-cpu-soft: rgba(16, 185, 129, 0.11);
-  --infra-mem: #0EA5E9;
-  --infra-mem-soft: rgba(14, 165, 233, 0.11);
+  /* #7: Infrastructure Tokens (Monochrome Host Badge + Sage-Green Live State) */
+  --infra-cpu: #15803D;
+  --infra-cpu-soft: rgba(21, 128, 61, 0.09);
+  --infra-mem: #181A1F;
+  --infra-mem-soft: #F1F3F6;
   --infra-disk: #6B7280;
-  --infra-disk-soft: rgba(107, 114, 128, 0.09);
-  --infra-up: #10B981;
-  --infra-down: #3B82F6;
-  --infra-warn: #525866;
-  --infra-warn-soft: rgba(82, 88, 102, 0.10);
-  --infra-crit: #111318;
-  --infra-crit-soft: rgba(17, 19, 24, 0.12);
-  --infra-track: #E5E7EC;
+  --infra-disk-soft: rgba(107, 114, 128, 0.085);
+  --infra-up: #181A1F;
+  --infra-down: #8E95A3;
+  --infra-warn: #B45309;
+  --infra-warn-soft: rgba(180, 83, 9, 0.09);
+  --infra-crit: #B91C1C;
+  --infra-crit-soft: rgba(185, 28, 28, 0.09);
+  --infra-track: #DDE2EA;
   --infra-card-bg: #FFFFFF;
-  --infra-card-hover-shadow: 0 6px 18px -10px rgba(17, 19, 24, 0.14), 0 1px 2px rgba(17, 19, 24, 0.04);
+  --infra-card-hover-shadow: 0 4px 14px -8px rgba(17, 19, 24, 0.12), 0 1px 2px rgba(17, 19, 24, 0.04);
 
-  /* Geometry & Elevation */
-  --r-card-lg: 14px;
-  --r-card-sm: 10px;
-  --r-panel: 14px;
-  --r-btn: 9px;
-  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
-  --shadow-panel: 0 1px 2px rgba(17, 19, 24, 0.035), 0 0 0 1px rgba(17, 19, 24, 0.015);
-  --shadow-card-hover: 0 8px 20px -10px rgba(17, 19, 24, 0.14), 0 1px 3px rgba(17, 19, 24, 0.05);
+  /* Geometry & Restraint Elevation */
+  --r-card-lg: 13px;
+  --r-card-sm: 9px;
+  --r-panel: 13px;
+  --r-btn: 8px;
+  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.03);
+  --shadow-panel: 0 1px 2px rgba(17, 19, 24, 0.03);
+  --shadow-card-hover: 0 6px 16px -8px rgba(17, 19, 24, 0.12), 0 1px 2px rgba(17, 19, 24, 0.04);
   --topo-bg: #FAFBFD;
-  --topo-dot: rgba(17, 19, 24, 0.14);
+  --topo-dot: rgba(17, 19, 24, 0.13);
   --topo-group-bg: #F3F5F8;
-  --topo-group-border: #E5E7EC;
+  --topo-group-border: #E4E6EB;
 
-  /* Rack Wiring Chassis (Monochrome Enclosure + Restored Green/Blue/Cyan Cables) */
-  --rk-card-bg: #FAFBFD;
-  --rk-card-border: #E5E7EC;
-  --rk-card-shadow: none;
-  --rk-head-bg: #FFFFFF;
-  --rk-head-border: #EFF1F5;
-  --rk-foot-bg: #F6F7F9;
-  --rk-rail-fill: #F1F3F6;
-  --rk-rail-stroke: #E5E7EC;
+  /* #8: Industrial Schematic Rack Wiring (Stroke Weight + Dash Pattern + 2-Tone Depth) */
+  --rk-card-bg: #FFFFFF;
+  --rk-card-border: #E4E6EB;
+  --rk-card-shadow: 0 1px 2px rgba(17, 19, 24, 0.03);
+  --rk-head-bg: #FAFBFD;
+  --rk-head-border: #EDF0F4;
+  --rk-foot-bg: #FAFBFD;
+  --rk-rail-fill: #F2F4F7;
+  --rk-rail-stroke: #E4E6EB;
   --rk-unit-fill: #FFFFFF;
-  --rk-unit-stroke: #E5E7EC;
-  --rk-bay-fill: #F4F5F8;
-  --rk-bay-stroke: #E5E7EC;
-  --rk-c-green: #16A34A;
-  --rk-c-green-soft: rgba(22, 163, 74, 0.12);
-  --rk-c-cyan: #0284C7;
-  --rk-c-cyan-soft: rgba(2, 132, 199, 0.12);
-  --rk-c-orange: #525866;
-  --rk-c-orange-soft: rgba(82, 88, 102, 0.10);
-  --rk-c-purple: #68707E;
-  --rk-c-purple-soft: rgba(104, 112, 126, 0.10);
-  --rk-c-blue: #2563EB;
-  --rk-c-blue-soft: rgba(37, 99, 235, 0.12);
-  --rk-c-slate: #8E95A3;
-  --rk-c-slate-soft: rgba(142, 149, 163, 0.10);
+  --rk-unit-stroke: #E6E8ED;
+  --rk-bay-fill: #F5F6F9;
+  --rk-bay-stroke: #E6E8ED;
+  --rk-c-cyan: #111318;
+  --rk-c-cyan-soft: rgba(17, 19, 24, 0.08);
+  --rk-c-green: #646C7A;
+  --rk-c-green-soft: rgba(100, 108, 122, 0.09);
+  --rk-c-blue: #333844;
+  --rk-c-blue-soft: rgba(51, 56, 68, 0.09);
+  --rk-c-purple: #484F5D;
+  --rk-c-purple-soft: rgba(72, 79, 93, 0.09);
+  --rk-c-orange: #7A8291;
+  --rk-c-orange-soft: rgba(122, 130, 145, 0.09);
+  --rk-c-slate: #949CA9;
+  --rk-c-slate-soft: rgba(148, 156, 169, 0.09);
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] {
-  /* Dark Carbon Surfaces */
-  --bg: #0B0C0F;
-  --bg-subtle: #14161B;
-  --bg-elevated: #1A1D24;
-  --rail-bg: #0B0C0F;
-  --panel: #121419;
-  --panel-elevated: #181B22;
-  --panel-translucent: rgba(18, 20, 25, 0.92);
-  --hover: rgba(255, 255, 255, 0.055);
-  --hover-neutral: rgba(255, 255, 255, 0.04);
+  /* #1 & #10: Deep Carbon Anodized Dark Palette */
+  --bg: #090A0D;
+  --bg-subtle: #13151B;
+  --bg-elevated: #191C24;
+  --rail-bg: #090A0D;
+  --panel: #12141A;
+  --panel-elevated: #171A22;
+  --panel-translucent: rgba(18, 20, 26, 0.92);
+  --hover: rgba(255, 255, 255, 0.05);
+  --hover-neutral: rgba(255, 255, 255, 0.036);
   --border: rgba(255, 255, 255, 0.085);
   --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.18);
 
-  /* Dark Ink Hierarchy */
   --text: #F4F5F7;
   --text-secondary: #B8BFC9;
   --text-sub: #8A919E;
   --text-muted: #676E7A;
 
-  /* Dark Monochrome Primary Accent */
   --brand: #F3F4F6;
   --brand-hover: #FFFFFF;
   --brand-soft: rgba(243, 244, 246, 0.10);
-  --brand-ring: rgba(243, 244, 246, 0.24);
+  --brand-ring: rgba(243, 244, 246, 0.28);
 
-  /* Dark Restored Functional Green & Blue Tokens */
-  --st-ok: #35C69B;
-  --st-ok-soft: rgba(53, 198, 155, 0.14);
-  --st-minor: #7FD49A;
-  --st-ts: #4295FF;
-  --st-socks: #B4BBC7;
+  /* Dark Nordic Functional Tones */
+  --st-ok: #34D399;
+  --st-ok-soft: rgba(52, 211, 153, 0.12);
+  --st-minor: #6EE7B7;
+  --st-ts: #60A5FA;
+  --st-socks: #A5ACB8;
   --st-relay: #9299A6;
-  --st-relay-soft: rgba(146, 153, 166, 0.14);
-  --st-peer: #22D3EE;
-  --st-peer-soft: rgba(34, 211, 238, 0.14);
-  --st-err: #D4D8DF;
-  --st-err-soft: rgba(255, 255, 255, 0.14);
+  --st-relay-soft: rgba(146, 153, 166, 0.13);
+  --st-peer: #B8BFC9;
+  --st-peer-soft: rgba(184, 191, 201, 0.12);
+  --st-err: #F87171;
+  --st-err-soft: rgba(248, 113, 113, 0.13);
   --st-unk: #5E6572;
-  --st-unknown-bg: rgba(94, 101, 114, 0.16);
+  --st-unknown-bg: rgba(94, 101, 114, 0.15);
 
-  --data-tcp: #60A5FA;
-  --data-http: #34D399;
+  /* Dark Two-Tone Monochrome Data Series */
+  --data-tcp: #F1F3F6;
+  --data-http: #6C7482;
   --inet-down: #F3F4F6;
   --inet-up: #737B89;
-  --halo-blue: #4295FF;
+  --halo-blue: #60A5FA;
   --halo-purple: #9CA3AF;
-  --halo-cyan: #22D3EE;
-  --halo-green: #35C69B;
-  --halo-mint: #35C69B;
+  --halo-cyan: #B8BFC9;
+  --halo-green: #34D399;
+  --halo-mint: #34D399;
 
   --infra-cpu: #34D399;
-  --infra-cpu-soft: rgba(52, 211, 153, 0.14);
-  --infra-mem: #38BDF8;
-  --infra-mem-soft: rgba(56, 189, 248, 0.14);
+  --infra-cpu-soft: rgba(52, 211, 153, 0.12);
+  --infra-mem: #E8EAEE;
+  --infra-mem-soft: rgba(255, 255, 255, 0.065);
   --infra-disk: #9299A6;
-  --infra-disk-soft: rgba(146, 153, 166, 0.12);
-  --infra-up: #34D399;
-  --infra-down: #60A5FA;
-  --infra-warn: #B8BFC9;
-  --infra-warn-soft: rgba(184, 191, 201, 0.14);
-  --infra-crit: #FFFFFF;
-  --infra-crit-soft: rgba(255, 255, 255, 0.16);
-  --infra-track: rgba(255, 255, 255, 0.10);
-  --infra-card-bg: #15181F;
-  --infra-card-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px -10px rgba(0, 0, 0, 0.65);
+  --infra-disk-soft: rgba(146, 153, 166, 0.11);
+  --infra-up: #F3F4F6;
+  --infra-down: #737B89;
+  --infra-warn: #FBBF24;
+  --infra-warn-soft: rgba(251, 191, 36, 0.13);
+  --infra-crit: #F87171;
+  --infra-crit-soft: rgba(248, 113, 113, 0.14);
+  --infra-track: rgba(255, 255, 255, 0.14);
+  --infra-card-bg: #12141A;
+  --infra-card-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 22px -10px rgba(0, 0, 0, 0.65);
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 16px -8px rgba(0, 0, 0, 0.55);
-  --shadow-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 24px -10px rgba(0, 0, 0, 0.72);
-  --topo-bg: #0E1015;
-  --topo-dot: rgba(255, 255, 255, 0.10);
-  --topo-group-bg: rgba(255, 255, 255, 0.03);
+  /* #10: Anodized Black Aluminum Top Specular Edge */
+  --shadow-xs: inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px -8px rgba(0, 0, 0, 0.55);
+  --shadow-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 10px 24px -10px rgba(0, 0, 0, 0.72);
+  --topo-bg: #0D0F14;
+  --topo-dot: rgba(255, 255, 255, 0.09);
+  --topo-group-bg: rgba(255, 255, 255, 0.028);
   --topo-group-border: rgba(255, 255, 255, 0.085);
 
-  --rk-card-bg: #111318;
+  --rk-card-bg: #12141A;
   --rk-card-border: rgba(255, 255, 255, 0.085);
-  --rk-head-bg: #14171D;
+  --rk-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --rk-head-bg: #14171F;
   --rk-head-border: rgba(255, 255, 255, 0.06);
-  --rk-foot-bg: #0E1014;
+  --rk-foot-bg: #0F1117;
   --rk-rail-fill: #0E1015;
   --rk-rail-stroke: rgba(255, 255, 255, 0.07);
-  --rk-unit-fill: #161920;
+  --rk-unit-fill: #161921;
   --rk-unit-stroke: rgba(255, 255, 255, 0.08);
   --rk-bay-fill: #0F1117;
   --rk-bay-stroke: rgba(255, 255, 255, 0.07);
-  --rk-c-green: #34D399;
-  --rk-c-green-soft: rgba(52, 211, 153, 0.16);
-  --rk-c-cyan: #22D3EE;
-  --rk-c-cyan-soft: rgba(34, 211, 238, 0.16);
-  --rk-c-orange: #B4BBC7;
-  --rk-c-orange-soft: rgba(180, 187, 199, 0.12);
-  --rk-c-purple: #98A0AE;
-  --rk-c-purple-soft: rgba(152, 160, 174, 0.12);
-  --rk-c-blue: #60A5FA;
-  --rk-c-blue-soft: rgba(96, 165, 250, 0.16);
-  --rk-c-slate: #7A8291;
-  --rk-c-slate-soft: rgba(122, 130, 145, 0.12);
+  --rk-c-cyan: #F4F5F7;
+  --rk-c-cyan-soft: rgba(244, 245, 247, 0.14);
+  --rk-c-green: #9CA3AF;
+  --rk-c-green-soft: rgba(156, 163, 175, 0.13);
+  --rk-c-blue: #D4D8DF;
+  --rk-c-blue-soft: rgba(212, 216, 223, 0.13);
+  --rk-c-purple: #B8BFC9;
+  --rk-c-purple-soft: rgba(184, 191, 201, 0.13);
+  --rk-c-orange: #8A919E;
+  --rk-c-orange-soft: rgba(138, 145, 158, 0.12);
+  --rk-c-slate: #737B89;
+  --rk-c-slate-soft: rgba(115, 123, 137, 0.12);
 }
 
-/* Monochrome Form Controls (Keep Homelab blue brand logo & China Mobile blue logo natural!) */
+/* Monochrome Form Controls & Brand Icon Harmonization */
 :root[data-skin="monochrome-precision"] input[type="checkbox"],
 :root[data-skin="monochrome-precision"] input[type="radio"],
 :root[data-skin="monochrome-precision"] input[type="range"] {
@@ -329,77 +331,170 @@
   border-color: rgba(255, 255, 255, 0.14);
 }
 
+/* #3: Unified Seamless Left Internet Instrument Column (zero boxed-card clutter) */
 :root[data-skin="monochrome-precision"] .inet-sidebar {
-  background: var(--bg);
-  border-right: none;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
 }
 
 :root[data-skin="monochrome-precision"] .inet-head {
   background: transparent;
   border-bottom: 1px solid var(--border);
+  padding-left: 14px;
+  padding-right: 12px;
 }
 
 :root[data-skin="monochrome-precision"] .inet-sec {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  margin: 8px 10px;
-  padding: 12px;
-  box-shadow: var(--shadow-xs);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  margin: 0;
+  padding: 13px 14px;
+  box-shadow: none;
 }
 
-:root[data-skin="monochrome-precision"] .home-top-summary,
+:root[data-skin="monochrome-precision"] .inet-sec:last-child {
+  border-bottom: none;
+}
+
+/* #5: Borderless Slim Global Status Ticker (eliminates 3-bar top stack) */
+:root[data-skin="monochrome-precision"] .home-top-summary {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 2px 9px;
+  min-height: 28px;
+}
+
 :root[data-skin="monochrome-precision"] .dev-brief-bar {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 11px;
   box-shadow: var(--shadow-xs);
 }
 
+/* #1: 3-Tier Surface Depth Ladder (L1 Borderless Sections on L0 Canvas -> L2 Crisp Cards) */
+:root[data-skin="monochrome-precision"] #view-devices .infra-section,
+:root[data-skin="monochrome-precision"] #view-devices .presence-section,
+:root[data-skin="monochrome-precision"] #view-devices .rack-section {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 0 0;
+}
+
 :root[data-skin="monochrome-precision"] .panel,
-:root[data-skin="monochrome-precision"] .infra-section,
-:root[data-skin="monochrome-precision"] .presence-section,
-:root[data-skin="monochrome-precision"] .rack-section,
 :root[data-skin="monochrome-precision"] .dev-table-wrap,
 :root[data-skin="monochrome-precision"] .topo-stage,
 :root[data-skin="monochrome-precision"] .ios-set-group {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 13px;
   box-shadow: var(--shadow-panel);
 }
 
 :root[data-skin="monochrome-precision"] .u-card,
 :root[data-skin="monochrome-precision"] .bm-card,
 :root[data-skin="monochrome-precision"] .infra-card,
+:root[data-skin="monochrome-precision"] .presence-tile,
 :root[data-skin="monochrome-precision"] .term-chip {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 13px;
   box-shadow: var(--shadow-xs);
 }
 
+:root[data-skin="monochrome-precision"] .presence-tile,
 :root[data-skin="monochrome-precision"] .term-chip {
-  border-radius: 10px;
+  border-radius: 9px;
+}
+
+/* #4: Hardware Gallery Matte Studio Plinth & Seamless Borderless Card Footer */
+@media (min-width: 960px) {
+  :root[data-skin="monochrome-precision"] .u-card .u-card-thumb.is-product-photo::before,
+  :root[data-skin="monochrome-precision"] #pinnedHost .u-card .u-card-thumb.is-product-photo::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -48%);
+    width: calc(var(--studio-unit) + 34px);
+    height: calc(var(--studio-unit) + 10px);
+    border-radius: 11px;
+    background: #F6F7FA;
+    border: 1px solid #ECEEF3;
+    pointer-events: none;
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] .u-card .u-card-thumb.is-product-photo::before,
+  :root[data-skin="monochrome-precision"][data-theme="dark"] #pinnedHost .u-card .u-card-thumb.is-product-photo::before {
+    background: #0D0F14;
+    border-color: rgba(255, 255, 255, 0.055);
+  }
 }
 
 :root[data-skin="monochrome-precision"] .u-card-foot {
-  border-top: 1px solid var(--border-subtle);
-  background: #FAFBFD;
+  border-top: 1px solid transparent;
+  background: transparent;
+  padding-top: 2px;
 }
 
-:root[data-skin="monochrome-precision"][data-theme="dark"] .u-card-foot {
-  background: rgba(255, 255, 255, 0.02);
-}
-
+/* #10: Crisp Unified Tactile Hover, Press & Keyboard Focus Rhythm */
 @media (hover: hover) and (pointer: fine) {
   :root[data-skin="monochrome-precision"] .u-card:hover,
   :root[data-skin="monochrome-precision"] .bm-card:hover,
-  :root[data-skin="monochrome-precision"] .infra-card:hover {
-    transform: translateY(-2px);
+  :root[data-skin="monochrome-precision"] .infra-card:hover,
+  :root[data-skin="monochrome-precision"] .presence-tile:hover {
+    transform: none;
     border-color: var(--border-strong);
     box-shadow: var(--shadow-card-hover);
   }
+}
+
+:root[data-skin="monochrome-precision"] .btn:active,
+:root[data-skin="monochrome-precision"] .site-tab:active,
+:root[data-skin="monochrome-precision"] .seg-group button:active,
+:root[data-skin="monochrome-precision"] .rail-btn:active {
+  transform: scale(0.98);
+}
+
+:root[data-skin="monochrome-precision"] :is(button, a, input, select, .u-card, .infra-card):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* #9: Swiss Editorial Tabular Typography Calibration */
+:root[data-skin="monochrome-precision"] .view-title,
+:root[data-skin="monochrome-precision"] .infra-title,
+:root[data-skin="monochrome-precision"] .presence-title,
+:root[data-skin="monochrome-precision"] .rack-title,
+:root[data-skin="monochrome-precision"] .home-bento-title,
+:root[data-skin="monochrome-precision"] .panel-title,
+:root[data-skin="monochrome-precision"] .settings-heading {
+  letter-spacing: -0.022em;
+  font-weight: 600;
+}
+
+:root[data-skin="monochrome-precision"] .inet-rate-val,
+:root[data-skin="monochrome-precision"] .trend-hero-val,
+:root[data-skin="monochrome-precision"] .infra-m-val,
+:root[data-skin="monochrome-precision"] .lat-ms,
+:root[data-skin="monochrome-precision"] .rack-card-meta,
+:root[data-skin="monochrome-precision"] .u-card-addr {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+:root[data-skin="monochrome-precision"] .inet-rate-val .rate-unit,
+:root[data-skin="monochrome-precision"] .trend-hero-unit,
+:root[data-skin="monochrome-precision"] .infra-m-unit {
+  font-size: 0.68em;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 /* Monochrome Filter Pills & Segmented Controls */
@@ -462,13 +557,33 @@
   box-shadow: 0 1px 2px rgba(17, 19, 24, 0.08);
 }
 
-/* Segmented Hardware-Instrument Rings for Infrastructure CPU/MEM/DISK (Monochrome + Semantic Warn/Crit) */
+/* #7: 24-Tick Bold Hardware-Instrument Rings + 12-o'clock Index Notch + Monochrome Host Badge */
+:root[data-skin="monochrome-precision"] .infra-card-ico.is-ok {
+  background: #F2F4F7;
+  color: #181A1F;
+  border: 1px solid #E4E6EB;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-card-ico.is-ok {
+  background: rgba(255, 255, 255, 0.06);
+  color: #E8EAEE;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+:root[data-skin="monochrome-precision"] .infra-card-badge {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-sub);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
 :root[data-skin="monochrome-precision"] .infra-ring-track {
-  stroke: #E5E7EC;
+  stroke: #DDE2EA;
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-track {
-  stroke: rgba(255, 255, 255, 0.11);
+  stroke: rgba(255, 255, 255, 0.14);
 }
 
 :root[data-skin="monochrome-precision"] .infra-ring-arc.is-cpu,
@@ -481,23 +596,23 @@
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-cpu,
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-mem,
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-disk {
-  stroke: #E8EAEE;
+  stroke: #EFEFF2;
 }
 
 :root[data-skin="monochrome-precision"] .infra-ring-arc.is-warn {
-  stroke: #525866 !important;
+  stroke: #B45309 !important;
 }
 
 :root[data-skin="monochrome-precision"] .infra-ring-arc.is-crit {
-  stroke: #111318 !important;
+  stroke: #B91C1C !important;
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-warn {
-  stroke: #A5ACB8 !important;
+  stroke: #FBBF24 !important;
 }
 
 :root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-crit {
-  stroke: #FFFFFF !important;
+  stroke: #F87171 !important;
 }
 
 :root[data-skin="monochrome-precision"] .infra-card.is-warn,
@@ -505,8 +620,9 @@
   border-color: var(--border-strong);
 }
 
-/* Discrete tick separator overlay creates 32 crisp segmented gauge ticks without changing progress math */
-.infra-ring-ticks {
+/* 24 crisp bold hardware ticks (163.36 / 24 = 6.81px pitch) + 12-o'clock index notch */
+.infra-ring-ticks,
+.infra-ring-notch {
   display: none;
   fill: none;
   pointer-events: none;
@@ -515,8 +631,15 @@
 :root[data-skin="monochrome-precision"] .infra-ring-ticks {
   display: block;
   stroke: var(--infra-card-bg);
-  stroke-width: 7.5;
-  stroke-dasharray: 1.35 3.75;
+  stroke-width: 8;
+  stroke-dasharray: 1.55 5.26;
+}
+
+:root[data-skin="monochrome-precision"] .infra-ring-notch {
+  display: block;
+  stroke: var(--text-muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
 }
 
 :root[data-skin="monochrome-precision"] .infra-m-ico.is-cpu,
@@ -524,6 +647,57 @@
 :root[data-skin="monochrome-precision"] .infra-m-ico.is-disk {
   color: var(--text-sub);
   background: var(--bg-subtle);
+}
+
+/* #2: Desaturated Nordic Slate-Cobalt Activity Heatmap (refined & calm) */
+:root[data-skin="monochrome-precision"] .act-lv-0 { background: #F0F2F6; }
+:root[data-skin="monochrome-precision"] .act-lv-1 { background: #DBE3F0; }
+:root[data-skin="monochrome-precision"] .act-lv-2 { background: #B6C8E4; }
+:root[data-skin="monochrome-precision"] .act-lv-3 { background: #81A0D4; }
+:root[data-skin="monochrome-precision"] .act-lv-4 { background: #4D76BE; }
+:root[data-skin="monochrome-precision"] .act-lv-5 { background: #2654A8; }
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-0 { background: rgba(255, 255, 255, 0.045); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-1 { background: rgba(96, 165, 250, 0.16); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-2 { background: rgba(96, 165, 250, 0.30); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-3 { background: rgba(96, 165, 250, 0.48); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-4 { background: rgba(96, 165, 250, 0.68); }
+:root[data-skin="monochrome-precision"][data-theme="dark"] .act-lv-5 { background: #60A5FA; }
+
+/* #8: Industrial Schematic Rack Cables (WAN bold solid, Bypass crisp dashed, LAN mid-slate) */
+:root[data-skin="monochrome-precision"] .rk-cable.c-cyan .rk-cable-line {
+  stroke-width: 2.35;
+}
+
+:root[data-skin="monochrome-precision"] .rk-cable.c-purple .rk-cable-line {
+  stroke-dasharray: 5 3.5;
+}
+
+:root[data-skin="monochrome-precision"] .rk-cable.c-green .rk-cable-line {
+  stroke-width: 1.7;
+}
+
+/* #6: Video-Grade Grayscale Latency Bars & Trend Legend Dot Alignment */
+:root[data-skin="monochrome-precision"] #modTrend .dot-ts {
+  background: var(--data-tcp);
+}
+
+:root[data-skin="monochrome-precision"] #modTrend .dot-ok {
+  background: var(--data-http);
+}
+
+:root[data-skin="monochrome-precision"] .lat-row {
+  border-radius: 7px;
+  transition: background-color 140ms ease;
+}
+
+:root[data-skin="monochrome-precision"] .lat-row:hover {
+  background: var(--hover);
+}
+
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-tcp,
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill-http {
+  filter: contrast(1.25);
 }
 
 /* Site Chips: Blue primary site preserved; other decorative hues stay calm monochrome */
