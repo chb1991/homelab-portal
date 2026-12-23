@@ -3403,7 +3403,7 @@ await test("v3.7.0: Standalone Liquid Glass & Classic UI skin system, Settings &
   // v3.7.1: Touch hover/tap white-ring guard + Apple HIG compact centered floating dock
   assert.ok(skinCss.includes("@media (hover: hover) and (pointer: fine)"), "Card hover elevation scoped strictly to fine-pointer desktop");
   assert.ok(skinCss.includes("@media (hover: none), (pointer: coarse)") && skinCss.includes("backdrop-filter: none"), "Touch devices disable card backdrop-filter & sticky hover white-ring");
-  assert.ok(skinCss.includes("width: min(292px, calc(100vw - 48px))") && skinCss.includes("height: 54px"), "Mobile floating Dock uses compact Apple HIG centered pill geometry");
+  assert.ok(skinCss.includes("width: min(396px, calc(100vw - 36px))") && skinCss.includes("height: 60px"), "Mobile floating Dock uses iOS 26 Liquid Glass capsule geometry");
   assert.equal(CSS.includes("animation: haloAngleSpin"), false, "Legacy spinning rainbow conic-gradient hover removed from device cards");
 });
 

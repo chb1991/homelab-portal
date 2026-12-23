@@ -497,21 +497,36 @@
       head.appendChild(meta);
       card.appendChild(head);
 
-      // 1:1 CSS-pixel SVG Geometry Calculation (prevents giant oversized text on 2K/4K monitors)
-      const W = Math.max(540, Math.min(1120, Math.round(targetSvgWidth || 660)));
-      const RAIL_W = 14;
-      const PAD_Y = 10;
-      const GAP_U = 10;
-      const H_1U = 52;
-      const H_2U = 74;
-      const UNIT_X = RAIL_W + 6;
-      const UNIT_W = W - (RAIL_W + 6) * 2;
-      const NAME_W = Math.min(256, Math.max(182, Math.round(UNIT_W * 0.34)));
-      const PORT_AREA_X = UNIT_X + NAME_W + 8;
-      const PORT_AREA_W = UNIT_W - NAME_W - 16;
-
+      // 1:1 CSS-pixel SVG Geometry Calculation (PC 2K 1:1 scale + Mobile full-width fit with zero clipping)
       const units = rack.units || [];
       const cables = rack.cables || [];
+      const isCompact = (typeof window !== "undefined" && window.innerWidth <= 767) || (targetSvgWidth > 0 && targetSvgWidth < 500);
+
+      let maxMainPorts = 4;
+      let maxUplinkPorts = 0;
+      for (const u of units) {
+        const ps = u.ports || [];
+        const mp = ps.filter((p) => p.group !== "uplink").length;
+        const up = ps.filter((p) => p.group === "uplink").length;
+        if (mp > maxMainPorts) maxMainPorts = mp;
+        if (up > maxUplinkPorts) maxUplinkPorts = up;
+      }
+
+      const RAIL_W = isCompact ? 8 : 14;
+      const PAD_Y = isCompact ? 8 : 10;
+      const GAP_U = isCompact ? 8 : 10;
+      const H_1U = isCompact ? 48 : 52;
+      const H_2U = isCompact ? 62 : 74;
+      const NAME_W_COMPACT = 136;
+      const compactMinW = 12 + NAME_W_COMPACT + 5 + (maxMainPorts * 25 + 10) + (maxUplinkPorts > 0 ? (maxUplinkPorts * 26 + 16) : 0) + 12;
+      const W = isCompact
+        ? Math.max(Math.round(targetSvgWidth || 350), Math.min(540, Math.max(352, compactMinW)))
+        : Math.max(540, Math.min(1120, Math.round(targetSvgWidth || 660)));
+      const UNIT_X = RAIL_W + (isCompact ? 4 : 6);
+      const UNIT_W = W - UNIT_X * 2;
+      const NAME_W = isCompact ? NAME_W_COMPACT : Math.min(256, Math.max(182, Math.round(UNIT_W * 0.34)));
+      const PORT_AREA_X = UNIT_X + NAME_W + (isCompact ? 5 : 8);
+      const PORT_AREA_W = UNIT_W - NAME_W - (isCompact ? 10 : 16);
 
       let curY = PAD_Y;
       const unitLayout = [];
@@ -562,7 +577,7 @@
 
       const scrollWrap = el("div", "rack-svg-scroll");
       const svg = svgEl("svg", {
-        class: "rack-svg" + (sel ? " has-selection" : ""),
+        class: "rack-svg" + (isCompact ? " is-compact" : "") + (sel ? " has-selection" : ""),
         viewBox: `0 0 ${W} ${totalH}`,
         role: "img",
         "aria-label": `${rack.name} 物理接线图`
@@ -579,11 +594,14 @@
       });
 
       // Left & Right 19" Rails with mounting holes
-      svg.appendChild(svgEl("rect", { class: "rk-rail", x: 1, y: 2, width: RAIL_W, height: totalH - 4, rx: 4 }));
-      svg.appendChild(svgEl("rect", { class: "rk-rail", x: W - RAIL_W - 1, y: 2, width: RAIL_W, height: totalH - 4, rx: 4 }));
+      const holeW = isCompact ? 4 : 8;
+      const holeXLeft = isCompact ? 3 : 5;
+      const holeXRight = W - holeXLeft - holeW;
+      svg.appendChild(svgEl("rect", { class: "rk-rail", x: 1, y: 2, width: RAIL_W, height: totalH - 4, rx: isCompact ? 3 : 4 }));
+      svg.appendChild(svgEl("rect", { class: "rk-rail", x: W - RAIL_W - 1, y: 2, width: RAIL_W, height: totalH - 4, rx: isCompact ? 3 : 4 }));
       for (let hy = 12; hy < totalH - 10; hy += 12) {
-        svg.appendChild(svgEl("rect", { class: "rk-hole", x: 5, y: hy, width: 8, height: 4, rx: 1.5 }));
-        svg.appendChild(svgEl("rect", { class: "rk-hole", x: W - 13, y: hy, width: 8, height: 4, rx: 1.5 }));
+        svg.appendChild(svgEl("rect", { class: "rk-hole", x: holeXLeft, y: hy, width: holeW, height: 3.6, rx: 1.4 }));
+        svg.appendChild(svgEl("rect", { class: "rk-hole", x: holeXRight, y: hy, width: holeW, height: 3.6, rx: 1.4 }));
       }
 
       const unitsLayer = svgEl("g", { class: "rk-units-layer" });
@@ -610,19 +628,32 @@
 
         // Status LED (live linked device OR inferred online for upstream modem/switch with live downstream)
         const live = resolveUnitLiveState(rack, unit);
+        const ledCx = UNIT_X + (isCompact ? 10 : 14);
+        const textX = UNIT_X + (isCompact ? 19 : 26);
         const ledCy = y + (h >= 70 ? 26 : h / 2);
         if (live.state !== "passive") {
-          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: UNIT_X + 14, cy: ledCy, r: 5.5 }));
+          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: ledCx, cy: ledCy, r: isCompact ? 4.6 : 5.5 }));
         }
-        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: UNIT_X + 14, cy: ledCy, r: 3 }));
+        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: ledCx, cy: ledCy, r: isCompact ? 2.6 : 3 }));
 
         // Unified Display Format: Line 1 = "类型 · 型号" (e.g. "光猫 · HUAWEI B610-4E"), Line 2 = Status & IP/Note
         const { roleLbl, model } = formatUnitDisplayModel(unit);
         const fullHeading = model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl;
-        const maxChars = Math.max(14, Math.floor((NAME_W - 34) / 8.5));
-        const clippedHeading = fullHeading.length > maxChars ? fullHeading.slice(0, maxChars - 1) + "…" : fullHeading;
+        const clipByVisualWidth = (str, maxPx, cjkPx) => {
+          let w = 0;
+          let out = "";
+          for (const ch of str) {
+            const cw = ch.charCodeAt(0) > 127 ? cjkPx : cjkPx * 0.57;
+            if (w + cw > maxPx) return out.trimEnd() + "…";
+            w += cw;
+            out += ch;
+          }
+          return str;
+        };
+        const labelMaxPx = isCompact ? (NAME_W - 22) : (NAME_W - 32);
+        const clippedHeading = clipByVisualWidth(fullHeading, labelMaxPx, isCompact ? 10.2 : 12.2);
 
-        const titleEl = svgEl("text", { class: "rk-unit-name", x: UNIT_X + 26, y: y + (h >= 70 ? 29 : 23) });
+        const titleEl = svgEl("text", { class: "rk-unit-name", x: textX, y: y + (h >= 70 ? 29 : (isCompact ? 21 : 23)) });
         if (model && model !== roleLbl && clippedHeading.includes(" · ")) {
           const idxSep = clippedHeading.indexOf(" · ");
           const tsType = svgEl("tspan", { class: "rk-unit-type" });
@@ -640,10 +671,10 @@
         if (live.state !== "passive") subParts.push(live.text);
         else subParts.push("未关联探测");
         const ipHint = (live.dev && (live.dev.lanIp || live.dev.ip)) || unit.note || "";
-        if (ipHint && ipHint !== live.text) subParts.push(ipHint);
-        const roleSub = svgEl("text", { class: "rk-unit-role", x: UNIT_X + 26, y: y + (h >= 70 ? 46 : 39) });
+        if (!isCompact && ipHint && ipHint !== live.text) subParts.push(ipHint);
+        const roleSub = svgEl("text", { class: "rk-unit-role", x: textX, y: y + (h >= 70 ? 46 : (isCompact ? 35 : 39)) });
         const subStr = subParts.join(" · ");
-        roleSub.textContent = subStr.length > maxChars + 4 ? subStr.slice(0, maxChars + 3) + "…" : subStr;
+        roleSub.textContent = clipByVisualWidth(subStr, labelMaxPx, isCompact ? 9.2 : 10.8);
         ug.appendChild(roleSub);
 
         const tip = svgEl("title");
@@ -654,8 +685,9 @@
         const ports = unit.ports || [];
         const mainPorts = ports.filter((p) => p.group !== "uplink");
         const uplinkPorts = ports.filter((p) => p.group === "uplink");
+        const showDecoBays = !isCompact && h >= 70 && PORT_AREA_W >= 260 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server") && ports.length <= 6;
 
-        if (h >= 70 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server") && ports.length <= 6) {
+        if (showDecoBays) {
           for (let b = 0; b < 4; b++) {
             ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 12, width: 38, height: 22, rx: 3 }));
             ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 39, width: 38, height: 22, rx: 3 }));
@@ -666,15 +698,21 @@
         const countAll = ports.length;
         if (countAll > 0) {
           const dense = countAll > 12;
-          const step = dense ? Math.max(18, Math.floor((PORT_AREA_W - 24) / countAll)) : Math.min(36, Math.floor((PORT_AREA_W - 32) / Math.max(1, countAll + (uplinkPorts.length ? 1 : 0))));
-          const portCy = y + (dense ? h / 2 : (h / 2 + 5));
+          const bayPad = isCompact ? 10 : 14;
+          const maxStep = isCompact ? 27 : 36;
+          const gapGroups = uplinkPorts.length ? (isCompact ? 8 : 14) : 0;
+          const availPortsW = Math.max(80, PORT_AREA_W - (isCompact ? 10 : 20) - bayPad * (uplinkPorts.length && mainPorts.length ? 2 : 1) - gapGroups);
+          const step = dense
+            ? Math.max(16, Math.floor((PORT_AREA_W - 18) / countAll))
+            : Math.max(20, Math.min(maxStep, Math.floor(availPortsW / Math.max(1, countAll))));
+          const portCy = y + (dense ? h / 2 : (h / 2 + (isCompact ? 4.5 : 5)));
 
           const renderPortGroup = (plist, startX) => {
             if (!plist.length) return;
-            const bayW = plist.length * step + 14;
-            const bayH = dense ? 24 : 38;
+            const bayW = plist.length * step + bayPad;
+            const bayH = dense ? 24 : (isCompact ? 35 : 38);
             const bayY = y + (h - bayH) / 2;
-            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - 7, y: bayY, width: bayW, height: bayH, rx: 6 }));
+            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - bayPad / 2, y: bayY, width: bayW, height: bayH, rx: 6 }));
 
             plist.forEach((p, idx) => {
               const cx = startX + idx * step + step / 2;
@@ -698,7 +736,7 @@
                 renderSection();
               });
               if (!dense) {
-                const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy - 9.5 });
+                const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy - (isCompact ? 8.5 : 9.5) });
                 pl.textContent = p.label.length > 5 ? p.label.slice(0, 5) : p.label;
                 pg.appendChild(pl);
               }
@@ -710,19 +748,20 @@
             });
           };
 
-          const uplinkW = uplinkPorts.length ? (uplinkPorts.length * step + 12) : 0;
-          const mainW = mainPorts.length ? (mainPorts.length * step + 12) : 0;
+          const uplinkW = uplinkPorts.length ? (uplinkPorts.length * step + bayPad) : 0;
+          const mainW = mainPorts.length ? (mainPorts.length * step + bayPad) : 0;
           const rightEdge = PORT_AREA_X + PORT_AREA_W;
-          if (h >= 70 && ports.length <= 6 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server")) {
+          if (showDecoBays) {
             // Place ports neatly on the right side next to 2U drive bays
             const totalPortsW = mainW + (uplinkW ? uplinkW + 10 : 0);
             const sx = Math.max(PORT_AREA_X + 190, rightEdge - totalPortsW + 6);
             if (mainPorts.length) renderPortGroup(mainPorts, sx);
             if (uplinkPorts.length) renderPortGroup(uplinkPorts, sx + mainW + (mainPorts.length ? 10 : 0));
           } else {
-            if (mainPorts.length) renderPortGroup(mainPorts, PORT_AREA_X + 10);
+            const leftPad = isCompact ? (bayPad / 2 + 2) : 10;
+            if (mainPorts.length) renderPortGroup(mainPorts, PORT_AREA_X + leftPad);
             if (uplinkPorts.length) {
-              const ux = Math.max(PORT_AREA_X + 10 + mainW + 12, rightEdge - uplinkW + 6);
+              const ux = Math.max(PORT_AREA_X + leftPad + mainW + (isCompact ? 6 : 12), rightEdge - uplinkW + (isCompact ? 3 : 6));
               renderPortGroup(uplinkPorts, ux);
             }
           }
@@ -803,8 +842,8 @@
           const tw = Math.max(36, Math.round(wUnits * 6.4 + 14));
           const th = 16;
 
-          // Sample candidate points along curve (t = 0.50, 0.40, 0.60, 0.32, 0.68) and pick one with minimum port/tag collision
-          const candidates = [0.50, 0.42, 0.58, 0.34, 0.66, 0.28, 0.72];
+          // Sample candidate points along curve and prefer upper open gaps with zero port/tag collision
+          const candidates = [0.50, 0.36, 0.26, 0.64, 0.42, 0.58, 0.22, 0.74];
           let bestX = evalCubic(0.5, a.x, c1x, c2x, b.x);
           let bestY = evalCubic(0.5, a.y, c1y, c2y, b.y);
           let bestScore = Infinity;
@@ -812,17 +851,17 @@
           for (const t of candidates) {
             const tx = evalCubic(t, a.x, c1x, c2x, b.x);
             const ty = evalCubic(t, a.y, c1y, c2y, b.y);
-            let penalty = Math.abs(t - 0.5) * 40;
+            let penalty = Math.abs(t - 0.46) * 28;
             // Strongly penalize overlapping ANY port icon or port label
             for (const pp of allPortPts) {
-              if (Math.abs(tx - pp.x) < (tw / 2 + 12) && Math.abs(ty - (pp.iconY - 3)) < 20) {
-                penalty += 240;
+              if (Math.abs(tx - pp.x) < (tw / 2 + 12) && Math.abs(ty - (pp.iconY - 3)) < 22) {
+                penalty += 260;
               }
             }
             // Strongly penalize overlapping already-placed cable tags
             for (const pt of placedTags) {
-              if (Math.abs(tx - pt.x) < (tw / 2 + pt.w / 2 + 4) && Math.abs(ty - pt.y) < (th + 4)) {
-                penalty += 300;
+              if (Math.abs(tx - pt.x) < (tw / 2 + pt.w / 2 + 6) && Math.abs(ty - pt.y) < (th + 6)) {
+                penalty += 340;
               }
             }
             if (penalty < bestScore) {

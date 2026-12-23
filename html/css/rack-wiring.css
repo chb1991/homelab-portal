@@ -866,3 +866,39 @@
     padding: 8px 6px 6px;
   }
 }
+
+@media (max-width: 767px) {
+  .rack-section {
+    padding: 10px 10px 12px;
+  }
+  .rack-card-head {
+    padding: 9px 11px;
+  }
+  .rack-card-foot {
+    padding: 7px 11px;
+  }
+  .rack-svg-scroll {
+    overflow-x: hidden;
+    padding: 6px 4px 6px;
+  }
+  .rack-svg {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .rack-svg.is-compact .rk-unit-type {
+    font-size: 9.5px;
+  }
+  .rack-svg.is-compact .rk-unit-name {
+    font-size: 10.5px;
+  }
+  .rack-svg.is-compact .rk-unit-role {
+    font-size: 9.5px;
+  }
+  .rack-svg.is-compact .rk-port-lbl {
+    font-size: 8px;
+  }
+  .rack-svg.is-compact .rk-cable-tag-txt {
+    font-size: 8.5px;
+  }
+}
