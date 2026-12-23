@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.1";
+  const CLIENT_APP_VERSION = "3.12.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2519,14 +2519,30 @@
     const metaLight = document.getElementById("themeColorMeta");
     const metaDark = document.getElementById("themeColorDarkMeta");
     const iosBar = document.getElementById("iosStatusBarMeta");
-    const palette = UI_SKIN_THEME_COLORS[getUiSkin()] || UI_SKIN_THEME_COLORS.classic;
+    const skin = getUiSkin();
+    const palette = UI_SKIN_THEME_COLORS[skin] || UI_SKIN_THEME_COLORS.classic;
+    const isMob = typeof window !== "undefined" && window.innerWidth < 960;
+    const lightHex = (skin === "porcelain-os" && isMob) ? "#F4F5F7" : palette.light;
+    const darkHex = palette.dark;
     if (mode === "auto") {
-      if (metaLight) metaLight.setAttribute("content", palette.light);
-      if (metaDark) metaDark.setAttribute("content", palette.dark);
+      if (metaLight) {
+        metaLight.setAttribute("media", "(prefers-color-scheme: light)");
+        metaLight.setAttribute("content", lightHex);
+      }
+      if (metaDark) {
+        metaDark.setAttribute("media", "(prefers-color-scheme: dark)");
+        metaDark.setAttribute("content", darkHex);
+      }
     } else {
-      const hex = resolved === "dark" ? palette.dark : palette.light;
-      if (metaLight) metaLight.setAttribute("content", hex);
-      if (metaDark) metaDark.setAttribute("content", hex);
+      const hex = resolved === "dark" ? darkHex : lightHex;
+      if (metaLight) {
+        metaLight.removeAttribute("media");
+        metaLight.setAttribute("content", hex);
+      }
+      if (metaDark) {
+        metaDark.setAttribute("media", "(prefers-color-scheme: dark)");
+        metaDark.setAttribute("content", hex);
+      }
     }
     if (iosBar) {
       iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");

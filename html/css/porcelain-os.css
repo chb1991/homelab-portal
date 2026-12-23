@@ -1047,21 +1047,31 @@
 @media (max-width: 959px) {
   :root[data-skin="porcelain-os"] {
     --bg: #F4F5F7;
+    background: #F4F5F7;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] {
     --bg: #0D0E11;
+    background: #0D0E11;
   }
 
   :root[data-skin="porcelain-os"] .topbar {
-    background: rgba(244, 245, 247, 0.9);
+    background: rgba(244, 245, 247, 0.94);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-bottom: 1px solid var(--border-subtle);
   }
 
+  :root[data-skin="porcelain-os"] .topbar::before {
+    background: #F4F5F7;
+  }
+
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar {
-    background: rgba(13, 14, 17, 0.9);
+    background: rgba(13, 14, 17, 0.94);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .topbar::before {
+    background: #0D0E11;
   }
 
   :root[data-skin="porcelain-os"] .dev-brief-bar,
@@ -1090,7 +1100,7 @@
     height: 92px;
   }
 
-  /* Porcelain Floating Mobile Capsule Dock */
+  /* Porcelain Floating Mobile Capsule Dock (PWA safe-area isolated so capsule stays 58px sleek) */
   :root[data-skin="porcelain-os"] .mobile-tabbar {
     position: fixed;
     left: 50%;
@@ -1099,7 +1109,12 @@
     bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) - 10px));
     width: min(396px, calc(100vw - 36px));
     height: 58px;
+    min-height: 58px;
     padding: 4px 5px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 5px;
+    padding-right: 5px;
     border-radius: 9999px;
     gap: 2px;
     align-items: center;
