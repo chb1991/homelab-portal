@@ -130,7 +130,7 @@
   }
 
   /* =========================================================================
-     3. Motion Primitives · Sliding Number (Odometer roll on real value change)
+     3. Precision Odometer · True Per-Digit Rolling Strip (zero inline styles)
      ========================================================================= */
   const NUM_IDS = [
     "inetDownVal", "inetUpVal",
@@ -138,15 +138,80 @@
     "htsDevVal", "htsInfraVal", "devBriefCount"
   ];
   const lastNumState = new WeakMap();
+  const odoObservers = new WeakMap();
 
   function parseLeadingNum(txt) {
     const m = String(txt || "").match(/-?\d+(?:\.\d+)?/);
     return m ? parseFloat(m[0]) : null;
   }
 
+  function renderOdometerDiff(el, prevRaw, nextRaw, dir) {
+    // Only split simple single-text telemetry nodes so we never disturb complex nested subtrees
+    const hasNonOdoElement = Array.from(el.children).some(
+      (c) => !c.classList.contains("hl-odo-slot") && !c.classList.contains("hl-odo-unit")
+    );
+    if (hasNonOdoElement) {
+      safeAnimate(
+        el,
+        [
+          { transform: `translate3d(0, ${dir * 6}px, 0)`, opacity: 0.4 },
+          { transform: "translate3d(0, 0, 0)", opacity: 1 }
+        ],
+        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+      return;
+    }
+
+    const mo = odoObservers.get(el);
+    if (mo) mo.disconnect();
+
+    const frag = document.createDocumentFragment();
+    const prevChars = Array.from(prevRaw);
+    const nextChars = Array.from(nextRaw);
+    const lenDiff = nextChars.length - prevChars.length;
+    let changedIdx = 0;
+
+    nextChars.forEach((ch, idx) => {
+      const isDigit = ch >= "0" && ch <= "9";
+      if (!isDigit) {
+        const u = document.createElement("span");
+        u.className = "hl-odo-unit";
+        u.textContent = ch === " " ? "\u00A0" : ch;
+        frag.appendChild(u);
+        return;
+      }
+      const slot = document.createElement("span");
+      slot.className = "hl-odo-slot";
+      const glyph = document.createElement("span");
+      glyph.className = "hl-odo-char";
+      glyph.textContent = ch;
+      slot.appendChild(glyph);
+      frag.appendChild(slot);
+
+      const prevCh = prevChars[idx - lenDiff];
+      if (prevCh !== ch) {
+        const delay = Math.min(changedIdx * 18, 72);
+        changedIdx++;
+        safeAnimate(
+          glyph,
+          [
+            { transform: `translate3d(0, ${dir * 75}%, 0)`, opacity: 0.25 },
+            { transform: "translate3d(0, 0, 0)", opacity: 1 }
+          ],
+          { duration: 250, delay, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" }
+        );
+      }
+    });
+
+    el.textContent = "";
+    el.appendChild(frag);
+
+    if (mo) mo.observe(el, { childList: true, characterData: true, subtree: true });
+  }
+
   function triggerNumberRoll(el) {
     if (!canAnimate("light") || document.hidden) return;
-    const raw = (el.textContent || "").trim();
+    const raw = (el.textContent || "").replace(/\u00A0/g, " ").trim();
     if (!raw || raw === "—" || raw === "--") return;
     const prev = lastNumState.get(el);
     const now = Date.now();
@@ -157,18 +222,10 @@
     }
     if (prev.raw === raw) return;
     lastNumState.set(el, { raw, num, ts: now });
-    if (now - prev.ts < 320) return;
+    if (now - prev.ts < 300) return;
 
     const dir = (num !== null && prev.num !== null && num < prev.num) ? -1 : 1;
-    const offset = dir * 6;
-    safeAnimate(
-      el,
-      [
-        { transform: `translate3d(0, ${offset}px, 0)`, opacity: 0.35 },
-        { transform: "translate3d(0, 0, 0)", opacity: 1 }
-      ],
-      { duration: 250, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
-    );
+    renderOdometerDiff(el, prev.raw, raw, dir);
   }
 
   function initSlidingNumbers() {
@@ -177,11 +234,50 @@
       if (!el || el.dataset.hlRollBound === "1") return;
       el.dataset.hlRollBound = "1";
       el.classList.add("hl-num-roll-host");
-      lastNumState.set(el, { raw: (el.textContent || "").trim(), num: parseLeadingNum(el.textContent), ts: 0 });
+      const initRaw = (el.textContent || "").replace(/\u00A0/g, " ").trim();
+      lastNumState.set(el, { raw: initRaw, num: parseLeadingNum(initRaw), ts: 0 });
       const mo = new MutationObserver(() => triggerNumberRoll(el));
+      odoObservers.set(el, mo);
       mo.observe(el, { childList: true, characterData: true, subtree: true });
     };
     for (const id of NUM_IDS) attach(document.getElementById(id));
+  }
+
+  /* =========================================================================
+     3b. Precision Segmented Sweep · 24h Internet Health Left-to-Right Fill
+     ========================================================================= */
+  function initHealthBarSweep() {
+    const bar = document.getElementById("inetHealthBar");
+    if (!bar || typeof MutationObserver !== "function") return;
+    let sweptSig = "";
+    const runSweep = () => {
+      if (!canAnimate("standard") || document.hidden) return;
+      const slots = Array.from(bar.children);
+      if (slots.length < 8) return;
+      const populated = slots.filter((s) => !s.classList.contains("nodata")).length;
+      if (!populated) return;
+      const sig = `${slots.length}:${populated}`;
+      if (sig === sweptSig) return;
+      sweptSig = sig;
+      slots.forEach((slot, idx) => {
+        safeAnimate(
+          slot,
+          [
+            { transform: "scaleY(0.32)", opacity: 0.2 },
+            { transform: "scaleY(1)", opacity: 1 }
+          ],
+          {
+            duration: 240,
+            delay: Math.min(idx * 10, 460),
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards"
+          }
+        );
+      });
+    };
+    const mo = new MutationObserver(() => runSweep());
+    mo.observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    runSweep();
   }
 
   /* =========================================================================
@@ -218,6 +314,19 @@
             if (title) runBlurReveal(title, 0);
             const hero = pane.querySelector(".home-top-summary, .dev-brief-bar, .net-env-bar");
             if (hero && !hero.hidden) runBlurReveal(hero, 35);
+            if (canAnimate("standard")) {
+              const charts = pane.querySelectorAll(".ov-chart-host svg, .rack-svg");
+              charts.forEach((svg, idx) => {
+                safeAnimate(
+                  svg,
+                  [
+                    { opacity: 0.25, transform: "translate3d(0, 6px, 0)" },
+                    { opacity: 1, transform: "translate3d(0, 0, 0)" }
+                  ],
+                  { duration: 260, delay: Math.min(idx * 40, 120), easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" }
+                );
+              });
+            }
           }
         }
       });
@@ -422,6 +531,7 @@
   function boot() {
     initSpotlight();
     initSlidingNumbers();
+    initHealthBarSweep();
     initBlurReveal();
     bindFloatingPillGlide(".mobile-tabbar", ".mob-tab", false);
     bindFloatingPillGlide(".rail-items", ".rail-btn", true);

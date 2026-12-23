@@ -2,9 +2,10 @@
    Homelab Portal — Apple Liquid Glass Skin System (v3.8.0)
    Standalone, zero-JS-logic, strict-CSP, independently rollbackable.
 
-   Skins (selected via :root[data-skin="..."]):
-     - liquid-glass : Apple Liquid Glass (Luminous Frosted Light + Deep Smoked Glass Dark)
-     - classic      : Zero overrides (100% untouched original precision appearance)
+  Skins (selected via :root[data-skin="..."]):
+    - monochrome-precision : Monochrome Precision Instrument (Default — 90% neutral grayscale + 10% semantic status, Light & Dark)
+    - liquid-glass         : Apple Liquid Glass (Luminous Frosted Light + Deep Smoked Glass Dark)
+    - classic              : Zero overrides (100% untouched original precision appearance)
 
    Constraints:
      - Zero continuous keyframe loops (GPU-light static & hover states only)
@@ -13,6 +14,482 @@
      - Preserves mobile 3-column sm-card geometry (v3.5.2) & safe-area insets
    ========================================================================== */
 
+
+/* ==========================================================================
+   0. MONOCHROME PRECISION INSTRUMENT (:root[data-skin="monochrome-precision"])
+      90% Neutral Grayscale + 10% Semantic Status · Editorial SaaS / Hardware Console
+   ========================================================================== */
+
+:root[data-skin="monochrome-precision"] {
+  --bg: #F6F7F9;
+  --bg-subtle: #F1F3F6;
+  --bg-elevated: #FFFFFF;
+  --rail-bg: #F6F7F9;
+  --panel: #FFFFFF;
+  --panel-elevated: #FFFFFF;
+  --panel-translucent: rgba(255, 255, 255, 0.90);
+  --border: #E5E7EC;
+  --border-subtle: #EFF1F5;
+  --border-strong: #D3D7DF;
+  --text: #111318;
+  --text-secondary: #48505E;
+  --text-sub: #6B7280;
+  --text-muted: #8C93A0;
+  --brand: #181A1F;
+  --brand-hover: #2C303A;
+  --brand-soft: rgba(24, 26, 31, 0.065);
+  --inet-down: #181A1F;
+  --inet-up: #8E96A4;
+  --r-card-lg: 14px;
+  --r-card-sm: 10px;
+  --r-panel: 14px;
+  --r-btn: 9px;
+  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
+  --shadow-panel: 0 1px 2px rgba(17, 19, 24, 0.035), 0 0 0 1px rgba(17, 19, 24, 0.015);
+  --shadow-card-hover: 0 8px 20px -10px rgba(17, 19, 24, 0.14), 0 1px 3px rgba(17, 19, 24, 0.05);
+  --infra-card-bg: #FFFFFF;
+  --topo-bg: #FAFBFD;
+  --topo-group-bg: #F3F5F8;
+  --topo-group-border: #E5E7EC;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] {
+  --bg: #0B0C0F;
+  --bg-subtle: #14161B;
+  --bg-elevated: #1A1D24;
+  --rail-bg: #0B0C0F;
+  --panel: #121419;
+  --panel-elevated: #181B22;
+  --panel-translucent: rgba(18, 20, 25, 0.90);
+  --border: rgba(255, 255, 255, 0.085);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #F4F5F7;
+  --text-secondary: #B8BFC9;
+  --text-sub: #8A919E;
+  --text-muted: #676E7A;
+  --brand: #F3F4F6;
+  --brand-hover: #FFFFFF;
+  --brand-soft: rgba(243, 244, 246, 0.10);
+  --inet-down: #F3F4F6;
+  --inet-up: #717886;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 16px -8px rgba(0, 0, 0, 0.55);
+  --shadow-card-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 24px -10px rgba(0, 0, 0, 0.72);
+  --infra-card-bg: #15181F;
+  --topo-bg: #0E1015;
+  --topo-group-bg: rgba(255, 255, 255, 0.03);
+  --topo-group-border: rgba(255, 255, 255, 0.085);
+}
+
+:root[data-skin="monochrome-precision"],
+:root[data-skin="monochrome-precision"] body {
+  background: var(--bg);
+}
+
+:root[data-skin="monochrome-precision"] .topbar {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .topbar {
+  background: rgba(11, 12, 15, 0.90);
+  border-bottom-color: var(--border);
+}
+
+:root[data-skin="monochrome-precision"] .global-search,
+:root[data-skin="monochrome-precision"] .nav-inline-search,
+:root[data-skin="monochrome-precision"] .settings-search-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+:root[data-skin="monochrome-precision"] .topbar-site {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-skin="monochrome-precision"] .btn-primary {
+  background: #181A1F;
+  color: #FFFFFF;
+  border: 1px solid #181A1F;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.14);
+}
+
+:root[data-skin="monochrome-precision"] .btn-primary:hover {
+  background: #2A2E37;
+  border-color: #2A2E37;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .btn-primary {
+  background: #F3F4F6;
+  color: #0B0C0F;
+  border-color: #F3F4F6;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .btn-primary:hover {
+  background: #FFFFFF;
+  border-color: #FFFFFF;
+}
+
+:root[data-skin="monochrome-precision"] .nav-rail {
+  background: var(--rail-bg);
+  border-right: 1px solid var(--border);
+}
+
+:root[data-skin="monochrome-precision"] .rail-btn {
+  border-radius: 10px;
+  color: var(--text-sub);
+}
+
+:root[data-skin="monochrome-precision"] .rail-btn.active {
+  background: #EAECEF;
+  color: #111318;
+  border: 1px solid #DFE3EA;
+  box-shadow: none;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .rail-btn.active {
+  background: rgba(255, 255, 255, 0.10);
+  color: #F4F5F7;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-skin="monochrome-precision"] .inet-sidebar {
+  background: var(--bg);
+  border-right: none;
+}
+
+:root[data-skin="monochrome-precision"] .inet-head {
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-skin="monochrome-precision"] .inet-sec {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 8px 10px;
+  padding: 12px;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-skin="monochrome-precision"] .home-top-summary,
+:root[data-skin="monochrome-precision"] .dev-brief-bar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-skin="monochrome-precision"] .panel,
+:root[data-skin="monochrome-precision"] .infra-section,
+:root[data-skin="monochrome-precision"] .presence-section,
+:root[data-skin="monochrome-precision"] .rack-section,
+:root[data-skin="monochrome-precision"] .dev-table-wrap,
+:root[data-skin="monochrome-precision"] .topo-stage,
+:root[data-skin="monochrome-precision"] .ios-set-group {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-panel);
+}
+
+:root[data-skin="monochrome-precision"] .u-card,
+:root[data-skin="monochrome-precision"] .bm-card,
+:root[data-skin="monochrome-precision"] .infra-card,
+:root[data-skin="monochrome-precision"] .term-chip {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-skin="monochrome-precision"] .term-chip {
+  border-radius: 10px;
+}
+
+:root[data-skin="monochrome-precision"] .u-card-foot {
+  border-top: 1px solid var(--border-subtle);
+  background: #FAFBFD;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .u-card-foot {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-skin="monochrome-precision"] .u-card:hover,
+  :root[data-skin="monochrome-precision"] .bm-card:hover,
+  :root[data-skin="monochrome-precision"] .infra-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+/* Monochrome Filter Pills & Segmented Controls */
+:root[data-skin="monochrome-precision"] .filter-bar {
+  align-items: center;
+  padding-bottom: 8px;
+}
+
+:root[data-skin="monochrome-precision"] .toolbar-right {
+  padding-bottom: 0;
+}
+
+:root[data-skin="monochrome-precision"] .site-tabs {
+  gap: 6px;
+}
+
+:root[data-skin="monochrome-precision"] .site-tab,
+:root[data-skin="monochrome-precision"] .filter-bar .site-tab {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  line-height: 1;
+}
+
+:root[data-skin="monochrome-precision"] .site-tab.active,
+:root[data-skin="monochrome-precision"] .filter-bar .site-tab.active,
+:root[data-skin="monochrome-precision"] .settings-cat-btn.active {
+  background: #181A1F;
+  color: #FFFFFF;
+  border-color: #181A1F;
+  box-shadow: 0 1px 3px rgba(17, 19, 24, 0.14);
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .site-tab.active,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .filter-bar .site-tab.active,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .settings-cat-btn.active {
+  background: #F3F4F6;
+  color: #0B0C0F;
+  border-color: #F3F4F6;
+}
+
+:root[data-skin="monochrome-precision"] .site-tab.active::after,
+:root[data-skin="monochrome-precision"] .filter-bar .site-tab::after,
+:root[data-skin="monochrome-precision"] .filter-bar .site-tab.active::after {
+  display: none;
+}
+
+:root[data-skin="monochrome-precision"] .view-toggle,
+:root[data-skin="monochrome-precision"] .seg-group {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+:root[data-skin="monochrome-precision"] .seg-group button.active,
+:root[data-skin="monochrome-precision"] .view-toggle button.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.08);
+}
+
+/* Segmented Hardware-Instrument Rings for Infrastructure CPU/MEM/DISK (Monochrome + Semantic Warn/Crit) */
+:root[data-skin="monochrome-precision"] .infra-ring-track {
+  stroke: #E5E7EC;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-track {
+  stroke: rgba(255, 255, 255, 0.11);
+}
+
+:root[data-skin="monochrome-precision"] .infra-ring-arc.is-cpu,
+:root[data-skin="monochrome-precision"] .infra-ring-arc.is-mem,
+:root[data-skin="monochrome-precision"] .infra-ring-arc.is-disk {
+  stroke: #181A1F;
+  stroke-linecap: butt;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-cpu,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-mem,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .infra-ring-arc.is-disk {
+  stroke: #E8EAEE;
+}
+
+:root[data-skin="monochrome-precision"] .infra-ring-arc.is-warn {
+  stroke: #D97706 !important;
+}
+
+:root[data-skin="monochrome-precision"] .infra-ring-arc.is-crit {
+  stroke: #DC2626 !important;
+}
+
+/* Discrete tick separator overlay creates 32 crisp segmented gauge ticks without changing progress math */
+.infra-ring-ticks {
+  display: none;
+  fill: none;
+  pointer-events: none;
+}
+
+:root[data-skin="monochrome-precision"] .infra-ring-ticks {
+  display: block;
+  stroke: var(--infra-card-bg);
+  stroke-width: 7.5;
+  stroke-dasharray: 1.35 3.75;
+}
+
+:root[data-skin="monochrome-precision"] .infra-m-ico.is-cpu,
+:root[data-skin="monochrome-precision"] .infra-m-ico.is-mem,
+:root[data-skin="monochrome-precision"] .infra-m-ico.is-disk {
+  color: var(--text-sub);
+  background: var(--bg-subtle);
+}
+
+/* Monochrome Latency Bars (Grayscale idle -> Charcoal hover focus) */
+:root[data-skin="monochrome-precision"] .bar-fill.is-tcp,
+:root[data-skin="monochrome-precision"] .bar-fill.is-http {
+  background: #4B5262;
+}
+
+:root[data-skin="monochrome-precision"] .bar-fill.is-http {
+  background: #9CA3AF;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-tcp {
+  background: #D1D5DB;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .bar-fill.is-http {
+  background: #6B7280;
+}
+
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill.is-tcp,
+:root[data-skin="monochrome-precision"] .lat-row:hover .bar-fill.is-http {
+  background: var(--brand);
+}
+
+/* Monochrome Rack Chassis Integration */
+:root[data-skin="monochrome-precision"] {
+  --rk-card-bg: #FAFBFD;
+  --rk-card-border: #E5E7EC;
+  --rk-card-shadow: none;
+  --rk-head-bg: #FFFFFF;
+  --rk-head-border: #EFF1F5;
+  --rk-foot-bg: #F6F7F9;
+  --rk-rail-fill: #F1F3F6;
+  --rk-rail-stroke: #E5E7EC;
+  --rk-unit-fill: #FFFFFF;
+  --rk-unit-stroke: #E5E7EC;
+  --rk-bay-fill: #F4F5F8;
+  --rk-bay-stroke: #E5E7EC;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] {
+  --rk-card-bg: #111318;
+  --rk-card-border: rgba(255, 255, 255, 0.085);
+  --rk-head-bg: #14171D;
+  --rk-head-border: rgba(255, 255, 255, 0.06);
+  --rk-foot-bg: #0E1014;
+  --rk-rail-fill: #0E1015;
+  --rk-rail-stroke: rgba(255, 255, 255, 0.07);
+  --rk-unit-fill: #161920;
+  --rk-unit-stroke: rgba(255, 255, 255, 0.08);
+  --rk-bay-fill: #0F1117;
+  --rk-bay-stroke: rgba(255, 255, 255, 0.07);
+}
+
+/* Monochrome Mobile Precision Floating Capsule Dock (iOS 26 proportions + Monochrome Ink) */
+@media (max-width: 959px) {
+  :root[data-skin="monochrome-precision"] .main-content {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) - 10px));
+    width: min(396px, calc(100vw - 36px));
+    height: 60px;
+    padding: 4px 5px;
+    padding-left: 5px;
+    padding-right: 5px;
+    padding-bottom: 4px;
+    border-radius: 999px;
+    gap: 2px;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid #E5E7EC;
+    box-shadow:
+      0 0 0 0.5px rgba(17, 19, 24, 0.05),
+      inset 0 1px 0 #FFFFFF,
+      0 10px 26px -8px rgba(17, 19, 24, 0.14),
+      0 2px 6px rgba(17, 19, 24, 0.05);
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] .mobile-tabbar {
+    background: rgba(18, 20, 26, 0.92);
+    border-color: rgba(255, 255, 255, 0.13);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.10),
+      0 12px 30px rgba(0, 0, 0, 0.68);
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab {
+    height: 50px;
+    min-height: 50px;
+    padding: 4px 2px;
+    gap: 2px;
+    border-radius: 999px;
+    color: #525866;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] .mobile-tabbar .mob-tab {
+    color: #9CA3AF;
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab-ico {
+    width: 22px;
+    height: 22px;
+    background: transparent;
+    border-radius: 999px;
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab > span:last-child {
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.15;
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab.active {
+    background: #ECEEF2 !important;
+    color: #111318;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  :root[data-skin="monochrome-precision"] .mobile-tabbar .mob-tab.active > span:last-child {
+    font-weight: 600;
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
+    background: rgba(255, 255, 255, 0.14) !important;
+    color: #FFFFFF;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+}
 
 /* ==========================================================================
    1. APPLE LIQUID GLASS (:root[data-skin="liquid-glass"])

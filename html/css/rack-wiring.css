@@ -496,6 +496,18 @@
   transition: stroke-width 140ms ease;
 }
 
+.rk-cable-pulse {
+  fill: none;
+  stroke: #FFFFFF;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .rk-cable-pulse {
+  stroke: rgba(255, 255, 255, 0.92);
+}
+
 .rk-cable-hit {
   fill: none;
   stroke: transparent;

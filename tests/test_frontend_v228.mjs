@@ -3448,5 +3448,20 @@ await test("v3.9.0: Crafted Motion & Glass Surface System (7 effects) — strict
   assert.equal(tvHtml.includes("crafted-motion") || tvHtml.includes("portal-motion"), false, "TV remains completely isolated from Web crafted-motion layer");
 });
 
+await test("v3.10.0: Monochrome Precision default skin + 5 precision-instrument motion upgrades (strict CSP, zero idle loops)", () => {
+  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
+  const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  assert.ok(HTML.includes('data-skin="monochrome-precision"') && HTML.includes('data-skin-val="monochrome-precision"'), "index.html defaults to monochrome-precision skin and exposes it in Settings");
+  assert.ok(skinCss.includes(':root[data-skin="monochrome-precision"]') && skinCss.includes(':root[data-skin="monochrome-precision"][data-theme="dark"]') && skinCss.includes(".infra-ring-ticks"), "ui-skins.css defines monochrome-precision light/dark tokens and segmented gauge tick overlay");
+  assert.ok(APP_JS.includes("UI_SKIN_MIG_V310_KEY") && APP_JS.includes('"monochrome-precision": "精密单色"'), "app.js registers monochrome-precision as default with one-time migration");
+  assert.ok(APP_JS.includes('data-role", "scrub-group"') && APP_JS.includes("inet-scrub-line"), "Real-time traffic SVG includes zero-inline-style interactive chart scrubbing");
+  assert.ok(motionJs.includes("renderOdometerDiff") && motionJs.includes("initHealthBarSweep"), "portal-motion.js implements per-digit odometer diffing & 24h health segmented sweep");
+  assert.ok(infraJs.includes("infra-ring-ticks"), "portal-infra.js renders segmented gauge tick overlay");
+  assert.ok(rackJs.includes("rk-cable-pulse"), "portal-rack.js triggers single-shot cable signal pulse on click");
+  assert.equal(motionJs.includes("innerHTML") || motionJs.includes(".style."), false, "portal-motion.js remains strict CSP / zero innerHTML / zero inline style");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

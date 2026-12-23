@@ -849,6 +849,31 @@
         const pathD = `M${a.x} ${a.y} C${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
         cg.appendChild(svgEl("path", { class: "rk-cable-shadow", d: pathD }));
         cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
+        if (isActive) {
+          const pulse = svgEl("path", {
+            class: "rk-cable-pulse",
+            d: pathD,
+            pathLength: "100",
+            "stroke-dasharray": "16 100",
+            "stroke-dashoffset": "116"
+          });
+          cg.appendChild(pulse);
+          const motionOff = (document.body && document.body.dataset && document.body.dataset.motion === "off")
+            || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+          if (!motionOff && typeof pulse.animate === "function") {
+            try {
+              const pa = pulse.animate(
+                [
+                  { strokeDashoffset: 116, opacity: 0.95 },
+                  { strokeDashoffset: -20, opacity: 0.95 },
+                  { strokeDashoffset: -20, opacity: 0 }
+                ],
+                { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+              );
+              pa.onfinish = () => { if (pulse.parentNode) pulse.parentNode.removeChild(pulse); };
+            } catch {}
+          }
+        }
         cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
 
         // Sleek plugged-in connector boots right inside both sockets

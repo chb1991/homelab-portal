@@ -94,15 +94,19 @@
   const RECENT_KEY = "homelab_portal_recent_v1";
   const THEME_KEY = "homelab_portal_theme_mode";
   const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";
+  const UI_SKIN_MIG_V310_KEY = "homelab_portal_ui_skin_mig_v310";
   const UI_SKIN_LABELS = {
+    "monochrome-precision": "精密单色",
     "liquid-glass": "液态玻璃",
     classic: "经典原版"
   };
   const UI_SKIN_DESCS = {
+    "monochrome-precision": "单色精密仪器 · 90% 极净灰阶画布、炭黑主交互与克制语义色（浅色/深色均已精调，按终端保存）",
     "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
     classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
   const UI_SKIN_THEME_COLORS = {
+    "monochrome-precision": { light: "#F6F7F9", dark: "#0B0C0F" },
     "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
     classic: { light: "#FFFFFF", dark: "#10141B" }
   };
@@ -134,7 +138,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.9.2";
+  const CLIENT_APP_VERSION = "3.10.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2434,8 +2438,15 @@
   }
 
   function getUiSkin() {
-    const v = localStorage.getItem(UI_SKIN_KEY);
-    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "liquid-glass";
+    let v = localStorage.getItem(UI_SKIN_KEY);
+    if (!localStorage.getItem(UI_SKIN_MIG_V310_KEY)) {
+      localStorage.setItem(UI_SKIN_MIG_V310_KEY, "1");
+      if (!v || v === "liquid-glass") {
+        v = "monochrome-precision";
+        localStorage.setItem(UI_SKIN_KEY, v);
+      }
+    }
+    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "monochrome-precision";
   }
 
   function syncThemeColorMeta(mode, resolved) {
@@ -2457,8 +2468,9 @@
   }
 
   function applyUiSkin(skin, announce) {
-    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "liquid-glass";
+    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "monochrome-precision";
     localStorage.setItem(UI_SKIN_KEY, resolved);
+    localStorage.setItem(UI_SKIN_MIG_V310_KEY, "1");
     const root = document.documentElement;
     const prevSkin = root.getAttribute("data-skin");
     const isSwitch = Boolean(prevSkin && prevSkin !== resolved);
@@ -2480,7 +2492,7 @@
       b.setAttribute("aria-pressed", hit ? "true" : "false");
     });
     const descEl = document.getElementById("uiSkinDesc");
-    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["liquid-glass"];
+    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["monochrome-precision"];
     const curMode = getThemeMode();
     const curTheme = root.getAttribute("data-theme") || (curMode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : curMode);
     syncThemeColorMeta(curMode, curTheme);
@@ -9956,6 +9968,15 @@
         {
           type: "action",
           badge: "皮肤",
+          title: "视觉风格 · 精密单色 (Monochrome Precision)",
+          sub: "90% 极净单色灰阶、炭黑主交互与分段精密仪表",
+          keywords: "skin ui monochrome precision minimal 皮肤 风格 精密 单色 极简 仪表盘",
+          hint: getUiSkin() === "monochrome-precision" ? "当前" : "切换 ↵",
+          run: () => applyUiSkin("monochrome-precision", true)
+        },
+        {
+          type: "action",
+          badge: "皮肤",
           title: "视觉风格 · 液态玻璃 (Apple Liquid Glass)",
           sub: "柔光渐变氛围与高透磨砂质感",
           keywords: "skin ui liquid glass apple 皮肤 风格 液态玻璃 毛玻璃",
@@ -12573,6 +12594,30 @@
         dDn.setAttribute("data-role", "dn-dot"); dDn.setAttribute("r", "2.8"); dDn.setAttribute("fill", "var(--inet-down)");
         grp.append(aUp, aDn, pUp, pDn, dUp, dDn);
         svg.appendChild(grp);
+        const scrubGrp = document.createElementNS(ns, "g");
+        scrubGrp.setAttribute("data-role", "scrub-group");
+        scrubGrp.setAttribute("class", "inet-scrub-group svg-hidden");
+        const scrubLine = document.createElementNS(ns, "line");
+        scrubLine.setAttribute("data-role", "scrub-line");
+        scrubLine.setAttribute("class", "inet-scrub-line");
+        const scrubDotUp = document.createElementNS(ns, "circle");
+        scrubDotUp.setAttribute("data-role", "scrub-dot-up");
+        scrubDotUp.setAttribute("class", "inet-scrub-dot is-up");
+        scrubDotUp.setAttribute("r", "3.2");
+        const scrubDotDn = document.createElementNS(ns, "circle");
+        scrubDotDn.setAttribute("data-role", "scrub-dot-dn");
+        scrubDotDn.setAttribute("class", "inet-scrub-dot is-dn");
+        scrubDotDn.setAttribute("r", "3.6");
+        const scrubPillBg = document.createElementNS(ns, "rect");
+        scrubPillBg.setAttribute("data-role", "scrub-pill-bg");
+        scrubPillBg.setAttribute("class", "inet-scrub-pill-bg");
+        scrubPillBg.setAttribute("height", "16");
+        scrubPillBg.setAttribute("rx", "5");
+        const scrubPillTxt = document.createElementNS(ns, "text");
+        scrubPillTxt.setAttribute("data-role", "scrub-pill-txt");
+        scrubPillTxt.setAttribute("class", "inet-scrub-pill-txt");
+        scrubGrp.append(scrubLine, scrubDotUp, scrubDotDn, scrubPillBg, scrubPillTxt);
+        svg.appendChild(scrubGrp);
         chartHost.appendChild(svg);
       }
       svg.setAttribute("height", String(vh));
@@ -12597,6 +12642,67 @@
       if (dDot) {
         if (dnP.lastPt) { dDot.setAttribute("cx", dnP.lastPt[0].toFixed(1)); dDot.setAttribute("cy", dnP.lastPt[1].toFixed(1)); dDot.classList.remove("svg-hidden"); }
         else dDot.classList.add("svg-hidden");
+      }
+
+      // Live Chart Scrubbing (precision crosshair + ringed snap dots + compact SVG readout, zero inline style)
+      svg._scrubData = { list, vw, vh, padL, padR, padT, baseY, spanX, plotH, maxV };
+      if (!svg._scrubBound) {
+        svg._scrubBound = true;
+        const fmtRateShort = (v) => {
+          if (typeof v !== "number" || !Number.isFinite(v)) return "--";
+          if (v >= 10) return `${v.toFixed(1)}M`;
+          if (v >= 1) return `${v.toFixed(2)}M`;
+          return `${Math.round(v * 1000)}K`;
+        };
+        const updateScrub = (clientX) => {
+          const sd = svg._scrubData;
+          const sg = svg.querySelector("[data-role='scrub-group']");
+          if (!sd || !sg || !sd.list || sd.list.length < 2) return;
+          const rect = svg.getBoundingClientRect();
+          if (!rect.width) return;
+          const relX = ((clientX - rect.left) / rect.width) * sd.vw;
+          const frac = Math.max(0, Math.min(1, (relX - sd.padL) / Math.max(1, sd.spanX)));
+          const idx = Math.round(frac * (sd.list.length - 1));
+          const pt = sd.list[idx];
+          if (!pt) return;
+          const x = sd.padL + (idx / (sd.list.length - 1)) * sd.spanX;
+          const yDn = sd.baseY - (Math.max(0, pt.downMbps || 0) / sd.maxV) * sd.plotH;
+          const yUp = sd.baseY - (Math.max(0, pt.upMbps || 0) / sd.maxV) * sd.plotH;
+          const sl = sg.querySelector("[data-role='scrub-line']");
+          const sdn = sg.querySelector("[data-role='scrub-dot-dn']");
+          const sup = sg.querySelector("[data-role='scrub-dot-up']");
+          const bg = sg.querySelector("[data-role='scrub-pill-bg']");
+          const txt = sg.querySelector("[data-role='scrub-pill-txt']");
+          if (sl) {
+            sl.setAttribute("x1", x.toFixed(1));
+            sl.setAttribute("x2", x.toFixed(1));
+            sl.setAttribute("y1", String(sd.padT - 2));
+            sl.setAttribute("y2", sd.baseY.toFixed(1));
+          }
+          if (sdn) { sdn.setAttribute("cx", x.toFixed(1)); sdn.setAttribute("cy", yDn.toFixed(1)); }
+          if (sup) { sup.setAttribute("cx", x.toFixed(1)); sup.setAttribute("cy", yUp.toFixed(1)); }
+          let tm = "";
+          if (pt.ts) {
+            const d = new Date(pt.ts);
+            if (!Number.isNaN(d.getTime())) {
+              tm = ` · ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+            }
+          }
+          const label = `↓${fmtRateShort(pt.downMbps)} ↑${fmtRateShort(pt.upMbps)}${tm}`;
+          const pw = Math.min(sd.vw - 8, Math.max(88, Math.round(label.length * 5.6 + 12)));
+          const px = Math.max(4, Math.min(sd.vw - pw - 4, x - pw / 2));
+          if (bg) { bg.setAttribute("x", px.toFixed(1)); bg.setAttribute("y", "2"); bg.setAttribute("width", String(pw)); }
+          if (txt) { txt.setAttribute("x", (px + pw / 2).toFixed(1)); txt.setAttribute("y", "10.5"); txt.textContent = label; }
+          sg.classList.remove("svg-hidden");
+        };
+        const clearScrub = () => {
+          const sg = svg.querySelector("[data-role='scrub-group']");
+          if (sg) sg.classList.add("svg-hidden");
+        };
+        svg.addEventListener("pointermove", (e) => updateScrub(e.clientX), { passive: true });
+        svg.addEventListener("pointerdown", (e) => updateScrub(e.clientX), { passive: true });
+        svg.addEventListener("pointerleave", clearScrub, { passive: true });
+        svg.addEventListener("pointercancel", clearScrub, { passive: true });
       }
 
       const newestTs = String((list[list.length - 1] && list[list.length - 1].ts) || "");

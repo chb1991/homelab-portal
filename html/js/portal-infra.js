@@ -522,7 +522,13 @@
         "stroke-dasharray": "100",
         "stroke-dashoffset": "100"
       });
-      svg.append(bgCircle, arc);
+      const ticks = mkSvgEl("circle", {
+        class: "infra-ring-ticks",
+        cx: "32",
+        cy: "32",
+        r: "26"
+      });
+      svg.append(bgCircle, arc, ticks);
 
       const valEl = document.createElement("span");
       valEl.className = "infra-m-val tabular";

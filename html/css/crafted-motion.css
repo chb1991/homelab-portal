@@ -43,6 +43,24 @@
       transparent 72%
     );
   }
+
+  :root[data-skin="monochrome-precision"] .hl-spot-orb {
+    background: radial-gradient(
+      circle at center,
+      rgba(24, 26, 31, 0.055) 0%,
+      rgba(24, 26, 31, 0.02) 42%,
+      transparent 72%
+    );
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] .hl-spot-orb {
+    background: radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.08) 0%,
+      rgba(255, 255, 255, 0.025) 42%,
+      transparent 72%
+    );
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -127,11 +145,85 @@
 }
 
 /* --------------------------------------------------------------------------
-   3. Motion Primitives · Sliding Number Containment
+   3. Motion Primitives · True Per-Digit Odometer Strip & Chart Scrubbing
    -------------------------------------------------------------------------- */
 .hl-num-roll-host {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.hl-odo-slot {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  line-height: 1.15;
+}
+
+.hl-odo-char {
   display: inline-block;
   will-change: transform, opacity;
+}
+
+.hl-odo-unit {
+  display: inline-block;
+}
+
+/* Precision Real-Time Traffic Chart Scrubbing (Crosshair + Ringed Snap Dots + Readout Pill) */
+.inet-scrub-line {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2.5 2.5;
+  pointer-events: none;
+}
+
+.inet-scrub-dot {
+  stroke: var(--panel);
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+
+.inet-scrub-dot.is-dn {
+  fill: var(--inet-down);
+}
+
+.inet-scrub-dot.is-up {
+  fill: var(--inet-up);
+}
+
+.inet-scrub-pill-bg {
+  fill: var(--panel-elevated);
+  stroke: var(--border-strong);
+  stroke-width: 0.9;
+  pointer-events: none;
+}
+
+.inet-scrub-pill-txt {
+  fill: var(--text);
+  font-size: 9px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+/* Monochrome Floating Pill Ghost Alignment */
+:root[data-skin="monochrome-precision"] .hl-nav-pill-ghost {
+  background: #ECEEF2;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+:root[data-skin="monochrome-precision"] .hl-nav-pill-ghost.is-rail {
+  border-radius: 10px;
+  background: #EAECEF;
+  box-shadow: none;
+}
+
+:root[data-skin="monochrome-precision"][data-theme="dark"] .hl-nav-pill-ghost,
+:root[data-skin="monochrome-precision"][data-theme="dark"] .hl-nav-pill-ghost.is-rail {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
 }
 
 /* --------------------------------------------------------------------------
