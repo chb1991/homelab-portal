@@ -367,6 +367,7 @@
 
       const oldGhost = container.querySelector(".hl-nav-pill-ghost");
       if (oldGhost && oldGhost.parentNode) oldGhost.parentNode.removeChild(oldGhost);
+      container.querySelectorAll(".hl-pill-gliding").forEach((el) => el.classList.remove("hl-pill-gliding"));
 
       const ghost = document.createElement("span");
       ghost.className = "hl-nav-pill-ghost" + (isRail ? " is-rail" : "");
@@ -374,10 +375,12 @@
       container.insertBefore(ghost, container.firstChild);
 
       target.classList.add("hl-pill-gliding");
-      const fx = Math.round(fromR.left - cRect.left);
-      const fy = Math.round(fromR.top - cRect.top);
-      const tx = Math.round(toR.left - cRect.left);
-      const ty = Math.round(toR.top - cRect.top);
+      const bl = container.clientLeft || 0;
+      const bt = container.clientTop || 0;
+      const fx = Math.round(fromR.left - cRect.left - bl);
+      const fy = Math.round(fromR.top - cRect.top - bt);
+      const tx = Math.round(toR.left - cRect.left - bl);
+      const ty = Math.round(toR.top - cRect.top - bt);
 
       const anim = safeAnimate(
         ghost,

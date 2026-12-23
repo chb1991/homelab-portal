@@ -1116,15 +1116,78 @@
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .tab-btn {
-    border-radius: 9999px;
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab {
     height: 48px;
+    min-height: 48px;
+    padding: 4px 2px;
+    gap: 2px;
+    border-radius: 9999px;
     color: var(--text-muted);
+    background: transparent;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .tab-btn.active {
-    background: var(--accent-soft);
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab-ico,
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active .mob-tab-ico {
+    width: 22px;
+    height: 22px;
+    background: transparent !important;
+    box-shadow: none !important;
+    border-radius: 9999px;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab > span:last-child {
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1.15;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar::after {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active {
+    background: rgba(0, 111, 255, 0.11) !important;
     color: var(--accent);
+    box-shadow: none !important;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
+    background: rgba(59, 139, 255, 0.20) !important;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active.hl-pill-gliding,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .mob-tab.active.hl-pill-gliding {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.tapped .mob-tab-ico::after {
+    display: none !important;
+    animation: none !important;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active > span:last-child {
+    font-weight: 600;
+  }
+
+  :root[data-skin="porcelain-os"] .mobile-tabbar .hl-nav-pill-ghost {
+    background: rgba(0, 111, 255, 0.11);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .hl-nav-pill-ghost {
+    background: rgba(59, 139, 255, 0.20);
+    box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"] .main-content {

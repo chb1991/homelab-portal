@@ -268,11 +268,22 @@
   z-index: 1;
 }
 
+:root[data-skin] .mobile-tabbar .mob-tab.active.hl-pill-gliding,
+:root[data-skin][data-theme="dark"] .mobile-tabbar .mob-tab.active.hl-pill-gliding,
+:root[data-skin] .mobile-tabbar .mob-tab.hl-pill-gliding,
 .mob-tab.hl-pill-gliding,
+.mob-tab.hl-pill-gliding .mob-tab-ico,
+:root[data-skin] .rail-items .rail-btn.active.hl-pill-gliding,
 .rail-btn.hl-pill-gliding {
   background: transparent !important;
   box-shadow: none !important;
   border-color: transparent !important;
+}
+
+/* Prevent app.css circular dockTapRipple from doubling with Floating Liquid Pill glide */
+.mobile-tabbar .mob-tab.tapped .mob-tab-ico::after {
+  display: none !important;
+  animation: none !important;
 }
 
 /* --------------------------------------------------------------------------
