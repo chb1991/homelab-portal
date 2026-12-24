@@ -2974,6 +2974,7 @@
     const sel = document.getElementById("addrPrefSelect");
     if (sel) sel.value = addrPref;
     networkGen += 1;
+    if (typeof clientProbeCache !== "undefined" && clientProbeCache) clientProbeCache.clear();
     clientAutoFallback = {};
     refreshActiveViews();
     // Never auto-fire browser HEAD probes across all devices on preference change (user can probe manually in Diagnostics)
@@ -4208,6 +4209,7 @@
       if (newLoc) lastKnownLocation = newLoc;
       if (envChanged) {
         networkGen += 1;
+    if (typeof clientProbeCache !== "undefined" && clientProbeCache) clientProbeCache.clear();
         clientAutoFallback = {};
       }
 
@@ -12366,6 +12368,7 @@
     document.body.classList.remove("page-hidden");
     if (fromBfCache || fromOnline) {
       networkGen += 1;
+    if (typeof clientProbeCache !== "undefined" && clientProbeCache) clientProbeCache.clear();
       clientAutoFallback = {};
     }
     const lowPower = isRemoteLowPowerMode();
@@ -12730,6 +12733,7 @@
     if (navigator.connection && typeof navigator.connection.addEventListener === "function") {
       navigator.connection.addEventListener("change", () => {
         networkGen += 1;
+    if (typeof clientProbeCache !== "undefined" && clientProbeCache) clientProbeCache.clear();
         clientAutoFallback = {};
         if (!isRemoteLowPowerMode()) {
           scheduleClientEgressOnNetChange(true);
@@ -15441,6 +15445,7 @@
           sharedGeoFailAt.delete(key);
           return { ok: true, geo: data.geo, cached: Boolean(data.cached), cachedAt: cIso, fetchedAt: Date.now() };
         }
+        if (sharedGeoFailAt.size > 200) sharedGeoFailAt.clear();
         sharedGeoFailAt.set(key, Date.now());
         const msg = (data && data.error) || `GeoIP HTTP ${res.status}`;
         return {
@@ -15452,6 +15457,7 @@
           error: cached ? `${msg}（沿用旧归属地）` : msg
         };
       } catch {
+        if (sharedGeoFailAt.size > 200) sharedGeoFailAt.clear();
         sharedGeoFailAt.set(key, Date.now());
         return {
           ok: false,
