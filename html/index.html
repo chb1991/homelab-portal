@@ -11,16 +11,16 @@
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.12.11" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.12.11" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.12.11" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.12.11" />
-  <link rel="stylesheet" href="app.css?v=3.12.11" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.12.11" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.12.11" />
-  <link rel="stylesheet" href="css/ui-skins.css?v=3.12.11" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.12.11" />
-  <link rel="stylesheet" href="css/porcelain-os.css?v=3.12.11" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.12.12" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.12.12" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.12.12" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.12.12" />
+  <link rel="stylesheet" href="app.css?v=3.12.12" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.12.12" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.12.12" />
+  <link rel="stylesheet" href="css/ui-skins.css?v=3.12.12" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.12.12" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.12.12" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -28,7 +28,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.12.11" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.12.12" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -52,8 +52,12 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
         <span id="updateBadgeText">新版本</span>
       </button>
-      <button class="sync-indicator mono" id="syncBtn" title="点击检测更新">
-        <span class="dot dot-unk" id="syncDot"></span>
+      <button type="button" class="sync-indicator mono" id="syncBtn" data-ver-state="idle" title="点击检测更新">
+        <span id="syncDot" hidden></span>
+        <svg class="ver-ico ver-ico-checking" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="2" x2="8" y2="4.4"/><line x1="8" y1="11.6" x2="8" y2="14"/><line x1="2" y1="8" x2="4.4" y2="8"/><line x1="11.6" y1="8" x2="14" y2="8"/><line x1="3.76" y1="3.76" x2="5.46" y2="5.46"/><line x1="10.54" y1="10.54" x2="12.24" y2="12.24"/><line x1="12.24" y1="3.76" x2="10.54" y2="5.46"/><line x1="5.46" y1="10.54" x2="3.76" y2="12.24"/></svg>
+        <svg class="ver-ico ver-ico-update" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.5 8.2L8 5.7l2.5 2.5"/><line x1="8" y1="10.6" x2="8" y2="5.9"/></svg>
+        <svg class="ver-ico ver-ico-latest" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.3 8.1l1.8 1.8 3.6-3.7"/></svg>
+        <svg class="ver-ico ver-ico-error" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><line x1="8" y1="5" x2="8" y2="8.4"/><circle cx="8" cy="10.8" r="0.6" fill="currentColor" stroke="none"/></svg>
         <span id="syncText">—</span>
       </button>
       <button type="button" class="icon-btn mob-only-btn mob-top-act" id="mobileRefreshBtn" title="刷新当前页数据" aria-label="刷新当前页数据">
@@ -874,7 +878,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.12.11" data-lazy-intel="js/portal-links-intel.js?v=3.12.11">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.12.12" data-lazy-intel="js/portal-links-intel.js?v=3.12.12">
         <div class="view-head view-head-tight net-view-head">
           <div class="net-head-left">
             <h1 class="view-title">链路</h1>
@@ -1949,7 +1953,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.12.11">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.12.12">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -1963,7 +1967,7 @@
   <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-box update-modal-box">
       <div class="upd-hero">
-        <img class="upd-hero-icon" src="icon-192.png?v=3.12.11" alt="" width="48" height="48" />
+        <img class="upd-hero-icon" src="icon-192.png?v=3.12.12" alt="" width="48" height="48" />
         <h3 class="upd-hero-title" id="updateModalTitle">软件更新</h3>
         <div class="upd-hero-ver mono" id="updateHeroVer"></div>
         <p class="upd-hero-sub" id="updateHeroSub"></p>
@@ -2292,11 +2296,11 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.12.11" defer></script>
-  <script src="js/portal-infra.js?v=3.12.11" defer></script>
-  <script src="js/portal-rack.js?v=3.12.11" defer></script>
-  <script src="js/portal-porcelain.js?v=3.12.11" defer></script>
-  <script src="app.js?v=3.12.11" defer></script>
-  <script src="js/portal-motion.js?v=3.12.11" defer></script>
+  <script src="js/portal-drawer.js?v=3.12.12" defer></script>
+  <script src="js/portal-infra.js?v=3.12.12" defer></script>
+  <script src="js/portal-rack.js?v=3.12.12" defer></script>
+  <script src="js/portal-porcelain.js?v=3.12.12" defer></script>
+  <script src="app.js?v=3.12.12" defer></script>
+  <script src="js/portal-motion.js?v=3.12.12" defer></script>
 </body>
 </html>

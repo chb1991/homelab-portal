@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.11";
+  const CLIENT_APP_VERSION = "3.12.12";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2443,44 +2443,59 @@
     }
   }
 
+  let lastTopbarVerSig = "";
+  let updateCheckFailed = false;
+
   function renderTopbarVersionBtn(checking = false) {
     syncMobileUpgradeBtn(checking);
     const btn = document.getElementById("syncBtn");
-    const dot = document.getElementById("syncDot");
     const txt = document.getElementById("syncText");
-    if (!btn || !dot || !txt) return;
+    if (!btn || !txt) return;
     const curVer = (publicConfig && publicConfig.version) || (updateInfo && updateInfo.currentVersion) || "";
     const verLabel = curVer ? `v${curVer}` : "检测版本";
+
+    let verState = "idle";
+    let label = verLabel;
+    let title = `${verLabel} · 点击检测更新`;
+    let hasUpd = false;
+
     if (checking) {
-      btn.classList.remove("has-update");
-      dot.className = "dot dot-ts";
-      txt.textContent = "检测中...";
-      btn.title = `${verLabel} · 正在检测新版本...`;
-      return;
-    }
-    if (updateInfo && updateInfo.hasUpdate) {
+      verState = "checking";
+      label = "正在检测版本";
+      title = `${verLabel} · 正在检测新版本`;
+    } else if (updateInfo && updateInfo.hasUpdate) {
       const latest = updateInfo.latestTag || `v${updateInfo.latestVersion}`;
-      btn.classList.add("has-update");
-      dot.className = "dot dot-ts";
-      txt.textContent = `${verLabel} → ${latest}`;
-      btn.title = `发现新版本 ${latest}，点击立即更新`;
-      return;
+      verState = "update";
+      label = `${verLabel} → ${latest}`;
+      title = `发现新版本 ${latest}，点击立即更新`;
+      hasUpd = true;
+    } else if (updateCheckFailed || (updateInfo && updateInfo.error)) {
+      verState = "error";
+      label = curVer ? `${verLabel} · 检测失败` : "检测失败";
+      title = `${verLabel} · 检查更新失败${updateInfo && updateInfo.error ? "：" + updateInfo.error : ""} · 点击重试`;
+    } else if (updateInfo && !updateInfo.checking) {
+      verState = "latest";
+      label = curVer ? `${verLabel} · 最新` : "已是最新";
+      title = `${verLabel} · 已是最新版本 · 点击重新检测`;
+    } else {
+      verState = "idle";
+      label = verLabel;
+      title = `${verLabel} · 点击检测更新`;
     }
-    btn.classList.remove("has-update");
-    dot.className = `dot dot-${lastSyncTone || "ok"}`;
-    txt.textContent = verLabel;
-    btn.title = `${verLabel} · ${lastSyncText} · 点击检测更新`;
+
+    const sig = `${verState}|${label}|${title}`;
+    if (sig === lastTopbarVerSig) return;
+    lastTopbarVerSig = sig;
+    btn.dataset.verState = verState;
+    btn.classList.toggle("has-update", hasUpd);
+    if (txt.textContent !== label) txt.textContent = label;
+    if (btn.title !== title) btn.title = title;
   }
 
   function setSyncState(tone, text) {
-    const prevTone = lastSyncTone;
-    const prevText = lastSyncText;
     lastSyncTone = tone;
     lastSyncText = text;
-    renderTopbarVersionBtn(false);
-    if (tone === "ok" && (prevTone !== "ok" || prevText !== text) && motionLevel !== "off") {
-      triggerCssFlash(document.getElementById("syncBtn"), "halo-sync-ok");
-    }
+    renderTopbarVersionBtn(Boolean(updateCheckInFlight));
     const desc = document.getElementById("settingsSyncDesc");
     if (desc) {
       const degTxt = storageDegraded ? " · 本机存储受限（仅内存保留）" : "";
@@ -14647,6 +14662,7 @@
         sessionStorage.setItem(UPDATE_CHECK_TS_KEY, String(doneNow));
         if (!data.error) lastFreshUpdateCheckAt = doneNow;
       }
+      updateCheckFailed = Boolean(data.error);
       updateInfo = data;
       const badge = document.getElementById("updateBadgeBtn");
       if (badge) badge.hidden = true;
@@ -14664,6 +14680,7 @@
           }, stepDelay);
         } else {
           updateCheckFollowupCount = 0;
+          updateCheckFailed = true;
           renderTopbarVersionBtn(false);
           if (isUpdateModalOpen()) renderUpdateModalContent();
           if (!silent) showToast("检查更新耗时较长，请稍后重试");
@@ -14685,6 +14702,7 @@
         }
       }
       updateCheckFollowupCount = 0;
+      updateCheckFailed = true;
       renderTopbarVersionBtn(false);
       if (isUpdateModalOpen()) renderUpdateModalContent();
       if (!silent) showToast("无法连接更新检查接口");

@@ -1073,19 +1073,19 @@
 
       const PAD_X = isCompact ? 6 : 10;
       const PAD_Y = isCompact ? 8 : 10;
-      const GAP_U = isCompact ? 16 : 20;
+      const GAP_U = isCompact ? 18 : 24;
       const H_1U = isCompact ? 50 : 54;
       const H_2U = isCompact ? 60 : 66;
-      const NAME_W_COMPACT = 152;
-      const compactMinW = PAD_X * 2 + NAME_W_COMPACT + 8 + (maxMainPorts * 26 + 14) + (maxUplinkPorts > 0 ? (maxUplinkPorts * 26 + 18) : 0);
+      const NAME_W_COMPACT = 148;
+      const compactMinW = PAD_X * 2 + NAME_W_COMPACT + 16 + (maxMainPorts * 26 + 14) + (maxUplinkPorts > 0 ? (maxUplinkPorts * 26 + 18) : 0);
       const W = isCompact
         ? Math.max(Math.round(targetSvgWidth || 356), Math.min(520, Math.max(356, compactMinW)))
         : Math.max(480, Math.min(1120, Math.round(targetSvgWidth || 620)));
       const UNIT_X = PAD_X;
       const UNIT_W = W - PAD_X * 2;
-      const NAME_W = isCompact ? NAME_W_COMPACT : Math.min(242, Math.max(198, Math.round(UNIT_W * 0.36)));
-      const PORT_AREA_X = UNIT_X + NAME_W + (isCompact ? 4 : 8);
-      const PORT_AREA_W = UNIT_W - NAME_W - (isCompact ? 8 : 14);
+      const NAME_W = isCompact ? NAME_W_COMPACT : Math.min(234, Math.max(188, Math.round(UNIT_W * 0.34)));
+      const PORT_AREA_X = UNIT_X + NAME_W + (isCompact ? 12 : 20);
+      const PORT_AREA_W = UNIT_W - NAME_W - (isCompact ? 16 : 26);
 
       let curY = PAD_Y;
       const unitLayout = [];
@@ -1260,7 +1260,7 @@
         unitsLayer.appendChild(ug);
       }
 
-      // Compute Dedicated Routing Channels: Right IPTV Bus + Inter-Card Corridors + Left Detour Bus
+      // Compute Dedicated Routing Channels: Right IPTV Bus + Inter-Card Corridors + Safe Left Detour Bus
       let maxMainBayRight = PORT_AREA_X + 120;
       let minMainBayLeft = PORT_AREA_X + 12;
       for (const bnd of bayBoundsByUnit.values()) {
@@ -1268,20 +1268,28 @@
         if (bnd.left < minMainBayLeft) minMainBayLeft = bnd.left;
       }
       const iptvChannelBaseX = Math.min(UNIT_X + UNIT_W - (isCompact ? 16 : 24), maxMainBayRight + (isCompact ? 8 : 14));
-      const leftChannelBaseX = Math.max(UNIT_X + NAME_W + 4, minMainBayLeft - (isCompact ? 8 : 12));
+      // Place left vertical bus strictly inside the empty channel between NAME_W and main port bay
+      const leftChannelBaseX = Math.round((UNIT_X + NAME_W + minMainBayLeft) / 2);
 
       const corridorUsage = new Map();
       const placedTags = [];
       const allPortPts = [...portCoords.values()];
-      let iptvMultiLane = 0;
-      let leftMultiLane = 0;
+      const leftBusSpans = [];
+      const iptvBusSpans = [];
+
+      const allocBusLane = (spans, y1, y2) => {
+        let lane = 0;
+        while (spans.some((s) => s.lane === lane && !(y2 <= s.y1 + 2 || y1 >= s.y2 - 2))) lane++;
+        spans.push({ lane, y1, y2 });
+        return lane;
+      };
 
       const allocCorridorY = (afterRowIdx) => {
         const uInfo = unitLayout[afterRowIdx];
         const baseY = uInfo ? (uInfo.y + uInfo.h + GAP_U / 2) : (PAD_Y + 24);
         const cnt = corridorUsage.get(afterRowIdx) || 0;
         corridorUsage.set(afterRowIdx, cnt + 1);
-        const offsets = [0, -4, 4, -7, 7];
+        const offsets = [0, -3.5, 3.5, -6, 6];
         return baseY + (offsets[cnt % offsets.length] || 0);
       };
 
@@ -1299,35 +1307,36 @@
         cableEls.set(c.id, cg);
 
         let pts;
-        let tagAnchor;
+        let tagCandidates = [];
 
         if (rowDiff === 0) {
-          // Same-row orthogonal U-drop in lower corridor
           const midY = allocCorridorY(a.unitIdx);
           pts = [[a.x, a.y], [a.x, midY], [b.x, midY], [b.x, b.y]];
-          tagAnchor = [(a.x + b.x) / 2, midY];
+          tagCandidates = [[(a.x + b.x) / 2, midY]];
         } else if (rowDiff === 1) {
-          // Adjacent-U orthogonal corridor routing (clean horizontal travel between cards)
           const midY = allocCorridorY(a.unitIdx);
           if (Math.abs(a.x - b.x) < 2) {
             pts = [[a.x, a.y], [b.x, b.y]];
-            tagAnchor = [a.x, midY];
+            tagCandidates = [[a.x, midY]];
           } else {
             pts = [[a.x, a.y], [a.x, midY], [b.x, midY], [b.x, b.y]];
-            tagAnchor = [(a.x + b.x) / 2, midY];
+            tagCandidates = [[(a.x + b.x) / 2, midY], [b.x, midY], [a.x, midY]];
           }
         } else {
-          // Multi-U orthogonal routing: IPTV uses dedicated right channel; WAN/LAN uses clear left/right detour
+          // Multi-U orthogonal routing: non-overlapping Y spans reuse the exact same clean bus X!
           const topCorrY = allocCorridorY(a.unitIdx);
           const botCorrY = allocCorridorY(b.unitIdx - 1);
           if (isIptv) {
-            const busX = iptvChannelBaseX + (iptvMultiLane++) * (isCompact ? 7 : 9);
+            const lane = allocBusLane(iptvBusSpans, topCorrY, botCorrY);
+            const busX = iptvChannelBaseX + lane * (isCompact ? 7 : 9);
             pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
-            tagAnchor = [busX, (topCorrY + botCorrY) / 2];
+            tagCandidates = [[(busX + b.x) / 2, botCorrY], [(a.x + busX) / 2, topCorrY], [busX, (topCorrY + botCorrY) / 2]];
           } else {
-            const busX = leftChannelBaseX - (leftMultiLane++) * (isCompact ? 6 : 8);
+            const lane = allocBusLane(leftBusSpans, topCorrY, botCorrY);
+            const busX = leftChannelBaseX - lane * (isCompact ? 5 : 6);
             pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
-            tagAnchor = [(a.x + busX) / 2, topCorrY];
+            // Prefer lower corridor (above target port) first so upper corridor stays clear for adjacent cables
+            tagCandidates = [[Math.max(b.x, busX + 18), botCorrY], [b.x, botCorrY], [(a.x + busX) / 2, topCorrY]];
           }
         }
 
@@ -1345,31 +1354,31 @@
           const tw = Math.max(30, Math.round(wUnits * 5.8 + 11));
           const th = 14;
 
-          // Candidate positions along the horizontal corridor to avoid overlapping any port or other pill
-          const [ax0, ay0] = tagAnchor;
-          const candXs = [ax0, ax0 + tw * 0.65, ax0 - tw * 0.65, ax0 + tw * 1.25, ax0 - tw * 1.25];
-          let bestX = ax0;
-          let bestY = ay0;
+          let bestX = tagCandidates[0][0];
+          let bestY = tagCandidates[0][1];
           let bestScore = Infinity;
-          for (const cx0 of candXs) {
-            const clampedX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, cx0));
-            let penalty = Math.abs(clampedX - ax0) * 0.8;
-            for (const pp of allPortPts) {
-              if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay0 - (pp.iconY - 3)) < 18) {
-                penalty += 260;
+          tagCandidates.forEach(([ax0, ay0], candIdx) => {
+            const shifts = [0, tw * 0.65, -tw * 0.65, tw * 1.3, -tw * 1.3];
+            for (const dxShift of shifts) {
+              const clampedX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, ax0 + dxShift));
+              let penalty = candIdx * 10 + Math.abs(dxShift) * 0.6;
+              for (const pp of allPortPts) {
+                if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay0 - (pp.iconY - 3)) < 17) {
+                  penalty += 260;
+                }
+              }
+              for (const pt of placedTags) {
+                if (Math.abs(clampedX - pt.x) < (tw / 2 + pt.w / 2 + 6) && Math.abs(ay0 - pt.y) < (th + 5)) {
+                  penalty += 500;
+                }
+              }
+              if (penalty < bestScore) {
+                bestScore = penalty;
+                bestX = clampedX;
+                bestY = ay0;
               }
             }
-            for (const pt of placedTags) {
-              if (Math.abs(clampedX - pt.x) < (tw / 2 + pt.w / 2 + 5) && Math.abs(ay0 - pt.y) < (th + 4)) {
-                penalty += 340;
-              }
-            }
-            if (penalty < bestScore) {
-              bestScore = penalty;
-              bestX = clampedX;
-              bestY = ay0;
-            }
-          }
+          });
           placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
 
           cg.appendChild(svgEl("rect", {

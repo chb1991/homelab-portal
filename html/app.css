@@ -463,31 +463,120 @@ body[data-motion="light"] .inet-series-slide {
   flex-shrink: 0;
 }
 
+/* ── Unified Topbar Version Status Pill (UniFi + Apple Minimalist) ── */
+:root {
+  --ver-checking-bg: #EFF6FF;
+  --ver-checking-ico: #3B82F6;
+  --ver-checking-txt: #64748B;
+  --ver-update-bg: #EAF2FF;
+  --ver-update-bg-hover: #DCEAFF;
+  --ver-update-ico: #2563EB;
+  --ver-update-txt: #2563EB;
+  --ver-latest-bg: #ECF8F3;
+  --ver-latest-bg-hover: #DEF3EA;
+  --ver-latest-ico: #10B981;
+  --ver-latest-txt: #16866A;
+  --ver-error-bg: #FEF2F2;
+  --ver-error-ico: #EF4444;
+  --ver-error-txt: #B91C1C;
+}
+
+:root[data-theme="dark"] {
+  --ver-checking-bg: rgba(59, 130, 246, 0.14);
+  --ver-checking-ico: #60A5FA;
+  --ver-checking-txt: #94A3B8;
+  --ver-update-bg: rgba(37, 99, 235, 0.22);
+  --ver-update-bg-hover: rgba(37, 99, 235, 0.30);
+  --ver-update-ico: #60A5FA;
+  --ver-update-txt: #93C5FD;
+  --ver-latest-bg: rgba(16, 185, 129, 0.15);
+  --ver-latest-bg-hover: rgba(16, 185, 129, 0.22);
+  --ver-latest-ico: #34D399;
+  --ver-latest-txt: #34D399;
+  --ver-error-bg: rgba(239, 68, 68, 0.16);
+  --ver-error-ico: #F87171;
+  --ver-error-txt: #FCA5A5;
+}
+
 .sync-indicator {
-  height: 30px;
-  padding: 0 8px;
-  border-radius: var(--r-btn);
+  box-sizing: border-box;
+  height: 26px;
+  min-width: 166px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 11.5px;
   font-weight: 500;
-  color: var(--text-secondary);
-  transition: background var(--dur) var(--ease);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+  background: var(--ver-latest-bg);
+  color: var(--ver-latest-txt);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.sync-indicator:hover {
-  background: var(--hover);
+.sync-indicator .ver-ico {
+  display: none;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
 }
 
+.sync-indicator[data-ver-state="checking"] {
+  background: var(--ver-checking-bg);
+  color: var(--ver-checking-txt);
+  font-weight: 500;
+}
+.sync-indicator[data-ver-state="checking"] .ver-ico-checking {
+  display: block;
+  color: var(--ver-checking-ico);
+}
+
+.sync-indicator[data-ver-state="update"],
 .sync-indicator.has-update {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--ver-update-bg);
+  color: var(--ver-update-txt);
   font-weight: 600;
 }
-
+.sync-indicator[data-ver-state="update"]:hover,
 .sync-indicator.has-update:hover {
-  background: rgba(8, 119, 237, 0.15);
+  background: var(--ver-update-bg-hover);
+}
+.sync-indicator[data-ver-state="update"] .ver-ico-update {
+  display: block;
+  color: var(--ver-update-ico);
+}
+
+.sync-indicator[data-ver-state="latest"],
+.sync-indicator[data-ver-state="idle"] {
+  background: var(--ver-latest-bg);
+  color: var(--ver-latest-txt);
+  font-weight: 500;
+}
+.sync-indicator[data-ver-state="latest"]:hover,
+.sync-indicator[data-ver-state="idle"]:hover {
+  background: var(--ver-latest-bg-hover);
+}
+.sync-indicator[data-ver-state="latest"] .ver-ico-latest,
+.sync-indicator[data-ver-state="idle"] .ver-ico-latest {
+  display: block;
+  color: var(--ver-latest-ico);
+}
+
+.sync-indicator[data-ver-state="error"] {
+  background: var(--ver-error-bg);
+  color: var(--ver-error-txt);
+  font-weight: 500;
+}
+.sync-indicator[data-ver-state="error"] .ver-ico-error {
+  display: block;
+  color: var(--ver-error-ico);
 }
 
 .icon-btn {
@@ -5768,18 +5857,7 @@ input[type="checkbox"] {
   background: var(--bg-subtle);
 }
 
-.sync-indicator {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-weight: 500;
-  opacity: 0.88;
-  transition: color var(--motion-hover) var(--ease), opacity var(--motion-hover) var(--ease);
-}
-
-.sync-indicator:hover {
-  color: var(--text);
-  opacity: 1;
-}
+/* Topbar version status uses unified [data-ver-state] tokens above (no opacity dimming) */
 
 /* Item 01 & 02: UniFi Device Card Showcase System (Desktop Container-Responsive lg / md / sm) */
 #devicesHost,
