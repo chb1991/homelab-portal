@@ -67,6 +67,8 @@ PERSISTED_DATA_BACKUP=""
 CREATED_MAIN_UNIT=0
 CREATED_UPDATE_UNIT=0
 CREATED_SUDOERS=0
+ENV_FILE="${ENV_FILE:-/etc/homelab-portal/portal.env}"
+EXTRA_ENV_FILES_BLOCK=""
 
 if [ -t 1 ]; then
   info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -1160,6 +1162,74 @@ else
   chown "root:${SERVICE_USER}" "$STATE_DIR"
   chmod 0750 "$STATE_DIR"
 
+  # Migrate legacy inline Environment= (e.g. PORTAL_ADMIN_TOKEN) and preserve custom EnvironmentFile= from existing unit
+  EXTRA_ENV_FILES_BLOCK=""
+  if [ -f /etc/systemd/system/homelab-portal.service ]; then
+    EXTRA_ENV_FILES_BLOCK="$(python3 - /etc/systemd/system/homelab-portal.service "$ENV_FILE" "$SERVICE_USER" <<'PY' || true
+import os, re, shlex, sys
+
+unit_path, env_path, svc_user = sys.argv[1], sys.argv[2], sys.argv[3]
+managed_keys = {"PORT", "HTML_DIR", "DATA_FILE", "CONFIG_FILE", "TS_SOCK"}
+migrated = []
+extra_env_files = []
+
+with open(unit_path, "r", encoding="utf-8", errors="ignore") as f:
+    for raw in f:
+        line = raw.strip()
+        if line.startswith("EnvironmentFile="):
+            val = line[len("EnvironmentFile="):].strip()
+            clean = val.lstrip("-")
+            if clean and clean != env_path and line not in extra_env_files:
+                extra_env_files.append(line)
+        elif line.startswith("Environment="):
+            rest = line[len("Environment="):].strip()
+            try:
+                tokens = shlex.split(rest)
+            except ValueError:
+                tokens = [rest.strip('"').strip("'")]
+            for tok in tokens:
+                if "=" in tok:
+                    k, v = tok.split("=", 1)
+                    k = k.strip()
+                    if k and k not in managed_keys and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k):
+                        migrated.append((k, v))
+
+if migrated:
+    existing_keys = set()
+    if os.path.exists(env_path):
+        with open(env_path, "r", encoding="utf-8", errors="ignore") as ef:
+            for raw in ef:
+                s = raw.strip()
+                if s and not s.startswith("#") and "=" in s:
+                    existing_keys.add(s.split("=", 1)[0].strip())
+    to_append = [(k, v) for (k, v) in migrated if k not in existing_keys]
+    if to_append:
+        env_dir = os.path.dirname(env_path)
+        if env_dir:
+            os.makedirs(env_dir, mode=0o750, exist_ok=True)
+        with open(env_path, "a", encoding="utf-8") as ef:
+            if not existing_keys:
+                ef.write("# Migrated from homelab-portal.service during upgrade\n")
+            for k, v in to_append:
+                safe_v = v.replace("\r", "").replace("\n", "")
+                ef.write(f"{k}={safe_v}\n")
+        os.chmod(env_path, 0o640)
+        try:
+            import pwd, grp
+            gid = grp.getgrnam(svc_user).gr_gid
+            if env_dir:
+                os.chown(env_dir, 0, gid)
+                os.chmod(env_dir, 0o750)
+            os.chown(env_path, 0, gid)
+        except Exception:
+            pass
+
+for ef_line in extra_env_files:
+    print(ef_line)
+PY
+)"
+  fi
+
   [ -f /etc/systemd/system/homelab-portal.service ] || CREATED_MAIN_UNIT=1
   cat > /etc/systemd/system/homelab-portal.service <<EOF
 [Unit]
@@ -1177,6 +1247,8 @@ Environment="HTML_DIR=${INSTALL_DIR}/current/html"
 Environment="DATA_FILE=${INSTALL_DIR}/data/devices.json"
 Environment="CONFIG_FILE=${INSTALL_DIR}/data/config.json"
 Environment="TS_SOCK=/var/run/tailscale/tailscaled.sock"
+EnvironmentFile=-${ENV_FILE}
+${EXTRA_ENV_FILES_BLOCK}
 ExecStart=/usr/bin/python3 ${INSTALL_DIR}/current/server.py
 Restart=always
 RestartSec=3
@@ -1208,6 +1280,7 @@ Environment="INSTALL_DIR=${INSTALL_DIR}"
 Environment="STATE_DIR=${STATE_DIR}"
 Environment="SERVICE_USER=${SERVICE_USER}"
 Environment="REPO=${REPO}"
+EnvironmentFile=-${ENV_FILE}
 ExecStart=${INSTALL_DIR}/current/scripts/self-update.sh
 EOF
 
