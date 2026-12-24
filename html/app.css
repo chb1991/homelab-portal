@@ -2989,6 +2989,281 @@ summary,
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   font-size: 13px;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.layout-row.is-sortable {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .layout-row.is-sortable {
+    cursor: grab;
+  }
+}
+
+.layout-drag-handle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 30px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.layout-drag-handle:hover,
+.layout-row.is-dragging .layout-drag-handle {
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+
+.layout-drag-icon {
+  display: block;
+  pointer-events: none;
+}
+
+#layoutEditorList.is-layout-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grabbing;
+}
+
+.layout-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--panel);
+  border-color: var(--brand);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12), 0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent);
+  transform: scale(1.01);
+  cursor: grabbing;
+}
+
+.layout-row.is-dragging .layout-drag-handle {
+  cursor: grabbing;
+}
+
+@media (max-width: 720px) {
+  .layout-drag-handle {
+    width: 32px;
+    height: 36px;
+    margin-left: -6px;
+  }
+}
+
+/* ── Standby / Portable On-Demand Compact Shelf (Scheme A) ── */
+.standby-shelf {
+  margin-top: 14px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  background: color-mix(in srgb, var(--bg-subtle) 68%, transparent);
+}
+
+.standby-shelf:first-child {
+  margin-top: 0;
+}
+
+.standby-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.standby-shelf-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.standby-shelf-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.standby-shelf-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.standby-shelf-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.standby-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.standby-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.standby-pill:hover {
+  border-color: color-mix(in srgb, var(--brand) 48%, var(--border));
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+.standby-pill.selected {
+  border-color: var(--brand);
+}
+
+.standby-pill-thumb {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  opacity: 0.84;
+  transition: opacity 0.16s ease;
+}
+
+.standby-pill:hover .standby-pill-thumb {
+  opacity: 1;
+}
+
+.standby-pill-thumb img {
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+}
+
+.standby-pill-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.standby-pill-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.standby-pill-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.standby-pill-meta .dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+}
+
+.standby-pill-state {
+  flex: 0 0 auto;
+}
+
+.standby-pill-sep {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+
+.standby-pill-ip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standby-pill-acts {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.standby-pill-more {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.standby-pill-arrow {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 0 2px;
+  transition: color 0.14s ease, transform 0.14s ease;
+}
+
+.standby-pill:hover .standby-pill-arrow {
+  color: var(--brand);
+  transform: translate(1px, -1px);
+}
+
+@media (max-width: 720px) {
+  .standby-shelf {
+    margin-top: 10px;
+    padding: 9px 10px 10px;
+    border-radius: 12px;
+  }
+
+  .standby-shelf-hint {
+    display: none;
+  }
+
+  .standby-shelf-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .standby-pill {
+    padding: 7px 9px;
+  }
 }
 
 .layout-row-ctrls {

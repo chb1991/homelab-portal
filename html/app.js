@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.5";
+  const CLIENT_APP_VERSION = "3.12.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4790,6 +4790,15 @@
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
 
+  function isDeviceStandbyShelf(dev) {
+    if (!dev) return false;
+    const mode = getDeviceMonitorMode(dev);
+    if (mode === "shortcut_only") return true;
+    if (mode !== "on_demand") return false;
+    const p = (statusPayload && statusPayload.probes && statusPayload.probes[dev.id]) || null;
+    return !(p && p.healthy === true);
+  }
+
   function renderDevices(force = false) {
     const host = document.getElementById("devicesHost");
     if (!devicesLoaded) {
@@ -4830,6 +4839,7 @@
         return [
           d.id, d.name, d.site || "", d.desc || "", d.note || "", d.icon || "", d.image || "", d.assetKey || "",
           d.pinned ? 1 : 0, d.preferredUrl || "auto", d.monitorMode || "always",
+          (layoutMode === "card" && !sortMode && isDeviceStandbyShelf(d)) ? 1 : 0,
           launch.url, launch.key, launch.autoFallback ? 1 : 0,
           (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
         ];
@@ -5017,6 +5027,26 @@
 
     // 1. Card mode (in-place status node + live href + recovery animation update)
     const cards = host.querySelectorAll(".u-card[data-dev-id]");
+    const standbyPills = host.querySelectorAll(".standby-pill[data-dev-id]");
+    if (standbyPills.length) {
+      for (const pill of standbyPills) {
+        const dev = byId.get(pill.dataset.devId);
+        if (!dev) continue;
+        const curL = resolveDeviceAdminUrl(dev);
+        if (isSafeHttpUrl(curL.url) && pill.getAttribute("href") !== curL.url) {
+          pill.href = curL.url;
+        }
+        const ipEl = pill.querySelector(".standby-pill-ip");
+        if (ipEl) {
+          const cleanDesc = sanitizeDisplayDesc(dev.desc);
+          const nextDisplay = (curL.key !== "lan" || curL.autoFallback || !cleanDesc)
+            ? curL.displayHost
+            : cleanDesc;
+          const nextCompact = extractCompactIpOrHost(nextDisplay) || nextDisplay;
+          if (ipEl.textContent !== nextCompact) ipEl.textContent = nextCompact;
+        }
+      }
+    }
     if (cards.length) {
       for (const card of cards) {
         const dev = byId.get(card.dataset.devId);
@@ -6052,18 +6082,139 @@
     return card;
   }
 
+  function buildStandbyPill(dev) {
+    const launch = resolveDeviceAdminUrl(dev);
+    const mode = getDeviceMonitorMode(dev);
+    const cleanDesc = sanitizeDisplayDesc(dev.desc);
+    const displayAddr = (launch.key !== "lan" || launch.autoFallback || !cleanDesc)
+      ? launch.displayHost
+      : cleanDesc;
+    const compactIp = extractCompactIpOrHost(displayAddr) || displayAddr;
+
+    const pill = document.createElement("a");
+    pill.className = "standby-pill";
+    pill.dataset.devId = dev.id;
+    pill.dataset.monitorMode = mode;
+    if (dev.id === selectedDeviceId) pill.classList.add("selected");
+    pill.href = isSafeHttpUrl(launch.url) ? launch.url : "#";
+    pill.target = "_blank";
+    pill.rel = "noopener noreferrer";
+    pill.title = `${dev.name}（${mode === "shortcut_only" ? "快捷访问" : "按需待机"} · 点击打开 ${launch.url}）`;
+    pill.addEventListener("click", (e) => {
+      if (e.target.closest(".standby-pill-more")) return;
+      const cur = getDeviceById(dev.id) || dev;
+      const curL = resolveDeviceAdminUrl(cur);
+      if (isSafeHttpUrl(curL.url)) {
+        pill.href = curL.url;
+        recordVisit(cur.name, curL.url);
+      } else {
+        e.preventDefault();
+      }
+    });
+
+    const thumb = buildThumbNode(dev, "standby-pill-thumb", 20);
+
+    const body = document.createElement("div");
+    body.className = "standby-pill-body";
+    const nameEl = document.createElement("div");
+    nameEl.className = "standby-pill-name";
+    nameEl.textContent = dev.pinned ? `★ ${dev.name}` : dev.name;
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "standby-pill-meta";
+    const dot = document.createElement("span");
+    dot.className = "dot dot-unk";
+    dot.setAttribute("aria-hidden", "true");
+    const stLbl = document.createElement("span");
+    stLbl.className = "standby-pill-state";
+    stLbl.textContent = mode === "shortcut_only" ? "快捷访问" : "未通电";
+    const sep = document.createElement("span");
+    sep.className = "standby-pill-sep";
+    sep.setAttribute("aria-hidden", "true");
+    sep.textContent = "·";
+    const ipEl = document.createElement("span");
+    ipEl.className = "standby-pill-ip mono";
+    ipEl.textContent = compactIp;
+    metaEl.append(dot, stLbl, sep, ipEl);
+    body.append(nameEl, metaEl);
+
+    const acts = document.createElement("div");
+    acts.className = "standby-pill-acts";
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "icon-btn standby-pill-more";
+    moreBtn.title = "设备详情与配置";
+    moreBtn.setAttribute("aria-label", `${dev.name} 详情与配置`);
+    moreBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 14));
+    moreBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openDeviceDrawer(dev);
+    });
+    const arrow = document.createElement("span");
+    arrow.className = "standby-pill-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "↗";
+    acts.append(moreBtn, arrow);
+
+    pill.append(thumb, body, acts);
+    return pill;
+  }
+
   function renderDeviceCards(host, list, opts = {}) {
-    const grid = document.createElement("div");
-    grid.className = "card-grid";
     const inDevicesHost = host.id === "devicesHost" || Boolean(host.closest && host.closest("#devicesHost"));
     const animateEntrance = inDevicesHost && !devicesEntrancePlayed && motionLevel !== "off" && motionLevel !== "light";
-    for (const dev of list) {
-      const card = buildLaunchCard(dev);
-      if (animateEntrance) card.classList.add("u-card-enter");
-      grid.appendChild(card);
+    const useShelf = inDevicesHost && !sortMode;
+    const activeList = useShelf ? list.filter((d) => !isDeviceStandbyShelf(d)) : list;
+    const standbyList = useShelf ? list.filter((d) => isDeviceStandbyShelf(d)) : [];
+
+    if (activeList.length) {
+      const grid = document.createElement("div");
+      grid.className = "card-grid";
+      for (const dev of activeList) {
+        const card = buildLaunchCard(dev);
+        if (animateEntrance) card.classList.add("u-card-enter");
+        grid.appendChild(card);
+      }
+      host.appendChild(grid);
     }
+
+    if (standbyList.length) {
+      const shelf = document.createElement("section");
+      shelf.className = "standby-shelf";
+      shelf.setAttribute("aria-label", "随身与按需待机设备");
+
+      const head = document.createElement("div");
+      head.className = "standby-shelf-head";
+      const left = document.createElement("div");
+      left.className = "standby-shelf-title-wrap";
+      const dot = document.createElement("span");
+      dot.className = "dot dot-unk";
+      dot.setAttribute("aria-hidden", "true");
+      const title = document.createElement("span");
+      title.className = "standby-shelf-title";
+      title.textContent = "随身 / 按需待机";
+      const cnt = document.createElement("span");
+      cnt.className = "standby-shelf-count";
+      cnt.textContent = String(standbyList.length);
+      left.append(dot, title, cnt);
+
+      const hint = document.createElement("span");
+      hint.className = "standby-shelf-hint";
+      hint.textContent = "通电上线后自动显示至主设备区";
+      head.append(left, hint);
+
+      const strip = document.createElement("div");
+      strip.className = "standby-shelf-grid";
+      for (const dev of standbyList) {
+        strip.appendChild(buildStandbyPill(dev));
+      }
+
+      shelf.append(head, strip);
+      host.appendChild(shelf);
+    }
+
     if (animateEntrance && list.length && !(opts && opts.deferEntranceMark)) devicesEntrancePlayed = true;
-    host.appendChild(grid);
   }
 
   let lastPinnedRenderSig = "";
@@ -10778,14 +10929,239 @@
       if (id === "internet") return "PC 左侧栏 / 手机首页下方";
       return "";
     };
+    const createLayoutGripIcon = () => {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 12 16");
+      svg.setAttribute("width", "12");
+      svg.setAttribute("height", "16");
+      svg.setAttribute("aria-hidden", "true");
+      svg.classList.add("layout-drag-icon");
+      const pts = [[3.5, 3.5], [8.5, 3.5], [3.5, 8], [8.5, 8], [3.5, 12.5], [8.5, 12.5]];
+      for (const [cx, cy] of pts) {
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", String(cx));
+        c.setAttribute("cy", String(cy));
+        c.setAttribute("r", "1.25");
+        c.setAttribute("fill", "currentColor");
+        svg.appendChild(c);
+      }
+      return svg;
+    };
+    const syncLayoutGroupMoveButtons = (groupSec) => {
+      if (!groupSec) return;
+      const rows = Array.from(groupSec.querySelectorAll(".layout-row.is-sortable"));
+      rows.forEach((rowEl, i) => {
+        const upBtn = rowEl.querySelector('.layout-move-btn[data-dir="up"]');
+        const dnBtn = rowEl.querySelector('.layout-move-btn[data-dir="down"]');
+        if (upBtn) upBtn.disabled = i === 0;
+        if (dnBtn) dnBtn.disabled = i === rows.length - 1;
+      });
+    };
+    const swapDraftLayoutIds = (idA, idB) => {
+      if (!idA || !idB || idA === idB) return false;
+      const idxA = draftLayout.findIndex((x) => x.id === idA);
+      const idxB = draftLayout.findIndex((x) => x.id === idB);
+      if (idxA < 0 || idxB < 0) return false;
+      [draftLayout[idxA], draftLayout[idxB]] = [draftLayout[idxB], draftLayout[idxA]];
+      return true;
+    };
+    const moveLayoutRowByStep = (rowEl, delta) => {
+      const groupSec = rowEl && rowEl.closest(".layout-group");
+      if (!groupSec) return;
+      const rows = Array.from(groupSec.querySelectorAll(".layout-row.is-sortable"));
+      const curIdx = rows.indexOf(rowEl);
+      const tgtIdx = curIdx + delta;
+      if (curIdx < 0 || tgtIdx < 0 || tgtIdx >= rows.length) return;
+      const targetRow = rows[tgtIdx];
+      if (!swapDraftLayoutIds(rowEl.dataset.modId, targetRow.dataset.modId)) return;
+      if (delta < 0) {
+        groupSec.insertBefore(rowEl, targetRow);
+      } else {
+        groupSec.insertBefore(targetRow, rowEl);
+      }
+      syncLayoutGroupMoveButtons(groupSec);
+    };
+    (() => {
+      const box = document.getElementById("layoutEditorList");
+      if (!box) return;
+      let dragState = null;
+      let suppressNextClick = false;
+      let autoScrollRaf = 0;
+
+      const stopAutoScroll = () => {
+        if (autoScrollRaf) {
+          cancelAnimationFrame(autoScrollRaf);
+          autoScrollRaf = 0;
+        }
+      };
+
+      const stepAutoScroll = () => {
+        if (!dragState || !dragState.active) {
+          autoScrollRaf = 0;
+          return;
+        }
+        const rect = box.getBoundingClientRect();
+        const edge = 36;
+        let dy = 0;
+        if (dragState.lastClientY < rect.top + edge) {
+          dy = -Math.max(4, Math.round((rect.top + edge - dragState.lastClientY) * 0.35));
+        } else if (dragState.lastClientY > rect.bottom - edge) {
+          dy = Math.max(4, Math.round((dragState.lastClientY - (rect.bottom - edge)) * 0.35));
+        }
+        if (dy !== 0) {
+          const prevTop = box.scrollTop;
+          box.scrollTop += dy;
+          if (box.scrollTop !== prevTop) {
+            reorderAtClientY(dragState.lastClientY);
+            autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+            return;
+          }
+        }
+        autoScrollRaf = 0;
+      };
+
+      const reorderAtClientY = (clientY) => {
+        if (!dragState || !dragState.active) return;
+        const { row, groupSec } = dragState;
+        let moved = true;
+        let guard = 0;
+        while (moved && guard < 16) {
+          moved = false;
+          guard += 1;
+          const rows = Array.from(groupSec.querySelectorAll(".layout-row.is-sortable"));
+          const curIdx = rows.indexOf(row);
+          if (curIdx < 0) break;
+          if (curIdx > 0) {
+            const prevRow = rows[curIdx - 1];
+            const r = prevRow.getBoundingClientRect();
+            if (clientY < r.top + r.height * 0.5) {
+              if (swapDraftLayoutIds(row.dataset.modId, prevRow.dataset.modId)) {
+                groupSec.insertBefore(row, prevRow);
+                syncLayoutGroupMoveButtons(groupSec);
+                moved = true;
+                try { if (dragState.pointerType === "touch" && navigator.vibrate) navigator.vibrate(6); } catch {}
+                continue;
+              }
+            }
+          }
+          if (curIdx < rows.length - 1) {
+            const nextRow = rows[curIdx + 1];
+            const r = nextRow.getBoundingClientRect();
+            if (clientY > r.top + r.height * 0.5) {
+              if (swapDraftLayoutIds(row.dataset.modId, nextRow.dataset.modId)) {
+                groupSec.insertBefore(nextRow, row);
+                syncLayoutGroupMoveButtons(groupSec);
+                moved = true;
+                try { if (dragState.pointerType === "touch" && navigator.vibrate) navigator.vibrate(6); } catch {}
+              }
+            }
+          }
+        }
+      };
+
+      const activateDrag = () => {
+        if (!dragState || dragState.active) return;
+        dragState.active = true;
+        dragState.row.classList.add("is-dragging");
+        box.classList.add("is-layout-dragging");
+        try { dragState.captureTarget.setPointerCapture(dragState.pointerId); } catch {}
+        try { if (dragState.pointerType === "touch" && navigator.vibrate) navigator.vibrate(10); } catch {}
+      };
+
+      const cleanupDrag = () => {
+        stopAutoScroll();
+        if (!dragState) return;
+        const { row, captureTarget, pointerId, active, fromHandle } = dragState;
+        row.classList.remove("is-dragging");
+        box.classList.remove("is-layout-dragging");
+        if (active) {
+          try {
+            if (captureTarget && captureTarget.hasPointerCapture && captureTarget.hasPointerCapture(pointerId)) {
+              captureTarget.releasePointerCapture(pointerId);
+            }
+          } catch {}
+          if (!fromHandle) {
+            suppressNextClick = true;
+            setTimeout(() => { suppressNextClick = false; }, 120);
+          }
+        }
+        dragState = null;
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
+      };
+
+      const onPointerMove = (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        dragState.lastClientY = e.clientY;
+        if (!dragState.active) {
+          if (Math.abs(e.clientY - dragState.startY) < 5) return;
+          activateDrag();
+        }
+        e.preventDefault();
+        reorderAtClientY(e.clientY);
+        if (!autoScrollRaf) {
+          const rect = box.getBoundingClientRect();
+          if (e.clientY < rect.top + 36 || e.clientY > rect.bottom - 36) {
+            autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+          }
+        }
+      };
+
+      const onPointerUp = (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        cleanupDrag();
+      };
+
+      box.addEventListener("click", (e) => {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      box.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        const handle = e.target.closest(".layout-drag-handle");
+        const row = e.target.closest(".layout-row.is-sortable");
+        if (!row) return;
+        const groupSec = row.closest(".layout-group");
+        if (!groupSec) return;
+        if (!handle) {
+          if (e.pointerType !== "mouse") return;
+          if (e.target.closest("input, button, .layout-row-ctrls")) return;
+        }
+        cleanupDrag();
+        dragState = {
+          row,
+          groupSec,
+          captureTarget: handle || row,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType || "mouse",
+          startY: e.clientY,
+          lastClientY: e.clientY,
+          fromHandle: Boolean(handle),
+          active: false
+        };
+        if (handle) {
+          e.preventDefault();
+          activateDrag();
+        }
+        window.addEventListener("pointermove", onPointerMove, { passive: false });
+        window.addEventListener("pointerup", onPointerUp);
+        window.addEventListener("pointercancel", onPointerUp);
+      });
+    })();
     const renderLayoutEditor = () => {
       const box = document.getElementById("layoutEditorList");
       box.textContent = "";
       const overviewItem = draftLayout.find((x) => x.id === "overview");
       const overviewEnabled = overviewItem ? overviewItem.visible : true;
       const groups = [
-        { key: "top",      title: "首页模块",     sub: "可勾选显隐并调整上下顺序", dim: false },
-        { key: "overview", title: "网络概览子卡片", sub: overviewEnabled ? "位于「网络概览」内部" : "「网络概览」已关闭", dim: !overviewEnabled },
+        { key: "top",      title: "首页模块",     sub: "拖拽 ⋮⋮ 或点击箭头调整顺序", dim: false },
+        { key: "overview", title: "网络概览子卡片", sub: overviewEnabled ? "位于「网络概览」内部 · 支持拖拽排序" : "「网络概览」已关闭", dim: !overviewEnabled },
         { key: "sidebar",  title: "全局状态面板",  sub: "仅控制显隐，不参与排序",   dim: false }
       ];
       for (const g of groups) {
@@ -10798,6 +11174,7 @@
 
         const sec = document.createElement("div");
         sec.className = "layout-group" + (g.dim ? " is-disabled" : "");
+        sec.dataset.layoutGroup = g.key;
         const head = document.createElement("div");
         head.className = "layout-group-head";
         const gt = document.createElement("span");
@@ -10809,9 +11186,24 @@
         head.append(gt, gs);
         sec.appendChild(head);
 
-        groupIndices.forEach(({ m, idx, meta }, posInGroup) => {
+        groupIndices.forEach(({ m, meta }) => {
           const row = document.createElement("div");
-          row.className = "layout-row" + (g.key === "overview" ? " is-sub" : "");
+          row.className = "layout-row"
+            + (g.key === "overview" ? " is-sub" : "")
+            + (meta.sortable ? " is-sortable" : "");
+          row.dataset.modId = m.id;
+          row.dataset.layoutGroup = g.key;
+
+          if (meta.sortable) {
+            const handle = document.createElement("button");
+            handle.type = "button";
+            handle.className = "layout-drag-handle";
+            handle.title = "按住上下拖动排序";
+            handle.setAttribute("aria-label", `拖动调整${meta.title || m.label}顺序`);
+            handle.appendChild(createLayoutGripIcon());
+            row.appendChild(handle);
+          }
+
           const lbl = document.createElement("label");
           lbl.className = "check-row layout-row-label";
           const cb = document.createElement("input");
@@ -10841,30 +11233,17 @@
             const ctrls = document.createElement("div");
             ctrls.className = "layout-row-ctrls";
             const up = document.createElement("button");
-            up.type = "button"; up.className = "layout-move-btn"; up.textContent = "↑"; up.title = "上移";
-            up.disabled = posInGroup === 0;
-            up.addEventListener("click", () => {
-              if (posInGroup > 0) {
-                const prevIdx = groupIndices[posInGroup - 1].idx;
-                [draftLayout[prevIdx], draftLayout[idx]] = [draftLayout[idx], draftLayout[prevIdx]];
-                renderLayoutEditor();
-              }
-            });
+            up.type = "button"; up.className = "layout-move-btn"; up.dataset.dir = "up"; up.textContent = "↑"; up.title = "上移";
+            up.addEventListener("click", () => moveLayoutRowByStep(row, -1));
             const dn = document.createElement("button");
-            dn.type = "button"; dn.className = "layout-move-btn"; dn.textContent = "↓"; dn.title = "下移";
-            dn.disabled = posInGroup === groupIndices.length - 1;
-            dn.addEventListener("click", () => {
-              if (posInGroup < groupIndices.length - 1) {
-                const nextIdx = groupIndices[posInGroup + 1].idx;
-                [draftLayout[nextIdx], draftLayout[idx]] = [draftLayout[idx], draftLayout[nextIdx]];
-                renderLayoutEditor();
-              }
-            });
+            dn.type = "button"; dn.className = "layout-move-btn"; dn.dataset.dir = "down"; dn.textContent = "↓"; dn.title = "下移";
+            dn.addEventListener("click", () => moveLayoutRowByStep(row, 1));
             ctrls.append(up, dn);
             row.appendChild(ctrls);
           }
           sec.appendChild(row);
         });
+        syncLayoutGroupMoveButtons(sec);
         box.appendChild(sec);
       }
     };
