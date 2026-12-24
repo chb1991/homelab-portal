@@ -9505,8 +9505,8 @@
       if (res.ok && data.ok) {
         publicConfig = data.config;
         await loadDevicesFromServer(true);
-        if (typeof rackModule !== "undefined" && rackModule && typeof rackModule.fetchRacks === "function") {
-          rackModule.fetchRacks(true);
+        if (typeof rackModule !== "undefined" && rackModule && typeof rackModule.load === "function") {
+          rackModule.load(true);
         }
         loadSettingsView();
         renderSiteTabs();

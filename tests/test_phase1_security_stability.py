@@ -259,6 +259,53 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertEqual(lh.write_error, "")
             self.assertTrue(os.path.isfile(lh.events_path))
 
+    def test_p1_01_site_cascade_and_readonly_guard(self):
+        import json
+        from portal.server import PortalApp
+
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            cfg_path = os.path.join(td, "config.json")
+            dev_path = os.path.join(td, "devices.json")
+            rack_path = os.path.join(td, "rack_wiring.json")
+
+            # 1. In read_only mode, startup MUST NOT write devices.json or rack_wiring.json
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "local_site": "嘉森",
+                    "sites": [{"id": "s1", "name": "嘉森小区", "cidrs": ["192.168.31.0/24"]}],
+                    "infrastructure": {"enabled": True, "nodes": [{"id": "n1", "name": "OECT", "site": "嘉森", "mode": "local"}]},
+                    "security": {"read_only": True},
+                }, f)
+            with open(dev_path, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": [{"id": "d1", "name": "Router", "url": "http://192.168.31.1", "site": "嘉森"}]}, f)
+            with open(rack_path, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "racks": [{"id": "r1", "name": "嘉森 · 弱电箱", "subtitle": "嘉森站点 · 5U", "site": "嘉森", "units": [], "cables": []}]}, f)
+
+            app_ro = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            self.assertEqual(app_ro.store.get_snapshot()["devices"][0]["site"], "嘉森")
+            self.assertEqual(app_ro.rack_wiring.get_snapshot()["racks"][0]["site"], "嘉森")
+            app_ro.flush_state()
+
+            # 2. In writable mode, startup reconciles devices, rack subtitle, local_site, and infrastructure.nodes
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "local_site": "嘉森",
+                    "sites": [{"id": "s1", "name": "嘉森小区", "cidrs": ["192.168.31.0/24"]}],
+                    "infrastructure": {"enabled": True, "nodes": [{"id": "n1", "name": "OECT", "site": "嘉森", "mode": "local"}]},
+                    "security": {"read_only": False},
+                }, f)
+            app_rw = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            self.assertEqual(app_rw.store.get_snapshot()["devices"][0]["site"], "嘉森小区")
+            rack0 = app_rw.rack_wiring.get_snapshot()["racks"][0]
+            self.assertEqual(rack0["site"], "嘉森小区")
+            self.assertEqual(rack0["name"], "嘉森小区 · 弱电箱")
+            self.assertEqual(rack0["subtitle"], "嘉森小区站点 · 5U")
+            self.assertEqual(app_rw.config.get("local_site"), "嘉森小区")
+            self.assertEqual(app_rw.config["infrastructure"]["nodes"][0]["site"], "嘉森小区")
+            app_rw.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -345,9 +345,9 @@ class PortalApp:
                     rname = str(rc.get("name") or "")
                     if rname.startswith(old_s) and not rname.startswith(new_s):
                         rc["name"] = new_s + rname[len(old_s):]
-                    rloc = str(rc.get("location") or "")
-                    if rloc.startswith(old_s) and not rloc.startswith(new_s):
-                        rc["location"] = new_s + rloc[len(old_s):]
+                    rsub = str(rc.get("subtitle") or "")
+                    if rsub.startswith(old_s) and not rsub.startswith(new_s):
+                        rc["subtitle"] = new_s + rsub[len(old_s):]
                     r_changed = True
                 new_racks.append(rc)
             if r_changed:
@@ -367,8 +367,8 @@ class PortalApp:
                     new_cfg["local_site"] = rename_map[ls]
                     c_changed = True
                 infra = new_cfg.get("infrastructure")
-                if isinstance(infra, dict) and isinstance(infra.get("hosts"), list):
-                    for h in infra["hosts"]:
+                if isinstance(infra, dict) and isinstance(infra.get("nodes"), list):
+                    for h in infra["nodes"]:
                         if isinstance(h, dict):
                             hs = str(h.get("site") or "").strip()
                             if hs in rename_map:
@@ -387,6 +387,10 @@ class PortalApp:
 
     def _reconcile_legacy_site_names(self):
         """Merge legacy short site names (e.g. '嘉森' -> '嘉森小区') when uniquely matched in configured sites."""
+        sec = (self.config or {}).get("security") or {}
+        meta = (self.config or {}).get("_meta") or {}
+        if sec.get("read_only", False) or meta.get("corrupted", False):
+            return
         cfg_names = [
             str(s.get("name") or "").strip()
             for s in (self.config.get("sites") or [])
@@ -414,8 +418,8 @@ class PortalApp:
         if ls:
             referenced.add(ls)
         infra = self.config.get("infrastructure")
-        if isinstance(infra, dict) and isinstance(infra.get("hosts"), list):
-            for h in infra["hosts"]:
+        if isinstance(infra, dict) and isinstance(infra.get("nodes"), list):
+            for h in infra["nodes"]:
                 if isinstance(h, dict):
                     hs = str(h.get("site") or "").strip()
                     if hs:
