@@ -1352,7 +1352,16 @@ class TailscalePingRunner:
             snap = self._snapshot_task_locked(task)
 
         t = threading.Thread(target=self._run_worker, args=(task,), name=f"portal-ts-ping-{task_id[:6]}", daemon=True)
-        t.start()
+        try:
+            t.start()
+        except Exception as exc:
+            with self._lock:
+                task["status"] = "error"
+                task["error"] = f"thread_start_failed:{type(exc).__name__}"
+                task["finishedAt"] = datetime.now(timezone.utc).isoformat()
+                if self._active_task is task:
+                    self._active_task = None
+            return "error", {"error": task["error"]}, 0
         return "started", snap, 0
 
     def _run_worker(self, task):
