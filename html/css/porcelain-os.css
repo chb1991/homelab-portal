@@ -404,9 +404,9 @@
 
 .porc-active-ico {
   position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   background: var(--surface-2);
   display: flex;
   align-items: center;
@@ -415,8 +415,8 @@
 }
 
 .porc-active-ico svg {
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
 }
 
 .porc-active-dot {

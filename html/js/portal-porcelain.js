@@ -466,41 +466,165 @@
   }
 
   /* ==================== 3. Active Online Terminals Horizontal Quick Strip ==================== */
+  function inferTerminalIconKey(it) {
+    var nm = String((it && (it.name || it.hostname)) || "").toLowerCase();
+    var cat = String((it && (it.icon || it.category)) || "").toLowerCase();
+    if (/插座|插线板|排插|plug/.test(nm)) return "plug";
+    if (/开关|总开|breaker|switch/.test(nm)) return "switch";
+    if (/浴霸|暖风|bath/.test(nm)) return "bathheater";
+    if (/扫地|拖地|robot|vacuum/.test(nm)) return "vacuum";
+    if (/洗衣|烘干|washer|dryer/.test(nm)) return "washer";
+    if (/净化|新风|加湿|除湿|purifier/.test(nm)) return "purifier";
+    if (/空调|aircon|\bac\b/.test(nm)) return "ac";
+    if (/音箱|音响|小爱|homepod|speaker|soundbox/.test(nm)) return "speaker";
+    if (/吸顶灯|台灯|灯|light|lamp/.test(nm)) return "light";
+    if (/ipad|平板|tablet|matepad|mipad/.test(nm)) return "tablet";
+    if (/iphone/.test(nm)) return "iphone";
+    if (/redmi|xiaomi|huawei|oppo|vivo|pixel|honor|oneplus|手机|phone/.test(nm)) return "android";
+    if (/电视|tv|投影|appletv|mitv/.test(nm)) return "tv";
+    if (/电脑|pc|laptop|macbook|desktop|imac|mac\b|笔记本|台式/.test(nm)) return "pc";
+    if (cat === "plug" || cat === "switch" || cat === "vacuum" || cat === "washer"
+        || cat === "purifier" || cat === "ac" || cat === "speaker" || cat === "light"
+        || cat === "tablet" || cat === "tv" || cat === "pc" || cat === "laptop") return cat;
+    if (cat === "phone") return "android";
+    return "home";
+  }
+
   function makeTerminalGlyphSvg(cat) {
     var svg = makeSvgEl("svg", {
-      viewBox: "0 0 24 24",
+      viewBox: "0 0 28 28",
       fill: "none",
       stroke: "currentColor",
-      "stroke-width": "1.8",
+      "stroke-width": "1.6",
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true"
     });
-    if (cat === "phone") {
+    var softFill = { fill: "currentColor", "fill-opacity": "0.10" };
+    var solidDot = { fill: "currentColor", stroke: "none" };
+
+    if (cat === "iphone") {
+      // Sleek iPhone with Dynamic Island + home indicator
       svg.append(
-        makeSvgEl("rect", { x: "7", y: "2.5", width: "10", height: "19", rx: "2.2" }),
-        makeSvgEl("line", { x1: "11", y1: "18.5", x2: "13", y2: "18.5" })
+        makeSvgEl("rect", Object.assign({ x: "8", y: "3", width: "12", height: "22", rx: "2.8" }, softFill)),
+        makeSvgEl("rect", Object.assign({ x: "11.8", y: "5.2", width: "4.4", height: "1.4", rx: "0.7" }, solidDot)),
+        makeSvgEl("line", { x1: "11.8", y1: "22.2", x2: "16.2", y2: "22.2", "stroke-width": "1.4" })
+      );
+    } else if (cat === "android" || cat === "phone") {
+      // Full-screen Android smartphone (Redmi K40) with punch-hole camera
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "8", y: "3", width: "12", height: "22", rx: "2.4" }, softFill)),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "5.8", r: "0.95" }, solidDot)),
+        makeSvgEl("line", { x1: "20.2", y1: "8.5", x2: "20.2", y2: "12", "stroke-width": "1.4" }),
+        makeSvgEl("line", { x1: "12", y1: "22.2", x2: "16", y2: "22.2", "stroke-width": "1.3" })
+      );
+    } else if (cat === "tablet") {
+      // iPad thin-bezel tablet
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "4.5", y: "5.5", width: "19", height: "17", rx: "2.4" }, softFill)),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "7.6", r: "0.7" }, solidDot)),
+        makeSvgEl("line", { x1: "11.5", y1: "20.2", x2: "16.5", y2: "20.2", "stroke-width": "1.3" })
       );
     } else if (cat === "tv") {
+      // Flat-screen TV with slim V-stand
       svg.append(
-        makeSvgEl("rect", { x: "2.5", y: "4.5", width: "19", height: "12.5", rx: "2" }),
-        makeSvgEl("line", { x1: "8", y1: "20", x2: "16", y2: "20" }),
-        makeSvgEl("line", { x1: "12", y1: "17", x2: "12", y2: "20" })
+        makeSvgEl("rect", Object.assign({ x: "3", y: "5", width: "22", height: "14", rx: "2" }, softFill)),
+        makeSvgEl("path", { d: "M7 9l2.5-2", "stroke-opacity": "0.45", "stroke-width": "1.3" }),
+        makeSvgEl("path", { d: "M10.5 19l-2 3.5" }),
+        makeSvgEl("path", { d: "M17.5 19l2 3.5" }),
+        makeSvgEl("line", { x1: "9.5", y1: "22.5", x2: "18.5", y2: "22.5" })
+      );
+    } else if (cat === "speaker") {
+      // XiaoAI smart speaker tower with top status ring + acoustic grille
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "8.5", y: "4", width: "11", height: "20", rx: "3" }, softFill)),
+        makeSvgEl("ellipse", { cx: "14", cy: "7", rx: "3.2", ry: "1.1", "stroke-width": "1.3" }),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "15.5", r: "2.2", "fill-opacity": "0.18", fill: "currentColor" })),
+        makeSvgEl("line", { x1: "11", y1: "20.5", x2: "17", y2: "20.5", "stroke-width": "1.3", "stroke-opacity": "0.6" })
+      );
+    } else if (cat === "plug") {
+      // Smart wall plug with Chinese 3-prong slots + LED dot
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "4.5", y: "4.5", width: "19", height: "19", rx: "4.5" }, softFill)),
+        makeSvgEl("line", { x1: "14", y1: "9", x2: "14", y2: "12" }),
+        makeSvgEl("line", { x1: "10.6", y1: "14.2", x2: "9.4", y2: "17" }),
+        makeSvgEl("line", { x1: "17.4", y1: "14.2", x2: "18.6", y2: "17" }),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "20", r: "1.1" }, solidDot))
+      );
+    } else if (cat === "switch") {
+      // Smart power breaker / switch with IEC power symbol
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "5", y: "4.5", width: "18", height: "19", rx: "3.5" }, softFill)),
+        makeSvgEl("path", { d: "M11.2 10.6a4.5 4.5 0 1 0 5.6 0" }),
+        makeSvgEl("line", { x1: "14", y1: "8.5", x2: "14", y2: "13.5" })
+      );
+    } else if (cat === "bathheater") {
+      // Ceiling bath heater with panel + warm airflow waves
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "4", y: "5", width: "20", height: "10", rx: "2.2" }, softFill)),
+        makeSvgEl("line", { x1: "7.5", y1: "10", x2: "14.5", y2: "10", "stroke-width": "1.4" }),
+        makeSvgEl("circle", Object.assign({ cx: "19.5", cy: "10", r: "1.6", fill: "currentColor", "fill-opacity": "0.22" })),
+        makeSvgEl("path", { d: "M9 18.2c-.8 1.2.8 2.2 0 3.4" }),
+        makeSvgEl("path", { d: "M14 18.2c-.8 1.2.8 2.2 0 3.4" }),
+        makeSvgEl("path", { d: "M19 18.2c-.8 1.2.8 2.2 0 3.4" })
+      );
+    } else if (cat === "purifier") {
+      // Mi Air Purifier tower with circular OLED + lower grille dots
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "7.5", y: "3.5", width: "13", height: "21", rx: "2.4" }, softFill)),
+        makeSvgEl("circle", { cx: "14", cy: "9.5", r: "2.5" }),
+        makeSvgEl("circle", Object.assign({ cx: "11.2", cy: "16", r: "0.85" }, solidDot)),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "16", r: "0.85" }, solidDot)),
+        makeSvgEl("circle", Object.assign({ cx: "16.8", cy: "16", r: "0.85" }, solidDot)),
+        makeSvgEl("circle", Object.assign({ cx: "11.2", cy: "19.2", r: "0.85" }, solidDot)),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "19.2", r: "0.85" }, solidDot)),
+        makeSvgEl("circle", Object.assign({ cx: "16.8", cy: "19.2", r: "0.85" }, solidDot))
+      );
+    } else if (cat === "vacuum") {
+      // Top-down robot vacuum with LiDAR turret dome + bumper arc
+      svg.append(
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "14", r: "9.5" }, softFill)),
+        makeSvgEl("circle", { cx: "14", cy: "13.2", r: "3.2" }),
+        makeSvgEl("circle", Object.assign({ cx: "14", cy: "13.2", r: "1" }, solidDot)),
+        makeSvgEl("path", { d: "M8.8 19a6.8 6.8 0 0 0 10.4 0", "stroke-width": "1.4" })
+      );
+    } else if (cat === "washer") {
+      // Front-load drum washing machine with porthole + water wave
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "5", y: "3.5", width: "18", height: "21", rx: "2.6" }, softFill)),
+        makeSvgEl("line", { x1: "5.5", y1: "8.5", x2: "22.5", y2: "8.5", "stroke-width": "1.3" }),
+        makeSvgEl("line", { x1: "8", y1: "6", x2: "11.5", y2: "6", "stroke-width": "1.4" }),
+        makeSvgEl("circle", Object.assign({ cx: "19", cy: "6", r: "1" }, solidDot)),
+        makeSvgEl("circle", { cx: "14", cy: "16", r: "5" }),
+        makeSvgEl("path", { d: "M10.2 16.5c1.2-1 2.4-1 3.8 0s2.6 1 3.8 0", "stroke-width": "1.3" })
+      );
+    } else if (cat === "light") {
+      // Modern ceiling dome light with subtle glow rays
+      svg.append(
+        makeSvgEl("path", Object.assign({ d: "M6.5 14a7.5 7.5 0 0 1 15 0z" }, softFill)),
+        makeSvgEl("line", { x1: "14", y1: "4.5", x2: "14", y2: "6.5" }),
+        makeSvgEl("line", { x1: "14", y1: "17.5", x2: "14", y2: "21.5" }),
+        makeSvgEl("line", { x1: "9", y1: "17.2", x2: "7.5", y2: "20" }),
+        makeSvgEl("line", { x1: "19", y1: "17.2", x2: "20.5", y2: "20" })
+      );
+    } else if (cat === "ac") {
+      // Split wall AC unit with louver + airflow
+      svg.append(
+        makeSvgEl("rect", Object.assign({ x: "3.5", y: "6", width: "21", height: "9.5", rx: "2.4" }, softFill)),
+        makeSvgEl("line", { x1: "7", y1: "12.5", x2: "21", y2: "12.5", "stroke-width": "1.3" }),
+        makeSvgEl("path", { d: "M9 18.5c0 1.8-1 2.8-2 3.5" }),
+        makeSvgEl("path", { d: "M14 18.5v3.5" }),
+        makeSvgEl("path", { d: "M19 18.5c0 1.8 1 2.8 2 3.5" })
       );
     } else if (cat === "pc" || cat === "laptop") {
       svg.append(
-        makeSvgEl("rect", { x: "3.5", y: "4.5", width: "17", height: "11.5", rx: "1.8" }),
-        makeSvgEl("path", { d: "M2 19h20" })
-      );
-    } else if (cat === "iot" || cat === "home") {
-      svg.append(
-        makeSvgEl("path", { d: "M3 10.5L12 3l9 7.5" }),
-        makeSvgEl("path", { d: "M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" })
+        makeSvgEl("rect", Object.assign({ x: "4.5", y: "5.5", width: "19", height: "13", rx: "2" }, softFill)),
+        makeSvgEl("path", { d: "M2.5 21h23" })
       );
     } else {
       svg.append(
-        makeSvgEl("rect", { x: "4", y: "5", width: "16", height: "11", rx: "2" }),
-        makeSvgEl("circle", { cx: "12", cy: "18.5", r: "1" })
+        makeSvgEl("path", Object.assign({ d: "M4.5 12.5L14 4.5l9.5 8" }, softFill)),
+        makeSvgEl("path", { d: "M6.5 11.5V22a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V11.5" })
       );
     }
     return svg;
@@ -542,7 +666,7 @@
     row.dataset.sig = sig;
 
     row.textContent = "";
-    var limit = Math.min(onlineItems.length, 12);
+    var limit = Math.min(onlineItems.length, 16);
     for (var i = 0; i < limit; i++) {
       var it = onlineItems[i];
       var tile = document.createElement("button");
@@ -552,14 +676,7 @@
       tile.title = label + (it.ip ? " · " + it.ip : "") + "（点击定位在线终端）";
       var ico = document.createElement("div");
       ico.className = "porc-active-ico";
-      var cat = String(it.icon || it.category || "").toLowerCase();
-      if (!cat) {
-        var ln = label.toLowerCase();
-        if (ln.indexOf("iphone") >= 0 || ln.indexOf("redmi") >= 0 || ln.indexOf("mi ") >= 0 || ln.indexOf("phone") >= 0) cat = "phone";
-        else if (ln.indexOf("tv") >= 0) cat = "tv";
-        else if (ln.indexOf("mac") >= 0 || ln.indexOf("pc") >= 0 || ln.indexOf("book") >= 0) cat = "pc";
-        else if (ln.indexOf("灯") >= 0 || ln.indexOf("插座") >= 0 || ln.indexOf("空调") >= 0) cat = "iot";
-      }
+      var cat = inferTerminalIconKey(it);
       ico.appendChild(makeTerminalGlyphSvg(cat));
       var dot = document.createElement("span");
       dot.className = "porc-active-dot";

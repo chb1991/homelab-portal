@@ -4490,8 +4490,8 @@ input[type="checkbox"] {
 .brand-logo {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
-  background: var(--brand);
+  border-radius: 6px;
+  background: transparent;
   box-shadow: none;
   overflow: hidden;
   flex-shrink: 0;
@@ -6945,7 +6945,7 @@ html.theme-switching *::after {
 
 [data-theme="dark"] .btn-primary,
 [data-theme="dark"] .brand-logo {
-  background: #0A84FF;
+  background: transparent;
   color: #FFFFFF;
 }
 

@@ -61,10 +61,10 @@
       ]
     },
     router5: {
-      label: "5口 2.5G 路由",
+      label: "5口千兆路由",
       ports: [
-        { id: "p_wan", label: "WAN", kind: "rj45_25g", speed: "2.5G", group: "main" },
-        { id: "p_l1", label: "L1", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_wan", label: "WAN", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l1", label: "L1", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_l2", label: "L2", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_l3", label: "L3", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_l4", label: "L4", kind: "rj45", speed: "1G", group: "main" }
@@ -74,7 +74,7 @@
       label: "4口光猫",
       ports: [
         { id: "p_pon", label: "PON", kind: "fiber", speed: "1G", group: "uplink" },
-        { id: "p_l1", label: "LAN1", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l1", label: "LAN1", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_l2", label: "LAN2", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_l3", label: "LAN3", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_iptv", label: "IPTV", kind: "rj45", speed: "1G", group: "main" }
@@ -103,21 +103,21 @@
     server: {
       label: "服务器",
       ports: [
-        { id: "p_eth0", label: "ETH0", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_eth0", label: "ETH0", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_usb", label: "USB", kind: "usb", speed: "5G", group: "uplink" }
       ]
     },
     printer: {
       label: "打印机",
       ports: [
-        { id: "p_lan", label: "LAN", kind: "rj45", speed: "100M", group: "main" },
+        { id: "p_lan", label: "LAN", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_usb", label: "USB", kind: "usb", speed: "USB2", group: "uplink" }
       ]
     },
     stb: {
       label: "机顶盒",
       ports: [
-        { id: "p_lan", label: "LAN", kind: "rj45", speed: "100M", group: "main" },
+        { id: "p_lan", label: "LAN", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_hdmi", label: "HDMI", kind: "hdmi", speed: "4K", group: "uplink" }
       ]
     },
@@ -227,11 +227,17 @@
       collapsed = window.localStorage.getItem(COLLAPSE_KEY) === "1";
     } catch {}
 
-    // Per-rack interactive selection: rackId -> { type: 'cable'|'port'|'unit', id, unitId, portId }
+    // Per-rack interactive selection & DOM/geometry cache for zero-rebuild hover/status updates
     const selections = new Map();
+    const rackDomCache = new Map();
     let lastMeasuredGridW = 0;
-    let resizeRaf = 0;
+    let lastGridStructuralSig = "";
+    let resizeTimer = 0;
     let resizeObs = null;
+    let winResizeHandler = null;
+    let visChangeHandler = null;
+    let pendingHiddenRefresh = false;
+    let eventsBound = false;
 
     // Editor modal draft state
     let draftRacks = [];
@@ -539,7 +545,7 @@
                 toUnit: serverUnit.id,
                 toPort: serverUnit.ports[0].id,
                 color: "blue",
-                label: negotiateLinkSpeed(miL3, serverUnit.ports[0]) || "2.5G",
+                label: negotiateLinkSpeed(miL3, serverUnit.ports[0]) || "1G",
                 note: `${firstRouter.name} LAN3 → ${serverUnit.name} LAN`
               });
             }
@@ -639,6 +645,357 @@
       return true;
     }
 
+    function getHardwareSymbolId(unit) {
+      const n = String((unit && unit.name) || "").toLowerCase();
+      const role = String((unit && unit.role) || "").toLowerCase();
+      if (role === "modem" || n.includes("光猫") || n.includes("b610") || n.includes("ont")) return "rk-sym-modem";
+      if (role === "stb" || n.includes("机顶盒") || n.includes("电视盒")) return "rk-sym-stb";
+      if (n.includes("be6500") || n.includes("小米")) return "rk-sym-mi";
+      if (n.includes("ax1800") || n.includes("京东云") || n.includes("亚瑟")) return "rk-sym-jdc";
+      if (n.includes("oect") || n.includes("飞牛")) return "rk-sym-oect";
+      if (n.includes("ax3000") || n.includes("中兴")) return "rk-sym-zte";
+      if (role === "nas" || n.includes("群晖") || n.includes("ds220") || n.includes("nas")) return "rk-sym-nas";
+      if (role === "switch" || role === "patch") return "rk-sym-switch";
+      if (role === "router" || role === "ap") return "rk-sym-zte";
+      if (role === "server") return "rk-sym-oect";
+      return "rk-sym-generic";
+    }
+
+    function buildHardwareDefs(svgPrefix) {
+      const defs = svgEl("defs");
+      const addSym = (id, children) => {
+        const sym = svgEl("symbol", { id: `${svgPrefix}-${id}`, viewBox: "0 0 28 28" });
+        for (const ch of children) sym.appendChild(ch);
+        defs.appendChild(sym);
+      };
+      // 入户光猫 (Slim ONT horizontal box + fiber jack + LEDs)
+      addSym("rk-sym-modem", [
+        svgEl("rect", { class: "rk-hw-frame", x: 3, y: 9.5, width: 22, height: 9, rx: 2.2 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 6.5, y1: 14, x2: 14, y2: 14 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 17.5, cy: 14, r: 1 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 20.2, cy: 14, r: 1 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 22.6, cy: 14, r: 1 })
+      ]);
+      // IPTV 机顶盒 (Compact low-profile STB box + IR window)
+      addSym("rk-sym-stb", [
+        svgEl("rect", { class: "rk-hw-frame", x: 4, y: 10, width: 20, height: 8, rx: 2.5 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 7, y: 12.6, width: 7, height: 2.8, rx: 1 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 20, cy: 14, r: 1.2 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 8, y1: 19.5, x2: 20, y2: 19.5 })
+      ]);
+      // 小米 BE6500 Pro (Tall vertical beveled monolith tower)
+      addSym("rk-sym-mi", [
+        svgEl("path", { class: "rk-hw-frame", d: "M9.5 4.5 L18.5 3.5 L19.5 23.5 L8.5 23.5 Z" }),
+        svgEl("line", { class: "rk-hw-detail", x1: 12, y1: 20.5, x2: 16, y2: 20.5 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 14, cy: 17.2, r: 1 })
+      ]);
+      // 京东云 AX1800 Pro (Vertical rounded-hex column with vertical center slit)
+      addSym("rk-sym-jdc", [
+        svgEl("rect", { class: "rk-hw-frame", x: 9.5, y: 3.5, width: 9, height: 20.5, rx: 2.8 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 14, y1: 6.5, x2: 14, y2: 20.5 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 14, cy: 21.8, r: 0.9 })
+      ]);
+      // 飞牛 OECT (Slim vertical mirror-front mini-server tower)
+      addSym("rk-sym-oect", [
+        svgEl("rect", { class: "rk-hw-frame", x: 10.5, y: 3.5, width: 7, height: 21, rx: 2 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 14, y1: 7.5, x2: 14, y2: 12 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 14, cy: 19.5, r: 1.1 })
+      ]);
+      // 中兴 AX3000 / 通用路由 (Flat router body with 4 upright antennas)
+      addSym("rk-sym-zte", [
+        svgEl("rect", { class: "rk-hw-frame", x: 3.5, y: 15.5, width: 21, height: 6.5, rx: 2 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 7, y1: 15.5, x2: 6, y2: 6 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 11.5, y1: 15.5, x2: 11, y2: 5.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 16.5, y1: 15.5, x2: 17, y2: 5.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 21, y1: 15.5, x2: 22, y2: 6 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 14, cy: 18.8, r: 1 })
+      ]);
+      // 群晖 DS220+ (2-bay NAS enclosure)
+      addSym("rk-sym-nas", [
+        svgEl("rect", { class: "rk-hw-frame", x: 5, y: 4.5, width: 18, height: 19, rx: 2.4 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 7.5, y: 7.5, width: 4.5, height: 13, rx: 1 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 13.5, y: 7.5, width: 4.5, height: 13, rx: 1 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 20.5, cy: 9.5, r: 0.9 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 20.5, cy: 12.5, r: 0.9 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 20.5, cy: 15.5, r: 0.9 })
+      ]);
+      // Switch / Patch panel
+      addSym("rk-sym-switch", [
+        svgEl("rect", { class: "rk-hw-frame", x: 3, y: 9.5, width: 22, height: 9, rx: 2 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 6, y: 12.5, width: 3, height: 3, rx: 0.6 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 10.5, y: 12.5, width: 3, height: 3, rx: 0.6 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 15, y: 12.5, width: 3, height: 3, rx: 0.6 }),
+        svgEl("rect", { class: "rk-hw-detail", x: 19.5, y: 12.5, width: 2.5, height: 3, rx: 0.6 })
+      ]);
+      // Generic hardware box
+      addSym("rk-sym-generic", [
+        svgEl("rect", { class: "rk-hw-frame", x: 5, y: 7.5, width: 18, height: 13, rx: 2.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 8.5, y1: 14, x2: 15.5, y2: 14 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 19.5, cy: 14, r: 1.1 })
+      ]);
+      return defs;
+    }
+
+    function isIptvCable(c, rawA, rawB) {
+      if (!c) return false;
+      if (c.color === "orange") return true;
+      const hay = `${c.label || ""} ${(rawA && rawA.port && rawA.port.label) || ""} ${(rawB && rawB.port && rawB.port.label) || ""}`;
+      if (/iptv/i.test(hay)) return true;
+      if ((rawA && rawA.unit && rawA.unit.role === "stb") || (rawB && rawB.unit && rawB.unit.role === "stb")) return true;
+      return false;
+    }
+
+    function buildRoundedOrthoPath(rawPts, radius) {
+      const pts = [];
+      for (const p of rawPts) {
+        if (!pts.length) {
+          pts.push([Math.round(p[0] * 2) / 2, Math.round(p[1] * 2) / 2]);
+          continue;
+        }
+        const prev = pts[pts.length - 1];
+        const nx = Math.round(p[0] * 2) / 2;
+        const ny = Math.round(p[1] * 2) / 2;
+        if (Math.abs(nx - prev[0]) < 0.5 && Math.abs(ny - prev[1]) < 0.5) continue;
+        if (pts.length >= 2) {
+          const pp = pts[pts.length - 2];
+          const sameX = Math.abs(pp[0] - prev[0]) < 0.5 && Math.abs(prev[0] - nx) < 0.5;
+          const sameY = Math.abs(pp[1] - prev[1]) < 0.5 && Math.abs(prev[1] - ny) < 0.5;
+          if (sameX || sameY) {
+            pts[pts.length - 1] = [nx, ny];
+            continue;
+          }
+        }
+        pts.push([nx, ny]);
+      }
+      if (pts.length < 2) return "";
+      let d = `M${pts[0][0]} ${pts[0][1]}`;
+      const rMax = radius || 6;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const dx1 = p1[0] - p0[0];
+        const dy1 = p1[1] - p0[1];
+        const dx2 = p2[0] - p1[0];
+        const dy2 = p2[1] - p1[1];
+        const len1 = Math.hypot(dx1, dy1);
+        const len2 = Math.hypot(dx2, dy2);
+        const r = Math.min(rMax, len1 * 0.45, len2 * 0.45);
+        if (r < 1) {
+          d += ` L${p1[0]} ${p1[1]}`;
+          continue;
+        }
+        const ax = p1[0] - (dx1 / len1) * r;
+        const ay = p1[1] - (dy1 / len1) * r;
+        const bx = p1[0] + (dx2 / len2) * r;
+        const by = p1[1] + (dy2 / len2) * r;
+        d += ` L${ax.toFixed(1)} ${ay.toFixed(1)} Q${p1[0]} ${p1[1]} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+      }
+      const last = pts[pts.length - 1];
+      d += ` L${last[0]} ${last[1]}`;
+      return d;
+    }
+
+    function computeRackHighlightSets(cables, target) {
+      const cableIds = new Set();
+      const portKeys = new Set();
+      const unitIds = new Set();
+      if (!target) return { cableIds, portKeys, unitIds };
+      if (target.type === "cable") {
+        cableIds.add(target.id);
+        const c = cables.find((x) => x.id === target.id);
+        if (c) {
+          portKeys.add(`${c.fromUnit}:${c.fromPort}`);
+          portKeys.add(`${c.toUnit}:${c.toPort}`);
+          unitIds.add(c.fromUnit);
+          unitIds.add(c.toUnit);
+        }
+      } else if (target.type === "port") {
+        portKeys.add(`${target.unitId}:${target.portId}`);
+        unitIds.add(target.unitId);
+        for (const c of cables) {
+          if ((c.fromUnit === target.unitId && c.fromPort === target.portId) || (c.toUnit === target.unitId && c.toPort === target.portId)) {
+            cableIds.add(c.id);
+            portKeys.add(`${c.fromUnit}:${c.fromPort}`);
+            portKeys.add(`${c.toUnit}:${c.toPort}`);
+            unitIds.add(c.fromUnit);
+            unitIds.add(c.toUnit);
+          }
+        }
+      } else if (target.type === "unit") {
+        unitIds.add(target.unitId);
+        for (const c of cables) {
+          if (c.fromUnit === target.unitId || c.toUnit === target.unitId) {
+            cableIds.add(c.id);
+            portKeys.add(`${c.fromUnit}:${c.fromPort}`);
+            portKeys.add(`${c.toUnit}:${c.toPort}`);
+            unitIds.add(c.fromUnit);
+            unitIds.add(c.toUnit);
+          }
+        }
+      }
+      return { cableIds, portKeys, unitIds };
+    }
+
+    function applyRackHighlight(entry, hoverTarget) {
+      if (!entry || !entry.svgEl) return;
+      const sel = selections.get(entry.rack.id) || null;
+      const eff = hoverTarget || sel;
+      const cables = entry.rack.cables || [];
+      const hl = computeRackHighlightSets(cables, eff);
+      const selSets = computeRackHighlightSets(cables, sel);
+      entry.svgEl.classList.toggle("has-highlight", Boolean(eff));
+      entry.svgEl.classList.toggle("has-selection", Boolean(sel));
+
+      for (const [uId, ug] of entry.unitEls.entries()) {
+        ug.classList.toggle("is-hl", hl.unitIds.has(uId));
+        ug.classList.toggle("is-selected", Boolean(sel && sel.type === "unit" && sel.unitId === uId));
+      }
+      for (const [pKey, pg] of entry.portEls.entries()) {
+        pg.classList.toggle("is-hl", hl.portKeys.has(pKey));
+        pg.classList.toggle("is-selected", Boolean(sel && sel.type === "port" && `${sel.unitId}:${sel.portId}` === pKey));
+      }
+      for (const [cId, cg] of entry.cableEls.entries()) {
+        cg.classList.toggle("is-hl", hl.cableIds.has(cId));
+        cg.classList.toggle("is-active", selSets.cableIds.has(cId));
+      }
+    }
+
+    function renderRackFooter(entry) {
+      if (!entry || !entry.footEl) return;
+      const { rack, footEl, portCoords, portColorMap } = entry;
+      const units = rack.units || [];
+      const cables = rack.cables || [];
+      const sel = selections.get(rack.id) || null;
+      footEl.textContent = "";
+
+      if (sel) {
+        const insp = el("div", "rack-inspect");
+        const main = el("div", "rack-inspect-main");
+        const acts = el("div", "rack-inspect-acts");
+
+        if (sel.type === "cable") {
+          const c = cables.find((x) => x.id === sel.id);
+          const a = c ? portCoords.get(`${c.fromUnit}:${c.fromPort}`) : null;
+          const b = c ? portCoords.get(`${c.toUnit}:${c.toPort}`) : null;
+          if (c && a && b) {
+            main.appendChild(el("span", `rack-leg-dot c-${c.color || "green"}`));
+            main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ⇄ ${b.unit.name} · ${b.port.label}`));
+            const dispCableLbl = resolveCableDisplayLabel(c, a.port, b.port);
+            const negSpd = negotiateLinkSpeed(a.port, b.port);
+            const extraParts = [dispCableLbl];
+            if (negSpd && negSpd !== dispCableLbl) extraParts.push(negSpd);
+            if (c.note) extraParts.push(c.note);
+            const extra = extraParts.filter(Boolean).join(" · ");
+            if (extra) main.appendChild(el("span", "rack-card-sub", extra));
+          }
+        } else if (sel.type === "port") {
+          const pc = portCoords.get(`${sel.unitId}:${sel.portId}`);
+          if (pc) {
+            const cCol = portColorMap.get(`${sel.unitId}:${sel.portId}`);
+            if (cCol) main.appendChild(el("span", `rack-leg-dot c-${cCol}`));
+            main.appendChild(el("strong", "", `${pc.unit.name} · ${pc.port.label}`));
+            const peerCables = cables.filter((c) => (c.fromUnit === sel.unitId && c.fromPort === sel.portId) || (c.toUnit === sel.unitId && c.toPort === sel.portId));
+            const peerNames = peerCables.map((c) => {
+              const otherKey = (c.fromUnit === sel.unitId && c.fromPort === sel.portId) ? `${c.toUnit}:${c.toPort}` : `${c.fromUnit}:${c.fromPort}`;
+              const other = portCoords.get(otherKey);
+              return other ? `${other.unit.name} [${other.port.label}]` : "";
+            }).filter(Boolean);
+            const desc = peerCables.length
+              ? `对端 ${peerNames.join(" / ")} · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`
+              : `空闲端口 · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`;
+            main.appendChild(el("span", "rack-card-sub", desc));
+          }
+        } else if (sel.type === "unit") {
+          const u = units.find((x) => x.id === sel.unitId);
+          if (u) {
+            const live = resolveUnitLiveState(rack, u);
+            const { roleLbl, model } = formatUnitDisplayModel(u);
+            const usedCnt = (u.ports || []).filter((p) => portColorMap.has(`${u.id}:${p.id}`)).length;
+            main.appendChild(el("strong", "", model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl));
+            main.appendChild(el("span", "rack-card-sub", `端口 ${usedCnt}/${(u.ports || []).length} 已接 · ${live.text}${u.note ? " · " + u.note : ""}`));
+            if (live.dev && typeof ctx.openDeviceDrawer === "function") {
+              const jumpBtn = el("button", "rack-card-edit-btn", "设备详情");
+              jumpBtn.type = "button";
+              jumpBtn.addEventListener("click", () => ctx.openDeviceDrawer(live.dev.id));
+              acts.appendChild(jumpBtn);
+            }
+          }
+        }
+
+        const clrBtn = el("button", "rack-card-edit-btn", "清除");
+        clrBtn.type = "button";
+        clrBtn.addEventListener("click", () => {
+          selections.delete(rack.id);
+          applyRackHighlight(entry, null);
+          renderRackFooter(entry);
+        });
+        acts.appendChild(clrBtn);
+        insp.appendChild(main);
+        insp.appendChild(acts);
+        footEl.appendChild(insp);
+      } else {
+        const leg = el("div", "rack-legend");
+        const legendDefs = [
+          { val: "cyan", label: "主网络 / WAN" },
+          { val: "purple", label: "二级 / 代理" },
+          { val: "orange", label: "IPTV 专线" },
+          { val: "green", label: "LAN 内网" }
+        ];
+        const usedColors = new Set(cables.map((c) => {
+          const col = c.color || "green";
+          return col === "blue" ? "cyan" : col;
+        }));
+        const showList = legendDefs.filter((x) => usedColors.size === 0 || usedColors.has(x.val));
+        for (const item of showList) {
+          const li = el("span", "rack-leg-item");
+          li.appendChild(el("i", `rack-leg-dot c-${item.val}`));
+          li.appendChild(document.createTextNode(item.label));
+          leg.appendChild(li);
+        }
+        footEl.appendChild(leg);
+        footEl.appendChild(el("span", "rack-card-sub", "悬停或点击查看链路详情"));
+      }
+    }
+
+    function patchRackLiveStatus(entry) {
+      if (!entry || !entry.rack) return;
+      const { rack, statsEl, unitStatusEls, isCompact } = entry;
+      let activeTotal = 0;
+      let activeOk = 0;
+      for (const u of (rack.units || [])) {
+        const ls = resolveUnitLiveState(rack, u);
+        if (u.deviceId || ls.inferred) {
+          activeTotal++;
+          if (ls.state === "ok" || ls.state === "relay") activeOk++;
+        }
+        const refs = unitStatusEls.get(u.id);
+        if (refs) {
+          const nextLedCls = `rk-led-${ls.state}`;
+          if (refs.ledEl.getAttribute("class") !== nextLedCls) {
+            refs.ledEl.setAttribute("class", nextLedCls);
+          }
+          const subParts = [];
+          const { roleLbl } = formatUnitDisplayModel(u);
+          subParts.push(roleLbl);
+          if (ls.state !== "passive") subParts.push(ls.text);
+          else subParts.push("待检测");
+          const ipHint = (ls.dev && (ls.dev.lanIp || ls.dev.ip)) || (ls.presence && ls.presence.ip) || "";
+          if (!isCompact && ipHint && ipHint !== ls.text && subParts.join(" · ").length < 22) {
+            subParts.push(ipHint);
+          }
+          const nextSub = refs.clipSub(subParts.join(" · "));
+          if (refs.subEl.textContent !== nextSub) refs.subEl.textContent = nextSub;
+        }
+      }
+      if (statsEl) {
+        const nextStats = activeTotal > 0
+          ? `${activeOk}/${activeTotal} 在线 · ${(rack.cables || []).length} 条连线`
+          : `${(rack.units || []).length} 台设备 · ${(rack.cables || []).length} 条连线`;
+        if (statsEl.textContent !== nextStats) statsEl.textContent = nextStats;
+      }
+    }
+
     function drawPortGlyph(g, kind, cx, cy) {
       if (kind === "sfp") {
         g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 7.5, y: cy - 5, width: 15, height: 10, rx: 1.8 }));
@@ -680,17 +1037,6 @@
       const card = el("article", "rack-card");
       card.dataset.rackId = rack.id;
 
-      // Compute live device counts (including wired-online upstream modems/switches)
-      let activeTotal = 0;
-      let activeOk = 0;
-      for (const u of (rack.units || [])) {
-        const ls = resolveUnitLiveState(rack, u);
-        if (u.deviceId || ls.inferred) {
-          activeTotal++;
-          if (ls.state === "ok" || ls.state === "relay") activeOk++;
-        }
-      }
-
       // Header
       const head = el("div", "rack-card-head");
       const titleRow = el("div", "rack-card-title-row");
@@ -699,10 +1045,8 @@
       head.appendChild(titleRow);
 
       const meta = el("div", "rack-card-meta tabular");
-      const statsText = activeTotal > 0
-        ? `${activeOk}/${activeTotal} 在线 · ${(rack.cables || []).length} 条连线`
-        : `${(rack.units || []).length} 台设备 · ${(rack.cables || []).length} 条连线`;
-      meta.appendChild(el("span", "", statsText));
+      const statsEl = el("span", "", "");
+      meta.appendChild(statsEl);
       if (!state.readOnly) {
         const editBtn = el("button", "rack-card-edit-btn", "编辑");
         editBtn.type = "button";
@@ -712,7 +1056,7 @@
       head.appendChild(meta);
       card.appendChild(head);
 
-      // 1:1 CSS-pixel SVG Geometry Calculation (PC 2K 1:1 scale + Mobile full-width fit with zero clipping)
+      // Clean UniFi/Apple-style Geometry (Zero heavy 19" rails, generous inter-card routing corridors)
       const units = rack.units || [];
       const cables = rack.cables || [];
       const isCompact = (typeof window !== "undefined" && window.innerWidth <= 767) || (targetSvgWidth > 0 && targetSvgWidth < 500);
@@ -727,61 +1071,32 @@
         if (up > maxUplinkPorts) maxUplinkPorts = up;
       }
 
-      const RAIL_W = isCompact ? 8 : 12;
+      const PAD_X = isCompact ? 6 : 10;
       const PAD_Y = isCompact ? 8 : 10;
-      const GAP_U = isCompact ? 8 : 10;
-      const H_1U = isCompact ? 48 : 50;
-      const H_2U = isCompact ? 60 : 68;
-      const NAME_W_COMPACT = 158;
-      const compactMinW = 12 + NAME_W_COMPACT + 4 + (maxMainPorts * 23 + 8) + (maxUplinkPorts > 0 ? (maxUplinkPorts * 24 + 12) : 0) + 12;
+      const GAP_U = isCompact ? 16 : 20;
+      const H_1U = isCompact ? 50 : 54;
+      const H_2U = isCompact ? 60 : 66;
+      const NAME_W_COMPACT = 152;
+      const compactMinW = PAD_X * 2 + NAME_W_COMPACT + 8 + (maxMainPorts * 26 + 14) + (maxUplinkPorts > 0 ? (maxUplinkPorts * 26 + 18) : 0);
       const W = isCompact
         ? Math.max(Math.round(targetSvgWidth || 356), Math.min(520, Math.max(356, compactMinW)))
         : Math.max(480, Math.min(1120, Math.round(targetSvgWidth || 620)));
-      const UNIT_X = RAIL_W + (isCompact ? 4 : 6);
-      const UNIT_W = W - UNIT_X * 2;
-      const NAME_W = isCompact ? NAME_W_COMPACT : Math.min(256, Math.max(206, Math.round(UNIT_W * 0.37)));
+      const UNIT_X = PAD_X;
+      const UNIT_W = W - PAD_X * 2;
+      const NAME_W = isCompact ? NAME_W_COMPACT : Math.min(242, Math.max(198, Math.round(UNIT_W * 0.36)));
       const PORT_AREA_X = UNIT_X + NAME_W + (isCompact ? 4 : 8);
       const PORT_AREA_W = UNIT_W - NAME_W - (isCompact ? 8 : 14);
 
       let curY = PAD_Y;
       const unitLayout = [];
-      for (const u of units) {
+      const unitIndexById = new Map();
+      units.forEach((u, idx) => {
         const h = (u.heightU >= 2) ? H_2U : H_1U;
-        unitLayout.push({ unit: u, y: curY, h });
+        unitLayout.push({ unit: u, idx, y: curY, h });
+        unitIndexById.set(u.id, idx);
         curY += h + GAP_U;
-      }
-      const totalH = Math.max(120, curY + 14);
-
-      const sel = selections.get(rack.id) || null;
-      const activeCableIds = new Set();
-      const activePortKeys = new Set();
-      if (sel) {
-        if (sel.type === "cable") {
-          activeCableIds.add(sel.id);
-          const c = cables.find((x) => x.id === sel.id);
-          if (c) {
-            activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
-            activePortKeys.add(`${c.toUnit}:${c.toPort}`);
-          }
-        } else if (sel.type === "port") {
-          activePortKeys.add(`${sel.unitId}:${sel.portId}`);
-          for (const c of cables) {
-            if ((c.fromUnit === sel.unitId && c.fromPort === sel.portId) || (c.toUnit === sel.unitId && c.toPort === sel.portId)) {
-              activeCableIds.add(c.id);
-              activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
-              activePortKeys.add(`${c.toUnit}:${c.toPort}`);
-            }
-          }
-        } else if (sel.type === "unit") {
-          for (const c of cables) {
-            if (c.fromUnit === sel.unitId || c.toUnit === sel.unitId) {
-              activeCableIds.add(c.id);
-              activePortKeys.add(`${c.fromUnit}:${c.fromPort}`);
-              activePortKeys.add(`${c.toUnit}:${c.toPort}`);
-            }
-          }
-        }
-      }
+      });
+      const totalH = Math.max(120, curY - GAP_U + PAD_Y + 6);
 
       // Map port -> connected cable color
       const portColorMap = new Map();
@@ -791,33 +1106,15 @@
       }
 
       const scrollWrap = el("div", "rack-svg-scroll");
+      const svgPrefix = `rk_${String(rack.id || "0").replace(/[^a-zA-Z0-9_-]/g, "")}`;
       const svg = svgEl("svg", {
-        class: "rack-svg" + (isCompact ? " is-compact" : "") + (sel ? " has-selection" : ""),
+        class: "rack-svg" + (isCompact ? " is-compact" : ""),
         viewBox: `0 0 ${W} ${totalH}`,
         role: "img",
         "aria-label": `${rack.name} 物理接线图`
       });
 
-      // Click blank canvas clears selection
-      svg.addEventListener("click", (e) => {
-        if (e.target === svg || e.target.classList.contains("rk-rail")) {
-          if (selections.has(rack.id)) {
-            selections.delete(rack.id);
-            renderSection();
-          }
-        }
-      });
-
-      // Left & Right 19" Rails with mounting holes
-      const holeW = isCompact ? 4 : 8;
-      const holeXLeft = isCompact ? 3 : 5;
-      const holeXRight = W - holeXLeft - holeW;
-      svg.appendChild(svgEl("rect", { class: "rk-rail", x: 1, y: 2, width: RAIL_W, height: totalH - 4, rx: isCompact ? 3 : 4 }));
-      svg.appendChild(svgEl("rect", { class: "rk-rail", x: W - RAIL_W - 1, y: 2, width: RAIL_W, height: totalH - 4, rx: isCompact ? 3 : 4 }));
-      for (let hy = 12; hy < totalH - 10; hy += 12) {
-        svg.appendChild(svgEl("rect", { class: "rk-hole", x: holeXLeft, y: hy, width: holeW, height: 3.6, rx: 1.4 }));
-        svg.appendChild(svgEl("rect", { class: "rk-hole", x: holeXRight, y: hy, width: holeW, height: 3.6, rx: 1.4 }));
-      }
+      svg.appendChild(buildHardwareDefs(svgPrefix));
 
       const unitsLayer = svgEl("g", { class: "rk-units-layer" });
       const cablesLayer = svgEl("g", { class: "rk-cables-layer" });
@@ -825,91 +1122,78 @@
       svg.appendChild(cablesLayer);
 
       const portCoords = new Map();
+      const unitEls = new Map();
+      const portEls = new Map();
+      const cableEls = new Map();
+      const unitStatusEls = new Map();
+      const bayBoundsByUnit = new Map();
+
+      const clipByVisualWidth = (str, maxPx, cjkPx) => {
+        let w = 0;
+        let out = "";
+        for (const ch of str) {
+          const cw = ch.charCodeAt(0) > 127 ? cjkPx : cjkPx * 0.56;
+          if (w + cw > maxPx) return out.trimEnd() + "…";
+          w += cw;
+          out += ch;
+        }
+        return str;
+      };
 
       for (const item of unitLayout) {
-        const { unit, y, h } = item;
-        const isUnitSel = Boolean(sel && sel.type === "unit" && sel.unitId === unit.id);
-        const ug = svgEl("g", { class: "rk-unit" + (isUnitSel ? " is-selected" : "") });
+        const { unit, idx, y, h } = item;
+        const ug = svgEl("g", { class: "rk-unit" });
+        ug.dataset.unitId = unit.id;
+        unitEls.set(unit.id, ug);
 
-        const bg = svgEl("rect", { class: "rk-unit-bg", x: UNIT_X, y, width: UNIT_W, height: h, rx: 7 });
-        bg.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (isUnitSel) selections.delete(rack.id);
-          else selections.set(rack.id, { type: "unit", unitId: unit.id });
-          renderSection();
-        });
+        const bg = svgEl("rect", { class: "rk-unit-bg", x: UNIT_X, y, width: UNIT_W, height: h, rx: 10 });
         ug.appendChild(bg);
-        ug.appendChild(svgEl("line", { class: "rk-unit-shine", x1: UNIT_X + 8, y1: y + 1, x2: UNIT_X + UNIT_W - 8, y2: y + 1 }));
 
-        // Status LED (live linked device OR inferred online for upstream modem/switch with live downstream)
-        const live = resolveUnitLiveState(rack, unit);
-        const ledCx = UNIT_X + (isCompact ? 9 : 13);
-        const textX = UNIT_X + (isCompact ? 17 : 23);
-        const ledCy = y + (h >= 66 ? 25 : h / 2);
-        if (live.state !== "passive") {
-          ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}-halo`, cx: ledCx, cy: ledCy, r: isCompact ? 4.4 : 5 }));
-        }
-        ug.appendChild(svgEl("circle", { class: `rk-led-${live.state}`, cx: ledCx, cy: ledCy, r: isCompact ? 2.4 : 2.8 }));
+        // Status LED + Real Hardware Silhouette SVG + Typography Hierarchy
+        const ledCx = UNIT_X + (isCompact ? 10 : 13);
+        const ledCy = y + h / 2;
+        const ledEl = svgEl("circle", { class: "rk-led-passive", cx: ledCx, cy: ledCy, r: isCompact ? 2.6 : 3 });
+        ug.appendChild(ledEl);
 
-        // Unified Display Format: Line 1 = "类型 · 型号" (e.g. "光猫 · HUAWEI B610-4E"), Line 2 = Status & IP/Note
+        const icoSize = isCompact ? 22 : 26;
+        const icoX = UNIT_X + (isCompact ? 17 : 22);
+        const icoY = y + (h - icoSize) / 2;
+        const symUse = svgEl("use", {
+          class: "rk-hw-icon",
+          href: `#${svgPrefix}-${getHardwareSymbolId(unit)}`,
+          x: icoX,
+          y: icoY,
+          width: icoSize,
+          height: icoSize
+        });
+        ug.appendChild(symUse);
+
+        const textX = icoX + icoSize + (isCompact ? 6 : 9);
+        const labelMaxPx = Math.max(60, (UNIT_X + NAME_W) - textX - 4);
         const { roleLbl, model } = formatUnitDisplayModel(unit);
-        const fullHeading = model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl;
-        const clipByVisualWidth = (str, maxPx, cjkPx) => {
-          let w = 0;
-          let out = "";
-          for (const ch of str) {
-            const cw = ch.charCodeAt(0) > 127 ? cjkPx : cjkPx * 0.56;
-            if (w + cw > maxPx) return out.trimEnd() + "…";
-            w += cw;
-            out += ch;
-          }
-          return str;
-        };
-        const labelMaxPx = isCompact ? (NAME_W - 18) : (NAME_W - 26);
-        const clippedHeading = clipByVisualWidth(fullHeading, labelMaxPx, isCompact ? 9.1 : 11.1);
+        const primaryTitle = model || roleLbl;
 
-        const titleEl = svgEl("text", { class: "rk-unit-name", x: textX, y: y + (h >= 66 ? 28 : (isCompact ? 21 : 22)) });
-        if (model && model !== roleLbl && clippedHeading.includes(" · ")) {
-          const idxSep = clippedHeading.indexOf(" · ");
-          const tsType = svgEl("tspan", { class: "rk-unit-type" });
-          tsType.textContent = clippedHeading.slice(0, idxSep + 3);
-          const tsModel = svgEl("tspan");
-          tsModel.textContent = clippedHeading.slice(idxSep + 3);
-          titleEl.appendChild(tsType);
-          titleEl.appendChild(tsModel);
-        } else {
-          titleEl.textContent = clippedHeading;
-        }
+        const titleEl = svgEl("text", { class: "rk-unit-name", x: textX, y: y + (h / 2) - 3 });
+        titleEl.textContent = clipByVisualWidth(primaryTitle, labelMaxPx, isCompact ? 9.5 : 11.5);
         ug.appendChild(titleEl);
 
-        const subParts = [];
-        if (live.state !== "passive") subParts.push(live.text);
-        else subParts.push("未关联探测");
-        const ipHint = (live.dev && (live.dev.lanIp || live.dev.ip)) || (live.presence && live.presence.ip) || unit.note || "";
-        if (!isCompact && ipHint && ipHint !== live.text) subParts.push(ipHint);
-        const roleSub = svgEl("text", { class: "rk-unit-role", x: textX, y: y + (h >= 66 ? 44 : (isCompact ? 35 : 37)) });
-        const subStr = subParts.join(" · ");
-        roleSub.textContent = clipByVisualWidth(subStr, labelMaxPx, isCompact ? 8.6 : 9.8);
+        const roleSub = svgEl("text", { class: "rk-unit-role", x: textX, y: y + (h / 2) + 12 });
         ug.appendChild(roleSub);
 
+        unitStatusEls.set(unit.id, {
+          ledEl,
+          subEl: roleSub,
+          clipSub: (s) => clipByVisualWidth(s, labelMaxPx, isCompact ? 8.2 : 9.4)
+        });
+
         const tip = svgEl("title");
-        tip.textContent = `${fullHeading}${subStr ? " · " + subStr : ""}`;
+        tip.textContent = `${roleLbl} · ${primaryTitle}`;
         ug.appendChild(tip);
 
-        // Decorative 2U drive bays / vents for NAS / UPS / Server when ports take less space
+        // Physical Ports Area (Exact Real Port Order & Alignment)
         const ports = unit.ports || [];
         const mainPorts = ports.filter((p) => p.group !== "uplink");
         const uplinkPorts = ports.filter((p) => p.group === "uplink");
-        const showDecoBays = !isCompact && h >= 70 && PORT_AREA_W >= 260 && (unit.role === "nas" || unit.role === "ups" || unit.role === "server") && ports.length <= 6;
-
-        if (showDecoBays) {
-          for (let b = 0; b < 4; b++) {
-            ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 12, width: 38, height: 22, rx: 3 }));
-            ug.appendChild(svgEl("rect", { class: "rk-deco-slot", x: PORT_AREA_X + 6 + b * 44, y: y + 39, width: 38, height: 22, rx: 3 }));
-          }
-        }
-
-        // Calculate port slot positions (label cleanly ABOVE icon; cable plugs smoothly into bottom-center of socket)
         const countAll = ports.length;
         if (countAll > 0) {
           const dense = countAll > 12;
@@ -918,41 +1202,35 @@
           const maxStep = hasWideLbl && countAll <= 5
             ? (isCompact ? 34 : 44)
             : (isCompact ? 27 : 36);
-          const gapGroups = uplinkPorts.length ? (isCompact ? 8 : 14) : 0;
+          const gapGroups = uplinkPorts.length ? (isCompact ? 12 : 22) : 0;
           const availPortsW = Math.max(80, PORT_AREA_W - (isCompact ? 10 : 20) - bayPad * (uplinkPorts.length && mainPorts.length ? 2 : 1) - gapGroups);
           const step = dense
             ? Math.max(16, Math.floor((PORT_AREA_W - 18) / countAll))
             : Math.max(20, Math.min(maxStep, Math.floor(availPortsW / Math.max(1, countAll))));
           const portCy = y + (dense ? h / 2 : (h / 2 + (isCompact ? 4.5 : 5)));
 
-          const renderPortGroup = (plist, startX) => {
-            if (!plist.length) return;
+          const renderPortGroup = (plist, startX, isMain) => {
+            if (!plist.length) return null;
             const bayW = plist.length * step + bayPad;
             const bayH = dense ? 24 : (isCompact ? 35 : 38);
             const bayY = y + (h - bayH) / 2;
-            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: startX - bayPad / 2, y: bayY, width: bayW, height: bayH, rx: 6 }));
+            const bayX = startX - bayPad / 2;
+            ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: bayX, y: bayY, width: bayW, height: bayH, rx: 7 }));
+            if (isMain) bayBoundsByUnit.set(unit.id, { left: bayX, right: bayX + bayW });
 
-            plist.forEach((p, idx) => {
-              const cx = startX + idx * step + step / 2;
+            plist.forEach((p, pIdx) => {
+              const cx = startX + pIdx * step + step / 2;
               const cy = portCy;
               const pKey = `${unit.id}:${p.id}`;
-              // Cable plugs into socket center-bottom so it never cuts across the port label above
-              portCoords.set(pKey, { x: cx, y: cy + 1.5, iconY: cy, unit, port: p, unitY: y, unitH: h });
+              portCoords.set(pKey, { x: cx, y: cy + 2, iconY: cy, unit, unitIdx: idx, port: p, unitY: y, unitH: h });
 
               const cCol = portColorMap.get(pKey);
-              const isPSel = activePortKeys.has(pKey);
-              const pg = svgEl("g", {
-                class: "rk-port" + (cCol ? ` c-${cCol}` : "") + (isPSel ? " is-selected" : "")
-              });
-              pg.addEventListener("click", (e) => {
-                e.stopPropagation();
-                if (sel && sel.type === "port" && sel.unitId === unit.id && sel.portId === p.id) {
-                  selections.delete(rack.id);
-                } else {
-                  selections.set(rack.id, { type: "port", unitId: unit.id, portId: p.id });
-                }
-                renderSection();
-              });
+              const pg = svgEl("g", { class: "rk-port" + (cCol ? ` c-${cCol}` : "") });
+              pg.dataset.portKey = pKey;
+              pg.dataset.unitId = unit.id;
+              pg.dataset.portId = p.id;
+              portEls.set(pKey, pg);
+
               if (!dense) {
                 const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy - (isCompact ? 8.5 : 9.5) });
                 const maxChars = step >= 42 ? 8 : (step >= 32 ? 7 : 5);
@@ -965,178 +1243,133 @@
               pg.appendChild(pt);
               ug.appendChild(pg);
             });
+            return { left: bayX, right: bayX + bayW };
           };
 
           const uplinkW = uplinkPorts.length ? (uplinkPorts.length * step + bayPad) : 0;
           const mainW = mainPorts.length ? (mainPorts.length * step + bayPad) : 0;
           const rightEdge = PORT_AREA_X + PORT_AREA_W;
-          if (showDecoBays) {
-            // Place ports neatly on the right side next to 2U drive bays
-            const totalPortsW = mainW + (uplinkW ? uplinkW + 10 : 0);
-            const sx = Math.max(PORT_AREA_X + 190, rightEdge - totalPortsW + 6);
-            if (mainPorts.length) renderPortGroup(mainPorts, sx);
-            if (uplinkPorts.length) renderPortGroup(uplinkPorts, sx + mainW + (mainPorts.length ? 10 : 0));
-          } else {
-            const leftPad = isCompact ? (bayPad / 2 + 2) : 10;
-            if (mainPorts.length) renderPortGroup(mainPorts, PORT_AREA_X + leftPad);
-            if (uplinkPorts.length) {
-              const ux = Math.max(PORT_AREA_X + leftPad + mainW + (isCompact ? 6 : 12), rightEdge - uplinkW + (isCompact ? 3 : 6));
-              renderPortGroup(uplinkPorts, ux);
-            }
+          const leftPad = isCompact ? (bayPad / 2 + 2) : 12;
+          if (mainPorts.length) renderPortGroup(mainPorts, PORT_AREA_X + leftPad, true);
+          if (uplinkPorts.length) {
+            const ux = Math.max(PORT_AREA_X + leftPad + mainW + (isCompact ? 10 : 22), rightEdge - uplinkW + (isCompact ? 2 : 4));
+            renderPortGroup(uplinkPorts, ux, false);
           }
         }
 
         unitsLayer.appendChild(ug);
       }
 
-      // Draw Smooth Hanging Bézier Patch Cables with Plug Connectors & Anti-Overlap Labels
+      // Compute Dedicated Routing Channels: Right IPTV Bus + Inter-Card Corridors + Left Detour Bus
+      let maxMainBayRight = PORT_AREA_X + 120;
+      let minMainBayLeft = PORT_AREA_X + 12;
+      for (const bnd of bayBoundsByUnit.values()) {
+        if (bnd.right > maxMainBayRight) maxMainBayRight = bnd.right;
+        if (bnd.left < minMainBayLeft) minMainBayLeft = bnd.left;
+      }
+      const iptvChannelBaseX = Math.min(UNIT_X + UNIT_W - (isCompact ? 16 : 24), maxMainBayRight + (isCompact ? 8 : 14));
+      const leftChannelBaseX = Math.max(UNIT_X + NAME_W + 4, minMainBayLeft - (isCompact ? 8 : 12));
+
+      const corridorUsage = new Map();
       const placedTags = [];
       const allPortPts = [...portCoords.values()];
+      let iptvMultiLane = 0;
+      let leftMultiLane = 0;
 
-      cables.forEach((c, idx) => {
+      const allocCorridorY = (afterRowIdx) => {
+        const uInfo = unitLayout[afterRowIdx];
+        const baseY = uInfo ? (uInfo.y + uInfo.h + GAP_U / 2) : (PAD_Y + 24);
+        const cnt = corridorUsage.get(afterRowIdx) || 0;
+        corridorUsage.set(afterRowIdx, cnt + 1);
+        const offsets = [0, -4, 4, -7, 7];
+        return baseY + (offsets[cnt % offsets.length] || 0);
+      };
+
+      cables.forEach((c) => {
         const rawA = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
         const rawB = portCoords.get(`${c.toUnit}:${c.toPort}`);
         if (!rawA || !rawB) return;
-        // Always route top-to-bottom (a = upper port, b = lower port) for natural gravity flow
         const a = rawA.y <= rawB.y ? rawA : rawB;
         const b = rawA.y <= rawB.y ? rawB : rawA;
+        const isIptv = isIptvCable(c, rawA, rawB);
+        const rowDiff = b.unitIdx - a.unitIdx;
 
-        const isActive = activeCableIds.has(c.id);
-        const cg = svgEl("g", {
-          class: `rk-cable c-${c.color || "green"}` + (isActive ? " is-active" : "")
-        });
-        cg.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (sel && sel.type === "cable" && sel.id === c.id) selections.delete(rack.id);
-          else selections.set(rack.id, { type: "cable", id: c.id });
-          renderSection();
-        });
+        const cg = svgEl("g", { class: `rk-cable c-${c.color || "green"}` });
+        cg.dataset.cableId = c.id;
+        cableEls.set(c.id, cg);
 
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const evalCubic = (t, p0, p1, p2, p3) => {
-          const u = 1 - t;
-          return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
-        };
+        let pts;
+        let tagAnchor;
 
-        // Structured Patch-Cord Geometry: vertical exit/entry tangents so cords never kink or slice across ports
-        let c1x; let c1y; let c2x; let c2y;
-        if (Math.abs(dy) < 6) {
-          // Same-row patch jumper: clean downward catenary
-          const sag = 20 + Math.min(22, Math.abs(dx) * 0.12) + (idx % 3) * 4;
-          c1x = a.x;
-          c1y = a.y + sag;
-          c2x = b.x;
-          c2y = b.y + sag;
-        } else if (dy <= 82) {
-          // Adjacent-U patch cord: graceful vertical-tangent S-curve gliding through the inter-unit gap
-          const vPull = Math.max(22, dy * 0.54);
-          if (Math.abs(dx) < 3) {
-            // Directly stacked vertically: crisp near-straight connection with minimal organic softness
-            c1x = a.x;
-            c1y = a.y + vPull;
-            c2x = b.x;
-            c2y = b.y - vPull;
+        if (rowDiff === 0) {
+          // Same-row orthogonal U-drop in lower corridor
+          const midY = allocCorridorY(a.unitIdx);
+          pts = [[a.x, a.y], [a.x, midY], [b.x, midY], [b.x, b.y]];
+          tagAnchor = [(a.x + b.x) / 2, midY];
+        } else if (rowDiff === 1) {
+          // Adjacent-U orthogonal corridor routing (clean horizontal travel between cards)
+          const midY = allocCorridorY(a.unitIdx);
+          if (Math.abs(a.x - b.x) < 2) {
+            pts = [[a.x, a.y], [b.x, b.y]];
+            tagAnchor = [a.x, midY];
           } else {
-            c1x = a.x;
-            c1y = a.y + vPull;
-            c2x = b.x;
-            c2y = b.y - vPull;
+            pts = [[a.x, a.y], [a.x, midY], [b.x, midY], [b.x, b.y]];
+            tagAnchor = [(a.x + b.x) / 2, midY];
           }
         } else {
-          // Multi-U long patch cord: avoid passing directly through stacked intermediate ports
-          const blockedMid = Math.abs(dx) < 20 && allPortPts.some((pp) =>
-            pp.iconY > a.y + 14 && pp.iconY < b.y - 14 && Math.abs(pp.x - a.x) < 16
-          );
-          if (blockedMid) {
-            // Gracefully detour around the left margin of the port bay so it never slices through middle-row sockets
-            const detour = isCompact ? -22 : -28;
-            c1x = a.x + detour;
-            c1y = a.y + dy * 0.28;
-            c2x = b.x + detour;
-            c2y = b.y - dy * 0.28;
+          // Multi-U orthogonal routing: IPTV uses dedicated right channel; WAN/LAN uses clear left/right detour
+          const topCorrY = allocCorridorY(a.unitIdx);
+          const botCorrY = allocCorridorY(b.unitIdx - 1);
+          if (isIptv) {
+            const busX = iptvChannelBaseX + (iptvMultiLane++) * (isCompact ? 7 : 9);
+            pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
+            tagAnchor = [busX, (topCorrY + botCorrY) / 2];
           } else {
-            const dropFrac = 0.64 + ((idx % 3) - 1) * 0.04;
-            const riseFrac = 0.32;
-            c1x = a.x;
-            c1y = a.y + dy * dropFrac;
-            c2x = b.x;
-            c2y = b.y - dy * riseFrac;
+            const busX = leftChannelBaseX - (leftMultiLane++) * (isCompact ? 6 : 8);
+            pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
+            tagAnchor = [(a.x + busX) / 2, topCorrY];
           }
         }
 
-        const pathD = `M${a.x} ${a.y} C${c1x} ${c1y}, ${c2x} ${c2y}, ${b.x} ${b.y}`;
-        cg.appendChild(svgEl("path", { class: "rk-cable-shadow", d: pathD }));
+        const pathD = buildRoundedOrthoPath(pts, 6);
         cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
-        if (isActive) {
-          const pulse = svgEl("path", {
-            class: "rk-cable-pulse",
-            d: pathD,
-            pathLength: "100",
-            "stroke-dasharray": "16 100",
-            "stroke-dashoffset": "116"
-          });
-          cg.appendChild(pulse);
-          const motionOff = (document.body && document.body.dataset && document.body.dataset.motion === "off")
-            || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-          if (!motionOff && typeof pulse.animate === "function") {
-            try {
-              const pa = pulse.animate(
-                [
-                  { strokeDashoffset: 116, opacity: 0.95 },
-                  { strokeDashoffset: -20, opacity: 0.95 },
-                  { strokeDashoffset: -20, opacity: 0 }
-                ],
-                { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
-              );
-              pa.onfinish = () => { if (pulse.parentNode) pulse.parentNode.removeChild(pulse); };
-            } catch {}
-          }
-        }
         cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
-
-        // Sleek plugged-in connector boots right inside both sockets
-        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: a.x, cy: a.y, r: 2.7 }));
-        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 2.7 }));
+        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: a.x, cy: a.y, r: 2.5 }));
+        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 2.5 }));
 
         const dispLbl = resolveCableDisplayLabel(c, rawA.port, rawB.port);
         if (dispLbl) {
           const lbl = dispLbl.length > 11 ? dispLbl.slice(0, 10) + "…" : dispLbl;
           let wUnits = 0;
-          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.55 : 0.95;
-          const tw = Math.max(32, Math.round(wUnits * 6.0 + 12));
-          const th = 14.5;
+          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.5 : 0.9;
+          const tw = Math.max(30, Math.round(wUnits * 5.8 + 11));
+          const th = 14;
 
-          // Sample candidate points along curve and prefer inter-unit horizontal gaps with zero port/tag collision
-          const candidates = [0.50, 0.44, 0.56, 0.36, 0.64, 0.28, 0.72, 0.22, 0.78];
-          let bestX = evalCubic(0.5, a.x, c1x, c2x, b.x);
-          let bestY = evalCubic(0.5, a.y, c1y, c2y, b.y);
+          // Candidate positions along the horizontal corridor to avoid overlapping any port or other pill
+          const [ax0, ay0] = tagAnchor;
+          const candXs = [ax0, ax0 + tw * 0.65, ax0 - tw * 0.65, ax0 + tw * 1.25, ax0 - tw * 1.25];
+          let bestX = ax0;
+          let bestY = ay0;
           let bestScore = Infinity;
-
-          for (const t of candidates) {
-            const tx = evalCubic(t, a.x, c1x, c2x, b.x);
-            const ty = evalCubic(t, a.y, c1y, c2y, b.y);
-            let penalty = Math.abs(t - 0.50) * 32;
-            // Strongly penalize overlapping ANY port icon or port label
+          for (const cx0 of candXs) {
+            const clampedX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, cx0));
+            let penalty = Math.abs(clampedX - ax0) * 0.8;
             for (const pp of allPortPts) {
-              if (Math.abs(tx - pp.x) < (tw / 2 + 12) && Math.abs(ty - (pp.iconY - 3)) < 21) {
-                penalty += 280;
+              if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay0 - (pp.iconY - 3)) < 18) {
+                penalty += 260;
               }
             }
-            // Strongly penalize overlapping already-placed cable tags
             for (const pt of placedTags) {
-              if (Math.abs(tx - pt.x) < (tw / 2 + pt.w / 2 + 6) && Math.abs(ty - pt.y) < (th + 6)) {
-                penalty += 360;
+              if (Math.abs(clampedX - pt.x) < (tw / 2 + pt.w / 2 + 5) && Math.abs(ay0 - pt.y) < (th + 4)) {
+                penalty += 340;
               }
             }
             if (penalty < bestScore) {
               bestScore = penalty;
-              bestX = tx;
-              bestY = ty;
+              bestX = clampedX;
+              bestY = ay0;
             }
           }
-          // Keep pill comfortably inside the inner rack width
-          bestX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, bestX));
           placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
 
           cg.appendChild(svgEl("rect", {
@@ -1145,9 +1378,9 @@
             y: bestY - th / 2,
             width: tw,
             height: th,
-            rx: 7.25
+            rx: 7
           }));
-          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.4 });
+          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.3 });
           txt.textContent = lbl;
           cg.appendChild(txt);
         }
@@ -1161,81 +1394,117 @@
       scrollWrap.appendChild(svg);
       card.appendChild(scrollWrap);
 
-      // Footer: Inspector when selected, compact Cable Legend otherwise
       const foot = el("div", "rack-card-foot");
-      if (sel) {
-        const insp = el("div", "rack-inspect");
-        const main = el("div", "rack-inspect-main");
-        const acts = el("div", "rack-inspect-acts");
-
-        if (sel.type === "cable") {
-          const c = cables.find((x) => x.id === sel.id);
-          const a = c ? portCoords.get(`${c.fromUnit}:${c.fromPort}`) : null;
-          const b = c ? portCoords.get(`${c.toUnit}:${c.toPort}`) : null;
-          if (c && a && b) {
-            main.appendChild(el("span", `rack-leg-dot c-${c.color || "green"}`));
-            main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ⇄ ${b.unit.name} · ${b.port.label}`));
-            const dispCableLbl = resolveCableDisplayLabel(c, a.port, b.port);
-            const negSpd = negotiateLinkSpeed(a.port, b.port);
-            const extraParts = [dispCableLbl];
-            if (negSpd && negSpd !== dispCableLbl) extraParts.push(negSpd);
-            if (c.note) extraParts.push(c.note);
-            const extra = extraParts.filter(Boolean).join(" · ");
-            if (extra) main.appendChild(el("span", "rack-card-sub", extra));
-          }
-        } else if (sel.type === "port") {
-          const pc = portCoords.get(`${sel.unitId}:${sel.portId}`);
-          if (pc) {
-            const cCol = portColorMap.get(`${sel.unitId}:${sel.portId}`);
-            if (cCol) main.appendChild(el("span", `rack-leg-dot c-${cCol}`));
-            main.appendChild(el("strong", "", `${pc.unit.name} · ${pc.port.label}`));
-            const peerCables = cables.filter((c) => (c.fromUnit === sel.unitId && c.fromPort === sel.portId) || (c.toUnit === sel.unitId && c.toPort === sel.portId));
-            const desc = peerCables.length
-              ? `已连接 ${peerCables.length} 条线 · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`
-              : `空闲端口 · ${PORT_KIND_LABELS[pc.port.kind] || pc.port.kind}${pc.port.speed ? " " + pc.port.speed : ""}`;
-            main.appendChild(el("span", "rack-card-sub", desc));
-          }
-        } else if (sel.type === "unit") {
-          const u = units.find((x) => x.id === sel.unitId);
-          if (u) {
-            const live = resolveUnitLiveState(rack, u);
-            const { roleLbl, model } = formatUnitDisplayModel(u);
-            const usedCnt = (u.ports || []).filter((p) => portColorMap.has(`${u.id}:${p.id}`)).length;
-            main.appendChild(el("strong", "", model && model !== roleLbl ? `${roleLbl} · ${model}` : roleLbl));
-            main.appendChild(el("span", "rack-card-sub", `端口 ${usedCnt}/${(u.ports || []).length} 已接 · ${live.text}${u.note ? " · " + u.note : ""}`));
-            if (live.dev && typeof ctx.openDeviceDrawer === "function") {
-              const jumpBtn = el("button", "rack-card-edit-btn", "设备详情");
-              jumpBtn.type = "button";
-              jumpBtn.addEventListener("click", () => ctx.openDeviceDrawer(live.dev.id));
-              acts.appendChild(jumpBtn);
-            }
-          }
-        }
-
-        const clrBtn = el("button", "rack-card-edit-btn", "清除");
-        clrBtn.type = "button";
-        clrBtn.addEventListener("click", () => {
-          selections.delete(rack.id);
-          renderSection();
-        });
-        acts.appendChild(clrBtn);
-        insp.appendChild(main);
-        insp.appendChild(acts);
-        foot.appendChild(insp);
-      } else {
-        const leg = el("div", "rack-legend");
-        const usedColors = new Set(cables.map((c) => c.color || "green"));
-        const showList = CABLE_COLORS.filter((x) => usedColors.size === 0 || usedColors.has(x.val)).slice(0, 5);
-        for (const item of showList) {
-          const li = el("span", "rack-leg-item");
-          li.appendChild(el("i", `rack-leg-dot c-${item.val}`));
-          li.appendChild(document.createTextNode(item.label.split(" · ")[1] || item.label));
-          leg.appendChild(li);
-        }
-        foot.appendChild(leg);
-        foot.appendChild(el("span", "rack-card-sub", "点击端口或连线查看详情"));
-      }
       card.appendChild(foot);
+
+      const entry = {
+        rack,
+        cardEl: card,
+        svgEl: svg,
+        footEl: foot,
+        statsEl,
+        portCoords,
+        portColorMap,
+        unitEls,
+        portEls,
+        cableEls,
+        unitStatusEls,
+        isCompact
+      };
+
+      // Single Delegated Hover + Tap Interaction on SVG Root (Zero DOM Rebuilds!)
+      const resolveEventTarget = (evTarget) => {
+        if (!evTarget || !evTarget.closest) return null;
+        const cableEl = evTarget.closest(".rk-cable");
+        if (cableEl && cableEl.dataset.cableId) return { type: "cable", id: cableEl.dataset.cableId };
+        const portEl = evTarget.closest(".rk-port");
+        if (portEl && portEl.dataset.unitId && portEl.dataset.portId) {
+          return { type: "port", unitId: portEl.dataset.unitId, portId: portEl.dataset.portId };
+        }
+        const unitEl = evTarget.closest(".rk-unit");
+        if (unitEl && unitEl.dataset.unitId) return { type: "unit", unitId: unitEl.dataset.unitId };
+        return null;
+      };
+
+      let lastHoverKey = "";
+      const canHover = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+      if (canHover) {
+        svg.addEventListener("mouseover", (e) => {
+          const tgt = resolveEventTarget(e.target);
+          const key = tgt ? `${tgt.type}:${tgt.id || tgt.unitId}:${tgt.portId || ""}` : "";
+          if (key === lastHoverKey) return;
+          lastHoverKey = key;
+          applyRackHighlight(entry, tgt);
+        });
+        svg.addEventListener("mouseleave", () => {
+          if (!lastHoverKey) return;
+          lastHoverKey = "";
+          applyRackHighlight(entry, null);
+        });
+      }
+
+      const triggerCablePulse = (cableId) => {
+        const motionOff = (document.body && document.body.dataset && document.body.dataset.motion === "off")
+          || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        if (motionOff) return;
+        const cg = cableEls.get(cableId);
+        const line = cg && cg.querySelector(".rk-cable-line");
+        if (!cg || !line) return;
+        const pathD = line.getAttribute("d");
+        if (!pathD) return;
+        const pulse = svgEl("path", {
+          class: "rk-cable-pulse",
+          d: pathD,
+          pathLength: "100",
+          "stroke-dasharray": "14 100",
+          "stroke-dashoffset": "114"
+        });
+        cg.appendChild(pulse);
+        if (typeof pulse.animate === "function") {
+          try {
+            const pa = pulse.animate(
+              [
+                { strokeDashoffset: 114, opacity: 0.9 },
+                { strokeDashoffset: -18, opacity: 0.9 },
+                { strokeDashoffset: -18, opacity: 0 }
+              ],
+              { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+            );
+            pa.onfinish = () => { if (pulse.parentNode) pulse.parentNode.removeChild(pulse); };
+          } catch {
+            if (pulse.parentNode) pulse.parentNode.removeChild(pulse);
+          }
+        } else if (pulse.parentNode) {
+          pulse.parentNode.removeChild(pulse);
+        }
+      };
+
+      svg.addEventListener("click", (e) => {
+        const tgt = resolveEventTarget(e.target);
+        const curSel = selections.get(rack.id) || null;
+        if (!tgt) {
+          if (curSel) {
+            selections.delete(rack.id);
+            applyRackHighlight(entry, null);
+            renderRackFooter(entry);
+          }
+          return;
+        }
+        const same = curSel && curSel.type === tgt.type
+          && curSel.id === tgt.id && curSel.unitId === tgt.unitId && curSel.portId === tgt.portId;
+        if (same) selections.delete(rack.id);
+        else {
+          selections.set(rack.id, tgt);
+          if (tgt.type === "cable") triggerCablePulse(tgt.id);
+        }
+        applyRackHighlight(entry, null);
+        renderRackFooter(entry);
+      });
+
+      patchRackLiveStatus(entry);
+      applyRackHighlight(entry, null);
+      renderRackFooter(entry);
+      rackDomCache.set(rack.id, entry);
       return card;
     }
 
@@ -1288,8 +1557,10 @@
         }
       }
 
-      host.textContent = "";
       if (!racks.length) {
+        lastGridStructuralSig = "";
+        rackDomCache.clear();
+        host.textContent = "";
         const empty = el("div", "rack-empty");
         empty.appendChild(el("div", "rack-empty-title", "可视化物理机柜与网口接线图"));
         empty.appendChild(el("div", "rack-empty-desc", "将弱电箱、路由器、交换机、NAS 与光猫的真实端口和跳线关系画在一张图里，并自动联动 Homelab 实时在线指示灯。"));
@@ -1315,6 +1586,12 @@
         return;
       }
 
+      // Pause unnecessary DOM updates while page is hidden; resume cleanly on visibilitychange
+      if (typeof document !== "undefined" && document.hidden) {
+        pendingHiddenRefresh = true;
+        return;
+      }
+
       const visibleRacks = activeSiteFilter === "ALL"
         ? racks
         : racks.filter((r) => (r.site || r.name) === activeSiteFilter);
@@ -1326,6 +1603,33 @@
       const perCardInnerW = isTwoCol
         ? Math.floor((hostW - 14) / 2) - 24
         : hostW - 24;
+
+      // In-place live status patching when rack topology & width haven't changed (Zero SVG rebuild!)
+      const structuralSig = JSON.stringify([
+        state.revision,
+        state.readOnly ? 1 : 0,
+        activeSiteFilter,
+        isTwoCol ? 1 : 0,
+        Math.round(perCardInnerW / 12),
+        visibleRacks.map((r) => [
+          r.id, r.name, r.subtitle,
+          (r.units || []).map((u) => [u.id, u.name, u.role, u.heightU, u.deviceId, (u.ports || []).map((p) => [p.id, p.label, p.kind, p.speed, p.group])]),
+          (r.cables || []).map((c) => [c.id, c.fromUnit, c.fromPort, c.toUnit, c.toPort, c.color, c.label, c.note])
+        ])
+      ]);
+      if (structuralSig === lastGridStructuralSig && host.childElementCount > 0 && visibleRacks.every((r) => rackDomCache.has(r.id))) {
+        for (const r of visibleRacks) {
+          const entry = rackDomCache.get(r.id);
+          if (entry) {
+            entry.rack = r;
+            patchRackLiveStatus(entry);
+          }
+        }
+        return;
+      }
+      lastGridStructuralSig = structuralSig;
+      rackDomCache.clear();
+      host.textContent = "";
 
       const grid = el("div", "rack-grid" + (visibleRacks.length === 1 ? " is-single" : ""));
       for (const r of visibleRacks) {
@@ -1809,21 +2113,54 @@
           if (e.target === modal) closeEditorModal();
         });
       }
-      // Coalesced ResizeObserver keeps 1:1 CSS pixel typography sharp across window resize & sidebar toggle
+      if (eventsBound) return;
+      eventsBound = true;
+      const scheduleResizeRender = (w) => {
+        if (!w || Math.abs(w - lastMeasuredGridW) < 12) return;
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          resizeTimer = 0;
+          if (!collapsed && !document.hidden && state.racks && state.racks.length) renderSection();
+        }, 100);
+      };
+
+      // Debounced ResizeObserver with window.resize fallback for older Android WebViews
       const host = document.getElementById("rackWiringHost");
       if (host && typeof ResizeObserver === "function" && !resizeObs) {
         resizeObs = new ResizeObserver((entries) => {
           const ent = entries && entries[0];
           const w = ent ? Math.round(ent.contentRect.width) : 0;
-          if (!w || Math.abs(w - lastMeasuredGridW) < 12) return;
-          if (resizeRaf) cancelAnimationFrame(resizeRaf);
-          resizeRaf = requestAnimationFrame(() => {
-            resizeRaf = 0;
-            if (!collapsed && state.racks && state.racks.length) renderSection();
-          });
+          scheduleResizeRender(w);
         });
         resizeObs.observe(host);
+      } else if (host && typeof window !== "undefined") {
+        winResizeHandler = () => scheduleResizeRender(Math.round(host.clientWidth || 0));
+        window.addEventListener("resize", winResizeHandler);
       }
+      if (typeof document !== "undefined") {
+        visChangeHandler = () => {
+          if (!document.hidden && pendingHiddenRefresh) {
+            pendingHiddenRefresh = false;
+            if (!collapsed && state.racks && state.racks.length) renderSection();
+          }
+        };
+        document.addEventListener("visibilitychange", visChangeHandler);
+      }
+    }
+
+    function destroy() {
+      if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = 0; }
+      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
+      if (winResizeHandler && typeof window !== "undefined") {
+        window.removeEventListener("resize", winResizeHandler);
+        winResizeHandler = null;
+      }
+      if (visChangeHandler && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", visChangeHandler);
+        visChangeHandler = null;
+      }
+      rackDomCache.clear();
+      eventsBound = false;
     }
 
     return {
@@ -1831,6 +2168,7 @@
       bindEvents,
       renderSection,
       openEditorModal,
+      destroy,
       getState: () => state
     };
   };
