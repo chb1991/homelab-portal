@@ -20849,3 +20849,213 @@ body[data-motion="off"] .act-cell:hover,
 body[data-motion="light"] .act-cell:hover {
   transform: none;
 }
+
+/* ==================== OPT-05: Home Exception-First Compact Anomaly Strip ==================== */
+.home-anom-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--r-card, 12px);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  background: rgba(239, 68, 68, 0.05);
+}
+
+:root[data-theme="dark"] .home-anom-bar {
+  border-color: rgba(248, 113, 113, 0.3);
+  background: rgba(239, 68, 68, 0.09);
+}
+
+.home-anom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-anom-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--st-err, #DC2626);
+}
+
+.home-anom-diag-btn,
+.home-anom-more {
+  border: 0;
+  background: transparent;
+  color: var(--accent, #2563EB);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.home-anom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.home-anom-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.home-anom-chip.is-flap {
+  cursor: default;
+  border-color: rgba(217, 155, 67, 0.35);
+}
+
+.home-anom-meta {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== OPT-06: Compact Pinned Devices Quick-Launch Strip ==================== */
+#pinnedSection .section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pinned-mode-btn {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.pinned-compact-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.pin-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 52px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--r-card, 12px);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.pin-chip:hover {
+  border-color: var(--border-strong, var(--accent));
+}
+
+.pin-chip.is-err {
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+.pin-chip-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.pin-chip-thumb {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+}
+
+.pin-chip-thumb img {
+  max-width: 28px;
+  max-height: 28px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.pin-chip-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pin-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pin-chip-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-chip-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-chip-more {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pin-chip-more:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .pinned-compact-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pin-chip {
+    height: 48px;
+    padding: 4px 4px 4px 8px;
+  }
+  .pin-chip-more {
+    width: 36px;
+    height: 36px;
+  }
+}

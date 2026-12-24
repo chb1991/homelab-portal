@@ -6373,34 +6373,133 @@
     if (animateEntrance && list.length && !(opts && opts.deferEntranceMark)) devicesEntrancePlayed = true;
   }
 
+  const PINNED_COMPACT_KEY = "homelab_pinned_compact_v1";
+  let pinnedCompactMode = (() => {
+    try {
+      const saved = localStorage.getItem(PINNED_COMPACT_KEY);
+      return saved === null ? true : saved === "1";
+    } catch { return true; }
+  })();
+  let _pinnedToggleBound = false;
   let lastPinnedRenderSig = "";
 
   function renderPinnedSection() {
     const sec = document.getElementById("pinnedSection");
     const host = document.getElementById("pinnedHost");
+    const toggleBtn = document.getElementById("pinnedModeToggleBtn");
     const pinned = devices.filter((d) => d.pinned);
     if (!sec || sec.dataset.layoutHidden === "1" || !pinned.length || searchQuery.trim()) {
       if (sec) sec.hidden = true;
       return;
     }
     sec.hidden = false;
+    if (toggleBtn) {
+      toggleBtn.textContent = pinnedCompactMode ? "完整卡片" : "紧凑快捷条";
+      toggleBtn.setAttribute("aria-pressed", pinnedCompactMode ? "true" : "false");
+      if (!_pinnedToggleBound) {
+        _pinnedToggleBound = true;
+        toggleBtn.addEventListener("click", () => {
+          pinnedCompactMode = !pinnedCompactMode;
+          try { localStorage.setItem(PINNED_COMPACT_KEY, pinnedCompactMode ? "1" : "0"); } catch {}
+          lastPinnedRenderSig = "";
+          renderPinnedSection();
+        });
+      }
+    }
+    const compactFlag = pinnedCompactMode && !sortMode ? 1 : 0;
     const pinSig = JSON.stringify([
-      revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref, getSiteColorsSignature(),
+      compactFlag, revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref, getSiteColorsSignature(),
       pinned.map((d) => {
         const l = resolveDeviceAdminUrl(d);
+        const st = getServiceStatus(d);
         return [
           d.id, d.name, d.site || "", d.desc || "", d.icon || "", d.image || "", d.assetKey || "", d.monitorMode || "always", l.url,
+          compactFlag ? `${st.tone}:${st.label}` : "",
           (d.services || []).map((s) => `${s.id || ""}:${s.name}:${s.url}:${s.hidden ? 1 : 0}`)
         ];
       })
     ]);
     if (pinSig === lastPinnedRenderSig && host.childElementCount > 0) {
-      patchDeviceDynamicTelemetry(host, pinned);
+      if (!compactFlag) patchDeviceDynamicTelemetry(host, pinned);
       return;
     }
     lastPinnedRenderSig = pinSig;
     host.textContent = "";
-    renderDeviceCards(host, pinned);
+    host.classList.toggle("pinned-compact-strip", Boolean(compactFlag));
+    if (!compactFlag) {
+      renderDeviceCards(host, pinned);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const d of pinned) {
+      const link = resolveDeviceAdminUrl(d);
+      const st = getServiceStatus(d);
+      const chip = document.createElement("div");
+      chip.className = "pin-chip" + (st.tone === "err" ? " is-err" : "");
+      chip.dataset.devId = d.id;
+
+      const a = document.createElement("a");
+      a.className = "pin-chip-main";
+      if (link.url && isSafeHttpUrl(link.url)) {
+        a.href = link.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+      } else {
+        a.href = "#";
+        a.addEventListener("click", (e) => { e.preventDefault(); openDeviceDrawer(d); });
+      }
+      a.title = `${d.name}${d.site ? " · " + d.site : ""} · ${st.label}`;
+
+      const thumb = document.createElement("span");
+      thumb.className = "pin-chip-thumb";
+      const imgSrc = resolveDeviceImageUrl(d);
+      if (imgSrc) {
+        const img = document.createElement("img");
+        img.src = imgSrc;
+        img.alt = "";
+        img.loading = "lazy";
+        img.decoding = "async";
+        thumb.appendChild(img);
+      } else {
+        const dotFallback = document.createElement("span");
+        dotFallback.className = `dot dot-${st.tone || "unk"}`;
+        thumb.appendChild(dotFallback);
+      }
+
+      const meta = document.createElement("span");
+      meta.className = "pin-chip-meta";
+      const nameRow = document.createElement("span");
+      nameRow.className = "pin-chip-name";
+      const stDot = document.createElement("span");
+      stDot.className = `dot dot-${st.tone || "unk"}`;
+      stDot.setAttribute("aria-hidden", "true");
+      const nameTxt = document.createElement("span");
+      nameTxt.className = "pin-chip-title";
+      nameTxt.textContent = d.name;
+      nameRow.append(stDot, nameTxt);
+
+      const subRow = document.createElement("span");
+      subRow.className = "pin-chip-sub";
+      subRow.textContent = [d.site || "", st.label].filter(Boolean).join(" · ");
+      meta.append(nameRow, subRow);
+      a.append(thumb, meta);
+
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "pin-chip-more";
+      moreBtn.title = `查看 ${d.name} 详情与插件`;
+      moreBtn.setAttribute("aria-label", `查看 ${d.name} 详情与插件`);
+      moreBtn.textContent = "···";
+      moreBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openDeviceDrawer(d);
+      });
+
+      chip.append(a, moreBtn);
+      frag.appendChild(chip);
+    }
+    host.appendChild(frag);
   }
 
   function renderRecentSection() {
@@ -6790,13 +6889,16 @@
       }
     }
 
-    // 3. Tailscale chip
+    // 3. Tailscale chip (OPT-12: honest cross-site peer direct / DERP relay / offline / stale distinction; never substitutes global netcheck)
     const tsDot = document.getElementById("htsTsDot");
     const tsVal = document.getElementById("htsTsVal");
+    const tsChip = document.getElementById("htsTsChip");
     const tsRunning = !staleNow && Boolean(ts.available && (!ts.backendState || ts.backendState === "Running"));
     if (tsDot && tsVal) {
-      tsDot.className = `dot dot-${staleNow ? "unk" : (tsRunning ? "ts" : (ts.available ? "relay" : "unk"))}`;
-      tsVal.textContent = staleNow ? "未连接" : (tsRunning ? "运行中" : (ts.available ? (ts.backendState || "异常") : "未接入"));
+      const tsSummary = summarizeTailscaleCrossSite(ts, staleNow);
+      tsDot.className = `dot dot-${tsSummary.dot}`;
+      tsVal.textContent = tsSummary.label;
+      if (tsChip && tsSummary.title) tsChip.title = tsSummary.title;
     }
 
     // 4. Sites chip (100% dynamic from configured sites)
@@ -6831,6 +6933,186 @@
         rightTxt.textContent = "全部无异常";
       }
     }
+
+    // 6. OPT-05 + OPT-12: Exception-First Compact Home Anomaly Strip (zero extra API calls)
+    renderHomeAnomalyStrip(abnormal, staleNow);
+  }
+
+  function summarizeTailscaleCrossSite(ts, staleNow) {
+    if (staleNow) return { dot: "unk", label: "缓存过期", title: "Portal 状态缓存已过期，无法确认 Tailscale 实时连接" };
+    if (!ts || ts.available === false) {
+      return {
+        dot: "unk",
+        label: ts && ts.error ? "未接入" : "未接入",
+        title: ts && ts.error ? `Tailscale 状态不可用：${ts.error}` : "Tailscale 未接入或 LocalAPI 不可访问"
+      };
+    }
+    if (ts.stale) return { dot: "unk", label: "数据过期", title: "Tailscale 采集缓存已过期，暂不判定为实时正常" };
+    if (ts.backendState && ts.backendState !== "Running") {
+      return { dot: "relay", label: ts.backendState, title: `Tailscale 状态：${ts.backendState}` };
+    }
+    const siteLinks = ts.siteLinks && typeof ts.siteLinks === "object" ? Object.values(ts.siteLinks).filter((s) => s && !s.isLocal) : [];
+    const remotePeers = Array.isArray(ts.peers) ? ts.peers.filter((p) => p && p.hostName) : [];
+    if (siteLinks.length > 0) {
+      const off = siteLinks.find((s) => s.state === "offline" || s.state === "device_offline" || s.onlineStatus === "offline");
+      if (off) return { dot: "err", label: "对端离线", title: `跨站点路由节点 ${off.hostname || off.site || ""} 当前离线` };
+      const rel = siteLinks.find((s) => s.state === "relay" || s.state === "derp" || s.relay);
+      if (rel) {
+        const reg = rel.relay ? String(rel.relay).toUpperCase() : "DERP";
+        const ms = typeof rel.latencyMs === "number" && Number.isFinite(rel.latencyMs) ? ` ${Math.round(rel.latencyMs)}ms` : "";
+        return { dot: "relay", label: `中继 ${reg}${ms}`, title: `跨站点经 DERP 中继 (${reg}${ms})，数据来自实际 Peer 连接` };
+      }
+      const dir = siteLinks.find((s) => s.state === "direct" || s.direct === true);
+      if (dir) return { dot: "ts", label: "跨站直连", title: "跨站点 Peer 当前为直连（来自实际 Peer 状态）" };
+    } else if (remotePeers.length > 0) {
+      const anyOffline = remotePeers.every((p) => p.online === false);
+      if (anyOffline) return { dot: "err", label: "对端离线", title: "所有远端 Tailscale Peer 当前离线" };
+      const relayed = remotePeers.find((p) => p.online !== false && p.direct === false && p.relay);
+      if (relayed) {
+        const reg = String(relayed.relay).toUpperCase();
+        return { dot: "relay", label: `中继 ${reg}`, title: `Peer ${relayed.hostName} 当前经 DERP 中继 (${reg})` };
+      }
+      const direct = remotePeers.find((p) => p.online !== false && p.direct === true);
+      if (direct) return { dot: "ts", label: "Peer 直连", title: `Peer ${direct.hostName} 当前直连` };
+    }
+    return { dot: "ts", label: "运行中", title: "Tailscale 正常运行（暂无活跃跨站 Peer 流量，低功耗下不主动唤醒）" };
+  }
+
+  function computeFlappingDevices(events, devList, nowMs = Date.now()) {
+    if (!Array.isArray(events) || !events.length || !Array.isArray(devList)) return [];
+    const devMap = new Map(devList.map((d) => [d.id, d]));
+    const cutoff = nowMs - 24 * 3600 * 1000;
+    const byDev = new Map();
+    for (const ev of events) {
+      if (!ev || !ev.deviceId) continue;
+      const dev = devMap.get(ev.deviceId);
+      if (!dev) continue;
+      const mode = dev.monitorMode || dev.monitor_mode || "always";
+      if (mode !== "always") continue;
+      const tsMs = typeof ev.ts === "number" ? (ev.ts < 1e12 ? ev.ts * 1000 : ev.ts) : Date.parse(ev.timestamp || ev.at || "");
+      if (!Number.isFinite(tsMs) || tsMs < cutoff) continue;
+      const st = String(ev.state || ev.to || ev.status || "").toLowerCase();
+      if (st !== "online" && st !== "offline" && st !== "healthy" && st !== "unhealthy") continue;
+      const norm = (st === "online" || st === "healthy") ? "up" : "down";
+      if (!byDev.has(ev.deviceId)) byDev.set(ev.deviceId, []);
+      byDev.get(ev.deviceId).push({ tsMs, norm });
+    }
+    const res = [];
+    for (const [devId, list] of byDev.entries()) {
+      list.sort((a, b) => a.tsMs - b.tsMs);
+      let transitions = 0;
+      let prev = null;
+      for (const item of list) {
+        if (prev && prev !== item.norm) transitions += 1;
+        prev = item.norm;
+      }
+      if (transitions >= 3) {
+        const dev = devMap.get(devId);
+        res.push({
+          id: devId,
+          name: dev.name,
+          site: dev.site || "默认",
+          transitions,
+          hint: "推测可能原因：近24h状态反复切换，请留意链路/供电/重连情况"
+        });
+      }
+    }
+    return res;
+  }
+
+  function formatHonestFaultDuration(probe) {
+    if (!probe || typeof probe !== "object") return "起始未知";
+    const raw = probe.downSince || probe.offlineSince || probe.faultSince || probe.stateChangedAt;
+    if (!raw) return "起始未知";
+    const tsMs = typeof raw === "number" ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
+    if (!Number.isFinite(tsMs)) return "起始未知";
+    const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+    if (diffSec < 60) return `已持续 ${diffSec}s`;
+    if (diffSec < 3600) return `已持续 ${Math.floor(diffSec / 60)}m`;
+    if (diffSec < 86400) return `已持续 ${Math.floor(diffSec / 3600)}h`;
+    return `已持续 ${Math.floor(diffSec / 86400)}d`;
+  }
+
+  let _homeAnomExpanded = false;
+  function renderHomeAnomalyStrip(abnormal, staleNow) {
+    const bar = document.getElementById("homeAnomBar");
+    if (!bar) return;
+    const cachedHist = (window.__homelabCachedLinkEvents && Array.isArray(window.__homelabCachedLinkEvents)) ? window.__homelabCachedLinkEvents : [];
+    const flappers = staleNow ? [] : computeFlappingDevices(cachedHist, devices);
+    if (!statusPayload || staleNow || (!abnormal.length && !flappers.length)) {
+      bar.hidden = true;
+      bar.textContent = "";
+      return;
+    }
+    bar.hidden = false;
+    bar.textContent = "";
+    const probes = (statusPayload && statusPayload.probes) || {};
+    const maxInline = _homeAnomExpanded ? abnormal.length : 3;
+    const visible = abnormal.slice(0, maxInline);
+
+    const head = document.createElement("div");
+    head.className = "home-anom-head";
+    const title = document.createElement("span");
+    title.className = "home-anom-title";
+    title.textContent = abnormal.length > 0 ? `异常优先 · ${abnormal.length} 台设备需关注` : `波动提示 · ${flappers.length} 台设备近24h频繁切换`;
+    const diagBtn = document.createElement("button");
+    diagBtn.type = "button";
+    diagBtn.className = "home-anom-diag-btn";
+    diagBtn.textContent = "查看诊断 ›";
+    diagBtn.addEventListener("click", () => switchTab("links"));
+    head.append(title, diagBtn);
+
+    const list = document.createElement("div");
+    list.className = "home-anom-list";
+    for (const d of visible) {
+      const st = getServiceStatus(d);
+      const p = probes[d.id] || {};
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "home-anom-chip";
+      item.title = `${d.name} · ${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}（点击查看详情）`;
+      const dot = document.createElement("span");
+      dot.className = "dot dot-err";
+      dot.setAttribute("aria-hidden", "true");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = d.name;
+      const metaEl = document.createElement("span");
+      metaEl.className = "home-anom-meta";
+      metaEl.textContent = `${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}`;
+      item.append(dot, nameEl, metaEl);
+      item.addEventListener("click", () => openDeviceDrawer(d));
+      list.appendChild(item);
+    }
+
+    for (const fl of flappers.slice(0, 2)) {
+      const fChip = document.createElement("span");
+      fChip.className = "home-anom-chip is-flap";
+      fChip.title = fl.hint;
+      const dot = document.createElement("span");
+      dot.className = "dot dot-relay";
+      dot.setAttribute("aria-hidden", "true");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = fl.name;
+      const metaEl = document.createElement("span");
+      metaEl.className = "home-anom-meta";
+      metaEl.textContent = `近24h波动 ${fl.transitions} 次（推测）`;
+      fChip.append(dot, nameEl, metaEl);
+      list.appendChild(fChip);
+    }
+
+    if (abnormal.length > 3) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "home-anom-more";
+      moreBtn.textContent = _homeAnomExpanded ? "收起" : `+${abnormal.length - 3} 项展开`;
+      moreBtn.addEventListener("click", () => {
+        _homeAnomExpanded = !_homeAnomExpanded;
+        renderHomeAnomalyStrip(abnormal, staleNow);
+      });
+      list.appendChild(moreBtn);
+    }
+
+    bar.append(head, list);
   }
 
   const infraModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createInfraModule === "function")

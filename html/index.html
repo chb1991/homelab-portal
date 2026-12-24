@@ -427,6 +427,9 @@
           </button>
         </div>
 
+        <!-- OPT-05: Exception-First Compact Anomaly Strip (Hidden when healthy; zero extra API calls) -->
+        <div class="home-anom-bar" id="homeAnomBar" hidden aria-live="polite"></div>
+
         <!-- 0A. Bidirectional Mirrored Live Throughput Hero (Upload Blue ↑ / Download Green ↓) -->
         <section class="porc-throughput-hero" id="porcThroughputHero" data-module="throughputHero" aria-label="互联网实时吞吐" hidden>
           <div class="porc-tp-head">
@@ -464,6 +467,7 @@
         <div class="launchpad-section" id="pinnedSection" data-module="pinned" hidden>
           <div class="section-bar">
             <span class="section-label">常用设备</span>
+            <button type="button" class="btn btn-ghost btn-compact-24 pinned-mode-btn" id="pinnedModeToggleBtn" title="切换常用设备紧凑快捷条与完整卡片视图">完整卡片</button>
           </div>
           <div id="pinnedHost"></div>
         </div>

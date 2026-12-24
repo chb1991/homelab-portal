@@ -3640,5 +3640,12 @@ await test("Product Batch 1 (OPT-01/02/03/04/09): Mobile #links overflow fix, on
   assert.ok(APP_JS.includes('_inetViewportMqBound') && APP_JS.includes('window.matchMedia("(min-width: 960px)")'), "OPT-09: Desktop sidebar re-docks synchronously on viewport breakpoint transitions without duplicate listeners");
 });
 
+await test("Product Batch 2 (OPT-05/06/12): Exception-first home anomaly bar, compact pinned strip toggle, honest TS peer summary & flapping detector", () => {
+  assert.ok(HTML.includes('id="homeAnomBar"') && HTML.includes('id="pinnedModeToggleBtn"'), "OPT-05/06 DOM hooks present");
+  assert.ok(APP_JS.includes("function renderHomeAnomalyStrip(") && APP_JS.includes("function formatHonestFaultDuration(") && APP_JS.includes('"起始未知"'), "OPT-05 renders compact exception-first bar with honest fault duration (never faking lastOkAt as start)");
+  assert.ok(APP_JS.includes('PINNED_COMPACT_KEY = "homelab_pinned_compact_v1"') && CSS.includes(".pinned-compact-strip"), "OPT-06 provides compact quick-launch pinned strip with persisted toggle");
+  assert.ok(APP_JS.includes("function summarizeTailscaleCrossSite(") && APP_JS.includes("function computeFlappingDevices("), "OPT-12 adds peer-based Tailscale summary and 24h flapping detector without extra polling");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
