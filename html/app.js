@@ -2658,6 +2658,9 @@
       if (isSwitch && typeof renderInternetSidebar === "function") {
         renderInternetSidebar();
       }
+      if (isSwitch && typeof renderPresenceSection === "function") {
+        renderPresenceSection();
+      }
     }
     if (announce && typeof showToast === "function") {
       showToast(`已切换视觉风格：${UI_SKIN_LABELS[resolved]}`);
@@ -4629,34 +4632,44 @@
   const _dirtyViews = { summary: false, devices: false, presence: false, services: false, overview: false, topology: false, diagnostics: false, internet: false, drawer: false };
   let _dirtyRaf = 0;
 
+  let _inFlushDirtyViews = false;
+
   function flushDirtyViews() {
     _dirtyRaf = 0;
     const d = { ..._dirtyViews };
     for (const k of Object.keys(_dirtyViews)) _dirtyViews[k] = false;
 
-    if (d.summary) updateTopbarContext();
-    if (d.devices) {
-      renderSiteTabs();
-      if (activeTab === "devices") {
-        renderPinnedSection();
-        renderRecentSection();
+    _inFlushDirtyViews = true;
+    try {
+      if (d.summary) updateTopbarContext();
+      if (d.devices) {
+        renderSiteTabs();
+        if (activeTab === "devices") {
+          renderPinnedSection();
+          renderRecentSection();
+        }
+        renderDevices();
+        if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
+          rackModule.renderSection();
+        }
       }
-      renderDevices();
-      if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
-        rackModule.renderSection();
+      if (d.presence && activeTab === "devices") renderPresenceSection();
+      if (d.internet) {
+        if (isInternetVisible()) renderInternetSidebar();
+        else renderHomeNetworkSummary();
       }
+      if (d.overview && isOverviewVisible()) renderOverview();
+      if (d.topology && isLinkDiagnosticsVisible()) renderTopology();
+      if (d.diagnostics && isLinkDiagnosticsVisible()) renderDiagnostics();
+      if (d.drawer && selectedDeviceId) {
+        const dev = getDeviceById(selectedDeviceId);
+        if (dev) openDeviceDrawer(dev, false);
+      }
+    } finally {
+      _inFlushDirtyViews = false;
     }
-    if (d.presence && activeTab === "devices") renderPresenceSection();
-    if (d.internet) {
-      renderHomeNetworkSummary();
-      if (isInternetVisible()) renderInternetSidebar();
-    }
-    if (d.overview && isOverviewVisible()) renderOverview();
-    if (d.topology && isLinkDiagnosticsVisible()) renderTopology();
-    if (d.diagnostics && isLinkDiagnosticsVisible()) renderDiagnostics();
-    if (d.drawer && selectedDeviceId) {
-      const dev = getDeviceById(selectedDeviceId);
-      if (dev) openDeviceDrawer(dev, false);
+    if (d.summary || d.devices || d.presence || d.internet || d.overview) {
+      syncPorcelainModules();
     }
   }
 
@@ -7346,7 +7359,7 @@
 
   function renderOverview() {
     renderHomeTopSummary();
-    if (typeof syncPorcelainModules === "function") syncPorcelainModules();
+    if (!_inFlushDirtyViews && typeof syncPorcelainModules === "function") syncPorcelainModules();
     const ovSec = document.getElementById("homeOverviewSection");
     if (!isOverviewVisible() || (ovSec && ovSec.hidden)) {
       return;
@@ -14396,7 +14409,7 @@
     renderInternetSpeedtest(isLocal);
     renderInternetTailscale(ts);
     renderHomeNetworkSummary();
-    syncPorcelainModules();
+    if (!_inFlushDirtyViews) syncPorcelainModules();
   }
 
   function syncPorcelainModules() {
@@ -14427,7 +14440,8 @@
       porc.renderNetworkTimeline({
         internet: internetPayload,
         status: statusPayload,
-        activity: activityPayload
+        activity: activityPayload,
+        presence: presencePayload
       });
     }
   }
@@ -17442,7 +17456,12 @@
     const isRefreshing = Boolean(p.refreshing);
 
     if (refBtn) refBtn.classList.toggle("spinning", isRefreshing);
-    if (typeof syncPorcelainModules === "function") syncPorcelainModules();
+    if (!_inFlushDirtyViews && typeof syncPorcelainModules === "function") syncPorcelainModules();
+    // Skip hidden legacy #presenceSection DOM reconciliation when unified #porcActiveStrip is active in Porcelain OS
+    const porcStripEl = document.getElementById("porcActiveStrip");
+    if (document.documentElement.dataset.skin === "porcelain-os" && porcStripEl && !porcStripEl.hidden) {
+      return;
+    }
 
     if (!total) {
       presenceTileMap.clear();

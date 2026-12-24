@@ -3581,5 +3581,11 @@ await test("P1-07: Mirrored throughput reuses pooled SVG rects/ticks, caches wid
   assert.ok(motionJs.includes("el.offsetParent === null"), "triggerNumberRoll skips hidden DOM elements");
 });
 
+await test("P1-08: flushDirtyViews coalesces syncPorcelainModules to 1x, passes presence to Timeline, and skips hidden legacy presenceSection", () => {
+  assert.ok(APP_JS.includes("let _inFlushDirtyViews = false;") && APP_JS.includes("if (!_inFlushDirtyViews) syncPorcelainModules();"), "syncPorcelainModules is coalesced to 1x per flushDirtyViews");
+  assert.ok(APP_JS.includes("activity: activityPayload,\n        presence: presencePayload"), "renderNetworkTimeline receives presencePayload");
+  assert.ok(APP_JS.includes('document.documentElement.dataset.skin === "porcelain-os" && porcStripEl && !porcStripEl.hidden'), "renderPresenceSection skips hidden legacy DOM reconciliation in Porcelain OS");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
