@@ -3560,5 +3560,12 @@ await test("P1-12: Physical rack preserves powered-off presence text (已断电)
   assert.ok(rackJs.includes('else subParts.push(ls.text || "待检测")'), "patchRackLiveStatus preserves ls.text for passive presence units");
 });
 
+await test("P1-11: TV polling watchdog honors exponential backoff and avoids unconditional force=1 during outages", () => {
+  const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
+  assert.ok(tvJs.includes("statusBackoffPending") && tvJs.includes("statusThresholdMs"), "runPollingWatchdog computes dynamic backoff-aware threshold");
+  assert.ok(tvJs.includes("var needForce = (typeof isStatusDataStale === \"function\")"), "runPollingWatchdog only sets force=true when status data is actually stale");
+  assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js remains strictly ES5-compatible for Android 6 / Chromium 56");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

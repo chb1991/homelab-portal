@@ -2616,17 +2616,26 @@
   function runPollingWatchdog() {
     if (!state.bootDone || state.hostPaused || document.hidden) return;
     var now = nowMs();
+    var baseStatus = state.nightDimActive ? INTERVAL_STATUS_NIGHT_MS : INTERVAL_STATUS_MS;
+    var expectedStatusDelay = nextBackoffDelay(baseStatus, state.statusFailStreak);
+    var statusThresholdMs = Math.max(WATCHDOG_STALE_MS, expectedStatusDelay + 35000);
     var statusSilenceMs = state.lastStatusRecvMs > 0 ? (now - state.lastStatusRecvMs) : 0;
-    var statusDead = (!timers.status && !activeXhr.status) || (statusSilenceMs > WATCHDOG_STALE_MS);
+    var statusTimerMissing = !timers.status && !activeXhr.status;
+    var statusBackoffPending = Boolean(timers.status && state.statusFailStreak > 0);
+    var statusDead = statusTimerMissing || (!statusBackoffPending && statusSilenceMs > statusThresholdMs);
     if (statusDead) {
       state.watchdogRecoveries += 1;
       abortChannel("status");
-      fetchStatus(true, true, function () {
+      var needForce = (typeof isStatusDataStale === "function") ? isStatusDataStale() : false;
+      fetchStatus(needForce, true, function () {
         scheduleStatusLoop();
       });
     }
+    var baseInet = state.nightDimActive ? INTERVAL_INTERNET_NIGHT_MS : INTERVAL_INTERNET_MS;
+    var inetThresholdMs = Math.max(WATCHDOG_STALE_MS * 2, nextBackoffDelay(baseInet, state.inetFailStreak || 0) + 45000);
     var inetSilenceMs = state.lastInternetAt > 0 ? (now - state.lastInternetAt) : 0;
-    if ((!timers.internet && !activeXhr.internet) || (inetSilenceMs > WATCHDOG_STALE_MS * 2)) {
+    var inetBackoffPending = Boolean(timers.internet && (state.inetFailStreak || 0) > 0);
+    if ((!timers.internet && !activeXhr.internet) || (!inetBackoffPending && inetSilenceMs > inetThresholdMs)) {
       abortChannel("internet");
       fetchInternet(false, function () {
         scheduleInternetLoop();
