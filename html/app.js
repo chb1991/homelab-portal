@@ -6264,7 +6264,7 @@
     dot.setAttribute("aria-hidden", "true");
     const stLbl = document.createElement("span");
     stLbl.className = "standby-pill-state";
-    stLbl.textContent = mode === "shortcut_only" ? "快捷访问" : "未通电";
+    stLbl.textContent = mode === "shortcut_only" ? "快捷访问" : "按需离线";
     const sep = document.createElement("span");
     sep.className = "standby-pill-sep";
     sep.setAttribute("aria-hidden", "true");

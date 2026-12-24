@@ -3603,5 +3603,13 @@ await test("P2-04 & P2-06: TV defaults legacy Chromium <=65 to calm mode without
   assert.ok(inetSecBlock && !inetSecBlock[0].includes("backdrop-filter"), "liquid-glass .inet-sec avoids nested backdrop-filter inside blurred .nav-rail");
 });
 
+await test("Phase 3 Batch 1: Rack IPTV bus avoids uplink bays, strict LAN IP extraction & unified on_demand offline label", () => {
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  assert.ok(rackJs.includes("uplinkBayBoundsByUnit") && rackJs.includes("minUplinkBayLeft"), "IPTV right routing channel tracks uplink bay bounds to avoid crossing PON/HDMI/USB");
+  assert.ok(rackJs.includes("function extractLanIpFromDevice(dev)"), "portal-rack.js uses strict private LAN IP extractor instead of dead dev.lanIp");
+  assert.equal(rackJs.includes("ls.dev.lanIp"), false, "dead ls.dev.lanIp reference removed");
+  assert.equal(APP_JS.includes('"未通电"'), false, "standby shelf unifies on_demand offline label to 按需离线");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
