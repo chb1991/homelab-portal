@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.6";
+  const CLIENT_APP_VERSION = "3.12.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -6132,10 +6132,10 @@
     sep.className = "standby-pill-sep";
     sep.setAttribute("aria-hidden", "true");
     sep.textContent = "·";
-    const ipEl = document.createElement("span");
-    ipEl.className = "standby-pill-ip mono";
-    ipEl.textContent = compactIp;
-    metaEl.append(dot, stLbl, sep, ipEl);
+    const typeEl = document.createElement("span");
+    typeEl.className = "standby-pill-type";
+    typeEl.textContent = ICON_LABELS[dev.icon] || "设备";
+    metaEl.append(dot, stLbl, sep, typeEl);
     body.append(nameEl, metaEl);
 
     const acts = document.createElement("div");

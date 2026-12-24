@@ -42,6 +42,15 @@
   ];
 
   const PORT_PRESETS = {
+    router4_mi: {
+      label: "4口 2.5G 路由 (小米)",
+      ports: [
+        { id: "p_wan", label: "WAN/L1", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l2", label: "LAN2", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l3", label: "LAN3", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_l4", label: "IPTV/L4", kind: "rj45_25g", speed: "2.5G", group: "main" }
+      ]
+    },
     router5: {
       label: "5口 2.5G 路由",
       ports: [
@@ -269,6 +278,9 @@
         return { role: "server", heightU: 1, preset: "server" };
       }
       if (icon === "router" || name.includes("路由") || name.includes("ax") || name.includes("be6500") || name.includes("openwrt")) {
+        if (name.includes("小米") || name.includes("be6500")) {
+          return { role: "router", heightU: 1, preset: "router4_mi" };
+        }
         return { role: "router", heightU: 1, preset: "router5" };
       }
       return { role: "other", heightU: 1, preset: "server" };
@@ -312,6 +324,8 @@
         const otherUnits = [];
         for (const d of siteDevs) {
           const meta = inferRoleAndPreset(d);
+          // Skip wireless printers from physical wired rack
+          if (meta.role === "printer") continue;
           const uId = uid("u_dev");
           const unit = {
             id: uId,
@@ -330,6 +344,21 @@
           }
         }
 
+        // Add IPTV Set-Top Box connected to Modem IPTV port
+        let stbUnit = null;
+        if (siteName === "嘉森") {
+          stbUnit = {
+            id: uid("u_stb"),
+            name: "机顶盒",
+            role: "stb",
+            heightU: 1,
+            deviceId: "",
+            note: "IPTV 专线",
+            ports: deepClone(PORT_PRESETS.stb.ports)
+          };
+          units.push(stbUnit);
+        }
+
         // Connect modem LAN1 -> primary router WAN, then primary router LAN ports -> site devices
         if (firstRouter) {
           cables.push({
@@ -342,21 +371,76 @@
             label: "WAN 上联",
             note: "宽带入户主链路"
           });
-          const lanPorts = firstRouter.ports.slice(1);
-          otherUnits.forEach((u, idx) => {
-            const fp = lanPorts[idx];
-            if (!fp || !u.ports.length) return;
-            const color = u.role === "router" ? "purple" : (u.role === "nas" || u.role === "server" ? "blue" : "green");
-            cables.push({
-              id: uid("c"),
-              fromUnit: firstRouter.id,
-              fromPort: fp.id,
-              toUnit: u.id,
-              toPort: u.ports[0].id,
-              color,
-              label: u.role === "router" ? "旁路/二级" : (fp.speed || "LAN"),
-              note: `${firstRouter.name} → ${u.name}`
+          const isMi4 = firstRouter.ports.length === 4 && firstRouter.ports.some((p) => p.id === "p_l4");
+          if (isMi4) {
+            const subRouter = otherUnits.find((u) => u.role === "router");
+            const serverUnit = otherUnits.find((u) => u.role === "server" || u.role === "nas");
+            if (subRouter) {
+              cables.push({
+                id: uid("c"),
+                fromUnit: firstRouter.id,
+                fromPort: "p_l2",
+                toUnit: subRouter.id,
+                toPort: subRouter.ports[0].id,
+                color: "purple",
+                label: "旁路/二级",
+                note: `${firstRouter.name} LAN2 → ${subRouter.name} WAN`
+              });
+              const subLan1 = subRouter.ports.find((p) => p.id === "p_l1") || subRouter.ports[1];
+              if (subLan1) {
+                cables.push({
+                  id: uid("c"),
+                  fromUnit: firstRouter.id,
+                  fromPort: "p_l4",
+                  toUnit: subRouter.id,
+                  toPort: subLan1.id,
+                  color: "orange",
+                  label: "IPTV",
+                  note: `${firstRouter.name} IPTV(LAN4) → ${subRouter.name} LAN1`
+                });
+              }
+            }
+            if (serverUnit && serverUnit.ports.length) {
+              cables.push({
+                id: uid("c"),
+                fromUnit: firstRouter.id,
+                fromPort: "p_l3",
+                toUnit: serverUnit.id,
+                toPort: serverUnit.ports[0].id,
+                color: "blue",
+                label: "2.5G",
+                note: `${firstRouter.name} LAN3 → ${serverUnit.name} LAN`
+              });
+            }
+          } else {
+            const lanPorts = firstRouter.ports.slice(1);
+            otherUnits.forEach((u, idx) => {
+              const fp = lanPorts[idx];
+              if (!fp || !u.ports.length) return;
+              const color = u.role === "router" ? "purple" : (u.role === "nas" || u.role === "server" ? "blue" : "green");
+              cables.push({
+                id: uid("c"),
+                fromUnit: firstRouter.id,
+                fromPort: fp.id,
+                toUnit: u.id,
+                toPort: u.ports[0].id,
+                color,
+                label: u.role === "router" ? "旁路/二级" : (fp.speed || "LAN"),
+                note: `${firstRouter.name} → ${u.name}`
+              });
             });
+          }
+        }
+        if (stbUnit) {
+          cables.push({
+            id: uid("c"),
+            fromUnit: modemId,
+            fromPort: "p_iptv",
+            toUnit: stbUnit.id,
+            toPort: "p_lan",
+            color: "orange",
+            label: "IPTV",
+            note: "光猫 IPTV → 机顶盒 LAN"
           });
         }
 
@@ -698,8 +782,11 @@
         const countAll = ports.length;
         if (countAll > 0) {
           const dense = countAll > 12;
+          const hasWideLbl = ports.some((p) => String(p.label || "").length > 5);
           const bayPad = isCompact ? 10 : 14;
-          const maxStep = isCompact ? 27 : 36;
+          const maxStep = hasWideLbl && countAll <= 5
+            ? (isCompact ? 34 : 44)
+            : (isCompact ? 27 : 36);
           const gapGroups = uplinkPorts.length ? (isCompact ? 8 : 14) : 0;
           const availPortsW = Math.max(80, PORT_AREA_W - (isCompact ? 10 : 20) - bayPad * (uplinkPorts.length && mainPorts.length ? 2 : 1) - gapGroups);
           const step = dense
@@ -737,7 +824,8 @@
               });
               if (!dense) {
                 const pl = svgEl("text", { class: "rk-port-lbl", x: cx, y: cy - (isCompact ? 8.5 : 9.5) });
-                pl.textContent = p.label.length > 5 ? p.label.slice(0, 5) : p.label;
+                const maxChars = step >= 42 ? 8 : (step >= 32 ? 7 : 5);
+                pl.textContent = p.label.length > maxChars ? p.label.slice(0, maxChars) : p.label;
                 pg.appendChild(pl);
               }
               drawPortGlyph(pg, p.kind || "rj45", cx, cy);

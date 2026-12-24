@@ -22,9 +22,9 @@
 }
 
 @media (min-width: 960px) {
-  body[data-card-size="lg"] { --studio-unit: 108px; }
+  body[data-card-size="lg"] { --studio-unit: 110px; }
   body[data-card-size="md"] { --studio-unit: 84px; }
-  body[data-card-size="sm"] { --studio-unit: 52px; }
+  body[data-card-size="sm"] { --studio-unit: 56px; }
 }
 
 @media (max-width: 959px) {

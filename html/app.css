@@ -5673,13 +5673,13 @@ input[type="checkbox"] {
 
 @media (min-width: 960px) {
   body {
-    --dev-card-min-h: 192px;
+    --dev-card-min-h: 168px;
     --dev-card-radius: 12px;
-    --dev-card-pad: 10px 14px 9px;
+    --dev-card-pad: 11px 14px 14px;
     --dev-thumb-w: 112px;
     --dev-thumb-h: 88px;
-    --dev-thumb-mb: 6px;
-    --dev-title-size: 15px;
+    --dev-thumb-mb: 8px;
+    --dev-title-size: 14.5px;
     --dev-meta-size: 12px;
     --dev-addr-size: 11.5px;
   }
@@ -5722,7 +5722,8 @@ input[type="checkbox"] {
     border: 1px solid var(--border);
     background: var(--panel);
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 2px 6px rgba(15, 23, 42, 0.025);
-    grid-template-rows: 22px auto auto auto auto 1fr;
+    grid-template-rows: 22px auto auto auto auto;
+    align-content: start;
     transition:
       border-color 200ms var(--ease),
       box-shadow 220ms var(--ease),
@@ -5791,20 +5792,23 @@ input[type="checkbox"] {
   #pinnedHost .u-card .u-card-meta {
     font-size: var(--dev-meta-size);
     color: var(--text-muted);
-    margin: 2px 0 4px;
+    margin: 3px 0 0;
     max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  /* Softened bottom quick-access bar: no heavy horizontal divider, lower IP visual weight */
+  .u-card .svc-chips,
+  #pinnedHost .u-card .svc-chips {
+    margin-top: 7px;
+    margin-bottom: 0;
+  }
+
+  /* Bottom IP footer removed: keep device cards clean & hardware-focused */
   .u-card .u-card-foot,
   #pinnedHost .u-card .u-card-foot {
-    border-top: none;
-    padding-top: 6px;
-    margin-top: 2px;
-    gap: 6px;
+    display: none;
   }
 
   .u-card .u-card-foot .addr-btn,
@@ -6294,10 +6298,11 @@ html.theme-switching *::after {
   .u-card,
   #pinnedHost .u-card {
     min-width: 0;
-    min-height: var(--mobile-card-height);
-    padding: var(--mobile-card-padding) var(--mobile-card-padding) 8px;
+    min-height: 146px;
+    padding: var(--mobile-card-padding) var(--mobile-card-padding) 11px;
     border-radius: var(--mobile-card-radius);
-    grid-template-rows: 22px var(--mobile-device-image-height) auto auto auto 1fr;
+    grid-template-rows: 22px var(--mobile-device-image-height) auto auto auto;
+    align-content: start;
     transition: transform 90ms var(--ease), border-color 120ms var(--ease);
   }
 
@@ -6414,7 +6419,7 @@ html.theme-switching *::after {
   #pinnedHost .u-card .u-card-meta {
     font-size: 11.5px;
     line-height: 1.24;
-    margin: 2px 0 6px;
+    margin: 3px 0 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -6423,15 +6428,14 @@ html.theme-switching *::after {
   }
 
   .u-card .svc-chips {
-    margin-bottom: 5px;
+    margin-top: 6px;
+    margin-bottom: 0;
     gap: 4px;
   }
 
-  .u-card .u-card-foot {
-    min-width: 0;
-    height: 26px;
-    padding-top: 5px;
-    gap: 4px;
+  .u-card .u-card-foot,
+  #pinnedHost .u-card .u-card-foot {
+    display: none;
   }
 
   .u-card .u-card-foot .addr-btn {
@@ -7736,15 +7740,15 @@ body[data-motion="off"] .view-pane.active {
 
 /* Desktop Size Modes (>= 960px — Container-Width Responsive, Pure CSS Zero-Rebuild Switch) */
 @media (min-width: 960px) {
-  /* 1. Large Icons (大图标 — Showcase Mode: 3-col priority, 240px, 14px radius, 16px gap, 144x112 photo) */
+  /* 1. Large Icons (大图标 — Showcase Mode: 3-col priority, footer-free balanced gallery proportions) */
   body[data-card-size="lg"] {
-    --dev-card-min-h: 240px;
+    --dev-card-min-h: 206px;
     --dev-card-radius: 14px;
-    --dev-card-pad: 12px 16px 11px;
+    --dev-card-pad: 13px 16px 16px;
     --dev-thumb-w: 144px;
     --dev-thumb-h: 112px;
-    --dev-thumb-mb: 8px;
-    --dev-title-size: 17px;
+    --dev-thumb-mb: 10px;
+    --dev-title-size: 16.5px;
     --dev-meta-size: 12.5px;
     --dev-addr-size: 12px;
   }
@@ -7800,15 +7804,15 @@ body[data-motion="off"] .view-pane.active {
     display: inline;
   }
 
-  /* 2. Small Icons (小图标 — High-Density Mode: 6 cols at >=840px container, fixes ~910px 5+1!) */
+  /* 2. Small Icons (小图标 — High-Density Mode: 6 cols at >=840px container, footer-free crisp badges) */
   body[data-card-size="sm"] {
-    --dev-card-min-h: 146px;
+    --dev-card-min-h: 122px;
     --dev-card-radius: 10px;
-    --dev-card-pad: 8px 10px 7px;
+    --dev-card-pad: 9px 10px 11px;
     --dev-thumb-w: 76px;
     --dev-thumb-h: 56px;
-    --dev-thumb-mb: 4px;
-    --dev-title-size: 13px;
+    --dev-thumb-mb: 6px;
+    --dev-title-size: 12.5px;
     --dev-meta-size: 11px;
     --dev-addr-size: 10.5px;
   }
@@ -7838,7 +7842,7 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card,
   body[data-card-size="sm"] #pinnedHost .u-card {
-    grid-template-rows: 20px auto auto auto auto 1fr;
+    grid-template-rows: 20px auto auto auto auto;
     overflow: hidden;
   }
 
@@ -7850,7 +7854,12 @@ body[data-motion="off"] .view-pane.active {
 
   body[data-card-size="sm"] .u-card .u-card-meta,
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-meta {
-    margin: 1px 0 2px;
+    margin: 2px 0 0;
+  }
+
+  body[data-card-size="sm"] .u-card .svc-chips,
+  body[data-card-size="sm"] #pinnedHost .u-card .svc-chips {
+    margin-top: 5px;
   }
 
   body[data-card-size="sm"] .u-card .u-card-foot,
@@ -7904,8 +7913,9 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
 @media (max-width: 959px) {
   body[data-card-size="lg"] .u-card,
   body[data-card-size="lg"] #pinnedHost .u-card {
-    min-height: 202px;
-    grid-template-rows: 22px 88px auto auto auto 1fr;
+    min-height: 170px;
+    padding: 11px 12px 13px;
+    grid-template-rows: 22px 88px auto auto auto;
   }
 
   body[data-card-size="lg"] .u-card .u-card-thumb,
@@ -7933,11 +7943,11 @@ body[data-card-size="sm"] .u-card-addr-btn .addr-compact {
 
   body[data-card-size="sm"] .u-card,
   body[data-card-size="sm"] #pinnedHost .u-card {
-    min-height: 130px;
-    padding: 7px 6px 6px;
+    min-height: 104px;
+    padding: 8px 6px 9px;
     border-radius: 10px;
     column-gap: 2px;
-    grid-template-rows: 18px 46px auto auto auto 1fr;
+    grid-template-rows: 18px 46px auto auto;
   }
 
   body[data-card-size="sm"] .u-card > .st-inline.ok {
