@@ -459,44 +459,68 @@ body[data-motion="light"] .inet-series-slide {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-/* ── Seamless Native Status-Bar Version Icon (Pure Icon, Zero Pill/Text) ── */
+/* ── Unified Topbar Minimal Linear Icon System (Version / Refresh / Theme) ── */
 :root {
   --ver-checking-ico: #94A3B8;
+  --ver-checking-ico-hover: #64748B;
   --ver-update-ico: #3B82F6;
+  --ver-update-ico-hover: #2563EB;
   --ver-latest-ico: #10B981;
+  --ver-latest-ico-hover: #059669;
   --ver-error-ico: #EF4444;
+  --ver-error-ico-hover: #DC2626;
 }
 
 :root[data-theme="dark"] {
   --ver-checking-ico: #94A3B8;
+  --ver-checking-ico-hover: #CBD5E1;
   --ver-update-ico: #60A5FA;
+  --ver-update-ico-hover: #93C5FD;
   --ver-latest-ico: #34D399;
+  --ver-latest-ico-hover: #6EE7B7;
   --ver-error-ico: #F87171;
+  --ver-error-ico-hover: #FCA5A5;
 }
 
+.topbar-right .topbar-icon-tool,
 .sync-indicator {
   box-sizing: border-box;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   padding: 0;
   border: 0;
   border-radius: var(--r-btn);
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--ver-checking-ico);
-  transition: background-color 120ms ease, color 120ms ease;
+  color: var(--text-secondary);
+  transition: color 120ms ease;
 }
 
+.topbar-right .topbar-icon-tool:hover,
 .sync-indicator:hover {
-  background: var(--hover);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.topbar-right .topbar-icon-tool svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.sync-indicator {
+  color: var(--ver-checking-ico);
 }
 
 .sync-indicator .ver-ico {
@@ -507,6 +531,9 @@ body[data-motion="light"] .inet-series-slide {
 
 .sync-indicator[data-ver-state="checking"] {
   color: var(--ver-checking-ico);
+}
+.sync-indicator[data-ver-state="checking"]:hover {
+  color: var(--ver-checking-ico-hover);
 }
 .sync-indicator[data-ver-state="checking"] .ver-ico-checking {
   display: block;
@@ -519,7 +546,8 @@ body[data-motion="light"] .inet-series-slide {
 }
 .sync-indicator[data-ver-state="update"]:hover,
 .sync-indicator.has-update:hover {
-  background: var(--hover);
+  background: transparent;
+  color: var(--ver-update-ico-hover);
 }
 .sync-indicator[data-ver-state="update"] .ver-ico-update,
 .sync-indicator.has-update .ver-ico-update {
@@ -530,6 +558,10 @@ body[data-motion="light"] .inet-series-slide {
 .sync-indicator[data-ver-state="idle"] {
   color: var(--ver-latest-ico);
 }
+.sync-indicator[data-ver-state="latest"]:hover,
+.sync-indicator[data-ver-state="idle"]:hover {
+  color: var(--ver-latest-ico-hover);
+}
 .sync-indicator[data-ver-state="latest"] .ver-ico-latest,
 .sync-indicator[data-ver-state="idle"] .ver-ico-latest {
   display: block;
@@ -537,6 +569,9 @@ body[data-motion="light"] .inet-series-slide {
 
 .sync-indicator[data-ver-state="error"] {
   color: var(--ver-error-ico);
+}
+.sync-indicator[data-ver-state="error"]:hover {
+  color: var(--ver-error-ico-hover);
 }
 .sync-indicator[data-ver-state="error"] .ver-ico-error {
   display: block;
@@ -7675,12 +7710,16 @@ body.page-hidden .topo-relay-flow {
 }
 
 #globalRefreshBtn.spinning {
-  border-color: rgba(67, 142, 255, 0.48);
-  box-shadow: 0 0 10px rgba(65, 214, 231, 0.24);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+#globalRefreshBtn.spinning svg {
+  animation: none;
 }
 
 #syncBtn.halo-sync-ok {
-  animation: haloSyncPulse 900ms var(--ease) 1;
+  animation: none;
 }
 
 /* Motion Tiers & Reduced-Motion Compliance (preserves optical --photo-scale calibration on images) */
