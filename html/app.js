@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.8";
+  const CLIENT_APP_VERSION = "3.12.9";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -6704,6 +6704,7 @@
   const rackModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createRackWiringModule === "function")
     ? window.HomelabModules.createRackWiringModule({
         getDevices: () => devices,
+        getPresenceItems: () => (presencePayload && Array.isArray(presencePayload.items) ? presencePayload.items : []),
         getSites: () => (publicConfig && Array.isArray(publicConfig.sites) ? publicConfig.sites : []),
         getDeviceStatus: (dev) => {
           const st = getServiceStatus(dev);
@@ -17052,6 +17053,7 @@
       lastPresenceAutoAt = Date.now();
       presencePayload = data;
       renderPresenceSection();
+      if (rackModule && rackModule.getState && rackModule.getState().loaded) rackModule.renderSection();
       const canFollowup = Boolean(
         data.refreshing
         && (force || manual || isFollowup || !isRemoteLowPowerMode())

@@ -157,6 +157,62 @@
     return `${prefix}_${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
   }
 
+  function parseSpeedGbps(raw) {
+    const s = String(raw || "").trim().toUpperCase();
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*([MG])(?:BPS)?$/);
+    if (!m) return null;
+    const val = parseFloat(m[1]);
+    if (!Number.isFinite(val) || val <= 0) return null;
+    return m[2] === "M" ? val / 1000 : val;
+  }
+
+  function formatSpeedGbps(gbps) {
+    if (!Number.isFinite(gbps) || gbps <= 0) return "";
+    if (gbps < 1) return `${Math.round(gbps * 1000)}M`;
+    return `${Number.isInteger(gbps) ? gbps : Number(gbps.toFixed(1))}G`;
+  }
+
+  function isSpeedOnlyLabel(raw) {
+    return /^\s*\d+(?:\.\d+)?\s*[mg](?:bps)?\s*$/i.test(String(raw || ""));
+  }
+
+  function negotiateLinkSpeed(portA, portB) {
+    const sA = portA && portA.speed ? String(portA.speed).trim() : "";
+    const sB = portB && portB.speed ? String(portB.speed).trim() : "";
+    const gA = parseSpeedGbps(sA);
+    const gB = parseSpeedGbps(sB);
+    if (gA !== null && gB !== null) return formatSpeedGbps(Math.min(gA, gB));
+    if (gA !== null) return formatSpeedGbps(gA);
+    if (gB !== null) return formatSpeedGbps(gB);
+    return sA || sB || "";
+  }
+
+  function resolveCableDisplayLabel(cable, portA, portB) {
+    const raw = String((cable && cable.label) || "").trim();
+    if (!raw) return "";
+    if (isSpeedOnlyLabel(raw)) {
+      const neg = negotiateLinkSpeed(portA, portB);
+      if (neg) return neg;
+    }
+    return raw;
+  }
+
+  function syncConnectedCableSpeedLabels(rack, unitId, portId) {
+    if (!rack || !Array.isArray(rack.cables) || !Array.isArray(rack.units)) return;
+    const findPort = (uId, pId) => {
+      const u = rack.units.find((x) => x.id === uId);
+      return u && Array.isArray(u.ports) ? u.ports.find((p) => p.id === pId) : null;
+    };
+    for (const c of rack.cables) {
+      const hit = (c.fromUnit === unitId && c.fromPort === portId) || (c.toUnit === unitId && c.toPort === portId);
+      if (!hit || !isSpeedOnlyLabel(c.label)) continue;
+      const pA = findPort(c.fromUnit, c.fromPort);
+      const pB = findPort(c.toUnit, c.toPort);
+      const neg = negotiateLinkSpeed(pA, pB);
+      if (neg) c.label = neg;
+    }
+  }
+
   NS.createRackWiringModule = function createRackWiringModule(ctx) {
     let state = {
       loaded: false,
@@ -186,12 +242,49 @@
       return typeof ctx.getDevices === "function" ? (ctx.getDevices() || []) : [];
     }
 
+    function getPresenceItems() {
+      return typeof ctx.getPresenceItems === "function" ? (ctx.getPresenceItems() || []) : [];
+    }
+
+    function findPresenceItem(key) {
+      if (!key) return null;
+      const items = getPresenceItems();
+      const k = String(key).trim();
+      for (const it of items) {
+        if (!it) continue;
+        if (it.id && String(it.id) === k) return it;
+        if (it.ip && String(it.ip) === k) return it;
+        if (it.name && String(it.name) === k) return it;
+      }
+      return null;
+    }
+
+    function findIptvPresenceItem() {
+      const items = getPresenceItems();
+      for (const it of items) {
+        if (!it) continue;
+        const n = String(it.name || "").toLowerCase();
+        if (n.includes("iptv") || n.includes("机顶盒")) return it;
+      }
+      return null;
+    }
+
     function getSites() {
       return typeof ctx.getSites === "function" ? (ctx.getSites() || []) : [];
     }
 
     function getDeviceLiveState(devId) {
       if (!devId) return { state: "passive", text: "无源/未关联", dev: null };
+      const rawId = String(devId);
+      if (rawId.startsWith("presence:")) {
+        const key = rawId.slice("presence:".length);
+        const it = findPresenceItem(key);
+        if (!it) return { state: "passive", text: "等待终端状态", dev: null };
+        const pName = it.name || it.ip || "智能插座";
+        return it.online
+          ? { state: "ok", text: `在线 · ${pName}`, presence: it, dev: null }
+          : { state: "passive", text: `已断电 · ${pName}`, presence: it, dev: null };
+      }
       const dev = getDevices().find((d) => d.id === devId);
       if (!dev) return { state: "passive", text: "设备已移除", dev: null };
       const st = typeof ctx.getDeviceStatus === "function" ? ctx.getDeviceStatus(dev) : null;
@@ -207,6 +300,15 @@
     function resolveUnitLiveState(rack, unit) {
       const direct = getDeviceLiveState(unit.deviceId);
       if (unit.deviceId) return direct;
+      if (unit.role === "stb") {
+        const plug = findIptvPresenceItem();
+        if (plug) {
+          const pName = plug.name || plug.ip || "IPTV 智能插座";
+          return plug.online
+            ? { state: "ok", text: `在线 · ${pName}`, inferred: true, presence: plug, dev: null }
+            : { state: "passive", text: `已断电 · ${pName}`, inferred: true, presence: plug, dev: null };
+        }
+      }
       const cables = rack.cables || [];
       const units = rack.units || [];
       const uMap = new Map(units.map((x) => [x.id, x]));
@@ -359,12 +461,13 @@
         // Add IPTV Set-Top Box connected to Modem IPTV port
         let stbUnit = null;
         if (siteName === "嘉森") {
+          const iptvPlug = findIptvPresenceItem();
           stbUnit = {
             id: uid("u_stb"),
             name: "机顶盒",
             role: "stb",
             heightU: 1,
-            deviceId: "",
+            deviceId: iptvPlug ? `presence:${iptvPlug.id || iptvPlug.ip || iptvPlug.name}` : "",
             note: "IPTV 专线",
             ports: deepClone(PORT_PRESETS.stb.ports)
           };
@@ -413,6 +516,7 @@
               }
             }
             if (serverUnit && serverUnit.ports.length) {
+              const miL3 = firstRouter.ports.find((p) => p.id === "p_l3");
               cables.push({
                 id: uid("c"),
                 fromUnit: firstRouter.id,
@@ -420,7 +524,7 @@
                 toUnit: serverUnit.id,
                 toPort: serverUnit.ports[0].id,
                 color: "blue",
-                label: "2.5G",
+                label: negotiateLinkSpeed(miL3, serverUnit.ports[0]) || "2.5G",
                 note: `${firstRouter.name} LAN3 → ${serverUnit.name} LAN`
               });
             }
@@ -437,7 +541,7 @@
                 toUnit: u.id,
                 toPort: u.ports[0].id,
                 color,
-                label: u.role === "router" ? "旁路/二级" : (fp.speed || "LAN"),
+                label: u.role === "router" ? "旁路/二级" : (negotiateLinkSpeed(fp, u.ports[0]) || "LAN"),
                 note: `${firstRouter.name} → ${u.name}`
               });
             });
@@ -766,7 +870,7 @@
         const subParts = [];
         if (live.state !== "passive") subParts.push(live.text);
         else subParts.push("未关联探测");
-        const ipHint = (live.dev && (live.dev.lanIp || live.dev.ip)) || unit.note || "";
+        const ipHint = (live.dev && (live.dev.lanIp || live.dev.ip)) || (live.presence && live.presence.ip) || unit.note || "";
         if (!isCompact && ipHint && ipHint !== live.text) subParts.push(ipHint);
         const roleSub = svgEl("text", { class: "rk-unit-role", x: textX, y: y + (h >= 66 ? 44 : (isCompact ? 35 : 37)) });
         const subStr = subParts.join(" · ");
@@ -980,8 +1084,9 @@
         cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: a.x, cy: a.y, r: 2.7 }));
         cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 2.7 }));
 
-        if (c.label) {
-          const lbl = c.label.length > 11 ? c.label.slice(0, 10) + "…" : c.label;
+        const dispLbl = resolveCableDisplayLabel(c, rawA.port, rawB.port);
+        if (dispLbl) {
+          const lbl = dispLbl.length > 11 ? dispLbl.slice(0, 10) + "…" : dispLbl;
           let wUnits = 0;
           for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.55 : 0.95;
           const tw = Math.max(32, Math.round(wUnits * 6.0 + 12));
@@ -1033,7 +1138,7 @@
         }
 
         const ct = svgEl("title");
-        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${c.label ? " · " + c.label : ""}${c.note ? " · " + c.note : ""}`;
+        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${dispLbl ? " · " + dispLbl : ""}${c.note ? " · " + c.note : ""}`;
         cg.appendChild(ct);
         cablesLayer.appendChild(cg);
       });
@@ -1055,7 +1160,12 @@
           if (c && a && b) {
             main.appendChild(el("span", `rack-leg-dot c-${c.color || "green"}`));
             main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ⇄ ${b.unit.name} · ${b.port.label}`));
-            const extra = [c.label, a.port.speed || b.port.speed, c.note].filter(Boolean).join(" · ");
+            const dispCableLbl = resolveCableDisplayLabel(c, a.port, b.port);
+            const negSpd = negotiateLinkSpeed(a.port, b.port);
+            const extraParts = [dispCableLbl];
+            if (negSpd && negSpd !== dispCableLbl) extraParts.push(negSpd);
+            if (c.note) extraParts.push(c.note);
+            const extra = extraParts.filter(Boolean).join(" · ");
             if (extra) main.appendChild(el("span", "rack-card-sub", extra));
           }
         } else if (sel.type === "port") {
@@ -1410,6 +1520,20 @@
             if (u.deviceId === d.id) opt.selected = true;
             devSel.appendChild(opt);
           }
+          const pItems = getPresenceItems();
+          if (pItems.length) {
+            const grp = el("optgroup", "");
+            grp.label = "在线终端（智能插座 / 终端）";
+            for (const it of pItems) {
+              if (!it) continue;
+              const val = `presence:${it.id || it.ip || it.name}`;
+              const opt = el("option", "", `终端 · ${it.name || it.ip}`);
+              opt.value = val;
+              if (u.deviceId === val) opt.selected = true;
+              grp.appendChild(opt);
+            }
+            devSel.appendChild(grp);
+          }
           devSel.addEventListener("change", () => { u.deviceId = devSel.value; });
           top.appendChild(devSel);
 
@@ -1490,13 +1614,26 @@
               if (p.kind === k) opt.selected = true;
               pkSel.appendChild(opt);
             }
-            pkSel.addEventListener("change", () => { p.kind = pkSel.value; });
-            pr.appendChild(pkSel);
-
             const sp = el("input", "rack-ed-input");
             sp.value = p.speed || "";
             sp.placeholder = "速率 2.5G";
-            sp.addEventListener("input", () => { p.speed = sp.value; });
+            sp.addEventListener("input", () => {
+              p.speed = sp.value;
+              syncConnectedCableSpeedLabels(rack, u.id, p.id);
+            });
+            pkSel.addEventListener("change", () => {
+              const prevKind = p.kind;
+              p.kind = pkSel.value;
+              if (p.kind === "rj45" && (!p.speed || p.speed === "2.5G" || prevKind === "rj45_25g")) {
+                p.speed = "1G";
+                sp.value = "1G";
+              } else if (p.kind === "rj45_25g" && (!p.speed || p.speed === "1G" || prevKind === "rj45")) {
+                p.speed = "2.5G";
+                sp.value = "2.5G";
+              }
+              syncConnectedCableSpeedLabels(rack, u.id, p.id);
+            });
+            pr.appendChild(pkSel);
             pr.appendChild(sp);
 
             const grpSel = el("select", "rack-ed-select");
