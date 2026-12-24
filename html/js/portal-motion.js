@@ -69,11 +69,17 @@
     activeSpotCard = null;
   }
 
+  const SPOTLIGHT_ENABLED = false;
+
   function flushSpotlight() {
     spotRaf = 0;
     if (!spotPending || !activeSpotOrb || !activeSpotCard) return;
     const { x, y } = spotPending;
     spotPending = null;
+    if (spotAnim) {
+      try { spotAnim.cancel(); } catch {}
+      spotAnim = null;
+    }
     spotAnim = safeAnimate(
       activeSpotOrb,
       [{ transform: `translate3d(${x}px, ${y}px, 0)`, opacity: 1 }],
@@ -82,6 +88,7 @@
   }
 
   function initSpotlight() {
+    if (!SPOTLIGHT_ENABLED) return;
     if (!finePointerMQ || !finePointerMQ.matches) return;
     document.addEventListener("pointerover", (e) => {
       if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;

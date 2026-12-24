@@ -3567,5 +3567,10 @@ await test("P1-11: TV polling watchdog honors exponential backoff and avoids unc
   assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js remains strictly ES5-compatible for Android 6 / Chromium 56");
 });
 
+await test("P1-06: Disabled Spotlight engine skips pointermove/DOM/WAAPI initialization", () => {
+  const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
+  assert.ok(motionJs.includes("const SPOTLIGHT_ENABLED = false;") && motionJs.includes("if (!SPOTLIGHT_ENABLED) return;"), "initSpotlight short-circuits cleanly while visual is disabled");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
