@@ -16,7 +16,7 @@
 ### 方式 1：原生 systemd 安装（推荐，非 root 运行、零 Docker 依赖、~15MB 内存）
 > 正式版本默认强制校验 `SHA256SUMS` 清单，推荐先核对发布页 `SHA256SUMS` 摘要后再提权执行：
 ```bash
-VER="v2.32.0"
+VER="v3.13.2"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
@@ -25,7 +25,7 @@ sudo bash /tmp/homelab-install.sh --version="${VER}" --manifest=/tmp/homelab-SHA
 
 ### 方式 2：Docker Compose 安装（非 root + `cap_drop: ALL`）
 ```bash
-VER="v2.32.0"
+VER="v3.13.2"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
@@ -34,11 +34,18 @@ sudo bash /tmp/homelab-install.sh --docker --version="${VER}" --manifest=/tmp/ho
 
 ### 常用参数
 - **自定义端口**：`PORT=8080`
-- **固定版本**（默认 `v2.31.0`，正式版默认开启 `--require-verified` 强制校验清单）：`--version=v2.31.0`
+- **固定版本**（正式版默认开启 `--require-verified` 强制校验清单）：`--version=v3.13.2`
 - **管理员固定清单摘要**（适合国内加速环境或离线校验）：`--pinned-manifest-sha256=<SHA256SUMS的SHA256>` 或在宿主机写入 root 只读文件 `/etc/homelab-portal/pinned-manifest.sha256`（每行 `<sha256> <vX.Y.Z>`）
 - **国内加速**：`GH_PROXY="https://gh-proxy.com/"`（所有下载文件均严格校验 SHA-256，本地未变更文件直接增量复用）
-- **网页一键升级安全前提**：需在服务端配置 `PORTAL_ADMIN_TOKEN`（推荐通过 systemd 环境文件注入，不会写回 `config.json`）并在设置页填写对应管理员口令；升级权威状态与日志隔离存放在 root 所有的 `/opt/homelab-portal/update-state`
+- **网页一键升级与管理口令安全前提**：推荐通过 `/etc/homelab-portal/portal.env`（`chmod 0640`，`root:homelab-portal`）注入 `PORTAL_ADMIN_TOKEN`（systemd 通过 `EnvironmentFile=-/etc/homelab-portal/portal.env` 加载，升级与回滚均自动保留且绝不写回 `config.json`）。配置口令后，`/api/backups`、`/api/config/export` 与升级日志均受口令保护，电视端 `/tv/` 保持严格只读。
 - **一键卸载**（默认保留 `data/` 用户数据）：`--uninstall`
+
+---
+
+## 工程文档
+- [API 与配置数据契约](docs/API_CONTRACT.md)
+- [私有 HTTPS 部署指南](docs/HTTPS-DEPLOYMENT-GUIDE.md)
+- [开发与 AI 协作规范](AGENTS.md)
 
 ---
 

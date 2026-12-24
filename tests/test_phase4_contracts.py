@@ -1,0 +1,87 @@
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.request
+
+from portal.server import PortalApp, create_server
+
+
+class TestPhase4ApiContracts(unittest.TestCase):
+    """Behavioral API schema contract tests preventing field drift across core endpoints."""
+
+    def test_core_api_schema_contracts(self):
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            cfg_path = os.path.join(td, "config.json")
+            dev_path = os.path.join(td, "devices.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "title": "Contract Test",
+                    "local_site": "site_a",
+                    "sites": [{"id": "site_a", "name": "站点 A", "cidrs": ["192.168.10.0/24"]}],
+                    "infrastructure": {"enabled": True, "nodes": [{"id": "n1", "name": "HostA", "site": "站点 A", "mode": "local"}]},
+                    "security": {"private_only": True},
+                }, f)
+            with open(dev_path, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": [{"id": "d1", "name": "Router", "url": "http://192.168.10.1", "site": "站点 A"}]}, f)
+
+            app = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            srv = create_server("127.0.0.1", 0, app=app)
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                get_json = lambda ep: json.loads(urllib.request.urlopen(base + ep, timeout=3).read().decode("utf-8"))
+
+                # 1. /api/health contract
+                h = get_json("/api/health")
+                for k in ("ok", "app", "version", "configCorrupted", "storageReadOnly", "degradedModules", "uptimeSec"):
+                    self.assertIn(k, h)
+                self.assertIsInstance(h["degradedModules"], dict)
+                self.assertIsInstance(h["uptimeSec"], int)
+
+                # 2. /api/config contract (never exposes admin_token)
+                c = get_json("/api/config")["config"]
+                for k in ("configRevision", "title", "sites", "homeLayout", "lanClients", "probe", "infrastructure", "readOnly", "authRequired"):
+                    self.assertIn(k, c)
+                self.assertNotIn("admin_token", json.dumps(c))
+                self.assertIn("nodes", c["infrastructure"])
+                self.assertNotIn("hosts", c["infrastructure"])
+
+                # 3. /api/rack-wiring contract
+                rw = get_json("/api/rack-wiring")
+                self.assertTrue(rw["ok"])
+                self.assertIn("revision", rw)
+                self.assertIn("racks", rw)
+
+                # 4. /api/devices contract
+                dv = get_json("/api/devices")
+                self.assertTrue(dv["ok"])
+                self.assertEqual(dv["devices"][0]["id"], "d1")
+
+                # 5. /api/status contract
+                st = get_json("/api/status")
+                for k in ("ok", "revision", "probes", "tailscale", "config"):
+                    self.assertIn(k, st)
+
+                # 6. /api/links/history & /api/activity contracts
+                lh = get_json("/api/links/history")
+                self.assertTrue(lh["ok"])
+                self.assertIn("events", lh)
+                ac = get_json("/api/activity")
+                self.assertTrue(ac["ok"])
+                for k in ("hourly", "targets", "settings", "days"):
+                    self.assertIn(k, ac)
+                self.assertIn("matrix", ac["hourly"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                app.flush_state()
+
+
+if __name__ == "__main__":
+    unittest.main()
