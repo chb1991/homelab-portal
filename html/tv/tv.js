@@ -659,7 +659,15 @@
     prefs.gridLayout    = normalizeLayoutPref(readStorage(STORAGE_LAYOUT, "auto"));
     prefs.hideOnDemand  = readStorage(STORAGE_HIDE_ONDEMAND, "0") === "1";
     prefs.viewMode      = normalizeViewModePref(readStorage(STORAGE_VIEW_MODE, "devices"));
-    prefs.liveFx        = normalizeLiveFxPref(readStorage(STORAGE_LIVE_FX, "live"));
+    var savedLiveFx     = readStorage(STORAGE_LIVE_FX, "");
+    if (savedLiveFx) {
+      prefs.liveFx      = normalizeLiveFxPref(savedLiveFx);
+    } else {
+      var uaStr = (typeof navigator !== "undefined" && navigator.userAgent) ? String(navigator.userAgent) : "";
+      var cmMatch = uaStr.match(/Chrome\/(\d+)/i);
+      var cmVer = cmMatch ? parseInt(cmMatch[1], 10) : 0;
+      prefs.liveFx      = (cmVer > 0 && cmVer <= 65) ? "calm" : "live";
+    }
     prefs.burnIn        = readStorage(STORAGE_BURNIN, "1") !== "0"; // #20: default ON
     prefs.maskIp        = readStorage(STORAGE_MASK_IP, "1") !== "0";
     prefs.nightMode     = readStorage(STORAGE_NIGHT_MODE, "0") === "1";
