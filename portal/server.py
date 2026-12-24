@@ -54,7 +54,6 @@ from .storage import (
     apply_env_overrides,
     load_config,
     normalize_probe_config,
-    save_config_updates,
     validate_and_merge_config,
     _atomic_write_json,
 )
@@ -85,6 +84,7 @@ class PortalApp:
     def __init__(self, html_dir, data_file, config_file, ts_sock, example_devices_file=None):
         self.html_dir = os.path.abspath(html_dir)
         self.config_file = config_file
+        self._started_mono = time.monotonic()
         self.config = load_config(config_file)
         self.degraded_modules = {}
         if self.config.get("_meta", {}).get("corrupted"):
@@ -829,6 +829,8 @@ def make_handler(app: PortalApp):
                     "version": __version__,
                     "configCorrupted": bool((app.config.get("_meta") or {}).get("corrupted", False)),
                     "storageReadOnly": rec["readOnly"],
+                    "degradedModules": dict(app.degraded_modules),
+                    "uptimeSec": max(0, int(time.monotonic() - app._started_mono)),
                 })
                 return
 

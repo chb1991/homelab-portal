@@ -904,13 +904,11 @@ class InfrastructureMonitor:
         except OSError:
             pass
 
-        # Reuse cached local Tailscale state without launching extra subprocesses
+        # Reuse cached local Tailscale state via public getter (no private attribute access, zero subprocesses)
         services = {}
         if self._ts is not None:
             try:
-                ts_raw = getattr(self._ts, "_cached_raw", None)
-                if not isinstance(ts_raw, dict):
-                    ts_raw = getattr(self._ts, "_cache", None)
+                ts_raw = self._ts.get_cached_raw() if hasattr(self._ts, "get_cached_raw") else None
                 if isinstance(ts_raw, dict):
                     bs = str(ts_raw.get("BackendState") or ts_raw.get("backendState") or "").lower()
                     if bs == "running":
