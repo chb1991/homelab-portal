@@ -9558,7 +9558,7 @@
     }
     box.textContent = "加载中...";
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store", headers: authHeaders() }, 4000, "backups", true);
+      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store", headers: (typeof authHeaders === "function" ? authHeaders() : {}) }, 4000, "backups", true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = (data.ok && Array.isArray(data.backups)) ? data.backups : [];
       backupsCache = { rev: revision, at: Date.now(), list };
@@ -14889,7 +14889,7 @@
     let taskDoneSucceeded = false;
     let pollFailed = false;
     try {
-      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store", headers: authHeaders() }, 3500, "updateStatus", true);
+      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store", headers: (typeof authHeaders === "function" ? authHeaders() : {}) }, 3500, "updateStatus", true);
       if (sRes.ok && sData) {
         // Strict taskId matching: never accept empty or mismatched taskId as this task's completion (P1-20)
         const sameTask = Boolean(sData.taskId && sData.taskId === activeUpgradeTaskId);
