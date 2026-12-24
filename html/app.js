@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.1";
+  const CLIENT_APP_VERSION = "3.15.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2515,6 +2515,14 @@
     btn.classList.toggle("is-upgrading", isUpgrading);
     btn.classList.toggle("is-checking", !isUpgrading && isCheckingNow);
     btn.classList.toggle("has-update", !isUpgrading && !isCheckingNow && hasUpd);
+    let mobVerState = "idle";
+    if (isUpgrading) mobVerState = "update";
+    else if (isCheckingNow) mobVerState = "checking";
+    else if (hasUpd) mobVerState = "update";
+    else if (typeof updateCheckFailed !== "undefined" && updateCheckFailed && !(updateInfo && updateInfo.latestVersion)) mobVerState = "error";
+    else if (updateInfo && (updateInfo.checkedAt || updateInfo.latestVersion)) mobVerState = "latest";
+    if (btn.dataset) btn.dataset.verState = mobVerState;
+    else if (typeof btn.setAttribute === "function") btn.setAttribute("data-ver-state", mobVerState);
     if (dot) dot.hidden = !(hasUpd && !isUpgrading && !isCheckingNow);
     if (isUpgrading) {
       const targetTxt = activeUpgradeTarget ? `至 v${activeUpgradeTarget}` : "";

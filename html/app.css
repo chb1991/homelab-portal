@@ -10748,65 +10748,96 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
 
   .topbar-right {
-    gap: 0;
+    gap: 8px;
   }
 
   .topbar-right .mob-top-act {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
     padding: 0;
     border: none;
     background: transparent;
     box-shadow: none;
     color: var(--text-secondary);
-    border-radius: 10px;
+    border-radius: var(--r-btn);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     position: relative;
-    transition: color 160ms var(--ease), background-color 160ms var(--ease), transform 140ms var(--ease);
+    transition: color 120ms ease;
   }
 
   .topbar-right .mob-top-act:hover {
     background: transparent;
+    box-shadow: none;
     color: var(--text);
   }
 
   .topbar-right .mob-top-act:active {
-    background: var(--hover);
-    color: var(--brand);
-    transform: scale(0.94);
+    background: transparent;
+    color: var(--text);
+    transform: none;
   }
 
   .topbar-right .mob-top-act svg {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     display: block;
     flex-shrink: 0;
   }
 
-  #mobileRefreshBtn.is-spinning,
-  #mobileUpgradeBtn.has-update,
-  #mobileUpgradeBtn.is-checking,
-  #mobileUpgradeBtn.is-upgrading {
-    color: var(--brand);
+  #mobileUpgradeBtn .ver-ico {
+    display: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  #mobileUpgradeBtn[data-ver-state="checking"] {
+    color: var(--ver-checking-ico);
+  }
+  #mobileUpgradeBtn[data-ver-state="checking"] .ver-ico-checking {
+    display: block;
+  }
+
+  #mobileUpgradeBtn[data-ver-state="update"],
+  #mobileUpgradeBtn.has-update {
+    color: var(--ver-update-ico);
+  }
+  #mobileUpgradeBtn[data-ver-state="update"] .ver-ico-update,
+  #mobileUpgradeBtn.has-update .ver-ico-update {
+    display: block;
+  }
+
+  #mobileUpgradeBtn[data-ver-state="latest"],
+  #mobileUpgradeBtn[data-ver-state="idle"] {
+    color: var(--ver-latest-ico);
+  }
+  #mobileUpgradeBtn[data-ver-state="latest"] .ver-ico-latest,
+  #mobileUpgradeBtn[data-ver-state="idle"] .ver-ico-latest {
+    display: block;
+  }
+
+  #mobileUpgradeBtn[data-ver-state="error"] {
+    color: var(--ver-error-ico);
+  }
+  #mobileUpgradeBtn[data-ver-state="error"] .ver-ico-error {
+    display: block;
+  }
+
+  #mobileRefreshBtn.is-spinning {
+    color: var(--text-secondary);
   }
 
   #mobileRefreshBtn.is-spinning svg {
-    animation: mobTopSpin 760ms linear infinite;
+    animation: none;
   }
 
   #mobileUpgradeBtn.is-checking::after,
   #mobileUpgradeBtn.is-upgrading::after {
-    content: "";
-    position: absolute;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 1.8px solid transparent;
-    border-top-color: var(--brand);
-    border-right-color: var(--brand);
-    pointer-events: none;
-    animation: mobTopSpin 860ms linear infinite;
+    content: none;
+    animation: none;
   }
 
   body[data-motion="off"] #mobileRefreshBtn.is-spinning svg,
