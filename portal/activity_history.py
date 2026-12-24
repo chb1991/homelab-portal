@@ -331,7 +331,7 @@ class ActivityHistoryStore:
             if not isinstance(p, dict):
                 continue
             state = str(p.get("serviceState") or "")
-            if not state or state in ("unknown", "checking", "shortcut_only"):
+            if not state or state in ("unknown", "checking", "shortcut_only", "policy_blocked"):
                 continue
             # Count reachable TCP or healthy HTTP/auth as active online
             is_on = bool(p.get("healthy") or p.get("tcpOk"))
@@ -884,23 +884,38 @@ class ActivitySampler:
 
         include_local = bool(cfg.get("includeLocalDevices", True))
         include_remote = bool(cfg.get("includeRemoteDevices", False))
-        local_site = str((app.config or {}).get("local_site") or "").strip()
+        app_cfg = app.config or {}
+        local_site = str(app_cfg.get("local_site") or "").strip()
+        local_site_keys = set()
+        if local_site:
+            local_site_keys.add(local_site)
+            for s in (app_cfg.get("sites") or []):
+                if not isinstance(s, dict):
+                    continue
+                sid = str(s.get("id") or "").strip()
+                sname = str(s.get("name") or "").strip()
+                if local_site in (sid, sname):
+                    if sid:
+                        local_site_keys.add(sid)
+                    if sname:
+                        local_site_keys.add(sname)
 
         if devices and (include_local or include_remote):
-            probe_cfg = (app.config or {}).get("probe") or {}
-            allow_nets = parse_networks(probe_cfg.get("allow_probe_cidrs"))
+            probe_cfg = app_cfg.get("probe") or {}
+            sec_cfg = app_cfg.get("security") or {}
+            allow_nets = parse_networks(sec_cfg.get("allow_probe_cidrs"))
             timeout = min(2.0, float(probe_cfg.get("timeout_sec", 2.0) or 2.0))
             verify_tls = bool(probe_cfg.get("verify_tls", False))
             for d in devices:
                 if not isinstance(d, dict) or not d.get("id"):
                     continue
-                if str(d.get("monitorMode") or "") == "shortcut_only":
+                if str(d.get("monitorMode") or d.get("monitor_mode") or "") == "shortcut_only":
                     continue
                 did = d["id"]
                 if did in probes and cache_age is not None and cache_age < min(180, interval_sec // 2):
                     continue
                 dev_site = str(d.get("site") or "").strip()
-                is_local = (not local_site) or (dev_site == local_site)
+                is_local = (not local_site_keys) or (dev_site in local_site_keys)
                 if is_local and not include_local:
                     continue
                 if (not is_local) and not include_remote:

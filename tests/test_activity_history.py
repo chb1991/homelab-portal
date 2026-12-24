@@ -137,6 +137,55 @@ class TestActivityHistory(unittest.TestCase):
             self.assertEqual(probed_urls, ["http://192.168.31.1"])
             app.flush_state()
 
+    def test_p0_01_sampler_uses_security_cidrs_resolves_local_site_and_skips_policy_blocked(self):
+        from portal.server import PortalApp
+
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            cfg_path = os.path.join(td, "config.json")
+            dev_path = os.path.join(td, "devices.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "local_site": "site_home_a",
+                    "sites": [
+                        {"id": "site_home_a", "name": "嘉森小区", "cidrs": ["192.168.31.0/24"]},
+                        {"id": "site_home_b", "name": "金叶小区", "cidrs": ["192.168.2.0/24"]},
+                    ],
+                    "activity_monitor": {"enabled": True, "intervalMin": 15, "includeLocalDevices": True, "includeRemoteDevices": False},
+                }, f)
+            with open(dev_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "revision": 1,
+                    "devices": [
+                        {"id": "loc1", "name": "小米 BE6500 Pro", "url": "http://192.168.31.1", "site": "嘉森小区"},
+                        {"id": "sc1", "name": "快捷入口", "url": "http://192.168.31.9", "site": "嘉森小区", "monitor_mode": "shortcut_only"},
+                        {"id": "rem1", "name": "群晖 DS220+", "url": "http://192.168.2.99:10100", "site": "金叶小区"},
+                    ],
+                }, f)
+            app = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            captured = []
+
+            def fake_probe(url, allow_nets, *_a, **_kw):
+                captured.append((url, list(allow_nets or [])))
+                return {"healthy": True, "tcpOk": True, "serviceState": "http_ok"}
+
+            with mock.patch("portal.activity_history.probe_single_target", side_effect=fake_probe):
+                ok = app.activity_sampler.run_once()
+            self.assertTrue(ok)
+            # Must probe local device matched via site id -> site name, skip shortcut_only & remote
+            self.assertEqual([u for u, _ in captured], ["http://192.168.31.1"])
+            # Must pass non-empty security.allow_probe_cidrs (never empty [])
+            self.assertTrue(len(captured[0][1]) > 0, "allow_nets must be populated from security.allow_probe_cidrs")
+
+            # policy_blocked must never be recorded as offline in _extract_dev_map
+            extracted = app.activity_history._extract_dev_map(
+                [{"id": "loc1", "name": "小米", "site": "嘉森小区"}],
+                {"loc1": {"healthy": False, "tcpOk": False, "serviceState": "policy_blocked"}},
+            )
+            self.assertNotIn("d:loc1", extracted)
+            app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()
