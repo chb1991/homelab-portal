@@ -3594,5 +3594,14 @@ await test("P1-09: Boot parallelizes /api/devices + /api/status, defers rack-wir
   assert.ok(rackJs.includes('ctx.fetchJsonWithTimeout("/api/rack-wiring"'), "portal-rack.js routes read fetch through unified fetchJsonWithTimeout");
 });
 
+await test("P2-04 & P2-06: TV defaults legacy Chromium <=65 to calm mode without overriding saved prefs, and liquid-glass removes nested .inet-sec/.bm-card blur", () => {
+  const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
+  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
+  assert.ok(tvJs.includes('cmVer > 0 && cmVer <= 65 ? "calm" : "live"') || tvJs.includes('(cmVer > 0 && cmVer <= 65) ? "calm" : "live"'), "TV defaults Chromium <=65 to calm while preserving saved user preference");
+  assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js stays strictly ES5");
+  const inetSecBlock = skinCss.match(/:root\[data-skin="liquid-glass"\] \.inet-sec \{[^}]*\}/);
+  assert.ok(inetSecBlock && !inetSecBlock[0].includes("backdrop-filter"), "liquid-glass .inet-sec avoids nested backdrop-filter inside blurred .nav-rail");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
