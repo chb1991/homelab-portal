@@ -856,8 +856,15 @@
         pg.classList.toggle("is-selected", Boolean(sel && sel.type === "port" && `${sel.unitId}:${sel.portId}` === pKey));
       }
       for (const [cId, cg] of entry.cableEls.entries()) {
-        cg.classList.toggle("is-hl", hl.cableIds.has(cId));
-        cg.classList.toggle("is-active", selSets.cableIds.has(cId));
+        const isHl = hl.cableIds.has(cId);
+        const isAct = selSets.cableIds.has(cId);
+        cg.classList.toggle("is-hl", isHl);
+        cg.classList.toggle("is-active", isAct);
+        const tg = entry.tagEls && entry.tagEls.get(cId);
+        if (tg) {
+          tg.classList.toggle("is-hl", isHl);
+          tg.classList.toggle("is-active", isAct);
+        }
       }
     }
 
@@ -1118,13 +1125,16 @@
 
       const unitsLayer = svgEl("g", { class: "rk-units-layer" });
       const cablesLayer = svgEl("g", { class: "rk-cables-layer" });
+      const tagsLayer = svgEl("g", { class: "rk-tags-layer" });
       svg.appendChild(unitsLayer);
       svg.appendChild(cablesLayer);
+      svg.appendChild(tagsLayer);
 
       const portCoords = new Map();
       const unitEls = new Map();
       const portEls = new Map();
       const cableEls = new Map();
+      const tagEls = new Map();
       const unitStatusEls = new Map();
       const bayBoundsByUnit = new Map();
 
@@ -1289,7 +1299,7 @@
         const baseY = uInfo ? (uInfo.y + uInfo.h + GAP_U / 2) : (PAD_Y + 24);
         const cnt = corridorUsage.get(afterRowIdx) || 0;
         corridorUsage.set(afterRowIdx, cnt + 1);
-        const offsets = [0, -3.5, 3.5, -6, 6];
+        const offsets = [-3.5, 5.5, -7, 8, 0];
         return baseY + (offsets[cnt % offsets.length] || 0);
       };
 
@@ -1381,7 +1391,10 @@
           });
           placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
 
-          cg.appendChild(svgEl("rect", {
+          const tg = svgEl("g", { class: `rk-cable-tag c-${c.color || "green"}` });
+          tg.dataset.cableId = c.id;
+          tagEls.set(c.id, tg);
+          tg.appendChild(svgEl("rect", {
             class: "rk-cable-tag-bg",
             x: bestX - tw / 2,
             y: bestY - th / 2,
@@ -1391,7 +1404,8 @@
           }));
           const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.3 });
           txt.textContent = lbl;
-          cg.appendChild(txt);
+          tg.appendChild(txt);
+          tagsLayer.appendChild(tg);
         }
 
         const ct = svgEl("title");
@@ -1417,6 +1431,7 @@
         unitEls,
         portEls,
         cableEls,
+        tagEls,
         unitStatusEls,
         isCompact
       };
@@ -1424,7 +1439,7 @@
       // Single Delegated Hover + Tap Interaction on SVG Root (Zero DOM Rebuilds!)
       const resolveEventTarget = (evTarget) => {
         if (!evTarget || !evTarget.closest) return null;
-        const cableEl = evTarget.closest(".rk-cable");
+        const cableEl = evTarget.closest(".rk-cable, .rk-cable-tag");
         if (cableEl && cableEl.dataset.cableId) return { type: "cable", id: cableEl.dataset.cableId };
         const portEl = evTarget.closest(".rk-port");
         if (portEl && portEl.dataset.unitId && portEl.dataset.portId) {

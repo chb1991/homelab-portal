@@ -505,19 +505,24 @@
 .rk-cable.c-slate .rk-cable-line { stroke: var(--rk-c-slate); }
 .rk-cable.c-slate .rk-plug-ring { fill: var(--rk-c-slate); }
 
-/* Softened Pill Labels (Low-Contrast Border, High Readability) */
+/* Softened Pill Labels (Always Rendered Above All Cable Lines via .rk-tags-layer) */
+.rk-cable-tag {
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
 .rk-cable-tag-bg {
   fill: var(--rk-tag-bg);
   stroke: var(--rk-tag-border);
   stroke-width: 0.9;
 }
 
-.rk-cable.c-orange .rk-cable-tag-bg {
+.rk-cable-tag.c-orange .rk-cable-tag-bg {
   stroke: color-mix(in srgb, var(--rk-c-orange) 42%, var(--rk-tag-border));
 }
 
-.rk-cable.is-hl .rk-cable-tag-bg,
-.rk-cable.is-active .rk-cable-tag-bg {
+.rk-cable-tag.is-hl .rk-cable-tag-bg,
+.rk-cable-tag.is-active .rk-cable-tag-bg {
   stroke-width: 1.1;
 }
 
@@ -531,7 +536,7 @@
   pointer-events: none;
 }
 
-.rk-cable.c-orange .rk-cable-tag-txt {
+.rk-cable-tag.c-orange .rk-cable-tag-txt {
   fill: var(--rk-c-orange);
 }
 
@@ -541,7 +546,8 @@
   stroke-width: 2.5;
 }
 
-.rack-svg.has-highlight .rk-cable:not(.is-hl):not(.is-active) {
+.rack-svg.has-highlight .rk-cable:not(.is-hl):not(.is-active),
+.rack-svg.has-highlight .rk-cable-tag:not(.is-hl):not(.is-active) {
   opacity: 0.18;
 }
 
