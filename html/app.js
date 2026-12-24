@@ -14455,7 +14455,10 @@
       });
     }
     if (typeof porc.renderActiveTerminalsStrip === "function") {
-      porc.renderActiveTerminalsStrip({ presence: presencePayload });
+      porc.renderActiveTerminalsStrip({
+        presence: presencePayload,
+        sites: (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : []
+      });
     }
     if (typeof porc.renderNetworkTimeline === "function") {
       porc.renderNetworkTimeline({

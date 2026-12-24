@@ -688,16 +688,79 @@
   var activeTermShowAll = false;
   var lastPresenceCtx = null;
 
-  function classifyTerminalGroup(it) {
-    var ip = String((it && it.ip) || "");
+  function ipv4ToUint32(ip) {
+    var parts = String(ip || "").trim().split(".");
+    if (parts.length !== 4) return null;
+    var out = 0;
+    for (var i = 0; i < 4; i++) {
+      if (!/^\d{1,3}$/.test(parts[i])) return null;
+      var n = parseInt(parts[i], 10);
+      if (n < 0 || n > 255) return null;
+      out = ((out << 8) | n) >>> 0;
+    }
+    return out;
+  }
+
+  function matchIpv4Cidr(ip, cidr) {
+    var ipInt = ipv4ToUint32(ip);
+    if (ipInt === null) return -1;
+    var raw = String(cidr || "").trim();
+    var slash = raw.indexOf("/");
+    if (slash < 0) return -1;
+    var baseInt = ipv4ToUint32(raw.slice(0, slash));
+    var prefix = parseInt(raw.slice(slash + 1), 10);
+    if (baseInt === null || isNaN(prefix) || prefix < 0 || prefix > 32) return -1;
+    var mask = prefix === 0 ? 0 : ((0xFFFFFFFF << (32 - prefix)) >>> 0);
+    return ((ipInt & mask) >>> 0) === ((baseInt & mask) >>> 0) ? prefix : -1;
+  }
+
+  function classifyTerminalGroup(it, sites) {
+    var ip = String((it && it.ip) || "").trim();
     var iconKey = inferTerminalIconKey(it);
     var isSmart = iconKey === "plug" || iconKey === "switch" || iconKey === "bathheater"
       || iconKey === "vacuum" || iconKey === "washer" || iconKey === "purifier"
       || iconKey === "ac" || iconKey === "light" || iconKey === "speaker";
-    if (ip.indexOf("192.168.10.") === 0) return { subnet: "proxy10", smart: isSmart, netLabel: "京东云旁路 · 10 网段" };
-    if (ip.indexOf("192.168.31.") === 0) return { subnet: "lan31", smart: isSmart, netLabel: "小米主网 · 31 网段" };
-    if (ip.indexOf("192.168.2.") === 0) return { subnet: "lan2", smart: isSmart, netLabel: "2 网段" };
-    return { subnet: "other", smart: isSmart, netLabel: "局域网" };
+    var siteList = Array.isArray(sites) ? sites : [];
+    var bestPrefix = -1;
+    var bestSiteName = "";
+    var bestCidr = "";
+    var bestSiteCidrCount = 0;
+    for (var si = 0; si < siteList.length; si++) {
+      var st = siteList[si];
+      if (!st || !Array.isArray(st.cidrs)) continue;
+      for (var ci = 0; ci < st.cidrs.length; ci++) {
+        var c = String(st.cidrs[ci] || "").trim();
+        var pfx = matchIpv4Cidr(ip, c);
+        if (pfx > bestPrefix) {
+          bestPrefix = pfx;
+          bestSiteName = String(st.name || st.id || "").trim();
+          bestCidr = c;
+          bestSiteCidrCount = st.cidrs.length;
+        }
+      }
+    }
+    if (bestPrefix >= 0) {
+      var ipParts = ip.split(".");
+      var octetTag = ipParts.length === 4 ? ipParts[2] : "";
+      var shortLbl = (bestSiteCidrCount > 1 && octetTag) ? (bestSiteName + " ." + octetTag) : (bestSiteName || bestCidr);
+      return {
+        subnet: "cidr:" + bestCidr,
+        pillLabel: shortLbl,
+        smart: isSmart,
+        netLabel: (bestSiteName ? (bestSiteName + " · ") : "") + bestCidr
+      };
+    }
+    var segs = ip.split(".");
+    if (segs.length === 4 && ipv4ToUint32(ip) !== null) {
+      var net24 = segs[0] + "." + segs[1] + "." + segs[2];
+      return {
+        subnet: "net:" + net24,
+        pillLabel: "网段 ." + segs[2],
+        smart: isSmart,
+        netLabel: net24 + ".0/24"
+      };
+    }
+    return { subnet: "other", pillLabel: "局域网", smart: isSmart, netLabel: "局域网" };
   }
 
   function openTerminalDetailModal(it) {
@@ -711,7 +774,7 @@
     if (!modal || !kv || !it) return;
 
     var label = it.name || it.hostname || it.ip || "终端";
-    var cls = classifyTerminalGroup(it);
+    var cls = classifyTerminalGroup(it, (lastPresenceCtx && lastPresenceCtx.sites) || []);
     var cat = inferTerminalIconKey(it);
     if (icoBox) {
       icoBox.textContent = "";
@@ -811,19 +874,24 @@
     }
 
     var basePool = activeTermShowAll ? items : onlineItems;
-    // Dynamic filter pills (only show filters that have items)
-    var hasLan31 = false;
-    var hasProxy10 = false;
+    var sitesCfg = (ctx && Array.isArray(ctx.sites)) ? ctx.sites : [];
+    // Dynamic filter pills derived from real configured site CIDRs & observed subnets (zero hardcoded LAN assumptions)
+    var groupOrder = [];
+    var groupLabels = {};
     var hasSmart = false;
     for (var fi = 0; fi < items.length; fi++) {
-      var fc = classifyTerminalGroup(items[fi]);
-      if (fc.subnet === "lan31") hasLan31 = true;
-      if (fc.subnet === "proxy10") hasProxy10 = true;
+      var fc = classifyTerminalGroup(items[fi], sitesCfg);
+      if (fc.subnet && fc.subnet !== "other" && !groupLabels[fc.subnet]) {
+        groupOrder.push(fc.subnet);
+        groupLabels[fc.subnet] = fc.pillLabel || fc.netLabel;
+      }
       if (fc.smart) hasSmart = true;
     }
     var filterDefs = [{ k: "all", l: "全部" }];
-    if (hasLan31) filterDefs.push({ k: "lan31", l: "主网 31" });
-    if (hasProxy10) filterDefs.push({ k: "proxy10", l: "代理 10" });
+    for (var gi = 0; gi < groupOrder.length; gi++) {
+      var gk = groupOrder[gi];
+      filterDefs.push({ k: gk, l: groupLabels[gk] });
+    }
     if (hasSmart) filterDefs.push({ k: "smart", l: "智能家居" });
     if (!filterDefs.some(function (f) { return f.k === activeTermFilter; })) activeTermFilter = "all";
 
@@ -851,7 +919,7 @@
     var shown = basePool.filter(function (it) {
       if (!it) return false;
       if (activeTermFilter === "all") return true;
-      var gc = classifyTerminalGroup(it);
+      var gc = classifyTerminalGroup(it, sitesCfg);
       if (activeTermFilter === "smart") return gc.smart;
       return gc.subnet === activeTermFilter;
     });

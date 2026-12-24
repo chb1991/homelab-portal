@@ -1846,9 +1846,9 @@
         wrap.appendChild(inp);
         return wrap;
       };
-      infoGrid.appendChild(mkField("机柜 / 弱电箱名称", rack.name, "例如：嘉森 · 弱电箱", (v) => { rack.name = v; }));
+      infoGrid.appendChild(mkField("机柜 / 弱电箱名称", rack.name, "例如：站点 A · 弱电箱", (v) => { rack.name = v; }));
       infoGrid.appendChild(mkField("副标题 / 规格", rack.subtitle, "例如：主网络 · 6U", (v) => { rack.subtitle = v; }));
-      infoGrid.appendChild(mkField("所属站点", rack.site, "例如：嘉森 / 金叶", (v) => { rack.site = v; }));
+      infoGrid.appendChild(mkField("所属站点", rack.site, "例如：站点 A / 站点 B", (v) => { rack.site = v; }));
       body.appendChild(infoGrid);
 
       // 3. Sub-tab switch: Units & Ports vs Cables

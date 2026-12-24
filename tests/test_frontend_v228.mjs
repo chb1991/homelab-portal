@@ -3623,5 +3623,13 @@ await test("Phase 3 Batch 2: Zero exact-width CSS breakpoint overlaps (640/720/7
   assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js stays strictly ES5");
 });
 
+await test("Phase 3 Batch 3 (P2-06b): Dynamic CIDR terminal grouping & sanitized HTTPS deployment guide", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const httpsDoc = fs.readFileSync(path.join(REPO, "docs/HTTPS-DEPLOYMENT-GUIDE.md"), "utf8");
+  assert.ok(porcJs.includes("function matchIpv4Cidr(ip, cidr)"), "portal-porcelain.js uses real CIDR matching instead of hardcoded /24 prefixes");
+  assert.equal(porcJs.includes("192.168.31.") || porcJs.includes("192.168.10."), false, "portal-porcelain.js removes hardcoded personal subnets");
+  assert.equal(httpsDoc.includes("aihibo.com") || httpsDoc.includes("192.168.31.188"), false, "HTTPS-DEPLOYMENT-GUIDE.md removes personal domain and LAN IP");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
