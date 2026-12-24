@@ -16,7 +16,7 @@
     nas: "NAS",
     printer: "打印机",
     ap: "无线 AP",
-    stb: "机顶盒 / 电视盒",
+    stb: "机顶盒",
     ups: "UPS 电源",
     pdu: "PDU 插排",
     other: "设备"
@@ -288,8 +288,8 @@
         if (!it) return { state: "passive", text: "等待终端状态", dev: null };
         const pName = it.name || it.ip || "智能插座";
         return it.online
-          ? { state: "ok", text: `在线 · ${pName}`, presence: it, dev: null }
-          : { state: "passive", text: `已断电 · ${pName}`, presence: it, dev: null };
+          ? { state: "ok", text: "在线", presence: it, dev: null }
+          : { state: "passive", text: "已断电", presence: it, dev: null };
       }
       const dev = getDevices().find((d) => d.id === devId);
       if (!dev) return { state: "passive", text: "设备已移除", dev: null };
@@ -311,8 +311,8 @@
         if (plug) {
           const pName = plug.name || plug.ip || "IPTV 智能插座";
           return plug.online
-            ? { state: "ok", text: `在线 · ${pName}`, inferred: true, presence: plug, dev: null }
-            : { state: "passive", text: `已断电 · ${pName}`, inferred: true, presence: plug, dev: null };
+            ? { state: "ok", text: "在线", inferred: true, presence: plug, dev: null }
+            : { state: "passive", text: "已断电", inferred: true, presence: plug, dev: null };
         }
       }
       const cables = rack.cables || [];
@@ -345,7 +345,7 @@
         if (foundOnline) break;
       }
       if (foundOnline && (unit.role === "modem" || unit.role === "switch" || unit.role === "patch" || unit.role === "router")) {
-        return { state: "ok", text: "在线 · 下游连通", inferred: true, dev: null };
+        return { state: "ok", text: "在线", inferred: true, dev: null };
       }
       return direct;
     }
@@ -440,9 +440,9 @@
           ports: deepClone(PORT_PRESETS.modem.ports)
         });
 
-        // Add IPTV Set-Top Box right below Modem (fixed slot #2 in 嘉森)
+        // Add IPTV Set-Top Box right below Modem (fixed slot #2 in 嘉森/嘉森小区)
         let stbUnit = null;
-        if (siteName === "嘉森") {
+        if (siteName === "嘉森" || siteName.indexOf("嘉森") === 0) {
           const iptvPlug = findIptvPresenceItem();
           stbUnit = {
             id: uid("u_stb"),
@@ -1080,7 +1080,7 @@
 
       const PAD_X = isCompact ? 6 : 10;
       const PAD_Y = isCompact ? 8 : 10;
-      const GAP_U = isCompact ? 18 : 24;
+      const GAP_U = isCompact ? 24 : 26;
       const H_1U = isCompact ? 50 : 54;
       const H_2U = isCompact ? 60 : 66;
       const NAME_W_COMPACT = 148;
@@ -1299,9 +1299,12 @@
         const baseY = uInfo ? (uInfo.y + uInfo.h + GAP_U / 2) : (PAD_Y + 24);
         const cnt = corridorUsage.get(afterRowIdx) || 0;
         corridorUsage.set(afterRowIdx, cnt + 1);
-        const offsets = [-3.5, 5.5, -7, 8, 0];
+        const offsets = [-7.5, 5.5, -10, 9, 0];
         return baseY + (offsets[cnt % offsets.length] || 0);
       };
+
+      const routedCables = [];
+      const placedHorizSegs = [];
 
       cables.forEach((c) => {
         const rawA = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
@@ -1350,6 +1353,19 @@
           }
         }
 
+        for (let pi = 0; pi < pts.length - 1; pi++) {
+          const p1 = pts[pi];
+          const p2 = pts[pi + 1];
+          if (Math.abs(p1[1] - p2[1]) < 0.5 && Math.abs(p1[0] - p2[0]) > 4) {
+            placedHorizSegs.push({
+              cid: c.id,
+              y: p1[1],
+              x1: Math.min(p1[0], p2[0]),
+              x2: Math.max(p1[0], p2[0])
+            });
+          }
+        }
+
         const pathD = buildRoundedOrthoPath(pts, 6);
         cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
         cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
@@ -1357,61 +1373,74 @@
         cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 2.5 }));
 
         const dispLbl = resolveCableDisplayLabel(c, rawA.port, rawB.port);
-        if (dispLbl) {
-          const lbl = dispLbl.length > 11 ? dispLbl.slice(0, 10) + "…" : dispLbl;
-          let wUnits = 0;
-          for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.5 : 0.9;
-          const tw = Math.max(30, Math.round(wUnits * 5.8 + 11));
-          const th = 14;
+        const ct = svgEl("title");
+        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${dispLbl ? " · " + dispLbl : ""}${c.note ? " · " + c.note : ""}`;
+        cg.appendChild(ct);
+        cablesLayer.appendChild(cg);
 
-          let bestX = tagCandidates[0][0];
-          let bestY = tagCandidates[0][1];
-          let bestScore = Infinity;
-          tagCandidates.forEach(([ax0, ay0], candIdx) => {
-            const shifts = [0, tw * 0.65, -tw * 0.65, tw * 1.3, -tw * 1.3];
-            for (const dxShift of shifts) {
+        routedCables.push({ c, dispLbl, tagCandidates });
+      });
+
+      routedCables.forEach(({ c, dispLbl, tagCandidates }) => {
+        if (!dispLbl) return;
+        const lbl = dispLbl.length > 11 ? dispLbl.slice(0, 10) + "…" : dispLbl;
+        let wUnits = 0;
+        for (const ch of lbl) wUnits += ch.charCodeAt(0) > 127 ? 1.5 : 0.9;
+        const tw = Math.max(30, Math.round(wUnits * 5.8 + 11));
+        const th = 14;
+
+        let bestX = tagCandidates[0][0];
+        let bestY = tagCandidates[0][1];
+        let bestScore = Infinity;
+        tagCandidates.forEach(([ax0, ay0], candIdx) => {
+          const shiftsX = [0, tw * 0.65, -tw * 0.65, tw * 1.3, -tw * 1.3];
+          const shiftsY = [0, 5.5, -5.5];
+          for (const dyShift of shiftsY) {
+            const ay = ay0 + dyShift;
+            for (const dxShift of shiftsX) {
               const clampedX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, ax0 + dxShift));
-              let penalty = candIdx * 10 + Math.abs(dxShift) * 0.6;
+              let penalty = candIdx * 10 + Math.abs(dxShift) * 0.6 + Math.abs(dyShift) * 1.4;
               for (const pp of allPortPts) {
-                if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay0 - (pp.iconY - 3)) < 17) {
+                if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay - (pp.iconY - 3)) < 17) {
                   penalty += 260;
                 }
               }
+              for (const seg of placedHorizSegs) {
+                if (seg.cid === c.id) continue;
+                if (Math.abs(ay - seg.y) < (th / 2 + 2.5) && (clampedX + tw / 2) > (seg.x1 - 2) && (clampedX - tw / 2) < (seg.x2 + 2)) {
+                  penalty += 420;
+                }
+              }
               for (const pt of placedTags) {
-                if (Math.abs(clampedX - pt.x) < (tw / 2 + pt.w / 2 + 6) && Math.abs(ay0 - pt.y) < (th + 5)) {
+                if (Math.abs(clampedX - pt.x) < (tw / 2 + pt.w / 2 + 6) && Math.abs(ay - pt.y) < (th + 5)) {
                   penalty += 500;
                 }
               }
               if (penalty < bestScore) {
                 bestScore = penalty;
                 bestX = clampedX;
-                bestY = ay0;
+                bestY = ay;
               }
             }
-          });
-          placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
+          }
+        });
+        placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
 
-          const tg = svgEl("g", { class: `rk-cable-tag c-${c.color || "green"}` });
-          tg.dataset.cableId = c.id;
-          tagEls.set(c.id, tg);
-          tg.appendChild(svgEl("rect", {
-            class: "rk-cable-tag-bg",
-            x: bestX - tw / 2,
-            y: bestY - th / 2,
-            width: tw,
-            height: th,
-            rx: 7
-          }));
-          const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.3 });
-          txt.textContent = lbl;
-          tg.appendChild(txt);
-          tagsLayer.appendChild(tg);
-        }
-
-        const ct = svgEl("title");
-        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${dispLbl ? " · " + dispLbl : ""}${c.note ? " · " + c.note : ""}`;
-        cg.appendChild(ct);
-        cablesLayer.appendChild(cg);
+        const tg = svgEl("g", { class: `rk-cable-tag c-${c.color || "green"}` });
+        tg.dataset.cableId = c.id;
+        tagEls.set(c.id, tg);
+        tg.appendChild(svgEl("rect", {
+          class: "rk-cable-tag-bg",
+          x: bestX - tw / 2,
+          y: bestY - th / 2,
+          width: tw,
+          height: th,
+          rx: 7
+        }));
+        const txt = svgEl("text", { class: "rk-cable-tag-txt", x: bestX, y: bestY + 0.3 });
+        txt.textContent = lbl;
+        tg.appendChild(txt);
+        tagsLayer.appendChild(tg);
       });
 
       scrollWrap.appendChild(svg);

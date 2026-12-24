@@ -186,6 +186,10 @@ class PortalApp:
         self._req_sem = threading.BoundedSemaphore(32)
         self._gz_lock = threading.Lock()
         self._gz_cache = {}
+        try:
+            self._reconcile_legacy_site_names()
+        except Exception as exc:
+            _sec_log("site_reconcile_skipped", type(exc).__name__)
 
     def check_auth_rate_limit(self, client_ip, window_sec=60.0, max_fails=6):
         """Return (allowed: bool, retry_after_sec: int) for per-IP admin token brute-force protection."""
@@ -303,8 +307,136 @@ class PortalApp:
         with self._config_lock:
             return self._public_config_locked()
 
+    def _cascade_site_renames(self, rename_map):
+        """Cascade site name renames to devices, rack_wiring, local_site, and infrastructure hosts."""
+        if not rename_map:
+            return
+        # 1. Devices
+        try:
+            snap = self.store.get_snapshot()
+            devs = snap.get("devices") or []
+            changed = False
+            new_devs = []
+            for d in devs:
+                d_copy = dict(d)
+                old_s = str(d_copy.get("site") or "").strip()
+                if old_s in rename_map:
+                    d_copy["site"] = rename_map[old_s]
+                    changed = True
+                new_devs.append(d_copy)
+            if changed:
+                self.store.save_devices(new_devs, expected_revision=snap.get("revision", 0))
+        except Exception as exc:
+            _sec_log("site_cascade_devices_err", type(exc).__name__)
+
+        # 2. Physical Rack Wiring
+        try:
+            rsnap = self.rack_wiring.get_snapshot()
+            racks = rsnap.get("racks") or []
+            r_changed = False
+            new_racks = []
+            for r in racks:
+                rc = dict(r)
+                old_s = str(rc.get("site") or "").strip()
+                if old_s in rename_map:
+                    new_s = rename_map[old_s]
+                    rc["site"] = new_s
+                    rname = str(rc.get("name") or "")
+                    if rname.startswith(old_s) and not rname.startswith(new_s):
+                        rc["name"] = new_s + rname[len(old_s):]
+                    rloc = str(rc.get("location") or "")
+                    if rloc.startswith(old_s) and not rloc.startswith(new_s):
+                        rc["location"] = new_s + rloc[len(old_s):]
+                    r_changed = True
+                new_racks.append(rc)
+            if r_changed:
+                self.rack_wiring.save_racks(new_racks, expected_revision=rsnap.get("revision", 0))
+        except Exception as exc:
+            _sec_log("site_cascade_racks_err", type(exc).__name__)
+
+        # 3. Config local_site & infrastructure hosts
+        try:
+            disk_base = (self.config.get("_meta") or {}).get("diskConfig")
+            if isinstance(disk_base, dict) and disk_base:
+                import copy as _copy
+                new_cfg = _copy.deepcopy(disk_base)
+                c_changed = False
+                ls = str(new_cfg.get("local_site") or "").strip()
+                if ls in rename_map:
+                    new_cfg["local_site"] = rename_map[ls]
+                    c_changed = True
+                infra = new_cfg.get("infrastructure")
+                if isinstance(infra, dict) and isinstance(infra.get("hosts"), list):
+                    for h in infra["hosts"]:
+                        if isinstance(h, dict):
+                            hs = str(h.get("site") or "").strip()
+                            if hs in rename_map:
+                                h["site"] = rename_map[hs]
+                                c_changed = True
+                if c_changed:
+                    new_cfg["config_revision"] = int(new_cfg.get("config_revision", 1)) + 1
+                    candidate_runtime = apply_env_overrides(new_cfg)
+                    _atomic_write_json(self.config_file, new_cfg)
+                    self.config = candidate_runtime
+                    self.probe.update_config(candidate_runtime)
+                    self.infrastructure.update_config(candidate_runtime)
+                    self.activity_history.update_config(candidate_runtime)
+        except Exception as exc:
+            _sec_log("site_cascade_config_err", type(exc).__name__)
+
+    def _reconcile_legacy_site_names(self):
+        """Merge legacy short site names (e.g. '嘉森' -> '嘉森小区') when uniquely matched in configured sites."""
+        cfg_names = [
+            str(s.get("name") or "").strip()
+            for s in (self.config.get("sites") or [])
+            if isinstance(s, dict) and str(s.get("name") or "").strip()
+        ]
+        if not cfg_names:
+            return
+        cfg_set = set(cfg_names)
+        referenced = set()
+        try:
+            for d in (self.store.get_snapshot().get("devices") or []):
+                sn = str(d.get("site") or "").strip()
+                if sn:
+                    referenced.add(sn)
+        except Exception:
+            pass
+        try:
+            for r in (self.rack_wiring.get_snapshot().get("racks") or []):
+                sn = str(r.get("site") or "").strip()
+                if sn:
+                    referenced.add(sn)
+        except Exception:
+            pass
+        ls = str(self.config.get("local_site") or "").strip()
+        if ls:
+            referenced.add(ls)
+        infra = self.config.get("infrastructure")
+        if isinstance(infra, dict) and isinstance(infra.get("hosts"), list):
+            for h in infra["hosts"]:
+                if isinstance(h, dict):
+                    hs = str(h.get("site") or "").strip()
+                    if hs:
+                        referenced.add(hs)
+
+        rename_map = {}
+        for old_s in referenced:
+            if old_s in cfg_set or old_s == "默认" or len(old_s) < 2:
+                continue
+            matches = [n for n in cfg_names if n != old_s and n.startswith(old_s)]
+            if len(matches) == 1:
+                rename_map[old_s] = matches[0]
+        if rename_map:
+            self._cascade_site_renames(rename_map)
+
     def update_runtime_config(self, updates, expected_config_revision=None, strict_web=False):
         with self._config_lock:
+            old_sites_by_id = {
+                str(s.get("id") or "").strip(): str(s.get("name") or "").strip()
+                for s in (self.config.get("sites") or [])
+                if isinstance(s, dict) and str(s.get("id") or "").strip() and str(s.get("name") or "").strip()
+            }
             # 1. Pure pre-validation and runtime normalization BEFORE any disk write
             disk_cfg = validate_and_merge_config(
                 self.config,
@@ -326,6 +458,19 @@ class PortalApp:
             self.activity_sampler.notify_config_changed()
             if not (candidate_runtime.get("_meta") or {}).get("degradedProbeFields"):
                 self.degraded_modules.pop("probe", None)
+            if isinstance(updates, dict) and "sites" in updates:
+                rename_map = {}
+                for s in (candidate_runtime.get("sites") or []):
+                    if not isinstance(s, dict):
+                        continue
+                    sid = str(s.get("id") or "").strip()
+                    new_name = str(s.get("name") or "").strip()
+                    old_name = old_sites_by_id.get(sid, "")
+                    if old_name and new_name and old_name != new_name:
+                        rename_map[old_name] = new_name
+                if rename_map:
+                    self._cascade_site_renames(rename_map)
+                self._reconcile_legacy_site_names()
             return self._public_config_locked()
 
     def allow_force_refresh(self, scope="status", min_interval=2.0):

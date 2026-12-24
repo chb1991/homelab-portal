@@ -642,7 +642,7 @@
       || iconKey === "ac" || iconKey === "light" || iconKey === "speaker";
     if (ip.indexOf("192.168.10.") === 0) return { subnet: "proxy10", smart: isSmart, netLabel: "京东云旁路 · 10 网段" };
     if (ip.indexOf("192.168.31.") === 0) return { subnet: "lan31", smart: isSmart, netLabel: "小米主网 · 31 网段" };
-    if (ip.indexOf("192.168.2.") === 0) return { subnet: "lan2", smart: isSmart, netLabel: "金叶站点 · 2 网段" };
+    if (ip.indexOf("192.168.2.") === 0) return { subnet: "lan2", smart: isSmart, netLabel: "2 网段" };
     return { subnet: "other", smart: isSmart, netLabel: "局域网" };
   }
 

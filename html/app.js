@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.13.1";
+  const CLIENT_APP_VERSION = "3.13.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9504,6 +9504,10 @@
       if (handleConfigSaveConflict(res, data, () => loadSettingsView())) return;
       if (res.ok && data.ok) {
         publicConfig = data.config;
+        await loadDevicesFromServer(true);
+        if (typeof rackModule !== "undefined" && rackModule && typeof rackModule.fetchRacks === "function") {
+          rackModule.fetchRacks(true);
+        }
         loadSettingsView();
         renderSiteTabs();
         renderDevices(true);

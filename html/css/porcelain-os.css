@@ -1395,6 +1395,7 @@
   :root[data-skin="porcelain-os"] .dev-brief-bar,
   :root[data-skin="porcelain-os"] .porc-throughput-hero,
   :root[data-skin="porcelain-os"] .porc-active-strip,
+  :root[data-skin="porcelain-os"] .porc-hero-card,
   :root[data-skin="porcelain-os"] .infra-section,
   :root[data-skin="porcelain-os"] .presence-section,
   :root[data-skin="porcelain-os"] .rack-section,
@@ -1404,6 +1405,11 @@
     border: 1px solid var(--border-subtle);
     border-radius: 16px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  :root[data-skin="porcelain-os"] .porc-hero-card {
+    padding: 14px 14px 12px;
+    margin-bottom: 0;
   }
 
   :root[data-skin="porcelain-os"] .porc-active-strip {
