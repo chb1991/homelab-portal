@@ -434,8 +434,25 @@
           ports: deepClone(PORT_PRESETS.modem.ports)
         });
 
+        // Add IPTV Set-Top Box right below Modem (fixed slot #2 in 嘉森)
+        let stbUnit = null;
+        if (siteName === "嘉森") {
+          const iptvPlug = findIptvPresenceItem();
+          stbUnit = {
+            id: uid("u_stb"),
+            name: "机顶盒",
+            role: "stb",
+            heightU: 1,
+            deviceId: iptvPlug ? `presence:${iptvPlug.id || iptvPlug.ip || iptvPlug.name}` : "",
+            note: "IPTV 专线",
+            ports: deepClone(PORT_PRESETS.stb.ports)
+          };
+          units.push(stbUnit);
+        }
+
         let firstRouter = null;
         const otherUnits = [];
+        const rawSiteUnits = [];
         for (const d of siteDevs) {
           const meta = inferRoleAndPreset(d);
           // Skip wireless printers from physical wired rack
@@ -450,28 +467,26 @@
             note: d.lanIp || d.ip || "",
             ports: deepClone(PORT_PRESETS[meta.preset].ports)
           };
+          rawSiteUnits.push(unit);
+        }
+        // Fixed physical stack order: Primary Router -> Secondary Router -> Server/NAS -> Other
+        const roleRank = (u) => {
+          const n = String(u.name || "").toLowerCase();
+          if (u.role === "router") {
+            if (n.includes("小米") || n.includes("be6500") || n.includes("中兴") || n.includes("ax3000")) return 1;
+            return 2;
+          }
+          if (u.role === "server" || u.role === "nas") return 3;
+          return 4;
+        };
+        rawSiteUnits.sort((a, b) => roleRank(a) - roleRank(b));
+        for (const unit of rawSiteUnits) {
           units.push(unit);
-          if (meta.role === "router" && !firstRouter) {
+          if (unit.role === "router" && !firstRouter) {
             firstRouter = unit;
           } else {
             otherUnits.push(unit);
           }
-        }
-
-        // Add IPTV Set-Top Box connected to Modem IPTV port
-        let stbUnit = null;
-        if (siteName === "嘉森") {
-          const iptvPlug = findIptvPresenceItem();
-          stbUnit = {
-            id: uid("u_stb"),
-            name: "机顶盒",
-            role: "stb",
-            heightU: 1,
-            deviceId: iptvPlug ? `presence:${iptvPlug.id || iptvPlug.ip || iptvPlug.name}` : "",
-            note: "IPTV 专线",
-            ports: deepClone(PORT_PRESETS.stb.ports)
-          };
-          units.push(stbUnit);
         }
 
         // Connect modem LAN1 -> primary router WAN, then primary router LAN ports -> site devices
