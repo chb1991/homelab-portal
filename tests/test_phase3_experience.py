@@ -55,16 +55,18 @@ class TestPhase3Experience(unittest.TestCase):
                 self.assertEqual(ctx.exception.code, 400)
 
                 # 4. POST /api/devices enforces 2 MiB hard upper bound
-                oversized_dev = b" " * (2 * 1024 * 1024 + 64)
-                req_dev = urllib.request.Request(
-                    base + "/api/devices",
-                    data=oversized_dev,
-                    method="POST",
-                    headers={"Content-Type": "application/json", "Origin": base},
-                )
-                with self.assertRaises(urllib.error.HTTPError) as ctx2:
-                    urllib.request.urlopen(req_dev, timeout=3)
-                self.assertEqual(ctx2.exception.code, 400)
+                import http.client
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    conn.putrequest("POST", "/api/devices")
+                    conn.putheader("Content-Type", "application/json")
+                    conn.putheader("Origin", base)
+                    conn.putheader("Content-Length", str(2 * 1024 * 1024 + 64))
+                    conn.endheaders()
+                    resp2 = conn.getresponse()
+                    self.assertEqual(resp2.status, 400)
+                finally:
+                    conn.close()
             finally:
                 srv.shutdown()
                 srv.server_close()
