@@ -3685,7 +3685,7 @@ body.hide-inet-module .rail-inet-mini {
 @media (max-width: 959px) {
   .workspace-shell {
     min-height: 100vh;
-    min-height: 100dvh;
+    min-height: 100lvh;
   }
 
   /* 1. Streamlined Mobile Topbar: Logo + Title + Search + More */
@@ -6382,7 +6382,7 @@ html.theme-switching *::after {
   .workspace-shell {
     padding-top: calc(var(--mobile-header-height) + env(safe-area-inset-top));
     min-height: 100vh;
-    min-height: 100dvh;
+    min-height: 100lvh;
   }
 
   .main-content {
@@ -12697,11 +12697,18 @@ body[data-card-size="sm"] .u-card .plugin-chip-sm {
 }
 
 /* Category Segmented Filter Bar */
+#view-nav {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .nav-group-bar {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 6px;
