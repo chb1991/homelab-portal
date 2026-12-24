@@ -51,6 +51,15 @@
         { id: "p_l4", label: "IPTV/L4", kind: "rj45_25g", speed: "2.5G", group: "main" }
       ]
     },
+    router4_jdc: {
+      label: "4口路由 (京东云)",
+      ports: [
+        { id: "p_wan", label: "WAN", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l3", label: "LAN3", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l2", label: "LAN2", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_l1", label: "LAN1", kind: "rj45", speed: "1G", group: "main" }
+      ]
+    },
     router5: {
       label: "5口 2.5G 路由",
       ports: [
@@ -280,6 +289,9 @@
       if (icon === "router" || name.includes("路由") || name.includes("ax") || name.includes("be6500") || name.includes("openwrt")) {
         if (name.includes("小米") || name.includes("be6500")) {
           return { role: "router", heightU: 1, preset: "router4_mi" };
+        }
+        if (name.includes("京东云") || name.includes("ax1800") || name.includes("亚瑟")) {
+          return { role: "router", heightU: 1, preset: "router4_jdc" };
         }
         return { role: "router", heightU: 1, preset: "router5" };
       }

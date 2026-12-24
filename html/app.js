@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.7";
+  const CLIENT_APP_VERSION = "3.12.8";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14472,7 +14472,22 @@
     return Boolean(modal && modal.classList.contains("open"));
   }
 
+  function formatConsumerUpgradeStep(rawStep) {
+    const s = String(rawStep || "").trim();
+    if (!s) return "正在更新…";
+    if (/下载|fetch|download/i.test(s)) return "正在下载更新…";
+    if (/校验|sha|verify|checksum|签名/i.test(s)) return "正在校验更新包…";
+    if (/原子|安装|同步|部署|解压|健康检查|重启|restart|health/i.test(s)) return "正在安装并重启服务…";
+    if (/启动|准备/i.test(s)) return "正在准备更新…";
+    if (s.length <= 24) return s;
+    return "正在安装更新，请稍候…";
+  }
+
   function renderUpdateModalContent() {
+    const titleEl = document.getElementById("updateModalTitle");
+    const heroVer = document.getElementById("updateHeroVer");
+    const heroSub = document.getElementById("updateHeroSub");
+    const detailsWrap = document.getElementById("updateDetailsWrap");
     const kv = document.getElementById("updateSummaryKv");
     const notesBox = document.getElementById("updateNotesBox");
     const applyBtn = document.getElementById("updateApplyBtn");
@@ -14488,15 +14503,17 @@
 
     if (checkBtn) {
       checkBtn.disabled = isCheckingNow || isUpgrading;
-      checkBtn.textContent = isCheckingNow ? "检查中..." : "检查更新";
+      checkBtn.textContent = isCheckingNow ? "检查中…" : "检查更新";
     }
 
     kv.textContent = "";
     if (!updateInfo) {
+      if (titleEl) titleEl.textContent = isCheckingNow ? "正在检查更新…" : "软件更新";
+      if (heroVer) heroVer.textContent = `当前版本 v${curVer}`;
+      if (heroSub) heroSub.textContent = isCheckingNow ? "正在获取最新版本信息，请稍候" : "点击下方按钮检查是否有新版本";
       kv.append(
         makeKvRow("当前版本", `v${curVer}`),
-        makeKvRow("最新版本", isCheckingNow ? "正在检查..." : "尚未检查"),
-        makeKvRow("更新范围", "Homelab Portal 服务端版本")
+        makeKvRow("状态", isCheckingNow ? "正在检查…" : "尚未检查")
       );
       if (notesBox) notesBox.hidden = true;
       if (!isUpgrading) {
@@ -14506,20 +14523,18 @@
       applyBtn.hidden = true;
       copyBtn.hidden = true;
       if (proxyField) proxyField.hidden = true;
-      hint.hidden = false;
-      hint.textContent = isCheckingNow
-        ? "正在向服务端查询最新版本信息，请稍候..."
-        : "点击「检查更新」查询最新服务端发行版；PWA 前端缓存更新请在「设置 → PWA 与应用」管理，与普通页面数据刷新相互独立。";
+      if (checkBtn) checkBtn.hidden = false;
+      hint.hidden = true;
       return;
     }
 
     const latestDisp = isCheckingNow
-      ? "正在检查..."
+      ? "正在检查…"
       : (updateInfo.latestTag || (updateInfo.latestVersion ? `v${updateInfo.latestVersion}` : `v${curVer}`));
     kv.append(
       makeKvRow("当前版本", `v${curVer}`),
       makeKvRow("最新版本", latestDisp),
-      makeKvRow("部署模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd（支持网页一键升级）" : "原生模式（需先执行一次 SSH 升级授权）"))
+      makeKvRow("运行模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd" : "原生模式"))
     );
 
     if (notesBox) {
@@ -14538,38 +14553,54 @@
     }
 
     if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && !tokenBlocked) {
+      if (titleEl) titleEl.textContent = isUpgrading ? "正在升级…" : "发现新版本";
+      if (heroVer) heroVer.textContent = `v${curVer}  →  ${latestDisp}`;
+      if (heroSub) heroSub.textContent = isUpgrading
+        ? "重启期间连接会短暂中断，完成后自动刷新"
+        : "升级将自动完成并保留全部设备与网络配置";
       applyBtn.hidden = false;
-      if (!isUpgrading) applyBtn.textContent = `立即升级至 ${updateInfo.latestTag}`;
+      if (!isUpgrading) applyBtn.textContent = "立即升级";
+      if (checkBtn) checkBtn.hidden = isUpgrading;
       copyBtn.hidden = false;
       if (proxyField) proxyField.hidden = false;
-      hint.hidden = false;
-      hint.textContent = "服务端升级将自动校验 SHA-256 签名并重启服务（期间连接会短暂中断并自动重连恢复），失败自动回滚，保留现有设备与网络配置。";
+      hint.hidden = true;
     } else if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && tokenBlocked) {
+      if (titleEl) titleEl.textContent = "发现新版本";
+      if (heroVer) heroVer.textContent = `v${curVer}  →  ${latestDisp}`;
+      if (heroSub) heroSub.textContent = "请先在设置中填写管理员口令以启用一键升级";
       applyBtn.hidden = false;
       applyBtn.disabled = true;
-      applyBtn.textContent = "需先配置管理员口令";
+      applyBtn.textContent = "需先填写口令";
+      if (checkBtn) checkBtn.hidden = false;
       copyBtn.hidden = false;
       if (proxyField) proxyField.hidden = false;
       hint.hidden = false;
-      hint.textContent = "为防止未授权触发系统升级，需先在服务器配置 PORTAL_ADMIN_TOKEN 并在本页设置中填写管理员口令后，方可启用网页一键升级；也可直接复制下方 SSH 命令手动升级。";
+      hint.textContent = "在「设置 → 系统管理」填写管理员口令后即可一键升级，或展开下方复制手动命令。";
+      if (detailsWrap) detailsWrap.open = true;
     } else if (updateInfo.hasUpdate) {
+      if (titleEl) titleEl.textContent = "发现新版本";
+      if (heroVer) heroVer.textContent = `v${curVer}  →  ${latestDisp}`;
+      if (heroSub) heroSub.textContent = updateInfo.deployMode === "docker"
+        ? "当前为 Docker 部署，请复制下方命令更新"
+        : "首次升级请复制下方命令执行一次，后续即可一键升级";
       applyBtn.hidden = true;
+      if (checkBtn) checkBtn.hidden = false;
       copyBtn.hidden = false;
       if (proxyField) proxyField.hidden = false;
-      hint.hidden = false;
-      hint.textContent = updateInfo.deployMode === "docker"
-        ? "检测到 Docker 部署模式，请复制命令在宿主机执行更新。"
-        : "尚未启用网页一键升级授权，复制下方命令通过 SSH 升级一次后即可支持网页内一键升级。";
+      hint.hidden = true;
+      if (detailsWrap) detailsWrap.open = true;
     } else {
+      if (titleEl) titleEl.textContent = isCheckingNow ? "正在检查更新…" : (updateInfo.error ? "检查更新失败" : "已是最新版本");
+      if (heroVer) heroVer.textContent = `当前版本 v${curVer}`;
+      if (heroSub) heroSub.textContent = isCheckingNow
+        ? "正在获取最新版本信息，请稍候"
+        : (updateInfo.error ? "无法连接更新源，请稍后重试" : "当前系统已是最新发行版");
       applyBtn.hidden = true;
+      if (checkBtn) checkBtn.hidden = false;
       copyBtn.hidden = true;
       if (proxyField) proxyField.hidden = true;
-      hint.hidden = false;
-      hint.textContent = isCheckingNow
-        ? "正在向服务端查询最新版本信息，请稍候..."
-        : (updateInfo.error
-          ? `上次检查遇到异常：${updateInfo.error}，可点击「检查更新」重试。`
-          : "服务端当前已是最新版本（PWA 前端资源更新请在「设置 → PWA 与应用」管理）。");
+      hint.hidden = !updateInfo.error;
+      if (updateInfo.error) hint.textContent = `异常详情：${updateInfo.error}`;
     }
   }
 
@@ -14718,7 +14749,7 @@
         // Strict taskId matching: never accept empty or mismatched taskId as this task's completion (P1-20)
         const sameTask = Boolean(sData.taskId && sData.taskId === activeUpgradeTaskId);
         if (sameTask) {
-          if (sData.step) stepTxt.textContent = sData.step;
+          if (sData.step) stepTxt.textContent = formatConsumerUpgradeStep(sData.step);
           if (Array.isArray(sData.logLines) && sData.logLines.length) {
             logPre.hidden = false;
             logPre.textContent = sData.logLines.map(stripAnsi).join("\n");
@@ -14729,9 +14760,11 @@
             activeUpgradeTaskId = "";
             syncMobileUpgradeBtn(false);
             const chkBtn = document.getElementById("updateModalCheckBtn");
-            if (chkBtn) chkBtn.disabled = false;
+            if (chkBtn) { chkBtn.disabled = false; chkBtn.hidden = false; }
             applyBtn.disabled = false;
             applyBtn.textContent = upgradeOrigBtnText || "重试升级";
+            const detailsWrap = document.getElementById("updateDetailsWrap");
+            if (detailsWrap) detailsWrap.open = true;
             if (fill) fill.value = 100;
             const outMsg = (sData.outcome === "rollback_failed" || sData.outcome === "recovery_failed")
               ? "升级失败且自动恢复异常，请立即登录服务器检查！"
@@ -14795,11 +14828,15 @@
 
     upgradeOrigBtnText = applyBtn.textContent;
     applyBtn.disabled = true;
-    applyBtn.textContent = "正在升级中...";
-    if (chkBtn) chkBtn.disabled = true;
+    applyBtn.textContent = "正在升级…";
+    if (chkBtn) { chkBtn.disabled = true; chkBtn.hidden = true; }
+    const titleEl = document.getElementById("updateModalTitle");
+    const heroSub = document.getElementById("updateHeroSub");
+    if (titleEl) titleEl.textContent = "正在升级…";
+    if (heroSub) heroSub.textContent = "重启期间连接会短暂中断，完成后自动刷新";
     progWrap.hidden = false;
     if (fill) fill.value = 18;
-    stepTxt.textContent = `正在启动服务端升级（目标 ${updateInfo.latestTag}，重启期间连接将短暂中断）...`;
+    stepTxt.textContent = "正在准备更新…";
     logPre.hidden = true;
 
     try {
