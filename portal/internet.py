@@ -658,6 +658,8 @@ class InternetMonitor:
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8") as f:
                         json.dump(snapshot, f, ensure_ascii=False)
+                        f.flush()
+                        os.fsync(f.fileno())
                     os.replace(tmp, fpath)
                 except Exception:
                     try:

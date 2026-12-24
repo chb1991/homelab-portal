@@ -715,6 +715,15 @@ def make_handler(app: PortalApp):
         def do_HEAD(self):
             if not self._validate_host():
                 return
+            if urlparse(self.path).path == "/api/health":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Portal-Version", __version__)
+                self.send_header("Content-Length", "0")
+                self._apply_connection_headers(200)
+                self.end_headers()
+                return
             if not self._check_network_access():
                 self.send_response(403)
                 self.close_connection = True
@@ -723,12 +732,12 @@ def make_handler(app: PortalApp):
                 return
             self._serve_static(head_only=True)
 
-        def _read_json_body(self):
+        def _read_json_body(self, max_bytes=512 * 1024):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return None, "invalid Content-Length"
-            if length <= 0 or length > 512 * 1024:
+            if length <= 0 or length > int(max_bytes):
                 return None, "invalid payload size"
             ctype = (self.headers.get("Content-Type") or "").lower()
             if "application/json" not in ctype:
@@ -840,6 +849,7 @@ def make_handler(app: PortalApp):
                     "config": app.public_config(),
                     "devices": app.store.get_snapshot(),
                     "bookmarks": app.bookmarks.get_snapshot(),
+                    "rackWiring": app.rack_wiring.get_snapshot(),
                 })
                 return
 
@@ -1172,7 +1182,7 @@ def make_handler(app: PortalApp):
             if path == "/api/devices":
                 if not self._guard_write():
                     return
-                body, err = self._read_json_body()
+                body, err = self._read_json_body(max_bytes=2 * 1024 * 1024)
                 if err or not isinstance(body, dict):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
@@ -1204,7 +1214,7 @@ def make_handler(app: PortalApp):
             if path == "/api/bookmarks":
                 if not self._guard_write():
                     return
-                body, err = self._read_json_body()
+                body, err = self._read_json_body(max_bytes=2 * 1024 * 1024)
                 if err or not isinstance(body, dict):
                     self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
                     return
