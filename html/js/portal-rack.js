@@ -2120,6 +2120,8 @@
     }
 
     function bindEvents() {
+      if (eventsBound) return;
+      eventsBound = true;
       const collapseBtn = document.getElementById("rackCollapseBtn");
       if (collapseBtn) {
         collapseBtn.addEventListener("click", () => {
@@ -2166,8 +2168,6 @@
           if (e.target === modal) closeEditorModal();
         });
       }
-      if (eventsBound) return;
-      eventsBound = true;
       const scheduleResizeRender = (w) => {
         if (!w || Math.abs(w - lastMeasuredGridW) < 12) return;
         if (resizeTimer) clearTimeout(resizeTimer);
