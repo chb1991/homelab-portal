@@ -14403,10 +14403,14 @@
     if (!porc) return;
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
+    const staleNow = Boolean(isStale || (typeof navigator !== "undefined" && !navigator.onLine));
+    const healthCounts = getHealthSummaryCounts(devices, probes, { stale: staleNow });
     if (typeof porc.renderHeroRail === "function") {
       porc.renderHeroRail({
         devices,
         probes,
+        healthCounts,
+        isStale: staleNow,
         tailscale: ts,
         internet: internetPayload,
         presence: presencePayload,

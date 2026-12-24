@@ -3548,5 +3548,12 @@ await test("P0-02: SW Cache-First for all versioned modular CSS/JS (including po
   assert.equal(secondLazy.response.status, 200, "Second lazy script fetch serves 200 offline from Cache-First");
 });
 
+await test("P1-10: Porcelain Hero Card aligns health denominator with getHealthSummaryCounts and honors isStale", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  assert.ok(APP_JS.includes("healthCounts: getHealthSummaryCounts") || APP_JS.includes("const healthCounts = getHealthSummaryCounts(devices, probes, { stale: staleNow })"), "app.js passes unified healthCounts to renderHeroRail");
+  assert.ok(porcJs.includes("ctx && ctx.healthCounts") && porcJs.includes("ctx && ctx.isStale"), "renderHeroRail consumes healthCounts and isStale");
+  assert.ok(porcJs.includes('isStale ? "过期"'), "renderHeroRail shows 过期 when status is stale instead of false 正常");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

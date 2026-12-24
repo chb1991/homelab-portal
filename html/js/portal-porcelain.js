@@ -140,20 +140,31 @@
     var uptimeTxt = fmtUptime(inet && inet.hostUptimeSec);
 
     // 4-cell concise stats: Online Devices / Sites / Active Terminals / Tailscale
-    var monitored = devices.filter(function (d) {
-      var m = String((d && (d.monitorMode || d.monitor_mode)) || "always").toLowerCase();
-      return m !== "shortcut_only";
-    });
-    var healthyCnt = monitored.filter(function (d) { return probes[d.id] && probes[d.id].healthy === true; }).length;
+    var isStale = Boolean(ctx && ctx.isStale);
+    var hc = (ctx && ctx.healthCounts) || null;
+    var healthyCnt = 0;
+    var denomCnt = 0;
+    if (hc && typeof hc.onlineCount === "number" && typeof hc.healthDenom === "number") {
+      healthyCnt = hc.onlineCount;
+      denomCnt = hc.healthDenom;
+    } else {
+      var monitored = devices.filter(function (d) {
+        var m = String((d && (d.monitorMode || d.monitor_mode)) || "always").toLowerCase();
+        return m !== "shortcut_only" && (m !== "on_demand" || (probes[d.id] && probes[d.id].healthy === true));
+      });
+      healthyCnt = monitored.filter(function (d) { return probes[d.id] && probes[d.id].healthy === true; }).length;
+      denomCnt = monitored.length;
+    }
     var siteSet = new Set();
     for (var i = 0; i < devices.length; i++) {
       if (devices[i] && devices[i].site) siteSet.add(devices[i].site);
     }
     var presItems = (presence && Array.isArray(presence.items)) ? presence.items : [];
     var presOn = presItems.filter(function (it) { return it && it.online; }).length;
-    var tsVal = ts && ts.available ? "正常" : "离线";
+    var tsVal = isStale ? "过期" : (ts && ts.available ? (ts.stale ? "过期" : "正常") : "离线");
+    var devStatVal = isStale ? "过期" : (denomCnt ? (healthyCnt + "/" + denomCnt) : String(devices.length));
 
-    var sig = [imgSrc, heroName, uptimeTxt, healthyCnt, monitored.length, siteSet.size, presOn, presItems.length, tsVal].join("|");
+    var sig = [imgSrc, heroName, uptimeTxt, devStatVal, siteSet.size, presOn, presItems.length, tsVal].join("|");
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
 
@@ -183,7 +194,7 @@
     stats.className = "porc-hero-stats";
 
     var cells = [
-      { val: monitored.length ? (healthyCnt + "/" + monitored.length) : String(devices.length), lbl: "设备", action: "devices" },
+      { val: devStatVal, lbl: "设备", action: "devices" },
       { val: String(Math.max(1, siteSet.size)), lbl: "站点", action: "devices" },
       { val: presItems.length ? String(presOn) : "—", lbl: "终端", action: "presence" },
       { val: tsVal, lbl: "TS", action: "links" }
