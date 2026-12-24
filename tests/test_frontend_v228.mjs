@@ -3555,5 +3555,10 @@ await test("P1-10: Porcelain Hero Card aligns health denominator with getHealthS
   assert.ok(porcJs.includes('isStale ? "过期"'), "renderHeroRail shows 过期 when status is stale instead of false 正常");
 });
 
+await test("P1-12: Physical rack preserves powered-off presence text (已断电) instead of overwriting with 待检测", () => {
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  assert.ok(rackJs.includes('else subParts.push(ls.text || "待检测")'), "patchRackLiveStatus preserves ls.text for passive presence units");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -986,7 +986,7 @@
           const { roleLbl } = formatUnitDisplayModel(u);
           subParts.push(roleLbl);
           if (ls.state !== "passive") subParts.push(ls.text);
-          else subParts.push("待检测");
+          else subParts.push(ls.text || "待检测");
           const ipHint = (ls.dev && (ls.dev.lanIp || ls.dev.ip)) || (ls.presence && ls.presence.ip) || "";
           if (!isCompact && ipHint && ipHint !== ls.text && subParts.join(" · ").length < 22) {
             subParts.push(ipHint);
