@@ -163,6 +163,7 @@ class LinkHistoryStore:
         max_total_bytes=DEFAULT_MAX_TOTAL_BYTES,
         flap_debounce_sec=DEFAULT_FLAP_DEBOUNCE_SEC,
         flush_interval_sec=DEFAULT_FLUSH_INTERVAL_SEC,
+        skip_load=False,
     ):
         self.data_dir = os.path.abspath(data_dir)
         self.events_path = os.path.join(self.data_dir, "link_events.json")
@@ -193,7 +194,8 @@ class LinkHistoryStore:
         self._last_dev_healthy = {}  # dev_id -> bool
         self._dev_abnormal_since = {}  # dev_id -> datetime
 
-        self._load_all()
+        if not skip_load:
+            self._load_all()
 
     def _quarantine(self, path, reason):
         try:

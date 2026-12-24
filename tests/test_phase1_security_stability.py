@@ -140,6 +140,27 @@ class TestPhase1SecurityStability(unittest.TestCase):
             added_dup = lh.observe_status(ts_down, {"d1": {"healthy": False, "state": "service_unreachable", "serviceState": "unreachable"}}, devs, probe_generation=1, probe_probed_at="2026-12-24T10:01:00Z")
             self.assertEqual(added_dup, 0)
 
+    def test_p1_05_link_history_degraded_startup(self):
+        import json
+        from unittest import mock
+        from portal.link_history import LinkHistoryStore
+        from portal.server import PortalApp
+
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            cfg_path = os.path.join(td, "config.json")
+            dev_path = os.path.join(td, "devices.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({}, f)
+            with open(dev_path, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": []}, f)
+            with mock.patch.object(LinkHistoryStore, "_load_all", side_effect=RuntimeError("disk_boom")):
+                app = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            self.assertEqual(app.degraded_modules.get("link_history"), "RuntimeError")
+            self.assertEqual(app.link_history.degraded_reason, "RuntimeError")
+            app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

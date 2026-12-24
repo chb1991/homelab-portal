@@ -107,7 +107,8 @@ class PortalApp:
         except Exception as exc:
             self.degraded_modules["link_history"] = type(exc).__name__
             _sec_log("module_init_degraded", f"link_history={type(exc).__name__}")
-            self.link_history = LinkHistoryStore(data_dir)
+            self.link_history = LinkHistoryStore(data_dir, skip_load=True)
+            self.link_history.degraded_reason = type(exc).__name__
         self.ts_ping = TailscalePingRunner(self.ts, on_complete=self.link_history.observe_ping_task)
         self.bookmarks = BookmarkStore(os.path.join(data_dir, "bookmarks.json"))
         if self.bookmarks.recovery_status()["readOnly"]:
