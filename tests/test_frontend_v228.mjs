@@ -3587,5 +3587,12 @@ await test("P1-08: flushDirtyViews coalesces syncPorcelainModules to 1x, passes 
   assert.ok(APP_JS.includes('document.documentElement.dataset.skin === "porcelain-os" && porcStripEl && !porcStripEl.hidden'), "renderPresenceSection skips hidden legacy DOM reconciliation in Porcelain OS");
 });
 
+await test("P1-09: Boot parallelizes /api/devices + /api/status, defers rack-wiring off non-home tabs & routes rack read through fetchJsonWithTimeout", () => {
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  assert.ok(APP_JS.includes("Promise.allSettled([loadDevicesFromServer(), refreshStatus(false, false)])"), "Boot runs /api/devices and /api/status in parallel");
+  assert.ok(APP_JS.includes("function abortReadChannels(channels)") && APP_JS.includes('abortReadChannels(["rackWiring", "backups"])'), "Tab switch aborts abandoned tab-scoped read channels without touching writes");
+  assert.ok(rackJs.includes('ctx.fetchJsonWithTimeout("/api/rack-wiring"'), "portal-rack.js routes read fetch through unified fetchJsonWithTimeout");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

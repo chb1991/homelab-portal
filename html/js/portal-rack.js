@@ -367,12 +367,19 @@
       if (state.loaded && !force) return;
       state.loading = true;
       try {
-        const res = await fetch("/api/rack-wiring", { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        state.revision = Number(data.revision || 1);
-        state.readOnly = Boolean(data.readOnly);
-        state.racks = Array.isArray(data.racks) ? data.racks : [];
+        let data = null;
+        if (typeof ctx.fetchJsonWithTimeout === "function") {
+          const r = await ctx.fetchJsonWithTimeout("/api/rack-wiring", { cache: "no-store" }, 5000, "rackWiring", true);
+          if (!r || !r.res || !r.res.ok) throw new Error(`HTTP ${r && r.res ? r.res.status : "err"}`);
+          data = r.data;
+        } else {
+          const res = await fetch("/api/rack-wiring", { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          data = await res.json();
+        }
+        state.revision = Number((data && data.revision) || 1);
+        state.readOnly = Boolean(data && data.readOnly);
+        state.racks = Array.isArray(data && data.racks) ? data.racks : [];
         state.loaded = true;
       } catch {
         // Keep current in-memory state cleanly

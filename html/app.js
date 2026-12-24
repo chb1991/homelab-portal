@@ -1876,6 +1876,16 @@
     };
   })();
 
+  function abortReadChannels(channels) {
+    for (const ch of channels || []) {
+      if (inflightCtrls.has(ch)) {
+        try { inflightCtrls.get(ch).abort(); } catch {}
+        inflightCtrls.delete(ch);
+      }
+      inflightReadPromises.delete(ch);
+    }
+  }
+
   function abortAllReadRequests() {
     for (const c of inflightCtrls.values()) { try { c.abort(); } catch {} }
     inflightCtrls.clear();
@@ -2809,6 +2819,10 @@
             infraModule.fetchInfra(false, false);
           }
         }
+        if (typeof rackModule !== "undefined" && rackModule) {
+          const rSec = document.getElementById("rackWiringSection");
+          if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
+        }
       }
       renderOverview();
       if (spec.focus === "overview") {
@@ -2820,12 +2834,14 @@
         }
       }
     } else if (tab === "nav") {
+      abortReadChannels(["rackWiring", "backups"]);
       syncUrlHash("nav");
       if (typeof renderNavView === "function") renderNavView();
       if (!bookmarksLoaded && typeof loadBookmarksFromServer === "function") {
         loadBookmarksFromServer(false);
       }
     } else if (tab === "links") {
+      abortReadChannels(["rackWiring", "backups"]);
       syncUrlHash("links");
       if (!topologyModule || !linksIntelModule) {
         ensureLinksModulesLoaded().then(() => {
@@ -6835,6 +6851,7 @@
           const d = getDeviceById(devId);
           if (d) openDeviceDrawer(d, true);
         },
+        fetchJsonWithTimeout,
         authHeaders,
         openModal: openTrueModal,
         closeModal: closeTrueModal,
@@ -20178,7 +20195,6 @@
   }
   if (typeof rackModule !== "undefined" && rackModule) {
     rackModule.bindEvents();
-    rackModule.load(false);
   }
   renderHomePinnedNav();
   renderPresenceSection();
@@ -20220,42 +20236,44 @@
   if (isInternetVisible()) {
     renderInternetSidebar();
   }
-  loadDevicesFromServer().then(() => {
-    refreshStatus(false, false).finally(() => {
-      // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
-      const lowPower = isRemoteLowPowerMode();
-      const tpHeroEl = document.getElementById("porcThroughputHero");
-      const hasTopThroughput = Boolean(activeTab === "devices" && tpHeroEl && tpHeroEl.dataset.layoutHidden !== "1");
-      if (!lowPower && (isInternetVisible() || activeTab === "devices")) {
-        fetchInternetSnapshot(false, false);
-      } else if (lowPower && (isInternetVisible() || hasTopThroughput)) {
-        fetchInternetSnapshot(false, false);
-      }
-      reconcileInternetPolling();
-      startPolling(getConfiguredPollMs());
-      const peCfg = getProxyEgressConfig();
-      if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
-        if ((peCfg.mode || "client") === "client") {
-          const cached = loadClientEgressCache();
-          if (cached && cached.ip) {
-            proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
-            renderProxyEgress();
-          }
-        }
-        if (!lowPower || isInternetVisible()) {
-          if (isIpEgressExpandedAndVisible()) {
-            if ((peCfg.mode || "client") === "client") scheduleClientEgressOnNetChange(false);
-            else fetchProxyEgress(false, false);
-          }
+  Promise.allSettled([loadDevicesFromServer(), refreshStatus(false, false)]).finally(() => {
+    // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
+    const lowPower = isRemoteLowPowerMode();
+    if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
+      const rSec = document.getElementById("rackWiringSection");
+      if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
+    }
+    const tpHeroEl = document.getElementById("porcThroughputHero");
+    const hasTopThroughput = Boolean(activeTab === "devices" && tpHeroEl && tpHeroEl.dataset.layoutHidden !== "1");
+    if (!lowPower && (isInternetVisible() || activeTab === "devices")) {
+      fetchInternetSnapshot(false, false);
+    } else if (lowPower && (isInternetVisible() || hasTopThroughput)) {
+      fetchInternetSnapshot(false, false);
+    }
+    reconcileInternetPolling();
+    startPolling(getConfiguredPollMs());
+    const peCfg = getProxyEgressConfig();
+    if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
+      if ((peCfg.mode || "client") === "client") {
+        const cached = loadClientEgressCache();
+        if (cached && cached.ip) {
+          proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
+          renderProxyEgress();
         }
       }
-      renderIpEgressMobileDual();
-      startProxyEgressScheduler();
-      if (!lowPower) {
-        setTimeout(() => {
-          if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) checkForUpdates(false, true);
-        }, 3500);
+      if (!lowPower || isInternetVisible()) {
+        if (isIpEgressExpandedAndVisible()) {
+          if ((peCfg.mode || "client") === "client") scheduleClientEgressOnNetChange(false);
+          else fetchProxyEgress(false, false);
+        }
       }
-    });
+    }
+    renderIpEgressMobileDual();
+    startProxyEgressScheduler();
+    if (!lowPower) {
+      setTimeout(() => {
+        if (!document.hidden && navigator.onLine && !isRemoteLowPowerMode()) checkForUpdates(false, true);
+      }, 3500);
+    }
   });
 })();
