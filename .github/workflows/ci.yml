@@ -26,6 +26,7 @@ jobs:
           node --check html/app.js
           node --check html/sw.js
           node --check html/tv/tv.js
+          for f in html/js/*.js; do node --check "$f"; done
           node tests/test_frontend_v228.mjs
           node tests/test_tv_es5_compat.mjs
       - name: Check shell script syntax and run updater behavioral tests
@@ -35,3 +36,7 @@ jobs:
           bash tests/test_shell_updater.sh
       - name: Verify release checksums manifest
         run: python3 scripts/gen-checksums.py --verify
+      - name: Basic secret and personal info leak guard
+        run: |
+          ! git grep -nE '(tskey-auth-|ghp_[A-Za-z0-9]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY)' -- . ':!tests/'
+          ! git grep -n 'aihibo\.com' -- docs/ html/ portal/
