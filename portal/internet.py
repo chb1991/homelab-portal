@@ -494,7 +494,7 @@ class InternetMonitor:
         self._last_tx = None
         self._last_nic_ts = 0.0
         self._last_nic_wall = 0.0
-        self._traffic_series = collections.deque(maxlen=40)
+        self._traffic_series = collections.deque(maxlen=200)
         self._current_rx_mbps = None
         self._current_tx_mbps = None
 

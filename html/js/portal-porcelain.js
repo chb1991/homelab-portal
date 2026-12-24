@@ -251,11 +251,34 @@
     var upMaxH = Math.max(10, midY - padT - 1);
     var dnMaxH = Math.max(12, (vh - padB) - midY - 1);
 
-    // Resample / pad gently to dense crisp bar count (up to 96 bars on desktop hero, 44 on compact rail)
-    var maxBars = compact ? 44 : (vw >= 720 ? 96 : 60);
-    var bars = list;
-    if (list.length > maxBars) {
-      bars = list.slice(list.length - maxBars);
+    // Target razor-dense UniFi waveform (~180-220 crisp 2px vertical bars on desktop, ~96 on mobile, ~56 compact)
+    var targetBars = compact
+      ? Math.min(56, Math.max(24, Math.floor(spanX / 4.2)))
+      : (vw >= 720
+        ? Math.min(220, Math.max(150, Math.floor(spanX / 4.6)))
+        : Math.min(110, Math.max(72, Math.floor(spanX / 4.0))));
+
+    var bars = [];
+    if (list.length >= targetBars) {
+      bars = list.slice(list.length - targetBars);
+    } else {
+      // Smoothly interpolate real samples onto the dense bar grid (zero fabricated peaks, preserves exact endpoints & timestamps)
+      var srcMax = list.length - 1;
+      for (var k = 0; k < targetBars; k++) {
+        var pos = (k / Math.max(1, targetBars - 1)) * srcMax;
+        var i0 = Math.floor(pos);
+        var i1 = Math.min(srcMax, i0 + 1);
+        var frac = pos - i0;
+        var a = list[i0];
+        var b = list[i1];
+        var uInterp = Number(a.upMbps || 0) * (1 - frac) + Number(b.upMbps || 0) * frac;
+        var dInterp = Number(a.downMbps || 0) * (1 - frac) + Number(b.downMbps || 0) * frac;
+        bars.push({
+          ts: frac < 0.5 ? a.ts : b.ts,
+          upMbps: Number(uInterp.toFixed(2)),
+          downMbps: Number(dInterp.toFixed(2))
+        });
+      }
     }
     var n = bars.length;
 
@@ -267,11 +290,11 @@
       if (u > maxUp) maxUp = u;
       if (d > maxDn) maxDn = d;
     }
-    maxUp *= 1.15;
-    maxDn *= 1.15;
+    maxUp *= 1.12;
+    maxDn *= 1.12;
 
     var slotW = spanX / n;
-    var barW = Math.max(1.8, Math.min(compact ? 4.2 : 5.2, slotW * 0.64));
+    var barW = Math.max(1.5, Math.min(compact ? 2.4 : 2.35, slotW * 0.62));
 
     var svg = hostEl.querySelector("svg[data-porc-mirror='1']");
     if (!svg) {

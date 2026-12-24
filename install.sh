@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.12.3}"
+REF="${REF:-v3.12.4}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -838,16 +838,38 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     fi
   done
 
+  # Parallel fastest-first mirror preflight (cuts dead-mirror wait from 25-35s down to <= 5s)
   ORDERED_MIRRORS=()
+  PREFLIGHT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hlp-preflight.XXXXXX")"
+  PF_PIDS=()
+  pf_idx=0
   for m in "${MIRRORS[@]}"; do
-    mt="$(calc_curl_max_time 12 50 || echo 0)"
-    [ "$mt" -gt 0 ] || break
-    probe_url="$(build_file_url "$m" "VERSION")"
-    got_ver="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
-    if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
-      ORDERED_MIRRORS+=("$m")
-    fi
+    pf_idx=$((pf_idx + 1))
+    (
+      mt="$(calc_curl_max_time 5 50 || echo 0)"
+      [ "$mt" -gt 0 ] || exit 0
+      probe_url="$(build_file_url "$m" "VERSION")"
+      t_start="$(date +%s%3N 2>/dev/null || echo 0)"
+      case "$t_start" in *[!0-9]*|"") t_start=0 ;; esac
+      got_ver="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 3 --max-time "$mt" "$probe_url" 2>/dev/null | tr -d '\r\n ' || true)"
+      t_end="$(date +%s%3N 2>/dev/null || echo 0)"
+      case "$t_end" in *[!0-9]*|"") t_end=0 ;; esac
+      elapsed_ms=$(( t_end - t_start ))
+      [ "$elapsed_ms" -lt 0 ] && elapsed_ms=9999
+      if [ -n "$got_ver" ] && { [ "$IS_SEMVER_REF" -eq 0 ] || [ "$got_ver" = "$EXPECTED_VER" ]; }; then
+        printf '%06d %s\n' "$elapsed_ms" "$m" > "${PREFLIGHT_DIR}/${pf_idx}.ok"
+      fi
+    ) &
+    PF_PIDS+=("$!")
   done
+  for pid in "${PF_PIDS[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  while IFS= read -r m_line; do
+    m_val="${m_line#* }"
+    [ -n "$m_val" ] && ORDERED_MIRRORS+=("$m_val")
+  done < <(cat "${PREFLIGHT_DIR}"/*.ok 2>/dev/null | sort -n)
+  rm -rf "$PREFLIGHT_DIR" 2>/dev/null || true
 
   # When SHA256SUMS verification is active, keep independent gh-proxy fallback even if its brief preflight timed out
   # (e.g. fastly-jsdelivr 301-redirects *.html on some Asia POPs while gh-proxy & gcore serve HTTP 200 directly).
@@ -906,7 +928,11 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
         url="$(build_file_url "$m" "$rel")"
         rm -f "$part"
         curl_rc=0
-        http_code="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" -w '%{http_code}' "$url" -o "$part" 2>/dev/null)" || curl_rc=$?
+        if [ "$round" -eq 1 ]; then
+          http_code="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 4 --max-time "$mt" -w '%{http_code}' "$url" -o "$part" 2>/dev/null)" || curl_rc=$?
+        else
+          http_code="$(curl -fsSL --compressed --proto '=https' --tlsv1.2 --http1.1 --retry 1 --retry-delay 1 --connect-timeout 6 --max-time "$mt" -w '%{http_code}' "$url" -o "$part" 2>/dev/null)" || curl_rc=$?
+        fi
         if [ "$curl_rc" -eq 0 ] && [ -s "$part" ]; then
           if [ -n "$want_sha" ] && command -v sha256sum >/dev/null 2>&1; then
             got_sha="$(sha256sum "$part" | awk '{print tolower($1)}')"
@@ -933,10 +959,10 @@ if [ "${#NEED_FILES[@]}" -gt 0 ]; then
     return 1
   }
 
-  info "正在下载变更源码与静态资源 (${#NEED_FILES[@]} 个文件，2 并发，压缩传输 + 多源三轮重试)..."
+  info "正在下载变更源码与静态资源 (${#NEED_FILES[@]} 个文件，4 并发，压缩传输 + 最快源优先三轮重试)..."
   DL_PIDS=()
   DL_FAIL=0
-  MAX_JOBS=2
+  MAX_JOBS=4
   for rel in "${NEED_FILES[@]}"; do
     if [ "$(remaining_budget)" -lt 48 ]; then
       DL_FAIL=1

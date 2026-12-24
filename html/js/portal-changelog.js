@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.12.4", "高密度实时吞吐细柱波形 + 升级流程安全提速（`portal/internet.py`、`html/js/portal-porcelain.js`、`install.sh`）：① 实时流量环形缓存由 `40` 点扩容至 `200` 点，桌面端吞吐柱图升级为 `150–220` 根约 `2px` 极细双向蓝绿竖柱（手机端 `72–110` 根）；② `install.sh` 镜像预检升级为并发竞速并按响应耗时从快到慢排序（预检缩短至 ≤5s），变更文件下载并发由 2 路提至 4 路且第 1 轮失败立即切次快源，在 100% 保留 SHA-256 增量校验、原子切换与自动回滚的前提下显著缩短升级耗时。"],
         ["v3.12.3", "统一手机端全部 4 套主题（瓷白旗舰 / 精密单色 / 液态玻璃 / 经典原版）的底部悬浮 Dock 尺寸、PWA 安全区隔离与单胶囊滑移切换特效（`html/css/porcelain-os.css`）：统一锁定 `58px` 悬浮磨砂胶囊、隐藏底部白边与点击扩散波纹、消除双重阴影，浅色/深色各自保留主题主色调。"],
         ["v3.12.2", "修复 iOS 添加到主屏幕（PWA 独立 App）打开时底部悬浮 Dock 变厚与顶部状态栏变黑的问题（`html/css/porcelain-os.css`、`html/app.js`）：① 锁定瓷白旗舰皮肤移动端 `.mobile-tabbar` 为 `min-height: 58px` 与四向 `padding: 4px 5px`，彻底隔离 iOS PWA `34px` 底部安全区防止撑厚胶囊；② 手动浅色/深色模式下移除 `#themeColorMeta` 的 `media` 限制并对齐移动端顶栏同色（浅色 `#F4F5F7` / 深色 `#0D0E11`），同步对齐 `html` 根画布与 `.topbar::before` 延展层实现状态栏无缝融合。"],
         ["v3.12.1", "修复手机端切换底部悬浮 Dock 标签时出现双重阴影与波纹叠影的问题（`html/css/porcelain-os.css`、`html/css/crafted-motion.css`、`html/js/portal-motion.js`）：① 修正瓷白旗舰皮肤 Dock 按钮选择器为 `.mob-tab` 并透明化原版 `.mob-tab-ico` 椭圆底色，隐藏原版 `.mobile-tabbar::after` 底部白边；② 提升 `.hl-pill-gliding` 滑移态权重并对齐瓷白浅蓝无阴影胶囊，确保 290ms 滑移期间严格仅显示单一胶囊；③ 关闭 `app.css` 圆形点击扩散波纹 `.mob-tab.tapped .mob-tab-ico::after` 并在 `portal-motion.js` 扣除容器 `1px` 边框偏移。"],
