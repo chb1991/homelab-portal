@@ -630,11 +630,91 @@
     return svg;
   }
 
+  var activeTermFilter = "all";
+  var activeTermShowAll = false;
+  var lastPresenceCtx = null;
+
+  function classifyTerminalGroup(it) {
+    var ip = String((it && it.ip) || "");
+    var iconKey = inferTerminalIconKey(it);
+    var isSmart = iconKey === "plug" || iconKey === "switch" || iconKey === "bathheater"
+      || iconKey === "vacuum" || iconKey === "washer" || iconKey === "purifier"
+      || iconKey === "ac" || iconKey === "light" || iconKey === "speaker";
+    if (ip.indexOf("192.168.10.") === 0) return { subnet: "proxy10", smart: isSmart, netLabel: "京东云旁路 · 10 网段" };
+    if (ip.indexOf("192.168.31.") === 0) return { subnet: "lan31", smart: isSmart, netLabel: "小米主网 · 31 网段" };
+    if (ip.indexOf("192.168.2.") === 0) return { subnet: "lan2", smart: isSmart, netLabel: "金叶站点 · 2 网段" };
+    return { subnet: "other", smart: isSmart, netLabel: "局域网" };
+  }
+
+  function openTerminalDetailModal(it) {
+    var modal = document.getElementById("porcTermModal");
+    var icoBox = document.getElementById("porcTermModalIco");
+    var titleEl = document.getElementById("porcTermModalTitle");
+    var stEl = document.getElementById("porcTermModalStatus");
+    var kv = document.getElementById("porcTermModalKv");
+    var closeBtn = document.getElementById("porcTermModalCloseBtn");
+    var manageBtn = document.getElementById("porcTermModalManageBtn");
+    if (!modal || !kv || !it) return;
+
+    var label = it.name || it.hostname || it.ip || "终端";
+    var cls = classifyTerminalGroup(it);
+    var cat = inferTerminalIconKey(it);
+    if (icoBox) {
+      icoBox.textContent = "";
+      icoBox.appendChild(makeTerminalGlyphSvg(cat));
+    }
+    if (titleEl) titleEl.textContent = label;
+    if (stEl) {
+      stEl.textContent = it.online ? "在线" : "离线";
+      stEl.className = "porc-term-modal-status " + (it.online ? "is-on" : "is-off");
+    }
+
+    kv.textContent = "";
+    var addRow = function (k, v) {
+      if (!v) return;
+      var r = document.createElement("div");
+      r.className = "kv-row";
+      var ks = document.createElement("span");
+      ks.className = "kv-k";
+      ks.textContent = k;
+      var vs = document.createElement("span");
+      vs.className = "kv-v mono";
+      vs.textContent = v;
+      r.append(ks, vs);
+      kv.appendChild(r);
+    };
+    addRow("接入网段", cls.netLabel);
+    addRow("IP 地址", it.ip || "—");
+    if (it.mac) addRow("MAC 地址", String(it.mac).toUpperCase());
+    if (it.hostname && it.hostname !== label) addRow("主机名", it.hostname);
+    addRow("探测方式", it.method || it.source || "ARP / TCP 局域网探测");
+    var seenStr = fmtHM(it.lastSeen || it.updatedAt || it.changedAt);
+    addRow("最近活跃", it.online ? (seenStr ? "当前在线 · " + seenStr : "当前在线") : (seenStr || "暂未记录"));
+
+    if (!modal.dataset.bound) {
+      modal.dataset.bound = "1";
+      var doClose = function () { modal.classList.remove("open"); };
+      if (closeBtn) closeBtn.addEventListener("click", doClose);
+      modal.addEventListener("click", function (e) { if (e.target === modal) doClose(); });
+      if (manageBtn) {
+        manageBtn.addEventListener("click", function () {
+          doClose();
+          var mBtn = document.getElementById("presenceManageBtn");
+          if (mBtn) mBtn.click();
+        });
+      }
+    }
+    modal.classList.add("open");
+  }
+
   function renderActiveTerminalsStrip(ctx) {
+    lastPresenceCtx = ctx;
     var sec = document.getElementById("porcActiveStrip");
     var row = document.getElementById("porcActiveRow");
     var cntEl = document.getElementById("porcActiveCount");
+    var filtersEl = document.getElementById("porcActiveFilters");
     var allBtn = document.getElementById("porcActiveAllBtn");
+    var manageBtn = document.getElementById("porcActiveManageBtn");
     if (!sec || !row) return;
     if (sec.dataset.layoutHidden === "1") {
       sec.hidden = true;
@@ -644,7 +724,7 @@
     var presence = (ctx && ctx.presence) || null;
     var items = (presence && Array.isArray(presence.items)) ? presence.items : [];
     var onlineItems = items.filter(function (it) { return it && it.online; });
-    if (!onlineItems.length) {
+    if (!items.length) {
       sec.hidden = true;
       return;
     }
@@ -654,48 +734,114 @@
     if (allBtn && !allBtn.dataset.bound) {
       allBtn.dataset.bound = "1";
       allBtn.addEventListener("click", function () {
-        var pSec = document.getElementById("presenceSection");
-        if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+        activeTermShowAll = !activeTermShowAll;
+        row.dataset.sig = "";
+        if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+      });
+    }
+    if (allBtn) {
+      var offCnt = items.length - onlineItems.length;
+      allBtn.hidden = offCnt <= 0;
+      allBtn.textContent = activeTermShowAll ? "仅看在线" : ("查看全部 (" + items.length + ")");
+    }
+    if (manageBtn && !manageBtn.dataset.bound) {
+      manageBtn.dataset.bound = "1";
+      manageBtn.addEventListener("click", function () {
+        var mBtn = document.getElementById("presenceManageBtn");
+        if (mBtn) mBtn.click();
       });
     }
 
-    var sig = onlineItems.map(function (it) {
-      return [it.id || it.ip || "", it.name || "", it.ip || "", it.icon || it.category || ""].join(":");
+    var basePool = activeTermShowAll ? items : onlineItems;
+    // Dynamic filter pills (only show filters that have items)
+    var hasLan31 = false;
+    var hasProxy10 = false;
+    var hasSmart = false;
+    for (var fi = 0; fi < items.length; fi++) {
+      var fc = classifyTerminalGroup(items[fi]);
+      if (fc.subnet === "lan31") hasLan31 = true;
+      if (fc.subnet === "proxy10") hasProxy10 = true;
+      if (fc.smart) hasSmart = true;
+    }
+    var filterDefs = [{ k: "all", l: "全部" }];
+    if (hasLan31) filterDefs.push({ k: "lan31", l: "主网 31" });
+    if (hasProxy10) filterDefs.push({ k: "proxy10", l: "代理 10" });
+    if (hasSmart) filterDefs.push({ k: "smart", l: "智能家居" });
+    if (!filterDefs.some(function (f) { return f.k === activeTermFilter; })) activeTermFilter = "all";
+
+    if (filtersEl) {
+      var fSig = filterDefs.map(function (f) { return f.k; }).join(",") + "|" + activeTermFilter;
+      if (filtersEl.dataset.sig !== fSig) {
+        filtersEl.dataset.sig = fSig;
+        filtersEl.textContent = "";
+        filterDefs.forEach(function (fd) {
+          var fb = document.createElement("button");
+          fb.type = "button";
+          fb.className = "porc-active-filter-btn" + (activeTermFilter === fd.k ? " active" : "");
+          fb.textContent = fd.l;
+          fb.addEventListener("click", function () {
+            if (activeTermFilter === fd.k) return;
+            activeTermFilter = fd.k;
+            row.dataset.sig = "";
+            if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+          });
+          filtersEl.appendChild(fb);
+        });
+      }
+    }
+
+    var shown = basePool.filter(function (it) {
+      if (!it) return false;
+      if (activeTermFilter === "all") return true;
+      var gc = classifyTerminalGroup(it);
+      if (activeTermFilter === "smart") return gc.smart;
+      return gc.subnet === activeTermFilter;
+    });
+
+    var sig = activeTermFilter + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
+      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, it.icon || it.category || ""].join(":");
     }).join("|");
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
 
     row.textContent = "";
-    var limit = Math.min(onlineItems.length, 16);
-    for (var i = 0; i < limit; i++) {
-      var it = onlineItems[i];
-      var tile = document.createElement("button");
-      tile.type = "button";
-      tile.className = "porc-active-tile";
-      var label = it.name || it.hostname || it.ip || "终端";
-      tile.title = label + (it.ip ? " · " + it.ip : "") + "（点击定位在线终端）";
-      var ico = document.createElement("div");
-      ico.className = "porc-active-ico";
-      var cat = inferTerminalIconKey(it);
-      ico.appendChild(makeTerminalGlyphSvg(cat));
-      var dot = document.createElement("span");
-      dot.className = "porc-active-dot";
-      dot.setAttribute("aria-hidden", "true");
-      ico.appendChild(dot);
+    if (!shown.length) {
+      var emp = document.createElement("div");
+      emp.className = "porc-active-empty";
+      emp.textContent = "该分类下暂无在线终端";
+      row.appendChild(emp);
+      return;
+    }
 
-      var nameSp = document.createElement("span");
-      nameSp.className = "porc-active-name";
-      nameSp.textContent = label;
-      var subSp = document.createElement("span");
-      subSp.className = "porc-active-sub";
-      subSp.textContent = it.ip ? it.ip.split(".").slice(-2).join(".") : "在线";
+    for (var i = 0; i < shown.length; i++) {
+      (function (it) {
+        var tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "porc-active-tile" + (it.online ? "" : " is-offline");
+        var label = it.name || it.hostname || it.ip || "终端";
+        tile.title = label + (it.ip ? " · " + it.ip : "") + "（点击查看终端详情）";
+        var ico = document.createElement("div");
+        ico.className = "porc-active-ico";
+        var cat = inferTerminalIconKey(it);
+        ico.appendChild(makeTerminalGlyphSvg(cat));
+        var dot = document.createElement("span");
+        dot.className = "porc-active-dot" + (it.online ? "" : " is-off");
+        dot.setAttribute("aria-hidden", "true");
+        ico.appendChild(dot);
 
-      tile.append(ico, nameSp, subSp);
-      tile.addEventListener("click", function () {
-        var pSec = document.getElementById("presenceSection");
-        if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-      row.appendChild(tile);
+        var nameSp = document.createElement("span");
+        nameSp.className = "porc-active-name";
+        nameSp.textContent = label;
+        var subSp = document.createElement("span");
+        subSp.className = "porc-active-sub";
+        subSp.textContent = it.online
+          ? (it.ip ? it.ip.split(".").slice(-2).join(".") : "在线")
+          : "离线";
+
+        tile.append(ico, nameSp, subSp);
+        tile.addEventListener("click", function () { openTerminalDetailModal(it); });
+        row.appendChild(tile);
+      })(shown[i]);
     }
   }
 
@@ -724,6 +870,51 @@
         msg: ev.device + (isRec ? " 服务已恢复正常" : " 探测不可达 / 离线"),
         tag: isRec ? "已恢复" : "离线事件"
       });
+    }
+
+    // 1B) Presence terminal recent online/offline events & on-demand portable routers
+    var presence = (ctx && ctx.presence) || null;
+    var pItems = (presence && Array.isArray(presence.items)) ? presence.items : [];
+    var recentTerms = pItems
+      .filter(function (it) { return it && (it.lastSeen || it.changedAt || it.updatedAt); })
+      .sort(function (a, b) {
+        return (Date.parse(b.changedAt || b.lastSeen || b.updatedAt || "") || 0)
+          - (Date.parse(a.changedAt || a.lastSeen || a.updatedAt || "") || 0);
+      })
+      .slice(0, 6);
+    for (var ti = 0; ti < recentTerms.length; ti++) {
+      var tItem = recentTerms[ti];
+      var tRaw = tItem.changedAt || tItem.lastSeen || tItem.updatedAt || "";
+      var tMs = Date.parse(tRaw) || 0;
+      var tName = tItem.name || tItem.ip || "终端";
+      entries.push({
+        tsMs: tMs,
+        time: fmtHM(tRaw) || "--:--",
+        kind: "device",
+        isAnomaly: false,
+        tone: tItem.online ? "ok" : "info",
+        msg: tName + (tItem.online ? " 在线活跃" : " 当前离线") + (tItem.ip ? "（" + tItem.ip + "）" : ""),
+        tag: tItem.online ? "终端在线" : "终端离线"
+      });
+    }
+
+    var devices = (ctx && Array.isArray(ctx.devices)) ? ctx.devices : [];
+    var probes = (status && status.probes) || {};
+    for (var di = 0; di < devices.length; di++) {
+      var dev = devices[di];
+      if (!dev || dev.monitorMode !== "on_demand") continue;
+      var pr = probes[dev.id];
+      if (pr && pr.healthy === true) {
+        entries.push({
+          tsMs: Date.parse(pr.checkedAt || "") || Date.now(),
+          time: fmtHM(pr.checkedAt) || "当前",
+          kind: "device",
+          isAnomaly: false,
+          tone: "ok",
+          msg: dev.name + " 按需设备已通电在线",
+          tag: "随身在线"
+        });
+      }
     }
 
     // 2) 24h Internet Health fluctuation bins
@@ -821,6 +1012,44 @@
     if (panel.dataset.layoutHidden === "1") {
       panel.hidden = true;
       return;
+    }
+
+    var dailyEl = document.getElementById("porcDailySummary");
+    if (dailyEl && ctx) {
+      var pList = (ctx.presence && Array.isArray(ctx.presence.items)) ? ctx.presence.items : [];
+      var pOn = pList.filter(function (x) { return x && x.online; }).length;
+      var devs = Array.isArray(ctx.devices) ? ctx.devices : [];
+      var probes = (ctx.status && ctx.status.probes) || {};
+      var coreMon = devs.filter(function (d) { return d && d.monitorMode !== "shortcut_only"; });
+      var coreOk = coreMon.filter(function (d) { return probes[d.id] && probes[d.id].healthy === true; }).length;
+      var avail = (ctx.internet && ctx.internet.health && ctx.internet.health.availabilityPct != null)
+        ? (ctx.internet.health.availabilityPct + "%")
+        : "—";
+      var tr = (ctx.internet && ctx.internet.traffic) || {};
+      var rxCur = typeof tr.rxBps === "number" ? fmtRate(tr.rxBps) : "—";
+      var dSig = [pOn, pList.length, coreOk, coreMon.length, avail, rxCur].join("|");
+      if (dailyEl.dataset.sig !== dSig) {
+        dailyEl.dataset.sig = dSig;
+        dailyEl.textContent = "";
+        var pills = [
+          { k: "在线终端", v: pList.length ? (pOn + " / " + pList.length) : "—" },
+          { k: "核心设备", v: coreMon.length ? (coreOk + " / " + coreMon.length + " 正常") : "—" },
+          { k: "24h 外网健康", v: avail },
+          { k: "当前下行", v: rxCur }
+        ];
+        for (var pi = 0; pi < pills.length; pi++) {
+          var card = document.createElement("div");
+          card.className = "porc-daily-pill";
+          var kEl = document.createElement("span");
+          kEl.className = "porc-daily-k";
+          kEl.textContent = pills[pi].k;
+          var vEl = document.createElement("span");
+          vEl.className = "porc-daily-v mono";
+          vEl.textContent = pills[pi].v;
+          card.append(kEl, vEl);
+          dailyEl.appendChild(card);
+        }
+      }
     }
 
     if (filterSeg && !filterSeg.dataset.bound) {

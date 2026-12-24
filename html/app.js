@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.12.13";
+  const CLIENT_APP_VERSION = "3.13.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14814,6 +14814,14 @@
           if (fill) fill.value = 100;
           stepTxt.textContent = `升级成功（v${doneVer}），正在刷新页面...`;
           showToast(`已成功升级至 v${doneVer}`);
+          try {
+            if ("serviceWorker" in navigator) {
+              if (navigator.serviceWorker.controller) {
+                navigator.serviceWorker.controller.postMessage({ type: "PURGE_OLD_CACHES" });
+              }
+              navigator.serviceWorker.getRegistration().then((reg) => { if (reg) reg.update().catch(() => {}); }).catch(() => {});
+            }
+          } catch {}
           setTimeout(() => window.location.reload(), 1200);
           return;
         }
