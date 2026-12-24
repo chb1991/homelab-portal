@@ -6452,7 +6452,7 @@
 
       const thumb = document.createElement("span");
       thumb.className = "pin-chip-thumb";
-      const imgSrc = resolveDeviceImageUrl(d);
+      const imgSrc = getDeviceThumbSrc(d);
       if (imgSrc) {
         const img = document.createElement("img");
         img.src = imgSrc;
