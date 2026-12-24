@@ -279,6 +279,43 @@
       return typeof ctx.getSites === "function" ? (ctx.getSites() || []) : [];
     }
 
+    function extractLanIpFromDevice(dev) {
+      if (!dev) return "";
+      const candidates = [
+        dev.urls && dev.urls.lan,
+        dev.url
+      ].filter(Boolean);
+      for (const raw of candidates) {
+        const s = String(raw).trim();
+        if (!s) continue;
+        let host = "";
+        try {
+          const parsed = new URL(s.includes("://") ? s : `http://${s}`);
+          host = String(parsed.hostname || "").replace(/^\[|\]$/g, "");
+        } catch {
+          continue;
+        }
+        // Strict private LAN IPv4 (10/8, 172.16-31/12, 192.168/16) — excludes Tailscale 100.64/10 & domains
+        const m4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+        if (m4) {
+          const a = Number(m4[1]);
+          const b = Number(m4[2]);
+          const c = Number(m4[3]);
+          const d = Number(m4[4]);
+          if (a <= 255 && b <= 255 && c <= 255 && d <= 255) {
+            if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+              return host;
+            }
+          }
+        }
+        // Private ULA / link-local IPv6
+        if (host.includes(":") && /^(fc|fd|fe80)/i.test(host)) {
+          return host;
+        }
+      }
+      return "";
+    }
+
     function getDeviceLiveState(devId) {
       if (!devId) return { state: "passive", text: "无源/未关联", dev: null };
       const rawId = String(devId);
@@ -994,7 +1031,7 @@
           subParts.push(roleLbl);
           if (ls.state !== "passive") subParts.push(ls.text);
           else subParts.push(ls.text || "待检测");
-          const ipHint = (ls.dev && (ls.dev.lanIp || ls.dev.ip)) || (ls.presence && ls.presence.ip) || "";
+          const ipHint = extractLanIpFromDevice(ls.dev) || (ls.presence && ls.presence.ip) || "";
           if (!isCompact && ipHint && ipHint !== ls.text && subParts.join(" · ").length < 22) {
             subParts.push(ipHint);
           }
@@ -1144,6 +1181,7 @@
       const tagEls = new Map();
       const unitStatusEls = new Map();
       const bayBoundsByUnit = new Map();
+      const uplinkBayBoundsByUnit = new Map();
 
       const clipByVisualWidth = (str, maxPx, cjkPx) => {
         let w = 0;
@@ -1234,6 +1272,7 @@
             const bayX = startX - bayPad / 2;
             ug.appendChild(svgEl("rect", { class: "rk-port-bay", x: bayX, y: bayY, width: bayW, height: bayH, rx: 7 }));
             if (isMain) bayBoundsByUnit.set(unit.id, { left: bayX, right: bayX + bayW });
+            else uplinkBayBoundsByUnit.set(unit.id, { left: bayX, right: bayX + bayW });
 
             plist.forEach((p, pIdx) => {
               const cx = startX + pIdx * step + step / 2;
@@ -1277,14 +1316,28 @@
         unitsLayer.appendChild(ug);
       }
 
-      // Compute Dedicated Routing Channels: Right IPTV Bus + Inter-Card Corridors + Safe Left Detour Bus
+      // Compute Dedicated Routing Channels: Right IPTV Bus (avoiding uplink bays) + Inter-Card Corridors + Safe Left Detour Bus
       let maxMainBayRight = PORT_AREA_X + 120;
       let minMainBayLeft = PORT_AREA_X + 12;
       for (const bnd of bayBoundsByUnit.values()) {
         if (bnd.right > maxMainBayRight) maxMainBayRight = bnd.right;
         if (bnd.left < minMainBayLeft) minMainBayLeft = bnd.left;
       }
-      const iptvChannelBaseX = Math.min(UNIT_X + UNIT_W - (isCompact ? 16 : 24), maxMainBayRight + (isCompact ? 8 : 14));
+      let minUplinkBayLeft = Infinity;
+      let maxUplinkBayRight = 0;
+      for (const ub of uplinkBayBoundsByUnit.values()) {
+        if (ub.left < minUplinkBayLeft) minUplinkBayLeft = ub.left;
+        if (ub.right > maxUplinkBayRight) maxUplinkBayRight = ub.right;
+      }
+      let iptvChannelBaseX;
+      if (minUplinkBayLeft < Infinity && (minUplinkBayLeft - maxMainBayRight) >= (isCompact ? 12 : 18)) {
+        // Place IPTV bus squarely inside the empty gutter between main ports and uplink (PON/HDMI/USB) bays
+        iptvChannelBaseX = Math.round((maxMainBayRight + minUplinkBayLeft) / 2);
+      } else if (maxUplinkBayRight > 0 && (UNIT_X + UNIT_W - maxUplinkBayRight) >= 8) {
+        iptvChannelBaseX = Math.round((maxUplinkBayRight + UNIT_X + UNIT_W) / 2);
+      } else {
+        iptvChannelBaseX = Math.min(UNIT_X + UNIT_W - (isCompact ? 8 : 14), maxMainBayRight + (isCompact ? 8 : 14));
+      }
       // Place left vertical bus strictly inside the empty channel between NAME_W and main port bay
       const leftChannelBaseX = Math.round((UNIT_X + NAME_W + minMainBayLeft) / 2);
 
