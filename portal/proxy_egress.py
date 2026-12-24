@@ -417,6 +417,7 @@ class ProxyEgressMonitor:
         self._config_gen = 1
         self._node_checked_at = 0.0
         self._egress_checked_at = 0.0
+        self._node_ok_at = 0.0
         self._last_error_at = 0.0
         self._error_streak = 0
 
@@ -541,6 +542,7 @@ class ProxyEgressMonitor:
             self._cfg = cleaned
             self._config_gen += 1
             self._node_checked_at = 0.0
+            self._node_ok_at = 0.0
             self._egress_checked_at = 0.0
             self._last_error_at = 0.0
             if (
@@ -836,6 +838,7 @@ class ProxyEgressMonitor:
                     self._node_checked_at = time.monotonic()
 
                     if ctrl_ok and ctrl_info:
+                        self._node_ok_at = time.monotonic()
                         st["controller"] = {
                             "reachable": True,
                             "group": ctrl_info["group"],
@@ -947,7 +950,7 @@ class ProxyEgressMonitor:
                     start_bg = True
             snap = json.loads(json.dumps(self._state))
             refreshing = self._refreshing
-            latest_ok_m = max(self._node_checked_at, self._egress_checked_at)
+            latest_ok_m = max(self._node_ok_at, self._egress_checked_at)
             age_sec = max(0, int(now - latest_ok_m)) if latest_ok_m > 0 else None
             ttl_sec = EGRESS_TTL_SEC if cfg.get("proxyUrl") else NODE_TTL_SEC
             if age_sec is not None and age_sec > ttl_sec * 3 and (snap.get("updatedAt") or snap.get("egressUpdatedAt")):

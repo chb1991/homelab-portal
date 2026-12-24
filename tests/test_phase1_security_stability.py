@@ -161,6 +161,75 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertEqual(app.link_history.degraded_reason, "RuntimeError")
             app.flush_state()
 
+    def test_p2_01_age_sec_honesty_and_empty_speedtest(self):
+        import time
+        from unittest import mock
+        from portal.internet import InternetMonitor
+        from portal.proxy_egress import ProxyEgressMonitor
+
+        with tempfile.TemporaryDirectory() as td:
+            mon = InternetMonitor({}, data_dir=td)
+            # Simulate an old successful public IP (1200s ago) followed by a recent failed attempt
+            now_m = time.monotonic()
+            mon._public_v4 = "1.2.3.4"
+            mon._public_ip_ok_at = max(1.0, now_m - 1200.0)
+            mon._public_ip_at = now_m
+            mon._public_v4_err = "timeout"
+            mon._pubip_running = True  # prevent async thread spawn during test
+            mon._targets_running = True
+            mon._netcheck_running = True
+            mon._remote_running = True
+            snap = mon.get_snapshot(force=False)
+            self.assertTrue(snap["freshness"]["publicIp"]["stale"])
+            self.assertGreaterEqual(snap["freshness"]["publicIp"]["ageSec"], 1000)
+
+            # Empty HTTP 200 speedtest body must fail with empty_speedtest_body instead of 0.0 Mbps
+            class _EmptyResp:
+                status = 200
+                def read(self, _n=-1):
+                    return b""
+                def getheader(self, _k, default=""):
+                    return default
+                def close(self):
+                    pass
+
+            class _FakeConn:
+                def __init__(self, *_a, **_kw):
+                    self.sock = None
+                def request(self, *_a, **_kw):
+                    pass
+                def getresponse(self):
+                    return _EmptyResp()
+                def close(self):
+                    pass
+
+            class _FakeSock:
+                def settimeout(self, _t): pass
+                def connect(self, _a): pass
+                def close(self): pass
+
+            mon.speedtest_url = "http://speed.example.com/__down?bytes=1000"
+            with mock.patch("portal.internet.resolve_and_validate_host", return_value=(2, "93.184.216.34", None)), \
+                 mock.patch("socket.socket", return_value=_FakeSock()), \
+                 mock.patch("http.client.HTTPConnection", _FakeConn):
+                ok_st, _msg = mon.start_speedtest()
+                self.assertTrue(ok_st)
+                for _ in range(50):
+                    if not mon._speedtest_state["running"]:
+                        break
+                    time.sleep(0.02)
+            self.assertEqual(mon._speedtest_state["stage"], "error")
+            self.assertEqual(mon._speedtest_state["error"], "empty_speedtest_body")
+            self.assertEqual(mon._speedtest_state["history"], [])
+
+            # ProxyEgressMonitor ageSec must NOT reset to 0 when controller/egress fail
+            pe = ProxyEgressMonitor({"proxy_egress": {"enabled": True, "controllerUrl": "http://192.168.10.1:9090"}})
+            pe._node_ok_at = max(1.0, now_m - 500.0)
+            pe._node_checked_at = now_m  # recent failed attempt
+            pe._refreshing = True
+            psnap = pe.get_snapshot(force=False)
+            self.assertGreaterEqual(psnap["ageSec"], 400)
+
 
 if __name__ == "__main__":
     unittest.main()

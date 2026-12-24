@@ -507,6 +507,8 @@ class InternetMonitor:
         self._public_v6_err = ""
         self._public_v6_via_http = None  # True=verified external IPv6 HTTP, False=tried & failed, None=unchecked
         self._public_ip_at = 0.0
+        self._public_ip_ok_at = 0.0
+        self._public_ip_fail_streak = 0
         self._public_ip_iso = ""
 
         self._target_results = []
@@ -518,6 +520,7 @@ class InternetMonitor:
 
         self._netcheck = {"available": False, "error": "pending", "checkedAt": ""}
         self._netcheck_at = 0.0
+        self._netcheck_ok_at = 0.0
         self._netcheck_manual_at = 0.0
         self._netcheck_fail_streak = 0
 
@@ -925,7 +928,8 @@ class InternetMonitor:
         with self._lock:
             if self._pubip_running:
                 return
-            if not force and self._public_ip_at > 0 and (now - self._public_ip_at) < 360.0:
+            ttl = min(360.0, 45.0 * (2 ** min(self._public_ip_fail_streak, 3))) if self._public_ip_fail_streak > 0 else 360.0
+            if not force and self._public_ip_at > 0 and (now - self._public_ip_at) < ttl:
                 return
             self._pubip_running = True
 
@@ -976,8 +980,14 @@ class InternetMonitor:
                     self._public_v6_err = "" if v6_http_ok else e6
                     # Only mark True when outbound IPv6 HTTP or Tailscale netcheck IPv6 actually succeeded
                     self._public_v6_via_http = True if (v6_http_ok or self._netcheck.get("ipv6") is True) else False
-                    self._public_ip_at = time.monotonic()
-                    self._public_ip_iso = _now_iso()
+                    done_m = time.monotonic()
+                    self._public_ip_at = done_m
+                    if v4 or v6:
+                        self._public_ip_ok_at = done_m
+                        self._public_ip_fail_streak = 0
+                        self._public_ip_iso = _now_iso()
+                    else:
+                        self._public_ip_fail_streak += 1
             finally:
                 with self._lock:
                     self._pubip_running = False
@@ -1011,6 +1021,7 @@ class InternetMonitor:
                         self._netcheck_fail_streak = 0
                         nc["stale"] = False
                         self._netcheck = nc
+                        self._netcheck_ok_at = time.monotonic()
                     else:
                         self._netcheck_fail_streak += 1
                         if self._netcheck.get("available"):
@@ -1264,13 +1275,13 @@ class InternetMonitor:
             }
             now_m = time.monotonic()
             t_age = max(0, int(now_m - self._targets_at)) if self._targets_at > 0 else None
-            p_age = max(0, int(now_m - self._public_ip_at)) if self._public_ip_at > 0 else None
-            n_age = max(0, int(now_m - self._netcheck_at)) if self._netcheck_at > 0 else None
+            p_age = max(0, int(now_m - self._public_ip_ok_at)) if self._public_ip_ok_at > 0 else None
+            n_age = max(0, int(now_m - self._netcheck_ok_at)) if self._netcheck_ok_at > 0 else None
             return {
                 "collectedAt": _now_iso(),
                 "freshness": {
                     "targets": {"updatedAt": self._targets_iso, "ageSec": t_age, "ttlSec": 45, "stale": bool(t_age is not None and t_age > 135)},
-                    "publicIp": {"updatedAt": self._public_ip_iso, "ageSec": p_age, "ttlSec": 360, "stale": bool(p_age is not None and p_age > 1080), "error": self._public_v4_err or ""},
+                    "publicIp": {"updatedAt": self._public_ip_iso, "ageSec": p_age, "ttlSec": 360, "stale": bool((self._public_v4_err and self._public_v4) or (p_age is not None and p_age > 1080)), "error": self._public_v4_err or ""},
                     "netcheck": {"updatedAt": self._netcheck.get("checkedAt", ""), "ageSec": n_age, "ttlSec": 480, "stale": bool(self._netcheck.get("stale") or (n_age is not None and n_age > 1440)), "error": self._netcheck.get("lastError") or self._netcheck.get("error") or ""},
                 },
                 "refreshing": {
@@ -1425,6 +1436,9 @@ class InternetMonitor:
                         self._speedtest_state["liveDownMbps"] = live_mbps
                     if dt > 12.0 or total_bytes >= 32_000_000:
                         break
+
+                if total_bytes <= 0:
+                    raise ValueError("empty_speedtest_body")
 
                 dt = max(0.1, time.monotonic() - t0)
                 final_down = round((total_bytes * 8.0) / (dt * 1_000_000.0), 1)
