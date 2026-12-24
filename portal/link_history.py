@@ -351,17 +351,18 @@ class LinkHistoryStore:
         self.flush(force=False)
         return copy.deepcopy(ev) if ev else None
 
-    def observe_status(self, ts_info, probes, devices, probe_generation=None, now_iso=None):
+    def observe_status(self, ts_info, probes, devices, probe_generation=None, now_iso=None, probe_probed_at=None):
         """Passive O(1)-guarded observation of existing /api/status data. Zero active probes."""
         ts = ts_info if isinstance(ts_info, dict) else {}
         pr = probes if isinstance(probes, dict) else {}
         devs = devices if isinstance(devices, list) else []
         ts_avail = bool(ts.get("available"))
         ts_upd = str(ts.get("updatedAt") or "")
-        sig = (ts_upd, ts_avail, probe_generation)
+        probed_at = str(probe_probed_at or "")
+        sig = (ts_upd, ts_avail, probe_generation, probed_at)
 
         with self._lock:
-            if sig == self._last_obs_sig and (ts_upd or probe_generation is not None):
+            if sig == self._last_obs_sig and (ts_upd or probed_at or probe_generation is not None):
                 return 0
             self._last_obs_sig = sig
             now_dt = _parse_iso(now_iso) or _now_utc()
@@ -437,12 +438,12 @@ class LinkHistoryStore:
             # 3. Device abnormal / recovered transitions
             dev_by_id = {str(d.get("id")): d for d in devs if isinstance(d, dict) and d.get("id")}
             for did, d in dev_by_id.items():
-                if d.get("monitor_mode") == "shortcut_only":
+                if (d.get("monitorMode") or d.get("monitor_mode")) == "shortcut_only":
                     continue
                 p = pr.get(did)
                 if not isinstance(p, dict) or p.get("healthy") is None:
                     continue
-                if p.get("serviceState") == "shortcut_only":
+                if p.get("state") == "checking_retry" or p.get("serviceState") in ("shortcut_only", "policy_blocked"):
                     continue
                 healthy = bool(p.get("healthy"))
                 prev_h = self._last_dev_healthy.get(did)

@@ -1095,6 +1095,7 @@ def make_handler(app: PortalApp):
                         snap["devices"],
                         probe_generation=probe_state["generation"],
                         now_iso=resp_iso,
+                        probe_probed_at=probe_state.get("probedAt"),
                     )
                 except Exception:
                     pass

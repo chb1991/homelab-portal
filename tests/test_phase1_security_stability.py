@@ -119,6 +119,27 @@ class TestPhase1SecurityStability(unittest.TestCase):
                 srv.server_close()
                 app.flush_state()
 
+    def test_p1_02_link_history_dedupe_and_checking_retry(self):
+        from portal.link_history import LinkHistoryStore
+
+        with tempfile.TemporaryDirectory() as td:
+            lh = LinkHistoryStore(td)
+            ts_down = {"available": False, "updatedAt": ""}
+            devs = [{"id": "d1", "name": "Router", "site": "嘉森小区", "monitorMode": "always"}]
+            # Initial healthy baseline
+            lh.observe_status(ts_down, {"d1": {"healthy": True, "state": "ok", "serviceState": "http_ok"}}, devs, probe_generation=1, probe_probed_at="2026-12-24T10:00:00Z")
+            # Single transient failure (checking_retry) must NOT emit target_abnormal
+            added_retry = lh.observe_status(ts_down, {"d1": {"healthy": False, "state": "checking_retry", "serviceState": "timeout"}}, devs, probe_generation=1, probe_probed_at="2026-12-24T10:00:30Z")
+            self.assertEqual(added_retry, 0)
+            # Confirmed failure with same probe_generation=1 and TS unavailable MUST emit target_abnormal
+            added_fail = lh.observe_status(ts_down, {"d1": {"healthy": False, "state": "service_unreachable", "serviceState": "unreachable"}}, devs, probe_generation=1, probe_probed_at="2026-12-24T10:01:00Z")
+            self.assertEqual(added_fail, 1)
+            evs = lh.list_events()["events"]
+            self.assertEqual(evs[0]["type"], "target_abnormal")
+            # Exact same probedAt must dedupe to 0
+            added_dup = lh.observe_status(ts_down, {"d1": {"healthy": False, "state": "service_unreachable", "serviceState": "unreachable"}}, devs, probe_generation=1, probe_probed_at="2026-12-24T10:01:00Z")
+            self.assertEqual(added_dup, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
