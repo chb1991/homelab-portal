@@ -374,8 +374,8 @@ class TestV211Stability(unittest.TestCase):
             self.assertIn(token, app_css, f"Missing Precision UI token/keyframe: {token}")
         self.assertIn("prefers-reduced-motion: reduce", app_css)
         self.assertIn(".topo-stage", app_css)
-        # Pure display-layer hooks in app.js & index.html
-        for hook in ("halo-rate-flash", "halo-tap-flash", "halo-sync-ok", "donut-halo-enter", "u-card-enter", "inetGradDn", "dataset.barSig"):
+        # Pure display-layer hooks in app.js & index.html (syncBtn transitioned from halo-sync-ok to dataset.verState in v3.12.13)
+        for hook in ("halo-rate-flash", "halo-tap-flash", "renderTopbarVersionBtn", "dataset.verState", "donut-halo-enter", "u-card-enter", "inetGradDn", "dataset.barSig"):
             self.assertIn(hook, app_js, f"Missing display hook in app.js: {hook}")
         self.assertIn('id="devBriefBar"', index_html)
         self.assertIn('id="homeNetBento"', index_html)
