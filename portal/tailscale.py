@@ -444,7 +444,7 @@ class TailscaleCollector:
                     self._cached_raw = raw
                     self._cached_ok_at = now_done
                     self._cached_ok_iso = fetched_iso
-                elif err == "socket_not_found":
+                elif err:
                     if self._cached_ok_at > 0 and (now_done - self._cached_ok_at) > 300.0:
                         self._cached_raw = None
                 self._last_error = err

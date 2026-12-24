@@ -664,7 +664,13 @@ class LinkHistoryStore:
                 self.write_error = ""
             except OSError as exc:
                 # Graceful degradation (e.g. ENOSPC / read-only filesystem): keep operating in-memory
+                # and restore dirty flags so recovery flush persists pending items once disk heals.
                 self.write_error = f"{type(exc).__name__}"
+                with self._lock:
+                    if ev_payload is not None:
+                        self._dirty_events = True
+                    if sn_payload is not None:
+                        self._dirty_snapshots = True
 
     def get_stats(self):
         with self._lock:

@@ -230,6 +230,35 @@ class TestPhase1SecurityStability(unittest.TestCase):
             psnap = pe.get_snapshot(force=False)
             self.assertGreaterEqual(psnap["ageSec"], 400)
 
+    def test_p2_02_tailscale_stale_eviction_and_link_history_dirty_restore(self):
+        import time
+        from unittest import mock
+        from portal.tailscale import TailscaleCollector
+        from portal.link_history import LinkHistoryStore
+
+        # 1. TailscaleCollector evicts stale cache after >300s on ANY persistent error (e.g. ConnectionRefusedError)
+        ts = TailscaleCollector(sock_path="/nonexistent.sock", cache_ttl=1.0, error_ttl=1.0)
+        ts._cached_raw = {"Self": {"HostName": "portal"}, "Peer": {}}
+        ts._cached_ok_at = max(1.0, time.monotonic() - 350.0)
+        ts._cached_at = 0.0
+        with mock.patch.object(ts, "_localapi_get_json", return_value=(None, "ConnectionRefusedError")):
+            raw, err, _iso = ts.fetch_raw_status(force=True)
+        self.assertIsNone(raw)
+        self.assertEqual(err, "ConnectionRefusedError")
+
+        # 2. LinkHistoryStore.flush() restores dirty flags after transient OSError
+        with tempfile.TemporaryDirectory() as td:
+            lh = LinkHistoryStore(td, flush_interval_sec=0.0)
+            with mock.patch("portal.link_history._atomic_write_json", side_effect=OSError("ENOSPC")):
+                lh.record_event("target_abnormal", detail="fail1")
+            self.assertTrue(lh._dirty_events)
+            self.assertEqual(lh.write_error, "OSError")
+            # Disk recovers -> next flush persists pending events
+            lh.flush(force=True)
+            self.assertFalse(lh._dirty_events)
+            self.assertEqual(lh.write_error, "")
+            self.assertTrue(os.path.isfile(lh.events_path))
+
 
 if __name__ == "__main__":
     unittest.main()
