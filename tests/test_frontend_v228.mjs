@@ -3611,5 +3611,17 @@ await test("Phase 3 Batch 1: Rack IPTV bus avoids uplink bays, strict LAN IP ext
   assert.equal(APP_JS.includes('"未通电"'), false, "standby shelf unifies on_demand offline label to 按需离线");
 });
 
+await test("Phase 3 Batch 2: Zero exact-width CSS breakpoint overlaps (640/720/760px) & TV IPv6 URL masking (ES5)", () => {
+  const appCss = fs.readFileSync(path.join(REPO, "html/app.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const rackCss = fs.readFileSync(path.join(REPO, "html/css/rack-wiring.css"), "utf8");
+  const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
+  for (const [name, css] of [["app.css", appCss], ["porcelain-os.css", porcCss], ["rack-wiring.css", rackCss]]) {
+    assert.equal(/@media\s*\(max-width:\s*(640|720|760)px\)/.test(css), false, `${name} has no exact-width overlap with min-width 640/720/760px`);
+  }
+  assert.ok(tvJs.includes("u.replace(/\\[([0-9a-fA-F:]+)\\]/"), "tv.js maskUrlHost supports IPv6 masking");
+  assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js stays strictly ES5");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

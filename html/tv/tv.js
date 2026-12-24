@@ -405,6 +405,12 @@
     var u = String(rawUrl || "").replace(/^\s+|\s+$/g, "");
     if (!u) return "--";
     if (!prefs.maskIp) return u;
+    if (u.indexOf("[") >= 0 && u.indexOf("]") > u.indexOf("[")) {
+      return u.replace(/\[([0-9a-fA-F:]+)\]/, function (_, v6) {
+        var parts = v6.split(":");
+        return "[" + (parts[0] || "") + ":" + (parts[1] || "") + ":••••]";
+      });
+    }
     return u.replace(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})/, "$1.$2.•••.$4");
   }
 
