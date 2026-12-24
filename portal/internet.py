@@ -1251,6 +1251,18 @@ class InternetMonitor:
             out.append(slot)
         return out
 
+    def get_cached_public_ipv4(self, max_age_sec=1080.0):
+        """Zero-side-effect read of fresh cached public IPv4 (never triggers probes, traffic sampling, or threads)."""
+        now_m = time.monotonic()
+        with self._lock:
+            if not self._public_v4 or self._public_v4_err:
+                return ""
+            if self._public_ip_ok_at <= 0.0:
+                return ""
+            if max_age_sec is not None and (now_m - self._public_ip_ok_at) > float(max_age_sec):
+                return ""
+            return self._public_v4
+
     def get_snapshot(self, force=False):
         """Instant non-blocking snapshot (< 15ms); triggers background refreshes when due."""
         traffic = self.sample_traffic()

@@ -907,7 +907,7 @@ def make_handler(app: PortalApp):
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
                 force = want_force and app.allow_force_refresh("proxy")
                 cip = self._client_ip()
-                wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
+                wan_v4 = app.internet.get_cached_public_ipv4()
                 snap = app.proxy_egress.get_snapshot(client_ip=cip, force=force, local_wan_ipv4=wan_v4)
                 snap["forceApplied"] = force
                 self.send_json(200, snap)
@@ -1385,7 +1385,7 @@ def make_handler(app: PortalApp):
                         strict_web=True,
                     )
                     cip = self._client_ip()
-                    wan_v4 = app.internet.get_snapshot(force=False).get("publicIpv4") or ""
+                    wan_v4 = app.internet.get_cached_public_ipv4()
                     self.send_json(200, {
                         "ok": True,
                         "config": pub,
