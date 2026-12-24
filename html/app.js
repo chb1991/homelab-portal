@@ -9558,7 +9558,7 @@
     }
     box.textContent = "加载中...";
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store" }, 4000, "backups", true);
+      const { res, data } = await fetchJsonWithTimeout("/api/backups", { cache: "no-store", headers: authHeaders() }, 4000, "backups", true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = (data.ok && Array.isArray(data.backups)) ? data.backups : [];
       backupsCache = { rev: revision, at: Date.now(), list };
@@ -11773,7 +11773,24 @@
       a.href = URL.createObjectURL(blob); a.download = `homelab-devices-r${revision}.json`; a.click();
       URL.revokeObjectURL(a.href);
     });
-    document.getElementById("exportCfgBtn").addEventListener("click", () => window.open("/api/config/export", "_blank", "noopener"));
+    document.getElementById("exportCfgBtn").addEventListener("click", async () => {
+      try {
+        const { res, data } = await fetchJsonWithTimeout("/api/config/export", { cache: "no-store", headers: authHeaders() }, 6000);
+        if (res.status === 401) { showToast("请先填写管理员口令后再导出配置"); return; }
+        if (!res.ok || !data || !data.ok) { showToast(`导出失败：${(data && data.error) || res.status}`); return; }
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `homelab-portal-config-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        showToast("导出配置请求失败");
+      }
+    });
     document.getElementById("importBtn").addEventListener("click", () => document.getElementById("importFileInput").click());
     document.getElementById("importFileInput").addEventListener("change", async (e) => {
       const file = e.target.files[0]; e.target.value = "";
@@ -14872,7 +14889,7 @@
     let taskDoneSucceeded = false;
     let pollFailed = false;
     try {
-      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store" }, 3500, "updateStatus", true);
+      const { res: sRes, data: sData } = await fetchJsonWithTimeout("/api/update/status", { cache: "no-store", headers: authHeaders() }, 3500, "updateStatus", true);
       if (sRes.ok && sData) {
         // Strict taskId matching: never accept empty or mismatched taskId as this task's completion (P1-20)
         const sameTask = Boolean(sData.taskId && sData.taskId === activeUpgradeTaskId);

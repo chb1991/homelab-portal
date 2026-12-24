@@ -63,6 +63,62 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertNotIn("legacy-secret-123", env_txt2)
             self.assertIn("GH_PROXY=https://gh.example.com/", env_txt2)
 
+    def test_p2_03_admin_get_auth_and_tv_isolation(self):
+        import json
+        import threading
+        import urllib.error
+        import urllib.request
+        from portal.server import PortalApp, create_server
+
+        with tempfile.TemporaryDirectory() as td:
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            cfg_path = os.path.join(td, "config.json")
+            dev_path = os.path.join(td, "devices.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({"security": {"admin_token": "phase1-test-token", "private_only": True}}, f)
+            with open(dev_path, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": []}, f)
+            app = PortalApp(html_dir=html_dir, data_file=dev_path, config_file=cfg_path, ts_sock="/nonexistent.sock")
+            srv = create_server("127.0.0.1", 0, app=app)
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Unauthenticated admin GETs must return 401
+                for ep in ("/api/backups", "/api/config/export"):
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(base + ep, timeout=3)
+                    self.assertEqual(ctx.exception.code, 401)
+                # Authenticated admin GETs succeed with 200
+                for ep in ("/api/backups", "/api/config/export"):
+                    req = urllib.request.Request(base + ep, headers={"X-Portal-Token": "phase1-test-token"})
+                    with urllib.request.urlopen(req, timeout=3) as resp:
+                        self.assertEqual(resp.status, 200)
+                        body = json.loads(resp.read().decode("utf-8"))
+                        self.assertTrue(body.get("ok"))
+                # /api/update/status redacts logLines & backupPath without token
+                with urllib.request.urlopen(base + "/api/update/status", timeout=3) as resp:
+                    st_unauth = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(st_unauth.get("logLines"), [])
+                    self.assertEqual(st_unauth.get("backupPath"), "")
+                    self.assertTrue(st_unauth.get("logsRedacted"))
+                # Public read-only TV endpoints remain accessible without token
+                with urllib.request.urlopen(base + "/api/config", timeout=3) as resp:
+                    self.assertEqual(resp.status, 200)
+                # TV JS must never contain admin token handling or write methods
+                with open(os.path.join(REPO_ROOT, "html", "tv", "tv.js"), "r", encoding="utf-8") as tf:
+                    tv_js = tf.read()
+                self.assertNotIn("X-Portal-Token", tv_js)
+                self.assertNotIn("adminToken", tv_js)
+                self.assertNotIn("/api/backups", tv_js)
+                self.assertNotIn("/api/config/export", tv_js)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

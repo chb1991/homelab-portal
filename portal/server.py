@@ -777,6 +777,30 @@ def make_handler(app: PortalApp):
                 app.clear_auth_failures(cip)
             return True
 
+        def _guard_admin_read(self):
+            sec = app.config.get("security") or {}
+            cfg_token = str(sec.get("admin_token") or "").strip()
+            if not cfg_token:
+                return True
+            cip = self._client_ip()
+            allowed, retry_after = app.check_auth_rate_limit(cip)
+            if not allowed:
+                _sec_log("admin_token_rate_limited")
+                self.send_json(429, {
+                    "ok": False,
+                    "error": "auth_rate_limited",
+                    "retryAfterSec": retry_after,
+                    "message": f"口令错误次数过多，请 {retry_after} 秒后再试",
+                })
+                return False
+            if not check_admin_token(self.headers, cfg_token):
+                app.record_auth_failure(cip)
+                _sec_log("admin_token_rejected")
+                self.send_json(401, {"ok": False, "error": "unauthorized"})
+                return False
+            app.clear_auth_failures(cip)
+            return True
+
         def do_GET(self):
             if not self._validate_host():
                 return
@@ -803,6 +827,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/config/export":
+                if not self._guard_admin_read():
+                    return
                 self.send_json(200, {
                     "ok": True,
                     "exportedAt": datetime.now(timezone.utc).isoformat(),
@@ -832,6 +858,8 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/backups":
+                if not self._guard_admin_read():
+                    return
                 self.send_json(200, {"ok": True, "backups": app.store.list_backups()})
                 return
 
@@ -848,7 +876,14 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/update/status":
-                self.send_json(200, app.updater.get_status())
+                st = dict(app.updater.get_status())
+                sec = app.config.get("security") or {}
+                cfg_token = str(sec.get("admin_token") or "").strip()
+                if cfg_token and not check_admin_token(self.headers, cfg_token):
+                    st["logLines"] = []
+                    st["backupPath"] = ""
+                    st["logsRedacted"] = True
+                self.send_json(200, st)
                 return
 
             if path == "/api/internet/traffic":
