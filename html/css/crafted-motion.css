@@ -16,32 +16,12 @@
     overflow: hidden;
   }
 
-  .hl-spot-orb {
-    position: absolute;
-    top: -115px;
-    left: -115px;
-    width: 230px;
-    height: 230px;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 2;
-    opacity: 0;
-    will-change: transform, opacity;
-    background: radial-gradient(
-      circle at center,
-      rgba(0, 113, 227, 0.105) 0%,
-      rgba(56, 189, 248, 0.045) 38%,
-      transparent 72%
-    );
-  }
-
+  /* Card hover radial spotlight disabled for clean zero-haze hardware surfaces */
+  .hl-spot-orb,
   :root[data-theme="dark"] .hl-spot-orb {
-    background: radial-gradient(
-      circle at center,
-      rgba(96, 165, 250, 0.145) 0%,
-      rgba(139, 92, 246, 0.06) 40%,
-      transparent 72%
-    );
+    display: none !important;
+    opacity: 0 !important;
+    pointer-events: none;
   }
 
   :root[data-skin="monochrome-precision"] .hl-spot-orb {
