@@ -1824,7 +1824,7 @@ summary,
   color: var(--text-muted);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .section-hint { display: none; }
 }
 
@@ -3106,7 +3106,7 @@ summary,
   cursor: grabbing;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .layout-drag-handle {
     width: 32px;
     height: 36px;
@@ -3297,7 +3297,7 @@ summary,
   transform: translate(1px, -1px);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .standby-shelf {
     margin-top: 10px;
     padding: 9px 10px 10px;
@@ -15713,7 +15713,7 @@ body[data-motion="off"] .infra-ico-btn.spinning svg {
   box-shadow: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .presence-sort-select {
     height: 28px;
     padding: 0 22px 0 8px;
@@ -18282,7 +18282,7 @@ body[data-motion="light"] .topo-detail-card.is-flash {
   font-size: 11.5px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 759px) {
   .ts-route-desk-wrap {
     display: none;
   }
@@ -19016,7 +19016,7 @@ body[data-motion="light"] .topo-detail-card.is-flash {
   gap: 8px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 759px) {
   .li-snap-grid {
     grid-template-columns: minmax(0, 1fr);
   }

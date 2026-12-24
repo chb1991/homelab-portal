@@ -779,7 +779,7 @@ body[data-motion="off"] .rk-cable-line {
   margin-bottom: 8px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .rack-ed-unit-top {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -847,7 +847,7 @@ body[data-motion="off"] .rk-cable-line {
   margin-top: 6px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .rack-ed-cable-grid,
   .rack-ed-cable-sub {
     grid-template-columns: repeat(2, minmax(0, 1fr));

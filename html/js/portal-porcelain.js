@@ -795,7 +795,7 @@
     }
     if (allBtn) {
       var offCnt = items.length - onlineItems.length;
-      var isMobView = typeof window !== "undefined" && window.innerWidth <= 720;
+      var isMobView = typeof window !== "undefined" && window.innerWidth < 720;
       allBtn.hidden = isMobView ? (items.length <= 4 && offCnt <= 0) : (offCnt <= 0);
       allBtn.textContent = activeTermShowAll
         ? (isMobView ? "收起" : "仅看在线")

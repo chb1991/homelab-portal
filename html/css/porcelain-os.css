@@ -430,7 +430,7 @@
 }
 
 /* Deduplicate mobile #devBriefBar mini-traffic row when #porcThroughputHero is visible */
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   #view-devices:has(#porcThroughputHero:not([hidden])) #homeSumMetrics {
     display: none;
   }
@@ -532,7 +532,7 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .porc-active-head {
     flex-wrap: wrap;
     align-items: center;
@@ -623,7 +623,7 @@
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   /* Default mobile state: ultra-compact single horizontal swipeable strip (~140px total card height) */
   .porc-active-row {
     display: flex;
