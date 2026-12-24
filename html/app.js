@@ -109,8 +109,8 @@
     classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
   const UI_SKIN_THEME_COLORS = {
-    "porcelain-os": { light: "#FFFFFF", dark: "#0D0E11" },
-    "monochrome-precision": { light: "#F6F7F9", dark: "#0B0C0F" },
+    "porcelain-os": { light: "#F4F5F7", dark: "#0D0E11" },
+    "monochrome-precision": { light: "#FFFFFF", dark: "#0B0C0F" },
     "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
     classic: { light: "#FFFFFF", dark: "#10141B" }
   };
@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.13.0";
+  const CLIENT_APP_VERSION = "3.13.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -512,54 +512,113 @@
   const rateAnimState = new WeakMap();
   let homeLayout = loadHomeLayout();
 
+  function normalizeHomeLayoutList(saved) {
+    if (!Array.isArray(saved) || !saved.length) return DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
+    const byId = new Map(saved.map((x) => [x.id, x]));
+    const out = [];
+    for (const item of saved) {
+      const def = DEFAULT_HOME_MODULES.find((d) => d.id === item.id);
+      if (def) out.push({ id: def.id, label: def.label, visible: item.visible !== false });
+    }
+    // Insert any newly introduced default modules at their canonical neighbor position
+    for (const def of DEFAULT_HOME_MODULES) {
+      if (!byId.has(def.id)) {
+        if (def.id === "summaryStrip") {
+          out.unshift({ ...def });
+        } else if (def.id === "navPinned") {
+          const devIdx = out.findIndex((x) => x.id === "devices");
+          if (devIdx >= 0) out.splice(devIdx + 1, 0, { ...def });
+          else out.push({ ...def });
+        } else if (def.id === "infra") {
+          const navIdx = out.findIndex((x) => x.id === "navPinned");
+          const devIdx = out.findIndex((x) => x.id === "devices");
+          const anchor = navIdx >= 0 ? navIdx : devIdx;
+          if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
+          else out.push({ ...def });
+        } else if (def.id === "presence") {
+          const infIdx = out.findIndex((x) => x.id === "infra");
+          const navIdx = out.findIndex((x) => x.id === "navPinned");
+          const devIdx = out.findIndex((x) => x.id === "devices");
+          const anchor = infIdx >= 0 ? infIdx : (navIdx >= 0 ? navIdx : devIdx);
+          if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
+          else out.push({ ...def });
+        } else if (def.id === "overview") {
+          const presIdx = out.findIndex((x) => x.id === "presence");
+          const infIdx = out.findIndex((x) => x.id === "infra");
+          const devIdx = out.findIndex((x) => x.id === "devices");
+          const anchor = presIdx >= 0 ? presIdx : (infIdx >= 0 ? infIdx : devIdx);
+          if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
+          else out.push({ ...def });
+        } else if (def.id === "activity") {
+          const ctxIdx = out.findIndex((x) => x.id === "context");
+          if (ctxIdx >= 0) out.splice(ctxIdx, 0, { ...def });
+          else out.push({ ...def });
+        } else {
+          out.push({ ...def });
+        }
+      }
+    }
+    return out;
+  }
+
+  function homeLayoutSig(list) {
+    if (!Array.isArray(list)) return "";
+    return list.map((x) => `${x.id}:${x.visible !== false ? 1 : 0}`).join(",");
+  }
+
+  function syncHomeLayoutFromServer(serverList) {
+    if (!Array.isArray(serverList) || !serverList.length) return false;
+    const next = normalizeHomeLayoutList(serverList);
+    if (homeLayoutSig(next) === homeLayoutSig(homeLayout)) return false;
+    homeLayout = next;
+    try {
+      localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
+      localStorage.setItem(HOME_LAYOUT_MIG_V3413_KEY, "1");
+      localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(homeLayout));
+    } catch {}
+    applyHomeLayout();
+    lastTrendRenderSig = "";
+    lastTrendContentW = 0;
+    if (typeof isOverviewVisible === "function" && isOverviewVisible()) requestAnimationFrame(() => renderOverview());
+    if (typeof renderPinnedSection === "function") renderPinnedSection();
+    if (typeof reconcileInternetPolling === "function") reconcileInternetPolling();
+    return true;
+  }
+
+  async function persistHomeLayoutToServer(list) {
+    if (!publicConfig || publicConfig.readOnly) return { ok: false, reason: "readonly" };
+    const compact = list.map((x) => ({ id: x.id, visible: x.visible !== false }));
+    const sendOnce = async (expectedRev) => {
+      const body = { home_layout: compact };
+      if (typeof expectedRev === "number") body.expectedConfigRevision = expectedRev;
+      return fetchJsonWithTimeout("/api/config", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(body)
+      }, 6000);
+    };
+    try {
+      let baseRev = typeof publicConfig.configRevision === "number" ? publicConfig.configRevision : 1;
+      let { res, data } = await sendOnce(baseRev);
+      if (res.status === 409 && data && data.latestConfig && typeof data.latestConfig.configRevision === "number") {
+        publicConfig = data.latestConfig;
+        ({ res, data } = await sendOnce(publicConfig.configRevision));
+      }
+      if (res.ok && data && data.ok) {
+        if (data.config) publicConfig = data.config;
+        return { ok: true };
+      }
+      return { ok: false, reason: (data && data.error) || String(res.status) };
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+  }
+
   function loadHomeLayout() {
     try {
       const saved = JSON.parse(localStorage.getItem(HOME_LAYOUT_KEY) || "null");
       if (Array.isArray(saved) && saved.length) {
-        const byId = new Map(saved.map((x) => [x.id, x]));
-        const out = [];
-        for (const item of saved) {
-          const def = DEFAULT_HOME_MODULES.find((d) => d.id === item.id);
-          if (def) out.push({ id: def.id, label: def.label, visible: item.visible !== false });
-        }
-        // Insert any newly introduced default modules at their canonical neighbor position
-        for (const def of DEFAULT_HOME_MODULES) {
-          if (!byId.has(def.id)) {
-            if (def.id === "summaryStrip") {
-              out.unshift({ ...def });
-            } else if (def.id === "navPinned") {
-              const devIdx = out.findIndex((x) => x.id === "devices");
-              if (devIdx >= 0) out.splice(devIdx + 1, 0, { ...def });
-              else out.push({ ...def });
-            } else if (def.id === "infra") {
-              const navIdx = out.findIndex((x) => x.id === "navPinned");
-              const devIdx = out.findIndex((x) => x.id === "devices");
-              const anchor = navIdx >= 0 ? navIdx : devIdx;
-              if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
-              else out.push({ ...def });
-            } else if (def.id === "presence") {
-              const infIdx = out.findIndex((x) => x.id === "infra");
-              const navIdx = out.findIndex((x) => x.id === "navPinned");
-              const devIdx = out.findIndex((x) => x.id === "devices");
-              const anchor = infIdx >= 0 ? infIdx : (navIdx >= 0 ? navIdx : devIdx);
-              if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
-              else out.push({ ...def });
-            } else if (def.id === "overview") {
-              const presIdx = out.findIndex((x) => x.id === "presence");
-              const infIdx = out.findIndex((x) => x.id === "infra");
-              const devIdx = out.findIndex((x) => x.id === "devices");
-              const anchor = presIdx >= 0 ? presIdx : (infIdx >= 0 ? infIdx : devIdx);
-              if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
-              else out.push({ ...def });
-            } else if (def.id === "activity") {
-              const ctxIdx = out.findIndex((x) => x.id === "context");
-              if (ctxIdx >= 0) out.splice(ctxIdx, 0, { ...def });
-              else out.push({ ...def });
-            } else {
-              out.push({ ...def });
-            }
-          }
-        }
+        const out = normalizeHomeLayoutList(saved);
         // One-time v3.2.9 migration: hide redundant standalone donut card by default (users can re-enable anytime)
         if (localStorage.getItem(HOME_LAYOUT_MIG_V329_KEY) !== "1") {
           localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
@@ -2560,7 +2619,7 @@
       }
     }
     if (iosBar) {
-      iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+      iosBar.setAttribute("content", "black-translucent");
     }
   }
 
@@ -2628,7 +2687,7 @@
     syncThemeColorMeta(mode, resolved);
     const iosBar = document.getElementById("iosStatusBarMeta");
     if (iosBar) {
-      iosBar.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+      iosBar.setAttribute("content", "black-translucent");
     }
     document.querySelectorAll("#themeSeg button").forEach((b) => {
       b.classList.toggle("active", b.dataset.themeVal === mode);
@@ -4052,6 +4111,9 @@
 
       if (payload.config) {
         publicConfig = payload.config;
+        if (Array.isArray(publicConfig.homeLayout) && publicConfig.homeLayout.length) {
+          syncHomeLayoutFromServer(publicConfig.homeLayout);
+        }
         const title = publicConfig.title || "Homelab";
         document.getElementById("brandTitle").textContent = title;
         document.title = `${title} · Network`;
@@ -4774,17 +4836,46 @@
       addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`, getSiteColorKey(s));
     }
 
-    const dl = document.getElementById("siteOptions");
-    dl.textContent = "";
+    populateDeviceSiteSelect();
+    syncGroupBySiteBtn();
+  }
+
+  function populateDeviceSiteSelect(selectedValue) {
+    const sel = document.getElementById("inSite");
+    const customInp = document.getElementById("inSiteCustom");
+    if (!sel) return;
+    const prevVal = selectedValue !== undefined ? String(selectedValue || "").trim() : sel.value;
     const cfgNames = ((publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [])
       .map((s) => s && String(s.name || "").trim()).filter(Boolean);
-    const allOptionNames = [...new Set([...cfgNames, ...sites])];
-    for (const s of allOptionNames) {
+    const devNames = devices.map((d) => String((d && d.site) || "").trim()).filter(Boolean);
+    const allNames = [...new Set([...cfgNames, ...devNames, ...(prevVal && prevVal !== "__custom__" ? [prevVal] : []), "默认"])];
+    sel.textContent = "";
+    for (const s of allNames) {
       const opt = document.createElement("option");
       opt.value = s;
-      dl.appendChild(opt);
+      opt.textContent = s;
+      sel.appendChild(opt);
     }
-    syncGroupBySiteBtn();
+    const custOpt = document.createElement("option");
+    custOpt.value = "__custom__";
+    custOpt.textContent = "＋ 自定义新站点...";
+    sel.appendChild(custOpt);
+    const targetVal = prevVal && allNames.includes(prevVal) ? prevVal : (allNames[0] || "默认");
+    sel.value = targetVal;
+    if (customInp) {
+      customInp.hidden = sel.value !== "__custom__";
+      if (sel.value !== "__custom__") customInp.value = "";
+    }
+  }
+
+  function getDeviceModalSiteValue() {
+    const sel = document.getElementById("inSite");
+    const customInp = document.getElementById("inSiteCustom");
+    if (!sel) return "默认";
+    if (sel.value === "__custom__") {
+      return (customInp && customInp.value.trim()) || "默认";
+    }
+    return sel.value.trim() || "默认";
   }
 
   function getFilteredDevices() {
@@ -9680,7 +9771,7 @@
       name: document.getElementById("inName")?.value || "",
       url: document.getElementById("inUrl")?.value || "",
       desc: document.getElementById("inDesc")?.value || "",
-      site: document.getElementById("inSite")?.value || "",
+      site: getDeviceModalSiteValue(),
       icon: document.getElementById("inIcon")?.value || "",
       mon: document.getElementById("inMonitorMode")?.value || "always",
       pref: document.getElementById("inPreferredUrl")?.value || "auto",
@@ -9739,7 +9830,7 @@
     document.getElementById("inUrl").value = dev ? dev.url : "";
     document.getElementById("inDesc").value = dev ? (dev.desc || "") : "";
     const initSiteVal = dev ? dev.site : (currentSite !== "all" ? currentSite : "");
-    document.getElementById("inSite").value = initSiteVal;
+    populateDeviceSiteSelect(initSiteVal);
     inSiteTouchedByUser = Boolean(initSiteVal);
     document.getElementById("inIcon").value = dev ? (dev.icon || "app") : defaultIcon;
     const monSel = document.getElementById("inMonitorMode");
@@ -9884,7 +9975,7 @@
       preferredUrl: document.getElementById("inPreferredUrl").value,
       monitorMode: (document.getElementById("inMonitorMode") && document.getElementById("inMonitorMode").value) || "always",
       desc: resolvedDesc,
-      site: document.getElementById("inSite").value.trim() || "默认",
+      site: getDeviceModalSiteValue(),
       icon: document.getElementById("inIcon").value,
       color: (existingDev && existingDev.color) || (editingOriginDevice && editingOriginDevice.color) || "c-slate",
       image: pendingImageData,
@@ -11275,7 +11366,7 @@
       draftLayout = DEFAULT_HOME_MODULES.map((x) => ({ ...x }));
       renderLayoutEditor();
     });
-    document.getElementById("layoutSaveBtn").addEventListener("click", () => {
+    document.getElementById("layoutSaveBtn").addEventListener("click", async () => {
       homeLayout = draftLayout.map((x) => ({ ...x }));
       try {
         localStorage.setItem(HOME_LAYOUT_MIG_V329_KEY, "1");
@@ -11289,7 +11380,8 @@
       renderPinnedSection();
       reconcileInternetPolling();
       closeTrueModal(document.getElementById("layoutModal"));
-      showToast("首页布局已保存");
+      const synced = await persistHomeLayoutToServer(homeLayout);
+      showToast(synced.ok ? "首页布局已保存并同步至所有端" : "首页布局已保存（仅本机生效）");
     });
 
     document.querySelectorAll("#motionLevelSeg button").forEach((b) => {
@@ -11784,15 +11876,28 @@
     document.getElementById("cancelDeviceBtn").addEventListener("click", requestCloseDeviceModal);
     document.getElementById("saveDeviceBtn").addEventListener("click", saveDeviceFromModal);
     const inSiteEl = document.getElementById("inSite");
+    const inSiteCustomEl = document.getElementById("inSiteCustom");
     const inUrlEl = document.getElementById("inUrl");
     if (inSiteEl) {
-      inSiteEl.addEventListener("input", () => { inSiteTouchedByUser = Boolean(inSiteEl.value.trim()); });
+      inSiteEl.addEventListener("change", () => {
+        const isCustom = inSiteEl.value === "__custom__";
+        if (inSiteCustomEl) {
+          inSiteCustomEl.hidden = !isCustom;
+          if (isCustom) inSiteCustomEl.focus();
+        }
+        inSiteTouchedByUser = Boolean(inSiteEl.value && !isCustom);
+      });
+    }
+    if (inSiteCustomEl) {
+      inSiteCustomEl.addEventListener("input", () => {
+        inSiteTouchedByUser = Boolean(inSiteCustomEl.value.trim());
+      });
     }
     if (inUrlEl && inSiteEl) {
       const autoMatchSite = () => {
         if (inSiteTouchedByUser) return;
         const matched = matchSiteByAddress(inUrlEl.value);
-        if (matched) inSiteEl.value = matched;
+        if (matched) populateDeviceSiteSelect(matched);
       };
       inUrlEl.addEventListener("input", autoMatchSite);
       inUrlEl.addEventListener("blur", autoMatchSite);

@@ -282,6 +282,7 @@ class PortalApp:
             "infrastructure": self.infrastructure.public_settings(),
             "activityMonitor": self.activity_history.public_settings(),
             "lanClients": list(cfg.get("lan_clients") or []),
+            "homeLayout": list(cfg.get("home_layout") or []),
             "probe": {
                 "timeoutSec": probe["timeout_sec"],
                 "cacheTtlSec": probe["cache_ttl_sec"],

@@ -50,6 +50,7 @@ DEFAULT_CONFIG = {
     "local_site": "",
     "sites": [],
     "lan_clients": [],
+    "home_layout": [],
     "activity_monitor": {
         "enabled": True,
         "intervalMin": 15,
@@ -358,6 +359,29 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
             new_cfg["lan_clients"] = validate_lan_clients_strict(updates["lan_clients"])
         else:
             new_cfg["lan_clients"] = sanitize_lan_clients(updates["lan_clients"])
+
+    if "home_layout" in updates:
+        raw_hl = updates["home_layout"]
+        if not isinstance(raw_hl, list):
+            raise ValueError("home_layout must be a list")
+        if len(raw_hl) > 40:
+            raise ValueError("home_layout exceeds maximum of 40 items")
+        clean_hl = []
+        seen_hl = set()
+        for entry in raw_hl:
+            if not isinstance(entry, dict):
+                raise ValueError("home_layout items must be objects")
+            mid = str(entry.get("id") or "").strip()
+            if not mid or len(mid) > 40 or not re.match(r"^[A-Za-z0-9_-]+$", mid):
+                raise ValueError("home_layout item has invalid id")
+            if mid in seen_hl:
+                continue
+            seen_hl.add(mid)
+            vis = entry.get("visible", True)
+            if not isinstance(vis, bool):
+                vis = bool(vis)
+            clean_hl.append({"id": mid, "visible": vis})
+        new_cfg["home_layout"] = clean_hl
 
     if "probe" in updates:
         up = updates["probe"]

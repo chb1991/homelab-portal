@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.13.1", "手机端视觉融合、在线终端紧凑化与多端布局同步（`html/index.html`、`html/app.js`、`html/css/porcelain-os.css`、`html/css/ui-skins.css`、`html/js/portal-porcelain.js`、`portal/storage.py`、`portal/server.py`）：① **全 4 套主题 × 浅/深色 iOS PWA 顶栏透明融合**：统一 `apple-mobile-web-app-status-bar-style` 为 `black-translucent`，补齐瓷白旗舰 / 精密单色 / 液态玻璃 / 经典原版浅深双色 `theme-color` 与 `.topbar::before` 安全区延展层；② **手机端在线终端防错位与单行紧凑模式**：修复头部标题折行错位，默认收起为单行横向滑动条（节省 ~60% 纵向空间），点击「展开全部」平滑切为紧凑 4 列网格；③ **手机端顶部状态栏去重**：当「互联网实时吞吐」卡片展示时自动隐藏顶部状态条内重复的迷你流量行，收敛为极简单行状态栏；④ **首页模块布局 PC ↔ 手机端服务端同步**：`config.json` 新增 `home_layout` 字段并通过 `/api/config` 与 `/api/status` 双向同步，调整布局后所有端自动生效；⑤ **设备编辑「所属站点」升级为原生下拉框**：一键选择已配置站点，并支持「＋ 自定义新站点...」。"],
         ["v3.12.5", "精修瓷白旗舰皮肤站点筛选标签 UI 并移除卡片悬停径向光斑（`html/css/porcelain-os.css`、`html/css/crafted-motion.css`）：① 桌面端 `.filter-bar .site-tab` 去除直角灰块与底部蓝下划线，统一为 `30px` 圆角柔胶囊与右侧工具栏协调对齐；② 关闭卡片悬停 `.hl-spot-orb` 径向光晕，悬停保持纯净无雾化干扰。"],
         ["v3.12.4", "高密度实时吞吐细柱波形 + 升级流程安全提速（`portal/internet.py`、`html/js/portal-porcelain.js`、`install.sh`）：① 实时流量环形缓存由 `40` 点扩容至 `200` 点，桌面端吞吐柱图升级为 `150–220` 根约 `2px` 极细双向蓝绿竖柱（手机端 `72–110` 根）；② `install.sh` 镜像预检升级为并发竞速并按响应耗时从快到慢排序（预检缩短至 ≤5s），变更文件下载并发由 2 路提至 4 路且第 1 轮失败立即切次快源，在 100% 保留 SHA-256 增量校验、原子切换与自动回滚的前提下显著缩短升级耗时。"],
         ["v3.12.3", "统一手机端全部 4 套主题（瓷白旗舰 / 精密单色 / 液态玻璃 / 经典原版）的底部悬浮 Dock 尺寸、PWA 安全区隔离与单胶囊滑移切换特效（`html/css/porcelain-os.css`）：统一锁定 `58px` 悬浮磨砂胶囊、隐藏底部白边与点击扩散波纹、消除双重阴影，浅色/深色各自保留主题主色调。"],

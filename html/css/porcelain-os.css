@@ -332,6 +332,8 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .porc-active-title {
@@ -346,13 +348,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.porc-active-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .porc-active-filters {
   display: inline-flex;
   align-items: center;
@@ -360,6 +355,16 @@
   padding: 2px;
   border-radius: 999px;
   background: var(--surface-2);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.porc-active-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .porc-active-filter-btn {
@@ -412,8 +417,9 @@
 
 .porc-active-empty {
   grid-column: 1 / -1;
+  flex: 1 0 100%;
   text-align: center;
-  padding: 14px 8px;
+  padding: 12px 8px;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -421,6 +427,19 @@
 /* Deduplicate legacy #presenceSection when unified #porcActiveStrip is visible in Porcelain OS */
 :root[data-skin="porcelain-os"] #view-devices:has(#porcActiveStrip:not([hidden])) #presenceSection {
   display: none;
+}
+
+/* Deduplicate mobile #devBriefBar mini-traffic row when #porcThroughputHero is visible */
+@media (max-width: 720px) {
+  #view-devices:has(#porcThroughputHero:not([hidden])) #homeSumMetrics {
+    display: none;
+  }
+
+  #view-devices:has(#porcThroughputHero:not([hidden])) .dev-brief-bar {
+    gap: 0;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
 }
 
 /* Daily Summary Strip inside Network Timeline */
@@ -514,6 +533,51 @@
 }
 
 @media (max-width: 720px) {
+  .porc-active-head {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    row-gap: 7px;
+    column-gap: 8px;
+  }
+
+  .porc-active-title-wrap {
+    order: 1;
+    gap: 6px;
+  }
+
+  .porc-active-actions {
+    order: 2;
+    margin-left: auto;
+    gap: 2px;
+  }
+
+  .porc-active-filters {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .porc-active-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .porc-active-filter-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 3px 9px;
+  }
+
+  .porc-active-all-btn,
+  .porc-active-manage-btn {
+    font-size: 11.5px;
+    padding: 2px 5px;
+  }
+
   .porc-daily-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -560,13 +624,63 @@
 }
 
 @media (max-width: 720px) {
+  /* Default mobile state: ultra-compact single horizontal swipeable strip (~140px total card height) */
   .porc-active-row {
-    grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
     gap: 6px;
+    padding: 2px 0;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+
+  .porc-active-row::-webkit-scrollbar {
+    display: none;
   }
 
   .porc-active-tile {
-    padding: 7px 4px;
+    flex: 0 0 66px;
+    width: 66px;
+    padding: 5px 3px;
+    gap: 4px;
+    border-radius: 10px;
+    scroll-snap-align: start;
+  }
+
+  .porc-active-row.is-expanded {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+
+  .porc-active-row.is-expanded .porc-active-tile {
+    flex: none;
+    width: 100%;
+  }
+
+  .porc-active-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .porc-active-ico svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .porc-active-name {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .porc-active-sub {
+    font-size: 10px;
+    line-height: 1.1;
   }
 }
 

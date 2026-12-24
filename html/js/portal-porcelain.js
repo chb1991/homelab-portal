@@ -741,9 +741,13 @@
     }
     if (allBtn) {
       var offCnt = items.length - onlineItems.length;
-      allBtn.hidden = offCnt <= 0;
-      allBtn.textContent = activeTermShowAll ? "仅看在线" : ("查看全部 (" + items.length + ")");
+      var isMobView = typeof window !== "undefined" && window.innerWidth <= 720;
+      allBtn.hidden = isMobView ? (items.length <= 4 && offCnt <= 0) : (offCnt <= 0);
+      allBtn.textContent = activeTermShowAll
+        ? (isMobView ? "收起" : "仅看在线")
+        : ((isMobView ? "展开全部 (" : "查看全部 (") + items.length + ")");
     }
+    row.classList.toggle("is-expanded", activeTermShowAll);
     if (manageBtn && !manageBtn.dataset.bound) {
       manageBtn.dataset.bound = "1";
       manageBtn.addEventListener("click", function () {
