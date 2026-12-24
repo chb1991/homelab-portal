@@ -16,9 +16,6 @@ const CORE_ASSETS = [
   `/css/crafted-motion.css?v=${APP_VERSION}`,
   `/css/porcelain-os.css?v=${APP_VERSION}`,
   `/js/portal-drawer.js?v=${APP_VERSION}`,
-  `/js/portal-topology.js?v=${APP_VERSION}`,
-  `/js/portal-links-intel.js?v=${APP_VERSION}`,
-  `/js/portal-changelog.js?v=${APP_VERSION}`,
   `/js/portal-infra.js?v=${APP_VERSION}`,
   `/js/portal-rack.js?v=${APP_VERSION}`,
   `/js/portal-motion.js?v=${APP_VERSION}`,
@@ -26,6 +23,18 @@ const CORE_ASSETS = [
   `/app.js?v=${APP_VERSION}`,
   "/manifest.json",
   "/asset-map.json"
+];
+
+// On-demand lazy modules: cached Cache-First on first visit (never block SW install)
+const LAZY_ASSETS = [
+  `/js/portal-topology.js?v=${APP_VERSION}`,
+  `/js/portal-links-intel.js?v=${APP_VERSION}`,
+  `/js/portal-changelog.js?v=${APP_VERSION}`
+];
+const LAZY_ASSET_PATHS = [
+  "/js/portal-topology.js",
+  "/js/portal-links-intel.js",
+  "/js/portal-changelog.js"
 ];
 
 // Optional static images: cached best-effort with per-item & overall budgets so a hanging image never stalls install
@@ -68,26 +77,16 @@ const OPTIONAL_IMAGES = [
   "/fallback/network.svg"
 ];
 
+// Dynamically derived from CORE_ASSETS + LAZY_ASSET_PATHS + OPTIONAL_IMAGES so drift is impossible
 const ALLOWED_PATHS = new Set([
-  "/",
-  "/index.html",
-  "/app.css",
   "/css/device-studio.css",
-  "/css/rack-wiring.css",
-  "/css/ui-skins.css",
-  "/css/crafted-motion.css",
   "/js/portal-drawer.js",
-  "/js/portal-topology.js",
-  "/js/portal-links-intel.js",
-  "/js/portal-changelog.js",
   "/js/portal-infra.js",
-  "/js/portal-rack.js",
-  "/js/portal-motion.js",
-  "/app.js",
-  "/manifest.json",
-  "/asset-map.json",
+  ...CORE_ASSETS.map((u) => u.split("?")[0]),
+  ...LAZY_ASSET_PATHS,
   ...OPTIONAL_IMAGES
 ]);
+const VERSIONED_CODE_RE = /^\/(?:app\.(?:js|css)|(?:css|js)\/[^/]+\.(?:js|css))$/;
 
 const IMAGE_RE = /\.(png|jpg|jpeg|webp|svg|ico)$/i;
 const NAV_TIMEOUT_MS = 2200;
@@ -178,8 +177,8 @@ function responseMatchesCoreVersion(headers, pathname, bodyBuf) {
   const isHtml = pathname === "/" || pathname === "/index.html";
   if (ctype) {
     if (isHtml && !ctype.includes("text/html")) return false;
-    if (pathname === "/app.js" && !ctype.includes("javascript")) return false;
-    if (pathname === "/app.css" && !ctype.includes("css")) return false;
+    if (pathname.endsWith(".js") && !ctype.includes("javascript")) return false;
+    if (pathname.endsWith(".css") && !ctype.includes("css")) return false;
     if ((pathname === "/manifest.json" || pathname === "/asset-map.json") && !ctype.includes("json")) return false;
   }
   if (isHtml) {
@@ -363,7 +362,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   const isHtml = url.pathname === "/" || url.pathname === "/index.html";
-  const isVersionedCode = url.pathname === "/app.js" || url.pathname === "/app.css";
+  const isVersionedCode = VERSIONED_CODE_RE.test(url.pathname);
   const vParam = url.searchParams.get("v");
   const exactKey = isVersionedCode
     ? `${url.pathname}?v=${vParam || APP_VERSION}`

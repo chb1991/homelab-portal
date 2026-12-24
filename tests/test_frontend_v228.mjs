@@ -3483,5 +3483,70 @@ await test("v3.12.0: Porcelain OS flagship skin + mirrored throughput, hero rail
   assert.equal(tvHtml.includes("porcelain-os") || tvHtml.includes("portal-porcelain"), false, "TV remains completely isolated from Porcelain OS assets");
 });
 
+await test("P0-02: SW Cache-First for all versioned modular CSS/JS (including porcelain-os), lazy on-demand caching, zero duplicate keys & offline boot", async () => {
+  const fetchedUrls = [];
+  let offline = false;
+  const sw = loadServiceWorkerEnv(async (req) => {
+    const u = typeof req === "string" ? req : req.url;
+    const parsedU = new URL(u, "http://192.168.10.10:5005");
+    const pathPart = parsedU.pathname + parsedU.search;
+    fetchedUrls.push(pathPart);
+    if (offline) throw new Error("network_offline");
+    const isJs = parsedU.pathname.endsWith(".js");
+    const isCss = parsedU.pathname.endsWith(".css");
+    const isJson = parsedU.pathname.endsWith(".json");
+    const isHtml = pathPart === "/" || pathPart === "/index.html";
+    const ctype = isHtml ? "text/html; charset=utf-8"
+      : isJs ? "application/javascript; charset=utf-8"
+      : isCss ? "text/css; charset=utf-8"
+      : isJson ? "application/json"
+      : "image/svg+xml";
+    const body = isHtml
+      ? `<html><link href="app.css?v=${CURRENT_VERSION}"><script src="app.js?v=${CURRENT_VERSION}"></script></html>`
+      : `/* asset ${pathPart} */`;
+    const r = new Response(body, { status: 200, headers: { "Content-Type": ctype, "X-Portal-Version": CURRENT_VERSION } });
+    Object.defineProperty(r, "type", { value: "basic" });
+    return r;
+  });
+
+  await sw.fireInstall();
+  await sw.fireActivate();
+
+  // 1. Lazy scripts MUST NOT be fetched during blocking install
+  assert.equal(fetchedUrls.some((u) => u.startsWith("/js/portal-topology.js")), false, "portal-topology.js is not eagerly precached during SW install");
+  assert.equal(fetchedUrls.some((u) => u.startsWith("/js/portal-links-intel.js")), false, "portal-links-intel.js is not eagerly precached during SW install");
+  assert.equal(fetchedUrls.some((u) => u.startsWith("/js/portal-changelog.js")), false, "portal-changelog.js is not eagerly precached during SW install");
+
+  // 2. Immediately offline after install: porcelain-os.css, portal-porcelain.js, and modular CSS/JS serve Cache-First with 0 network calls
+  offline = true;
+  const beforeCount = fetchedUrls.length;
+  for (const modPath of [
+    `/css/porcelain-os.css?v=${CURRENT_VERSION}`,
+    `/js/portal-porcelain.js?v=${CURRENT_VERSION}`,
+    `/css/ui-skins.css?v=${CURRENT_VERSION}`,
+    `/js/portal-rack.js?v=${CURRENT_VERSION}`
+  ]) {
+    const res = await sw.fireFetch(`http://192.168.10.10:5005${modPath}`);
+    assert.equal(res.handled, true, `${modPath} must be handled by SW`);
+    assert.equal(res.response.status, 200, `${modPath} must serve 200 offline from Cache-First`);
+  }
+  assert.equal(fetchedUrls.length, beforeCount, "Warm modular CSS/JS Cache-First hits zero network requests");
+
+  // 3. No duplicate unversioned cache entries for modular CSS/JS
+  const shellCache = sw.store.get(`homelab-portal-v${CURRENT_VERSION}`);
+  assert.equal(shellCache.has("/css/porcelain-os.css"), false, "No duplicate unversioned porcelain-os.css key");
+  assert.equal(shellCache.has("/js/portal-rack.js"), false, "No duplicate unversioned portal-rack.js key");
+
+  // 4. First access to lazy script while online caches it; second access offline serves 200 Cache-First
+  offline = false;
+  const lazyUrl = `http://192.168.10.10:5005/js/portal-topology.js?v=${CURRENT_VERSION}`;
+  const firstLazy = await sw.fireFetch(lazyUrl);
+  assert.equal(firstLazy.handled, true, "Lazy script is handled by SW");
+  assert.equal(firstLazy.response.status, 200, "First lazy script fetch succeeds online");
+  offline = true;
+  const secondLazy = await sw.fireFetch(lazyUrl);
+  assert.equal(secondLazy.response.status, 200, "Second lazy script fetch serves 200 offline from Cache-First");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
