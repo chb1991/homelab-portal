@@ -251,7 +251,26 @@
       return false;
     }
 
-    var vw = Math.max(compact ? 220 : 320, Math.round(hostEl.clientWidth || (compact ? 256 : 760)));
+    if (!hostEl._porcResizeBound) {
+      hostEl._porcResizeBound = true;
+      hostEl._cachedVw = Math.round(hostEl.clientWidth || (compact ? 256 : 760));
+      if (typeof ResizeObserver === "function") {
+        var ro = new ResizeObserver(function (entries) {
+          if (entries && entries[0] && entries[0].contentRect && entries[0].contentRect.width > 0) {
+            hostEl._cachedVw = Math.round(entries[0].contentRect.width);
+          }
+        });
+        ro.observe(hostEl);
+      } else {
+        global.addEventListener("resize", function () {
+          if (hostEl.offsetParent !== null) {
+            hostEl._cachedVw = Math.round(hostEl.clientWidth || (compact ? 256 : 760));
+          }
+        }, { passive: true });
+      }
+    }
+    var measuredW = hostEl._cachedVw > 0 ? hostEl._cachedVw : Math.round(hostEl.clientWidth || (compact ? 256 : 760));
+    var vw = Math.max(compact ? 220 : 320, measuredW);
     var vh = compact ? 62 : (global.innerWidth < 960 ? 92 : 108);
     var padL = 2;
     var padR = 2;
@@ -340,56 +359,80 @@
     }
 
     var barsGrpEl = svg.querySelector("[data-role='bars']");
-    barsGrpEl.textContent = "";
-    var frag = document.createDocumentFragment();
+    var pool = svg._barPool;
+    if (!pool) {
+      pool = { up: [], dn: [] };
+      svg._barPool = pool;
+    }
+    // Grow or shrink pooled <rect> elements only when bar count changes (0 DOM creations on routine 5s ticks)
+    if (pool.up.length < n) {
+      var addFrag = document.createDocumentFragment();
+      for (var addIdx = pool.up.length; addIdx < n; addIdx++) {
+        var uRect = makeSvgEl("rect", { "class": "porc-tp-bar-up", "rx": "1" });
+        var dRect = makeSvgEl("rect", { "class": "porc-tp-bar-dn", "rx": "1" });
+        pool.up.push(uRect);
+        pool.dn.push(dRect);
+        addFrag.appendChild(uRect);
+        addFrag.appendChild(dRect);
+      }
+      barsGrpEl.appendChild(addFrag);
+    } else if (pool.up.length > n) {
+      while (pool.up.length > n) {
+        var remU = pool.up.pop();
+        var remD = pool.dn.pop();
+        if (remU && remU.parentNode) remU.parentNode.removeChild(remU);
+        if (remD && remD.parentNode) remD.parentNode.removeChild(remD);
+      }
+    }
+    var barWStr = barW.toFixed(1);
     for (var j = 0; j < n; j++) {
       var pt = bars[j];
       var cx = padL + (j + 0.5) * slotW;
-      var x = cx - barW / 2;
+      var xStr = (cx - barW / 2).toFixed(1);
       var uVal = Math.max(0, Number(pt.upMbps || 0));
       var dVal = Math.max(0, Number(pt.downMbps || 0));
       var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.72) : 0;
       var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.72) : 0;
       var uh = Math.max(uVal > 0 ? 2.2 : 0.8, uRatio * upMaxH);
       var dh = Math.max(dVal > 0 ? 2.2 : 0.8, dRatio * dnMaxH);
-      frag.appendChild(makeSvgEl("rect", {
-        "class": "porc-tp-bar-up",
-        "x": x.toFixed(1),
-        "y": (midY - uh - 0.6).toFixed(1),
-        "width": barW.toFixed(1),
-        "height": uh.toFixed(1),
-        "rx": "1"
-      }));
-      frag.appendChild(makeSvgEl("rect", {
-        "class": "porc-tp-bar-dn",
-        "x": x.toFixed(1),
-        "y": (midY + 0.8).toFixed(1),
-        "width": barW.toFixed(1),
-        "height": dh.toFixed(1),
-        "rx": "1"
-      }));
+      var ur = pool.up[j];
+      ur.setAttribute("x", xStr);
+      ur.setAttribute("y", (midY - uh - 0.6).toFixed(1));
+      ur.setAttribute("width", barWStr);
+      ur.setAttribute("height", uh.toFixed(1));
+      var dr = pool.dn[j];
+      dr.setAttribute("x", xStr);
+      dr.setAttribute("y", (midY + 0.8).toFixed(1));
+      dr.setAttribute("width", barWStr);
+      dr.setAttribute("height", dh.toFixed(1));
     }
-    barsGrpEl.appendChild(frag);
 
     var ticksGrpEl = svg.querySelector("[data-role='ticks']");
-    ticksGrpEl.textContent = "";
-    if (!compact && n >= 4) {
-      var tickCount = vw >= 620 ? 4 : 3;
-      for (var t = 0; t < tickCount; t++) {
-        var idx = Math.round((t / (tickCount - 1)) * (n - 1));
-        var lbl = t === tickCount - 1 ? "现在" : fmtHM(bars[idx] && bars[idx].ts);
-        if (!lbl) continue;
-        var tx = padL + (idx + 0.5) * slotW;
-        var anchor = t === 0 ? "start" : (t === tickCount - 1 ? "end" : "middle");
-        var txtNode = makeSvgEl("text", {
-          "class": "porc-tp-tick-txt",
-          "x": (t === 0 ? padL + 2 : (t === tickCount - 1 ? vw - padR - 2 : tx)).toFixed(1),
-          "y": String(vh - 2),
-          "text-anchor": anchor
-        });
-        txtNode.textContent = lbl;
-        ticksGrpEl.appendChild(txtNode);
-      }
+    var tickPool = svg._tickPool;
+    if (!tickPool) {
+      tickPool = [];
+      svg._tickPool = tickPool;
+    }
+    var desiredTicks = (!compact && n >= 4) ? (vw >= 620 ? 4 : 3) : 0;
+    while (tickPool.length < desiredTicks) {
+      var tn = makeSvgEl("text", { "class": "porc-tp-tick-txt" });
+      tickPool.push(tn);
+      ticksGrpEl.appendChild(tn);
+    }
+    while (tickPool.length > desiredTicks) {
+      var rt = tickPool.pop();
+      if (rt && rt.parentNode) rt.parentNode.removeChild(rt);
+    }
+    for (var t = 0; t < desiredTicks; t++) {
+      var idx = Math.round((t / (desiredTicks - 1)) * (n - 1));
+      var lbl = t === desiredTicks - 1 ? "现在" : fmtHM(bars[idx] && bars[idx].ts);
+      var tx = padL + (idx + 0.5) * slotW;
+      var anchor = t === 0 ? "start" : (t === desiredTicks - 1 ? "end" : "middle");
+      var txtNode = tickPool[t];
+      txtNode.setAttribute("x", (t === 0 ? padL + 2 : (t === desiredTicks - 1 ? vw - padR - 2 : tx)).toFixed(1));
+      txtNode.setAttribute("y", String(vh - 2));
+      txtNode.setAttribute("text-anchor", anchor);
+      if (txtNode.textContent !== (lbl || "")) txtNode.textContent = lbl || "";
     }
 
     svg._mirrorMeta = { bars: bars, vw: vw, vh: vh, padL: padL, spanX: spanX, padT: padT, padB: padB };

@@ -12915,12 +12915,13 @@
       if (!res.ok) return false;
       if (data.ok && data.traffic && internetPayload) {
         internetPayload.traffic = data.traffic;
-        renderHomeNetworkSummary();
         const sites = getInternetSites();
         const ts = (statusPayload && statusPayload.tailscale) || {};
         const curSite = resolveSelectedInternetSite(sites, ts);
         if (reqSiteSeq === inetSiteSwitchSeq && isLocalSite(curSite, ts)) {
           renderInternetTrafficOnly();
+        } else {
+          renderHomeNetworkSummary();
         }
       }
       return true;

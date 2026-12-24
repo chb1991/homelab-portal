@@ -139,8 +139,8 @@
   /* =========================================================================
      3. Precision Odometer · True Per-Digit Rolling Strip (zero inline styles)
      ========================================================================= */
+  // inetDownVal / inetUpVal are animated by app.js animateRateValue (single driver — no rAF + MO collision)
   const NUM_IDS = [
-    "inetDownVal", "inetUpVal",
     "homeSumDown", "homeSumUp", "homeSumLatency",
     "htsDevVal", "htsInfraVal", "devBriefCount"
   ];
@@ -217,7 +217,7 @@
   }
 
   function triggerNumberRoll(el) {
-    if (!canAnimate("light") || document.hidden) return;
+    if (!canAnimate("light") || document.hidden || !el || el.offsetParent === null) return;
     const raw = (el.textContent || "").replace(/\u00A0/g, " ").trim();
     if (!raw || raw === "—" || raw === "--") return;
     const prev = lastNumState.get(el);

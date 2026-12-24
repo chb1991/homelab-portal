@@ -3572,5 +3572,14 @@ await test("P1-06: Disabled Spotlight engine skips pointermove/DOM/WAAPI initial
   assert.ok(motionJs.includes("const SPOTLIGHT_ENABLED = false;") && motionJs.includes("if (!SPOTLIGHT_ENABLED) return;"), "initSpotlight short-circuits cleanly while visual is disabled");
 });
 
+await test("P1-07: Mirrored throughput reuses pooled SVG rects/ticks, caches width via ResizeObserver, and avoids 3-way rate animation collision", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
+  assert.ok(porcJs.includes("svg._barPool") && porcJs.includes("svg._tickPool") && porcJs.includes("_cachedVw"), "renderMirroredThroughput pools SVG rect/tick nodes and caches container width");
+  assert.equal(porcJs.includes('barsGrpEl.textContent = "";'), false, "renderMirroredThroughput no longer destroys all SVG bars on every 5s tick");
+  assert.equal(motionJs.includes('"inetDownVal"'), false, "portal-motion.js does not collide with app.js animateRateValue on inetDownVal/inetUpVal");
+  assert.ok(motionJs.includes("el.offsetParent === null"), "triggerNumberRoll skips hidden DOM elements");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
