@@ -1100,8 +1100,59 @@
     height: 92px;
   }
 
-  /* Porcelain Floating Mobile Capsule Dock (PWA safe-area isolated so capsule stays 58px sleek) */
-  :root[data-skin="porcelain-os"] .mobile-tabbar {
+  /* ==========================================================================
+     Unified Mobile Floating Capsule Dock (All 4 Skins: Porcelain / Monochrome / Liquid Glass / Classic)
+     Identical 58px sleek geometry, PWA safe-area isolation, single-pill glide & zero double shadow
+     ========================================================================== */
+  :root[data-skin] {
+    --dock-surface: rgba(255, 255, 255, 0.94);
+    --dock-border: rgba(15, 23, 42, 0.08);
+    --dock-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    --dock-active-bg: rgba(0, 111, 255, 0.11);
+    --dock-active-fg: #006FFF;
+    --dock-idle-fg: #6B7382;
+  }
+
+  :root[data-skin][data-theme="dark"] {
+    --dock-surface: rgba(27, 28, 32, 0.92);
+    --dock-border: rgba(255, 255, 255, 0.10);
+    --dock-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    --dock-active-bg: rgba(59, 139, 255, 0.20);
+    --dock-active-fg: #3B8BFF;
+    --dock-idle-fg: #989EA8;
+  }
+
+  :root[data-skin="monochrome-precision"] {
+    --dock-active-bg: #ECEEF2;
+    --dock-active-fg: #111318;
+    --dock-idle-fg: #525866;
+  }
+
+  :root[data-skin="monochrome-precision"][data-theme="dark"] {
+    --dock-surface: rgba(18, 20, 26, 0.92);
+    --dock-active-bg: rgba(255, 255, 255, 0.14);
+    --dock-active-fg: #FFFFFF;
+    --dock-idle-fg: #9CA3AF;
+  }
+
+  :root[data-skin="liquid-glass"] {
+    --dock-surface: rgba(248, 251, 255, 0.90);
+    --dock-border: rgba(255, 255, 255, 0.92);
+    --dock-active-bg: rgba(0, 113, 227, 0.11);
+    --dock-active-fg: #0071E3;
+    --dock-idle-fg: #475569;
+  }
+
+  :root[data-skin="liquid-glass"][data-theme="dark"] {
+    --dock-surface: rgba(24, 33, 52, 0.88);
+    --dock-border: rgba(255, 255, 255, 0.16);
+    --dock-active-bg: rgba(96, 165, 250, 0.20);
+    --dock-active-fg: #60A5FA;
+    --dock-idle-fg: #CBD5E1;
+  }
+
+  :root[data-skin] .mobile-tabbar,
+  :root[data-skin][data-theme="dark"] .mobile-tabbar {
     position: fixed;
     left: 50%;
     right: auto;
@@ -1118,36 +1169,35 @@
     border-radius: 9999px;
     gap: 2px;
     align-items: center;
-    background: rgba(255, 255, 255, 0.94);
+    background: var(--dock-surface);
+    background-image: none;
     backdrop-filter: blur(26px) saturate(165%);
     -webkit-backdrop-filter: blur(26px) saturate(165%);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    border: 1px solid var(--dock-border);
+    box-shadow: var(--dock-shadow);
   }
 
-  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar {
-    background: rgba(27, 28, 32, 0.92);
-    border-color: rgba(255, 255, 255, 0.1);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  :root[data-skin] .mobile-tabbar::after {
+    display: none !important;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab {
+  :root[data-skin] .mobile-tabbar .mob-tab {
     height: 48px;
     min-height: 48px;
     padding: 4px 2px;
     gap: 2px;
     border-radius: 9999px;
-    color: var(--text-muted);
-    background: transparent;
-    box-shadow: none;
+    color: var(--dock-idle-fg);
+    background: transparent !important;
+    box-shadow: none !important;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab-ico,
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active .mob-tab-ico {
+  :root[data-skin] .mobile-tabbar .mob-tab-ico,
+  :root[data-skin] .mobile-tabbar .mob-tab.active .mob-tab-ico {
     width: 22px;
     height: 22px;
     background: transparent !important;
@@ -1155,57 +1205,47 @@
     border-radius: 9999px;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab svg {
+  :root[data-skin] .mobile-tabbar .mob-tab svg {
     width: 20px;
     height: 20px;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab > span:last-child {
+  :root[data-skin] .mobile-tabbar .mob-tab > span:last-child {
     font-size: 10.5px;
     font-weight: 500;
     line-height: 1.15;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar::after {
-    display: none;
-  }
-
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active {
-    background: rgba(0, 111, 255, 0.11) !important;
-    color: var(--accent);
+  :root[data-skin] .mobile-tabbar .mob-tab.active,
+  :root[data-skin][data-theme="dark"] .mobile-tabbar .mob-tab.active {
+    background: var(--dock-active-bg) !important;
+    color: var(--dock-active-fg) !important;
     box-shadow: none !important;
   }
 
-  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
-    background: rgba(59, 139, 255, 0.20) !important;
+  :root[data-skin] .mobile-tabbar .mob-tab.active > span:last-child {
+    font-weight: 600;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active.hl-pill-gliding,
-  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .mob-tab.active.hl-pill-gliding {
+  :root[data-skin] .mobile-tabbar .mob-tab.active.hl-pill-gliding,
+  :root[data-skin][data-theme="dark"] .mobile-tabbar .mob-tab.active.hl-pill-gliding {
     background: transparent !important;
     box-shadow: none !important;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.tapped .mob-tab-ico::after {
+  :root[data-skin] .mobile-tabbar .mob-tab.tapped .mob-tab-ico::after {
     display: none !important;
     animation: none !important;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .mob-tab.active > span:last-child {
-    font-weight: 600;
+  :root[data-skin] .mobile-tabbar .hl-nav-pill-ghost,
+  :root[data-skin][data-theme="dark"] .mobile-tabbar .hl-nav-pill-ghost {
+    background: var(--dock-active-bg) !important;
+    box-shadow: none !important;
+    border-radius: 9999px;
   }
 
-  :root[data-skin="porcelain-os"] .mobile-tabbar .hl-nav-pill-ghost {
-    background: rgba(0, 111, 255, 0.11);
-    box-shadow: none;
-  }
-
-  :root[data-skin="porcelain-os"][data-theme="dark"] .mobile-tabbar .hl-nav-pill-ghost {
-    background: rgba(59, 139, 255, 0.20);
-    box-shadow: none;
-  }
-
-  :root[data-skin="porcelain-os"] .main-content {
+  :root[data-skin] .main-content {
     padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 }
