@@ -3631,5 +3631,14 @@ await test("Phase 3 Batch 3 (P2-06b): Dynamic CIDR terminal grouping & sanitized
   assert.equal(httpsDoc.includes("aihibo.com") || httpsDoc.includes("192.168.31.188"), false, "HTTPS-DEPLOYMENT-GUIDE.md removes personal domain and LAN IP");
 });
 
+await test("Product Batch 1 (OPT-01/02/03/04/09): Mobile #links overflow fix, on_demand RCA parity, no undefinedms, site-tabs fade & viewport matchMedia redock", () => {
+  const intelJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
+  assert.ok(CSS.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") && CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col {\n    order: 0;"), "OPT-01: Mobile #links action grid wraps 2x2 and keeps topology above fold");
+  assert.ok(intelJs.includes("isOnDemand && p.healthy === false && scope !== \"single\"") && intelJs.includes("abnormalDeviceCount"), "OPT-02: Passive RCA excludes normal on_demand standby while preserving single-target active checks and distinguishing device vs cause counts");
+  assert.ok(APP_JS.includes('const rawMs = t.ms != null ? t.ms : t.latencyMs') && APP_JS.includes('if (!raw) {\n      return { short: "—", detail: "未检测" };'), "OPT-03: Network quality latency never renders undefinedms and distinguishes unprobed from timeout");
+  assert.ok(CSS.includes("mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%)"), "OPT-04: Mobile .site-tabs adds scroll affordance and right padding");
+  assert.ok(APP_JS.includes('_inetViewportMqBound') && APP_JS.includes('window.matchMedia("(min-width: 960px)")'), "OPT-09: Desktop sidebar re-docks synchronously on viewport breakpoint transitions without duplicate listeners");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -1280,18 +1280,37 @@
    * - Mobile  (<  960px): embedded natively inside #netMobInetSlot (Network → Overview)
    * Zero duplicate DOM IDs, zero duplicate event listeners, zero duplicate API polling.
    */
+  let _inetViewportMqBound = false;
   function syncInternetHostForViewport() {
     const sidebar = document.getElementById("internetSidebar");
     const deskSlot = document.getElementById("inetDesktopSlot");
     const mobSlot = document.getElementById("netMobInetSlot");
     if (!sidebar || !deskSlot || !mobSlot) return;
+    if (!_inetViewportMqBound && typeof window.matchMedia === "function") {
+      _inetViewportMqBound = true;
+      const mq = window.matchMedia("(min-width: 960px)");
+      const onMqChange = () => {
+        syncInternetHostForViewport();
+        if (isInternetVisible()) {
+          renderInternetSidebar();
+          renderInternetTrafficOnly();
+        }
+      };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMqChange);
+      else if (typeof mq.addListener === "function") mq.addListener(onMqChange);
+    }
     const isDesktop = window.innerWidth >= 960;
     const targetHost = isDesktop ? deskSlot : mobSlot;
     const moved = sidebar.parentElement !== targetHost;
     if (moved) {
       targetHost.appendChild(sidebar);
     }
-    if (!isDesktop && inetMobileOpen) {
+    if (isDesktop) {
+      deskSlot.hidden = false;
+      sidebar.classList.remove("open");
+      document.body.classList.remove("inet-open", "drawer-lock");
+      inetMobileOpen = false;
+    } else if (inetMobileOpen) {
       inetMobileOpen = false;
       document.body.classList.remove("inet-open", "drawer-lock");
       sidebar.classList.remove("open");
@@ -13786,7 +13805,10 @@
 
   function formatInetTargetError(errCode) {
     const raw = String(errCode || "").trim();
-    if (!raw || raw === "timeout" || raw === "TimeoutError") {
+    if (!raw) {
+      return { short: "—", detail: "未检测" };
+    }
+    if (raw === "timeout" || raw === "TimeoutError" || /timed\s*out/i.test(raw)) {
       return { short: "超时", detail: "连接超时" };
     }
     if (raw === "blocked_by_public_policy") {
@@ -14024,11 +14046,26 @@
           }
         } else {
           const metricTxt = t.metric || "TCP 建连";
-          const errInfo = t.ok ? null : formatInetTargetError(t.error);
-          const valTxt = t.ok ? `${t.ms} ms` : errInfo.detail;
-          shortTxt = t.ok ? `${t.ms}ms` : errInfo.short;
-          toneCls = t.ok ? "ok" : (t.critical === false ? "relay" : "err");
-          detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
+          const rawMs = t.ms != null ? t.ms : t.latencyMs;
+          const hasNumMs = typeof rawMs === "number" && Number.isFinite(rawMs) && rawMs >= 0;
+          const roundedMs = hasNumMs ? Math.round(rawMs) : null;
+          const isStale = Boolean(t.stale);
+          const staleNote = isStale ? "（缓存已过期）" : "";
+          if (t.ok === true) {
+            shortTxt = roundedMs !== null ? `${roundedMs}ms` : "在线";
+            const valTxt = roundedMs !== null ? `${roundedMs} ms${staleNote}` : `已连通${staleNote}`;
+            toneCls = isStale ? "relay" : "ok";
+            detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${valTxt}`;
+          } else if (t.ok == null || (!t.error && !hasNumMs && t.status === "unprobed")) {
+            shortTxt = "—";
+            toneCls = "relay";
+            detailTxt = `${t.name} · ${t.host} · ${metricTxt} · 未检测${staleNote}`;
+          } else {
+            const errInfo = formatInetTargetError(t.error);
+            shortTxt = errInfo.short;
+            toneCls = t.critical === false ? "relay" : "err";
+            detailTxt = `${t.name} · ${t.host} · ${metricTxt} · ${errInfo.detail}${staleNote}`;
+          }
         }
 
         item.title = detailTxt;

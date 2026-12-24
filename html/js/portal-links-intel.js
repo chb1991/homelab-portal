@@ -998,13 +998,34 @@
       const p = probes[d.id] || {};
       const cp = clientProbes[d.id] || null;
       const diff = diffs[d.id] || null;
-      const isShortcut = d.monitor_mode === "shortcut_only" || p.serviceState === "shortcut_only";
+      const mode = d.monitor_mode || d.monitorMode || "always";
+      const isShortcut = mode === "shortcut_only" || p.serviceState === "shortcut_only";
+      const isOnDemand = mode === "on_demand" || p.serviceState === "on_demand_offline" || p.serviceState === "standby";
+      const isPolicyBlocked = p.serviceState === "policy_blocked" || p.error === "policy_blocked";
+      const isRetrying = p.serviceState === "checking_retry";
       const isRemote = Boolean(localSite && d.site && d.site !== localSite);
       const portalUrl = p.probeUrl || p.url || d.url || "";
       const stdErr = standardizeError(p.error || p.serviceState, p.errorDetail || p.error || "");
 
       if (isShortcut) {
         unconfirmedItems.push(`${d.name} 为快捷访问免检模式，未纳入服务端探测。`);
+        continue;
+      }
+
+      if (isPolicyBlocked) {
+        unconfirmedItems.push(`${d.name} 被网段安全策略拦截（policy_blocked），非设备故障。`);
+        continue;
+      }
+
+      if (isRetrying) {
+        unconfirmedItems.push(`${d.name} 正在重试复检中，暂不判定为故障。`);
+        continue;
+      }
+
+      // OPT-02: Normal on_demand standby is NOT an anomaly in passive/full scans;
+      // only report real failure when the user explicitly ran single-target active diagnostic or active client probe failed.
+      if (isOnDemand && p.healthy === false && scope !== "single" && !(cp && cp.state === "unreachable")) {
+        unconfirmedItems.push(`${d.name} 当前处于按需待机状态（正常，不计入异常）。`);
         continue;
       }
 
@@ -1250,13 +1271,17 @@
       });
     }
 
+    const abnormalDeviceCount = abnormalDevs.length;
+    const diagnosticCauseCount = causes.filter((c) => c.tier === "confirmed" || c.tier === "high" || c.tier === "possible").length;
     return {
       causes,
       sharedFaults,
       abnormalDevs: abnormalDevs.map((d) => ({ id: d.id, name: d.name, site: d.site })),
+      abnormalDeviceCount,
+      diagnosticCauseCount,
       unconfirmedItems,
       recommendations: recSet,
-      confirmedAbnormalCount: Math.max(confirmedAbnormalCount, abnormalDevs.length),
+      confirmedAbnormalCount: Math.max(confirmedAbnormalCount, abnormalDeviceCount),
       unconfirmedCount: unconfirmedItems.length
     };
   }
@@ -2366,6 +2391,8 @@
         task.recommendations = rca.recommendations;
         task.unconfirmedItems = rca.unconfirmedItems;
         task.confirmedAbnormalCount = rca.confirmedAbnormalCount;
+        task.abnormalDeviceCount = rca.abnormalDeviceCount != null ? rca.abnormalDeviceCount : (Array.isArray(rca.abnormalDevs) ? rca.abnormalDevs.length : 0);
+        task.diagnosticCauseCount = rca.diagnosticCauseCount != null ? rca.diagnosticCauseCount : rca.confirmedAbnormalCount;
         task.unconfirmedCount = rca.unconfirmedCount;
         task.status = "done";
         task.finishedAt = new Date().toISOString();
@@ -2503,6 +2530,8 @@
           targetLabel: "被动观测",
           status: "done",
           confirmedAbnormalCount: rca.confirmedAbnormalCount,
+          abnormalDeviceCount: rca.abnormalDeviceCount != null ? rca.abnormalDeviceCount : (Array.isArray(rca.abnormalDevs) ? rca.abnormalDevs.length : 0),
+          diagnosticCauseCount: rca.diagnosticCauseCount != null ? rca.diagnosticCauseCount : rca.confirmedAbnormalCount,
           unconfirmedCount: rca.unconfirmedCount,
           suspectedCauses: rca.causes,
           sharedFaults: rca.sharedFaults,
@@ -2518,10 +2547,14 @@
     }
 
     function renderRcaContent(listEl, countEl, task) {
+      const abDevCnt = Number(task.abnormalDeviceCount != null ? task.abnormalDeviceCount : (Array.isArray(task.affectedTargets) ? task.affectedTargets.length : 0));
+      const abEvtCnt = Number(task.diagnosticCauseCount != null ? task.diagnosticCauseCount : (task.confirmedAbnormalCount || 0));
       if (countEl) {
         if (task.status === "running") countEl.textContent = "检测中...";
         else if (task.status === "cancelled") countEl.textContent = "已取消";
         else if (task.status === "timeout") countEl.textContent = "已超时";
+        else if (abDevCnt > 0 && abEvtCnt > abDevCnt) countEl.textContent = `${abDevCnt} 台异常设备 · ${abEvtCnt} 项诊断`;
+        else if (abDevCnt > 0) countEl.textContent = `${abDevCnt} 台异常设备`;
         else if (task.confirmedAbnormalCount > 0) countEl.textContent = `${task.confirmedAbnormalCount} 项异常`;
         else countEl.textContent = "未发现异常";
       }
@@ -2530,8 +2563,8 @@
       const metaBar = el("div", "li-rca-meta");
       metaBar.append(
         pill(`${task.isPassive ? "实时观测" : (SCOPE_LABELS[task.scope] || task.scope)}${task.targetLabel && !task.isPassive ? ` · ${task.targetLabel}` : ""}`, task.status === "running" ? "ts" : "unk"),
-        pill(`异常 ${task.confirmedAbnormalCount || 0}`, (task.confirmedAbnormalCount || 0) > 0 ? "err" : "ok"),
-        pill(`待确认 ${task.unconfirmedCount || 0}`, (task.unconfirmedCount || 0) > 0 ? "relay" : "unk")
+        pill(abDevCnt > 0 ? `异常设备 ${abDevCnt}` : `异常 ${task.confirmedAbnormalCount || 0}`, (task.confirmedAbnormalCount || 0) > 0 ? "err" : "ok"),
+        pill(`待确认/待机 ${task.unconfirmedCount || 0}`, (task.unconfirmedCount || 0) > 0 ? "relay" : "unk")
       );
       listEl.appendChild(metaBar);
 

@@ -3746,8 +3746,11 @@ body.hide-inet-module .rail-inet-mini {
     min-width: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
+    padding-right: 18px;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%);
   }
 
   .site-tabs::-webkit-scrollbar {
@@ -11201,7 +11204,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
 
   #view-links .net-diag-layout.has-issues .net-diag-side-col {
-    order: -1;
+    order: 0;
   }
 
   #view-links .topo-stage {
@@ -15840,6 +15843,23 @@ progress.bar-progress.bar-fill-http.is-clamped::-moz-progress-bar {
 #view-links {
   container-type: inline-size;
   container-name: links-view;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#view-links .net-view-head,
+#view-links .net-diag-hero,
+#view-links .net-diag-layout,
+#view-links .net-diag-topo-col,
+#view-links .net-diag-side-col,
+#view-links .topo-stage,
+#view-links .topo-header,
+#view-links .topo-subbar,
+#view-links .topo-entry-bar,
+#view-links .topo-path-bar {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 body.topo-fs-active {
@@ -19176,12 +19196,48 @@ body[data-motion="light"] .mobile-tabbar {
 
   #view-links .net-head-actions {
     gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 100%;
+  }
+
+  #view-links .diag-copy-group {
+    display: flex;
+    min-width: 0;
+    width: 100%;
+  }
+
+  #view-links .diag-copy-group #diagCopyBtn {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   #view-links .net-head-actions .btn {
-    padding-left: 10px;
-    padding-right: 10px;
+    padding-left: 8px;
+    padding-right: 8px;
     font-size: 12px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #view-links .topo-stage {
+    overflow: hidden;
+  }
+
+  #view-links .topo-toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+  }
+
+  #view-links .topo-toolbar-left,
+  #view-links .topo-toolbar-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
   }
 
   #diagClientKv .kv-row {
