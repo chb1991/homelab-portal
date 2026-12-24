@@ -4855,8 +4855,9 @@ input[type="checkbox"] {
     margin-left: var(--rail-w);
   }
 
+  /* OPT-08: Detail drawer stays lightweight overlay on desktop — zero 4->3 col grid reflow */
   body.drawer-open .main-content {
-    margin-right: var(--drawer-w);
+    margin-right: 0;
   }
 }
 
@@ -5362,9 +5363,21 @@ input[type="checkbox"] {
 }
 
 .u-card .u-card-actions .icon-btn {
-  width: 28px;
-  height: 28px;
-  opacity: 0.55;
+  width: 32px;
+  height: 32px;
+  opacity: 0.62;
+  position: relative;
+}
+
+@media (max-width: 759px) {
+  .u-card .u-card-actions .icon-btn::after {
+    content: "";
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    bottom: -6px;
+    left: -6px;
+  }
 }
 
 .u-card:hover .u-card-actions .icon-btn {
@@ -21058,4 +21071,20 @@ body[data-motion="light"] .act-cell:hover {
     width: 36px;
     height: 36px;
   }
+}
+
+/* ==================== OPT-10: Dark Mode Hardware Photo Subtle Pad (Porcelain / Liquid Glass) ==================== */
+:root[data-theme="dark"][data-skin="porcelain-os"] .u-card .u-card-thumb,
+:root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-thumb {
+  background: radial-gradient(ellipse 66% 62% at 50% 54%, rgba(255, 255, 255, 0.068) 0%, rgba(255, 255, 255, 0.018) 54%, transparent 78%);
+  border-radius: 12px;
+}
+
+:root[data-theme="dark"][data-skin="porcelain-os"] .pin-chip-thumb,
+:root[data-theme="dark"][data-skin="liquid-glass"] .pin-chip-thumb {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-meta {
+  color: rgba(226, 232, 240, 0.78);
 }

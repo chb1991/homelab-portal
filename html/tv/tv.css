@@ -1459,7 +1459,7 @@ body.tv-has-infra .tv-dev-matrix {
 .tv-dev-photo.tv-photo-tall     { max-width: 114px; max-height: 106px; }
 .tv-dev-photo.tv-photo-boxy     { max-width: 120px; max-height: 100px; }
 .tv-dev-photo.tv-photo-wide     { max-width: 138px; max-height: 94px; }
-.tv-dev-photo.tv-photo-fallback { max-width: 56px;  max-height: 56px; opacity: 0.72; }
+.tv-dev-photo.tv-photo-fallback { width: 48px; height: 48px; max-width: 56px;  max-height: 56px; opacity: 0.78; }
 
 /* Per-device optical shadow width calibration */
 .tv-photo-stage.tv-hw-narrow::after { left: 24%; right: 24%; }
@@ -1554,7 +1554,7 @@ body.tv-theme-dark .tv-dev-photo.tv-hw-white {
 .tv-matrix-3x3 .tv-dev-photo.tv-photo-tall { max-width: 84px;  max-height: 64px; }
 .tv-matrix-3x3 .tv-dev-photo.tv-photo-boxy { max-width: 90px;  max-height: 62px; }
 .tv-matrix-3x3 .tv-dev-photo.tv-photo-wide { max-width: 106px; max-height: 58px; }
-.tv-matrix-3x3 .tv-dev-photo.tv-photo-fallback { max-width: 40px; max-height: 40px; }
+.tv-matrix-3x3 .tv-dev-photo.tv-photo-fallback { width: 38px; height: 38px; max-width: 40px; max-height: 40px; }
 .tv-matrix-3x3 .tv-dev-info {
   bottom: 6px;
   left: 9px;

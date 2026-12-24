@@ -2932,15 +2932,14 @@
     function computeFitTransform(cw, ch, bounds, compact, fs) {
       const bw = Math.max(1, bounds.width);
       const bh = Math.max(1, bounds.height);
-      const padX = compact ? 14 : (fs ? 36 : 24);
-      const padY = compact ? 18 : (fs ? 32 : 24);
+      const padX = compact ? 10 : (fs ? 28 : 16);
+      const padY = compact ? 12 : (fs ? 24 : 16);
       const sx = Math.max(0.1, cw - padX * 2) / bw;
       const sy = Math.max(0.1, ch - padY * 2) / bh;
-      const maxFit = fs ? MAX_FIT_SCALE_FS : (compact ? 1.02 : MAX_FIT_SCALE);
-      const minFit = compact ? 0.62 : MIN_FIT_SCALE;
-      const scale = compact
-        ? clamp(Math.min(sx, maxFit), minFit, maxFit)
-        : clamp(Math.min(sx, sy, maxFit), minFit, maxFit);
+      const maxFit = fs ? MAX_FIT_SCALE_FS : (compact ? 1.04 : MAX_FIT_SCALE);
+      const minFit = compact ? 0.66 : 0.72;
+      const rawFit = compact ? Math.min(sx, maxFit) : Math.min(sx, sy, maxFit);
+      const scale = clamp(rawFit, Math.min(minFit, rawFit > 0 ? Math.max(MIN_FIT_SCALE, rawFit) : MIN_FIT_SCALE), maxFit);
       const panX = (cw - bw * scale) / 2 - (bounds.minX || 0) * scale;
       const scaledH = bh * scale;
       const panY = (scaledH <= ch - padY * 2 ? (ch - scaledH) / 2 : padY) - (bounds.minY || 0) * scale;

@@ -2183,7 +2183,7 @@
     var s = String(rawSite || "").replace(/^\s+|\s+$/g, "");
     if (!s) return "";
     if (s === "默认" && getConfiguredSites().length > 0 && !isConfiguredSiteName("默认")) {
-      return "";
+      return "其他";
     }
     return s;
   }
@@ -2278,7 +2278,8 @@
           var pStage = mkEl("div", stageCls);
           var img = document.createElement("img");
           var isWhiteHw = Boolean(WHITE_HW_SLUGS[srcs.slug]);
-          img.className = "tv-dev-photo tv-photo-boxy" + (isWhiteHw ? " tv-hw-white" : "");
+          var isFallbackOnly = !srcs.slug;
+          img.className = "tv-dev-photo " + (isFallbackOnly ? "tv-photo-fallback" : "tv-photo-boxy") + (isWhiteHw ? " tv-hw-white" : "");
           img.alt = dev.name || "";
           (function (im, stg, sObj, whiteFlag) {
             var stage = 0;

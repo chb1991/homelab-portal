@@ -3647,5 +3647,16 @@ await test("Product Batch 2 (OPT-05/06/12): Exception-first home anomaly bar, co
   assert.ok(APP_JS.includes("function summarizeTailscaleCrossSite(") && APP_JS.includes("function computeFlappingDevices("), "OPT-12 adds peer-based Tailscale summary and 24h flapping detector without extra polling");
 });
 
+await test("Product Batch 3 (OPT-07/08/10/11): TV fallback SVG + site badge, overlay drawer + 32/44px hit targets, dark hw pad & adaptive topo zoom", () => {
+  const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
+  const tvCss = fs.readFileSync(path.join(REPO, "html/tv/tv.css"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.ok(tvJs.includes("var isFallbackOnly = !srcs.slug;") && tvCss.includes(".tv-dev-photo.tv-photo-fallback { width: 48px; height: 48px;"), "OPT-07: TV renders explicit-sized static fallback SVG icons and stays ES5");
+  assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "OPT-07: tv.js stays 100% pure ES5");
+  assert.ok(CSS.includes("body.drawer-open .main-content {\n    margin-right: 0;") && CSS.includes("width: 32px;\n  height: 32px;"), "OPT-08: Overlay detail drawer avoids 4->3 col reflow and enlarges desktop/mobile hit area");
+  assert.ok(CSS.includes(':root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-thumb'), "OPT-10: Scoped dark-mode hardware backdrop pad without backdrop-filter");
+  assert.ok(topoJs.includes("const padX = compact ? 10 : (fs ? 28 : 16);"), "OPT-11: Adaptive topology fit transform tightens wasted margins without overriding user zoom");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
