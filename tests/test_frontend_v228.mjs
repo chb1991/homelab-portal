@@ -3658,5 +3658,10 @@ await test("Product Batch 3 (OPT-07/08/10/11): TV fallback SVG + site badge, ove
   assert.ok(topoJs.includes("const padX = compact ? 10 : (fs ? 28 : 16);"), "OPT-11: Adaptive topology fit transform tightens wasted margins without overriding user zoom");
 });
 
+await test("RC Readiness: OPT-09 synchronous vp-resizing snap & honest stale #homeAnomBar semantics", () => {
+  assert.ok(APP_JS.includes('document.body.classList.add("vp-resizing")') && CSS.includes("body.vp-resizing .main-content"), "OPT-09 snaps layout synchronously across 960px breakpoint with zero transition lag");
+  assert.ok(APP_JS.includes("不代表已恢复") && APP_JS.includes('bar.classList.add("is-stale")'), "#homeAnomBar never hides anomalies as recovered when cache is stale");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

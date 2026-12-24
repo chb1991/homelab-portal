@@ -4855,6 +4855,12 @@ input[type="checkbox"] {
     margin-left: var(--rail-w);
   }
 
+  /* OPT-09: Snap layout synchronously across 960px breakpoint with zero residual overlap */
+  body.vp-resizing .main-content,
+  body.vp-resizing .nav-rail {
+    transition: none !important;
+  }
+
   /* OPT-08: Detail drawer stays lightweight overlay on desktop — zero 4->3 col grid reflow */
   body.drawer-open .main-content {
     margin-right: 0;
@@ -20878,6 +20884,15 @@ body[data-motion="light"] .act-cell:hover {
 :root[data-theme="dark"] .home-anom-bar {
   border-color: rgba(248, 113, 113, 0.3);
   background: rgba(239, 68, 68, 0.09);
+}
+
+.home-anom-bar.is-stale {
+  border-color: rgba(217, 155, 67, 0.38);
+  background: rgba(217, 155, 67, 0.08);
+}
+
+.home-anom-title.is-stale {
+  color: var(--st-relay, #B45309);
 }
 
 .home-anom-head {

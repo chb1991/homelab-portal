@@ -1303,6 +1303,7 @@
     const targetHost = isDesktop ? deskSlot : mobSlot;
     const moved = sidebar.parentElement !== targetHost;
     if (moved) {
+      document.body.classList.add("vp-resizing");
       targetHost.appendChild(sidebar);
     }
     if (isDesktop) {
@@ -1315,8 +1316,12 @@
       document.body.classList.remove("inet-open", "drawer-lock");
       sidebar.classList.remove("open");
     }
-    if (moved && internetPayload) {
-      requestAnimationFrame(() => renderInternetTrafficOnly());
+    if (moved) {
+      void document.body.offsetWidth;
+      requestAnimationFrame(() => {
+        document.body.classList.remove("vp-resizing");
+        if (internetPayload) renderInternetTrafficOnly();
+      });
     }
   }
 
@@ -7039,7 +7044,56 @@
     if (!bar) return;
     const cachedHist = (window.__homelabCachedLinkEvents && Array.isArray(window.__homelabCachedLinkEvents)) ? window.__homelabCachedLinkEvents : [];
     const flappers = staleNow ? [] : computeFlappingDevices(cachedHist, devices);
-    if (!statusPayload || staleNow || (!abnormal.length && !flappers.length)) {
+    if (!statusPayload) {
+      bar.hidden = true;
+      bar.textContent = "";
+      bar.classList.remove("is-stale");
+      return;
+    }
+    // RC Item 3: Never silently hide anomalies when cache is stale / Portal disconnected!
+    if (staleNow) {
+      bar.hidden = false;
+      bar.classList.add("is-stale");
+      bar.textContent = "";
+      const head = document.createElement("div");
+      head.className = "home-anom-head";
+      const title = document.createElement("span");
+      title.className = "home-anom-title is-stale";
+      title.textContent = abnormal.length > 0
+        ? `缓存已过期 · 上次同步含 ${abnormal.length} 台异常（待确认，不代表已恢复）`
+        : "状态缓存已过期 · 当前无法确认设备实时在线状态";
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "home-anom-diag-btn";
+      retryBtn.textContent = "重新同步 ›";
+      retryBtn.addEventListener("click", () => refreshStatus(true, true));
+      head.append(title, retryBtn);
+      bar.appendChild(head);
+      if (abnormal.length > 0) {
+        const list = document.createElement("div");
+        list.className = "home-anom-list";
+        for (const d of abnormal.slice(0, 3)) {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "home-anom-chip is-flap";
+          const dot = document.createElement("span");
+          dot.className = "dot dot-unk";
+          dot.setAttribute("aria-hidden", "true");
+          const nameEl = document.createElement("strong");
+          nameEl.textContent = d.name;
+          const metaEl = document.createElement("span");
+          metaEl.className = "home-anom-meta";
+          metaEl.textContent = `${d.site || "默认"} · 缓存快照 · 待确认`;
+          item.append(dot, nameEl, metaEl);
+          item.addEventListener("click", () => openDeviceDrawer(d));
+          list.appendChild(item);
+        }
+        bar.appendChild(list);
+      }
+      return;
+    }
+    bar.classList.remove("is-stale");
+    if (!abnormal.length && !flappers.length) {
       bar.hidden = true;
       bar.textContent = "";
       return;

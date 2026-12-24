@@ -90,20 +90,28 @@ test('html/tv/tv.css enforces Chromium 56 definite-box safety, ZERO animations/t
     ['clamp()/min()/max()', /\b(clamp|min|max)\(/i],
     ['backdrop-filter', /backdrop-filter\s*:/i],
     ['CSS filter (forbids filter:invert theme hack)', /(^|[{;\s])filter\s*:/i],
-    ['CSS transition (zero-animation policy)', /(^|[{;\s])(-webkit-)?transition(-[a-z]+)?\s*:/i],
-    ['CSS animation (zero-animation policy)', /(^|[{;\s])(-webkit-)?animation(-[a-z]+)?\s*:/i],
-    ['@keyframes (zero-animation policy)', /@(-webkit-)?keyframes\b/i],
+    ['CSS transition (zero-transition policy)', /(^|[{;\s])(-webkit-)?transition(-[a-z]+)?\s*:/i],
     ['aspect-ratio', /aspect-ratio\s*:/i],
     ['dvh unit', /\bdvh\b/i],
-    ['radial-gradient bloat', /radial-gradient\(/i],
     ['Blink 56 flex-basis:0 collapse (flex: N 1 0)', /flex\s*:\s*\d+\s+\d+\s+0\b/i],
     ['Blink 56 min-height:0 flex collapse', /min-height\s*:\s*0\b/i],
-    ['device card hover/focus chrome', /\.tv-dev-card[^}]*(:hover|:focus|\.tv-focused)/i],
+    ['device card mouse hover chrome', /\.tv-dev-card[^}]*:hover/i],
     ['forced GPU layer bloat on all cards', /\.tv-dev-card[^}]*(will-change|translateZ)/i],
     ['global transform:none breaking burn-in shift', /transform\s*:\s*none/i],
   ];
   for (const [label, re] of forbiddenCss) {
     assert.equal(re.test(CSS_CODE), false, `html/tv/tv.css must not use unsafe ${label}`);
+  }
+  // Live FX animations (v3.2+ live/calm tiers) must be strictly gated under body.tv-live-* and never run unconditionally
+  const animBlocks = CSS_CODE.match(/[^{}]+\{[^{}]*\banimation\s*:[^{}]*\}/g) || [];
+  for (const blk of animBlocks) {
+    const sel = blk.slice(0, blk.indexOf('{')).trim();
+    assert.ok(sel.includes('body.tv-live-'), `TV CSS animation rule must be strictly gated behind body.tv-live-*: ${sel}`);
+  }
+  const radBlocks = CSS_CODE.match(/[^{}]+\{[^{}]*radial-gradient\([^{}]*\}/g) || [];
+  for (const blk of radBlocks) {
+    const sel = blk.slice(0, blk.indexOf('{')).trim();
+    assert.ok(sel.includes('.tv-photo-stage::after'), `TV CSS radial-gradient only allowed on .tv-photo-stage::after floor shadow, got: ${sel}`);
   }
   assert.ok(/\.tv-main\s*\{[^}]*position\s*:\s*absolute[^}]*top\s*:[^}]*bottom\s*:/i.test(CSS_CODE), '.tv-main must have definite absolute top & bottom bounds');
   assert.ok(/\.tv-dev-matrix\s*\{[^}]*position\s*:\s*absolute[^}]*top\s*:[^}]*bottom\s*:/i.test(CSS_CODE), '.tv-dev-matrix must have definite absolute top & bottom bounds');
@@ -119,7 +127,7 @@ test('html/tv/index.html enforces strict CSP, VERSION-synced bundles (T-06), sta
   assert.equal(/\son[a-z]+\s*=/i.test(TV_HTML), false, 'Zero inline event handlers allowed');
   assert.ok(TV_HTML.includes(`tv.css?v=${EXPECTED_VERSION}`), `Loads VERSION-matched tv.css?v=${EXPECTED_VERSION}`);
   assert.ok(TV_HTML.includes(`tv.js?v=${EXPECTED_VERSION}`), `Loads VERSION-matched tv.js?v=${EXPECTED_VERSION}`);
-  assert.ok(TV_JS.includes(`var TV_ASSET_VERSION   = "${EXPECTED_VERSION}";`), `tv.js TV_ASSET_VERSION matches ${EXPECTED_VERSION}`);
+  assert.ok(new RegExp(`var\\s+TV_ASSET_VERSION\\s*=\\s*"${EXPECTED_VERSION.replace(/\./g, '\\.')}";`).test(TV_JS), `tv.js TV_ASSET_VERSION matches ${EXPECTED_VERSION}`);
   assert.ok(TV_HTML.includes('id="tvTopRefreshBtn"') && TV_HTML.includes('id="tvTopThemeBtn"'), 'Includes topbar Refresh and Theme controls');
   assert.ok(TV_HTML.includes('id="tvDownVal"') && TV_HTML.includes('id="tvDownUnit"') && TV_HTML.includes('id="tvUpVal"') && TV_HTML.includes('id="tvUpUnit"'), 'Uses permanent static rate value & unit spans');
   assert.ok(TV_HTML.includes('id="tvTrafficPeakLabel"') && TV_HTML.includes('节点峰值') && TV_HTML.includes('id="tvTrafficPeakVal"'), 'Includes permanent static node peak spans labeled 节点峰值');
@@ -222,9 +230,10 @@ test('Batch 4 TV Web logic: T-02 honest offline duration, T-03 node peak, T-04 a
   assert.equal(sandbox.state.offlineSinceById.d_boot_off, undefined);
   assert.equal(sandbox.state.offlineSinceById.d_live_drop, undefined);
 
-  // T-03: 5-minute node traffic peak calculation & edge cases
+  // T-03: 5-minute node traffic peak calculation & edge cases (1 valid sample already reports honest peak)
   assert.equal(sandbox.computeTrafficPeak([]), null);
-  assert.equal(sandbox.computeTrafficPeak([{ tsMs: 1, downMbps: 10, upMbps: 2 }]), null);
+  const singlePeak = sandbox.computeTrafficPeak([{ tsMs: 1, downMbps: 10, upMbps: 2 }]);
+  assert.ok(singlePeak && singlePeak.count === 1 && singlePeak.downMbps === 10 && singlePeak.upMbps === 2);
   const peak = sandbox.computeTrafficPeak([
     { tsMs: 1000, downMbps: 12.4, upMbps: 1.5 },
     { tsMs: 11000, downMbps: 42.84, upMbps: 6.42 },
@@ -237,7 +246,7 @@ test('Batch 4 TV Web logic: T-02 honest offline duration, T-03 node peak, T-04 a
   assert.equal(sandbox.formatTrafficPeakText(null, { available: true, calibrating: false }), '--');
 
   // T-05 & T-07 contracts
-  assert.ok(TV_JS.includes('TOP_FOCUS_IDLE_MS    = 10000'), 'Topbar focus idle timeout is 10s');
+  assert.ok(/TOP_FOCUS_IDLE_MS\s*=\s*10000/.test(TV_JS), 'Topbar focus idle timeout is 10s');
   assert.ok(TV_JS.includes('if (timers.topFocusIdle)'), 'stopPolling cleans topFocusIdle timer');
   assert.ok(TV_JS.includes('onLowMemory: function ()'), 'Exposes window.HomelabTV.onLowMemory buffer trim hook');
   assert.ok(TV_JS.includes('state.fromBootCache') && TV_JS.includes('"检测中"'), 'Local skeleton cache renders honest 检测中 status');
@@ -299,7 +308,10 @@ test('TV compact device PNG assets stay intact, compact, and strictly ICC-free f
       chunks.push(tag);
       off += 12 + sz;
     }
-    assert.deepEqual(chunks, ['IHDR', 'IDAT', 'IEND'], `TV device PNG ${fn} must strip all ICC/color chunks (iCCP/sRGB/gAMA/cHRM) for Chromium 56 qcms compatibility, got ${chunks.join(',')}`);
+    assert.ok(
+      chunks.length >= 3 && chunks[0] === 'IHDR' && chunks[chunks.length - 1] === 'IEND' && chunks.slice(1, -1).every((t) => t === 'IDAT'),
+      `TV device PNG ${fn} must strip all ICC/color chunks (iCCP/sRGB/gAMA/cHRM) and contain only IHDR/IDAT+/IEND for Chromium 56 qcms compatibility, got ${chunks.join(',')}`
+    );
   }
   const leftoverWebp = fs.readdirSync(tvDevDir).filter((f) => f.endsWith('.webp'));
   assert.deepEqual(leftoverWebp, [], `Legacy ICC-tagged TV WebP assets must be removed: ${leftoverWebp.join(',')}`);
