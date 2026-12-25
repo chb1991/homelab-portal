@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.17";
+  const CLIENT_APP_VERSION = "3.15.18";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2821,7 +2821,12 @@
     const tab = spec.tab;
     tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
     const prevTab = activeTab;
-    if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
+    if (prevTab === "devices" && tab !== "devices") {
+      devicesLeftAt = Date.now();
+      if (window.HomelabClients && typeof window.HomelabClients.stopHomeSync === "function") {
+        window.HomelabClients.stopHomeSync();
+      }
+    }
     if (prevTab === "clients" && tab !== "clients" && window.HomelabClients && typeof window.HomelabClients.deactivate === "function") {
       window.HomelabClients.deactivate();
     }
@@ -2846,6 +2851,11 @@
     if (tab === "devices") {
       syncUrlHash("devices");
       syncInternetHostForViewport();
+      window.getPortalAuthHeaders = authHeaders;
+      window.portalShowToast = showToast;
+      if (!isRemoteLowPowerMode() && window.HomelabClients && typeof window.HomelabClients.startHomeSync === "function") {
+        window.HomelabClients.startHomeSync();
+      }
       if (prevTab !== "devices") {
         // M-04: Reuse existing device DOM & in-place telemetry when structure is unchanged;
         // renderDevices(false) still rebuilds automatically on add/delete/sort/layout/sync changes.
@@ -20660,6 +20670,11 @@
     }
     reconcileInternetPolling();
     startPolling(getConfiguredPollMs());
+    window.getPortalAuthHeaders = authHeaders;
+    window.portalShowToast = showToast;
+    if (activeTab === "devices" && !isRemoteLowPowerMode() && window.HomelabClients && typeof window.HomelabClients.startHomeSync === "function") {
+      window.HomelabClients.startHomeSync();
+    }
     const peCfg = getProxyEgressConfig();
     if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
       if ((peCfg.mode || "client") === "client") {

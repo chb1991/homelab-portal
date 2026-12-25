@@ -764,6 +764,15 @@
     return { subnet: "other", pillLabel: "局域网", smart: isSmart, netLabel: "局域网" };
   }
 
+  function fmtCompactRate(bps) {
+    var v = Number(bps) || 0;
+    if (v <= 0) return "0";
+    if (v >= 1073741824) return (v / 1073741824).toFixed(1) + "G/s";
+    if (v >= 1048576) return (v / 1048576).toFixed(1) + "M/s";
+    if (v >= 1024) return Math.round(v / 1024) + "K/s";
+    return Math.round(v) + "B/s";
+  }
+
   function openTerminalDetailModal(it) {
     var modal = document.getElementById("porcTermModal");
     var icoBox = document.getElementById("porcTermModalIco");
@@ -776,10 +785,15 @@
 
     var label = it.name || it.hostname || it.ip || "终端";
     var cls = classifyTerminalGroup(it, (lastPresenceCtx && lastPresenceCtx.sites) || []);
-    var cat = inferTerminalIconKey(it);
+    var richKind = resolveRichTerminalKind(it, it._clientRec || null);
+    var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
     if (icoBox) {
       icoBox.textContent = "";
-      icoBox.appendChild(makeTerminalGlyphSvg(cat));
+      if (cliApi && typeof cliApi.buildIconSvg === "function") {
+        icoBox.appendChild(cliApi.buildIconSvg(richKind));
+      } else {
+        icoBox.appendChild(makeTerminalGlyphSvg(inferTerminalIconKey(it)));
+      }
     }
     if (titleEl) titleEl.textContent = label;
     if (stEl) {
@@ -802,12 +816,45 @@
       kv.appendChild(r);
     };
     addRow("接入网段", cls.netLabel);
+    if (it._clientRec && it._clientRec.uplinkMedium) addRow("接入方式", it._clientRec.uplinkMedium);
     addRow("IP 地址", it.ip || "—");
     if (it.mac) addRow("MAC 地址", String(it.mac).toUpperCase());
     if (it.hostname && it.hostname !== label) addRow("主机名", it.hostname);
-    addRow("探测方式", it.method || it.source || "ARP / TCP 局域网探测");
+    if (it._clientRec) {
+      addRow("实时速率", "↑ " + fmtCompactRate(it._clientRec.upBps) + " / ↓ " + fmtCompactRate(it._clientRec.downBps));
+      addRow("累计流量", "↑ " + fmtCompactBytes(it._clientRec.totalUpBytes) + " / ↓ " + fmtCompactBytes(it._clientRec.totalDownBytes));
+    }
+    addRow("探测方式", it.method || it.source || "路由器实时客户端");
     var seenStr = fmtHM(it.lastSeen || it.updatedAt || it.changedAt);
     addRow("最近活跃", it.online ? (seenStr ? "当前在线 · " + seenStr : "当前在线") : (seenStr || "暂未记录"));
+
+    // Dynamic "隐藏此终端" button (synced with Clients tab) when MAC is known
+    var hideBtn = document.getElementById("porcTermModalHideBtn");
+    if (!hideBtn && manageBtn && manageBtn.parentNode) {
+      hideBtn = document.createElement("button");
+      hideBtn.type = "button";
+      hideBtn.id = "porcTermModalHideBtn";
+      hideBtn.className = "btn btn-ghost";
+      hideBtn.textContent = "隐藏此终端";
+      manageBtn.parentNode.insertBefore(hideBtn, manageBtn);
+    }
+    if (hideBtn) {
+      hideBtn.hidden = !it.mac;
+      hideBtn.dataset.mac = it.mac ? String(it.mac).toUpperCase() : "";
+      if (!hideBtn.dataset.bound) {
+        hideBtn.dataset.bound = "1";
+        hideBtn.addEventListener("click", function () {
+          var m = hideBtn.dataset.mac || "";
+          if (!m) return;
+          var api = typeof window !== "undefined" ? window.HomelabClients : null;
+          if (api && typeof api.setHidden === "function") {
+            api.setHidden(m, true).then(function (ok) {
+              if (ok) modal.classList.remove("open");
+            });
+          }
+        });
+      }
+    }
 
     if (!modal.dataset.bound) {
       modal.dataset.bound = "1";
@@ -852,13 +899,85 @@
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
       if (!c) continue;
-      var total = (Number(c.totalUpBytes) || 0) + (Number(c.totalDownBytes) || 0);
+      var totalUp = Number(c.totalUpBytes) || 0;
+      var totalDown = Number(c.totalDownBytes) || 0;
+      var total = totalUp + totalDown;
       var rate = (Number(c.upBps) || 0) + (Number(c.downBps) || 0);
-      var rec = { totalBytes: total, liveBps: rate, upBps: Number(c.upBps) || 0, downBps: Number(c.downBps) || 0, kind: c.kind || "" };
-      if (c.ip) byIp[String(c.ip).trim()] = rec;
-      if (c.mac) byMac[String(c.mac).trim().toUpperCase()] = rec;
+      var rec = {
+        mac: c.mac ? String(c.mac).trim().toUpperCase() : "",
+        ip: c.ip ? String(c.ip).trim() : "",
+        name: c.name || "",
+        customAlias: c.customAlias || "",
+        oname: c.oname || "",
+        online: Boolean(c.online),
+        hidden: Boolean(c.hidden),
+        portalDeviceId: c.portalDeviceId || "",
+        uplinkMedium: c.uplinkMedium || "",
+        totalUpBytes: totalUp,
+        totalDownBytes: totalDown,
+        totalBytes: total,
+        liveBps: rate,
+        upBps: Number(c.upBps) || 0,
+        downBps: Number(c.downBps) || 0,
+        kind: c.kind || ""
+      };
+      if (rec.ip) byIp[rec.ip] = rec;
+      if (rec.mac) byMac[rec.mac] = rec;
     }
-    return { byIp: byIp, byMac: byMac, hasData: list.length > 0 };
+    return { byIp: byIp, byMac: byMac, list: list, hasData: list.length > 0 };
+  }
+
+  function mergeSyncedTerminals(presenceItems, trafficMap) {
+    var out = [];
+    var seenMac = {};
+    var seenIp = {};
+    var pList = Array.isArray(presenceItems) ? presenceItems : [];
+
+    for (var i = 0; i < pList.length; i++) {
+      var it = pList[i];
+      if (!it) continue;
+      var tr = lookupTerminalTraffic(it, trafficMap);
+      if (tr && tr.hidden) continue; // Synced hide from Clients tab
+      var merged = Object.assign({}, it);
+      if (tr) {
+        if (tr.customAlias) merged.name = tr.customAlias;
+        else if (!merged.name && tr.name) merged.name = tr.name;
+        if (!merged.mac && tr.mac) merged.mac = tr.mac;
+        if (!merged.ip && tr.ip) merged.ip = tr.ip;
+        merged.online = Boolean(tr.online || it.online);
+        merged._clientRec = tr;
+        if (tr.mac) seenMac[tr.mac] = true;
+        if (tr.ip) seenIp[tr.ip] = true;
+      }
+      if (merged.mac) seenMac[String(merged.mac).trim().toUpperCase()] = true;
+      if (merged.ip) seenIp[String(merged.ip).trim()] = true;
+      out.push(merged);
+    }
+
+    // Automatically bring in all live visible router clients (excluding core Portal device cards already shown below)
+    if (trafficMap && trafficMap.hasData) {
+      for (var j = 0; j < trafficMap.list.length; j++) {
+        var c = trafficMap.list[j];
+        if (!c || c.hidden || c.portalDeviceId) continue;
+        var mac = c.mac ? String(c.mac).trim().toUpperCase() : "";
+        var ip = c.ip ? String(c.ip).trim() : "";
+        if ((mac && seenMac[mac]) || (ip && seenIp[ip])) continue;
+        var rec = (mac && trafficMap.byMac[mac]) || (ip && trafficMap.byIp[ip]) || null;
+        if (mac) seenMac[mac] = true;
+        if (ip) seenIp[ip] = true;
+        out.push({
+          id: "cli:" + (mac || ip || j),
+          name: c.name || c.oname || ip || mac,
+          hostname: c.oname || "",
+          ip: ip,
+          mac: mac,
+          online: Boolean(c.online),
+          source: c.uplinkName || "路由器实时客户端",
+          _clientRec: rec
+        });
+      }
+    }
+    return out;
   }
 
   function resolveRichTerminalKind(it, tr) {
@@ -938,7 +1057,9 @@
     }
 
     var presence = (ctx && ctx.presence) || null;
-    var items = (presence && Array.isArray(presence.items)) ? presence.items : [];
+    var rawPresenceItems = (presence && Array.isArray(presence.items)) ? presence.items : [];
+    var trafficMap = buildClientTrafficLookup();
+    var items = mergeSyncedTerminals(rawPresenceItems, trafficMap);
     var onlineItems = items.filter(function (it) { return it && it.online; });
     if (!items.length) {
       sec.hidden = true;
@@ -946,6 +1067,7 @@
     }
     sec.hidden = false;
 
+    var DESKTOP_TOP_LIMIT = 12;
     if (cntEl) cntEl.textContent = onlineItems.length + " / " + items.length + " 在线";
     if (allBtn && !allBtn.dataset.bound) {
       allBtn.dataset.bound = "1";
@@ -958,9 +1080,10 @@
     if (allBtn) {
       var offCnt = items.length - onlineItems.length;
       var isMobView = typeof window !== "undefined" && window.innerWidth < 720;
-      allBtn.hidden = isMobView ? (items.length <= 4 && offCnt <= 0) : (offCnt <= 0);
+      var hasOverflow = isMobView ? (items.length > 4 || offCnt > 0) : (onlineItems.length > DESKTOP_TOP_LIMIT || offCnt > 0);
+      allBtn.hidden = !hasOverflow;
       allBtn.textContent = activeTermShowAll
-        ? (isMobView ? "收起" : "仅看在线")
+        ? (isMobView ? "收起" : "仅看高流量")
         : ((isMobView ? "展开全部 (" : "查看全部 (") + items.length + ")");
     }
     row.classList.toggle("is-expanded", activeTermShowAll);
@@ -1024,11 +1147,10 @@
     });
 
     // Sort high -> low by real client traffic usage (total bytes, tie-break live speed), online first
-    var trafficMap = buildClientTrafficLookup();
     shown = shown.slice().sort(function (a, b) {
       if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
-      var ta = lookupTerminalTraffic(a, trafficMap);
-      var tb = lookupTerminalTraffic(b, trafficMap);
+      var ta = a._clientRec || lookupTerminalTraffic(a, trafficMap);
+      var tb = b._clientRec || lookupTerminalTraffic(b, trafficMap);
       var ba = ta ? ta.totalBytes : -1;
       var bb = tb ? tb.totalBytes : -1;
       if (bb !== ba) return bb - ba;
@@ -1038,11 +1160,17 @@
       return 0;
     });
 
+    // On desktop default collapsed view, show Top 12 highest-traffic terminals in 1 clean adaptive row
+    var isDeskDefault = (typeof window === "undefined" || window.innerWidth >= 720) && !activeTermShowAll && activeTermFilter === "all";
+    if (isDeskDefault && shown.length > DESKTOP_TOP_LIMIT) {
+      shown = shown.slice(0, DESKTOP_TOP_LIMIT);
+    }
+
     var sig = activeTermFilter + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
-      var tr = lookupTerminalTraffic(it, trafficMap);
+      var tr = it._clientRec || lookupTerminalTraffic(it, trafficMap);
       var rk = resolveRichTerminalKind(it, tr);
-      var tTag = tr ? (fmtCompactBytes(tr.totalBytes) + "/" + (tr.liveBps > 1024 ? 1 : 0)) : "-";
-      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, rk, tTag].join(":");
+      var tTag = tr ? (fmtCompactBytes(tr.totalBytes) + "/" + (tr.liveBps >= 2048 ? 1 : 0)) : "-";
+      return [it.id || it.mac || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, rk, tTag].join(":");
     }).join("|");
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
@@ -1058,12 +1186,12 @@
 
     for (var i = 0; i < shown.length; i++) {
       (function (it) {
-        var tr = lookupTerminalTraffic(it, trafficMap);
+        var tr = it._clientRec || lookupTerminalTraffic(it, trafficMap);
         var tile = document.createElement("button");
         tile.type = "button";
         tile.className = "porc-active-tile" + (it.online ? "" : " is-offline");
         var label = it.name || it.hostname || it.ip || "终端";
-        var trTip = tr ? (" · 累计流量 " + fmtCompactBytes(tr.totalBytes)) : "";
+        var trTip = tr ? (" · 累计 " + fmtCompactBytes(tr.totalBytes) + (tr.liveBps > 0 ? " · 实时 " + fmtCompactRate(tr.liveBps) : "")) : "";
         tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + "（点击查看终端详情）";
         var ico = document.createElement("div");
         ico.className = "porc-active-ico";
@@ -1087,8 +1215,10 @@
         subSp.className = "porc-active-sub";
         if (it.online && tr) {
           subSp.classList.add("porc-active-traffic");
-          if (tr.liveBps >= 1024) subSp.classList.add("is-busy");
-          subSp.textContent = fmtCompactBytes(tr.totalBytes);
+          if (tr.liveBps >= 2048) subSp.classList.add("is-busy");
+          subSp.textContent = (tr.totalBytes > 0 || tr.liveBps <= 0)
+            ? fmtCompactBytes(tr.totalBytes)
+            : fmtCompactRate(tr.liveBps);
         } else {
           subSp.textContent = it.online
             ? (it.ip ? it.ip.split(".").slice(-2).join(".") : "在线")

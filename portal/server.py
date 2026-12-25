@@ -1247,6 +1247,23 @@ def make_handler(app: PortalApp):
                     self.send_json(500, {"ok": False, "error": "internal_save_error"})
                 return
 
+            if path == "/api/clients/hide":
+                if not self._guard_write():
+                    return
+                body, err = self._read_json_body(max_bytes=2048)
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.clients.set_hidden(body.get("mac"), bool(body.get("hidden", True)))
+                    snap = app.clients.get_snapshot(force=True)
+                    self.send_json(200, {"ok": True, **res, "snapshot": snap})
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "internal_save_error"})
+                return
+
             if path == "/api/bookmarks":
                 if not self._guard_write():
                     return

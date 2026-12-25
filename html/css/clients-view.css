@@ -350,6 +350,16 @@
   background: var(--bg-subtle, rgba(37, 99, 235, 0.08));
 }
 
+.clients-hide-btn.is-restore {
+  opacity: 0.9;
+  color: #16a34a;
+}
+
+.clients-hide-btn:not(.is-restore):hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
 .clients-rename-form {
   display: inline-flex;
   align-items: center;

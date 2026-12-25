@@ -48,6 +48,7 @@ class TestNetworkClientsCollector(unittest.TestCase):
         self.assertEqual(_infer_device_kind("cuco-plug-v3_mibt5992", ""), "plug")
         self.assertEqual(_infer_device_kind("弱电功耗总开关", "CC:4D:75:4F:22:CD"), "smart_switch")
         self.assertEqual(_infer_device_kind("zair-switch-zsc02w_mibt8FA7", ""), "smart_switch")
+        self.assertEqual(_infer_device_kind("客厅吸顶灯", "zair-switch-zsc02w_mibt8FA7"), "light")
         self.assertEqual(_infer_device_kind("zimi-powerstrip-v2_miio48568377", ""), "powerstrip")
         self.assertEqual(_infer_device_kind("viomi-bhf_light-v1_miap3B01", ""), "bath_heater")
         self.assertEqual(_infer_device_kind("uplus-haier-0123-0a50-v5-sapkz", ""), "washer")
@@ -172,6 +173,19 @@ class TestNetworkClientsCollector(unittest.TestCase):
             snap3 = col2.get_snapshot(force=True)
             self.assertEqual(snap3["clients"][0]["name"], "测试洗衣机")
             self.assertEqual(snap3["clients"][0]["customAlias"], "")
+
+            # Hide / restore persists atomically and updates visible summary counts
+            col2.set_hidden("34:5B:BB:CB:B4:1E", True)
+            col3 = NetworkClientsCollector(_FakeInternet(payload), _FakeStore(), config_getter=lambda: cfg, data_dir=td)
+            snap4 = col3.get_snapshot(force=True)
+            self.assertTrue(snap4["clients"][0]["hidden"])
+            self.assertEqual(snap4["summary"]["total"], 0)
+            self.assertEqual(snap4["summary"]["hiddenCount"], 1)
+            col3.set_hidden("34:5B:BB:CB:B4:1E", False)
+            snap5 = col3.get_snapshot(force=True)
+            self.assertFalse(snap5["clients"][0]["hidden"])
+            self.assertEqual(snap5["summary"]["total"], 1)
+            self.assertEqual(snap5["summary"]["hiddenCount"], 0)
 
             with self.assertRaises(ValueError):
                 col2.set_alias("not-a-mac", "bad")

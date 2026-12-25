@@ -33,11 +33,7 @@ def _safe_int(val, default=0):
         return default
 
 
-def _infer_device_kind(name, oname, portal_type=""):
-    pt = str(portal_type or "").strip().lower()
-    if pt in ("router", "server", "nas", "printer", "camera", "switch", "ap"):
-        return "router" if pt == "ap" else pt
-    text = f"{name} {oname}".lower()
+def _infer_device_kind_from_text(text):
     # Specific smart-home appliances & IoT devices first so generic tokens don't shadow them
     if any(k in text for k in ("rockrobo", "roborock", "dreame", "vacuum", "扫地")):
         return "vacuum"
@@ -53,10 +49,10 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "powerstrip"
     if any(k in text for k in ("cuco-plug", "plug", "socket", "插座")):
         return "plug"
-    if any(k in text for k in ("总开", "开关", "breaker", "smart-switch", "zair-switch", "-switch-", "_switch_")):
-        return "smart_switch"
     if any(k in text for k in ("yeelink", "yeelight", "lamp", "light", "吸顶灯", "台灯")):
         return "light"
+    if any(k in text for k in ("总开", "开关", "breaker", "smart-switch", "zair-switch", "-switch-", "_switch_")):
+        return "smart_switch"
     if any(k in text for k in ("curtain", "窗帘")):
         return "curtain"
     if any(k in text for k in ("fridge", "冰箱")):
@@ -101,7 +97,21 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "speaker"
     if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "miap", "mibt", "tuya", "esp", "qca4002", "sensor", "iot", "zhimi", "zimi", "viomi")):
         return "iot"
-    return "generic"
+    return ""
+
+
+def _infer_device_kind(name, oname, portal_type=""):
+    pt = str(portal_type or "").strip().lower()
+    if pt in ("router", "server", "nas", "printer", "camera", "switch", "ap"):
+        return "router" if pt == "ap" else pt
+    # Prefer user-assigned display name first so e.g. "客厅吸顶灯" matches light over underlying "zair-switch"
+    n_low = str(name or "").lower()
+    if n_low:
+        k_name = _infer_device_kind_from_text(n_low)
+        if k_name:
+            return k_name
+    combined = f"{name} {oname}".lower()
+    return _infer_device_kind_from_text(combined) or "generic"
 
 
 def _normalize_band(raw_type, wifi_ssids, zero_based=False):
@@ -172,32 +182,62 @@ class NetworkClientsCollector:
         self._cache = None
         self._cache_at = 0.0
         self._history = collections.OrderedDict()  # MAC -> deque([(up_bps, down_bps), ...])
-        self._aliases = self._load_aliases()
+        self._aliases, self._hidden_macs = self._load_meta()
 
-    def _load_aliases(self):
+    def _load_meta(self):
         if not self._aliases_file or not os.path.isfile(self._aliases_file):
-            return {}
+            return {}, set()
         try:
             with open(self._aliases_file, "r", encoding="utf-8") as f:
                 raw = json.load(f)
             if not isinstance(raw, dict):
                 raise ValueError("aliases_not_dict")
+            aliases_src = raw.get("aliases") if isinstance(raw.get("aliases"), dict) else raw
+            hidden_src = raw.get("hidden") if isinstance(raw.get("hidden"), list) else []
             out = {}
-            for k, v in raw.items():
+            for k, v in aliases_src.items():
                 mac = str(k or "").strip().upper()
                 nm = _sanitize_alias_name(v)
                 if _MAC_RE.match(mac) and nm:
                     out[mac] = nm
                     if len(out) >= MAX_CLIENT_ALIASES:
                         break
-            return out
+            hidden = set()
+            for item in hidden_src:
+                mac = str(item or "").strip().upper().replace("-", ":")
+                if _MAC_RE.match(mac):
+                    hidden.add(mac)
+                    if len(hidden) >= MAX_CLIENT_ALIASES:
+                        break
+            return out, hidden
         except Exception:
             try:
                 ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 os.replace(self._aliases_file, f"{self._aliases_file}.corrupt.{ts}")
             except Exception:
                 pass
-            return {}
+            return {}, set()
+
+    def _write_meta_atomic(self, aliases_dict, hidden_set):
+        if not self._aliases_file:
+            return
+        parent = os.path.dirname(os.path.abspath(self._aliases_file))
+        os.makedirs(parent, exist_ok=True)
+        payload = {"aliases": dict(aliases_dict), "hidden": sorted(hidden_set)}
+        fd, tmp_path = tempfile.mkstemp(prefix=".client_aliases.", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2, sort_keys=True)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self._aliases_file)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except Exception:
+                pass
+            raise
 
     def set_alias(self, raw_mac, raw_name):
         mac = str(raw_mac or "").strip().upper().replace("-", ":")
@@ -207,33 +247,39 @@ class NetworkClientsCollector:
         with self._io_lock:
             with self._lock:
                 updated = dict(self._aliases)
+                hidden_copy = set(self._hidden_macs)
                 if name:
                     if mac not in updated and len(updated) >= MAX_CLIENT_ALIASES:
                         raise ValueError("alias_limit_reached")
                     updated[mac] = name
                 else:
                     updated.pop(mac, None)
-            if self._aliases_file:
-                parent = os.path.dirname(os.path.abspath(self._aliases_file))
-                os.makedirs(parent, exist_ok=True)
-                fd, tmp_path = tempfile.mkstemp(prefix=".client_aliases.", dir=parent)
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-                        json.dump(updated, f, ensure_ascii=False, indent=2, sort_keys=True)
-                        f.write("\n")
-                        f.flush()
-                        os.fsync(f.fileno())
-                    os.replace(tmp_path, self._aliases_file)
-                except Exception:
-                    try:
-                        os.unlink(tmp_path)
-                    except Exception:
-                        pass
-                    raise
+            self._write_meta_atomic(updated, hidden_copy)
             with self._lock:
                 self._aliases = updated
                 self._cache_at = 0.0
         return {"mac": mac, "name": name}
+
+    def set_hidden(self, raw_mac, hidden):
+        mac = str(raw_mac or "").strip().upper().replace("-", ":")
+        if not _MAC_RE.match(mac):
+            raise ValueError("invalid_mac")
+        want_hidden = bool(hidden)
+        with self._io_lock:
+            with self._lock:
+                aliases_copy = dict(self._aliases)
+                updated_hidden = set(self._hidden_macs)
+                if want_hidden:
+                    if mac not in updated_hidden and len(updated_hidden) >= MAX_CLIENT_ALIASES:
+                        raise ValueError("hidden_limit_reached")
+                    updated_hidden.add(mac)
+                else:
+                    updated_hidden.discard(mac)
+            self._write_meta_atomic(aliases_copy, updated_hidden)
+            with self._lock:
+                self._hidden_macs = updated_hidden
+                self._cache_at = 0.0
+        return {"mac": mac, "hidden": want_hidden}
 
     def _build_presence_alias_index(self):
         by_ip = {}
@@ -317,6 +363,7 @@ class NetworkClientsCollector:
         pres_by_ip, pres_by_mac = self._build_presence_alias_index()
         with self._lock:
             aliases_map = dict(self._aliases)
+            hidden_set = set(self._hidden_macs)
         clients = []
         sources = []
         total_up_bps = 0
@@ -408,6 +455,7 @@ class NetworkClientsCollector:
                     "mac": mac,
                     "name": name,
                     "customAlias": custom_alias,
+                    "hidden": mac in hidden_set,
                     "rawName": raw_name,
                     "subtitle": subtitle,
                     "oname": oname,
@@ -444,13 +492,15 @@ class NetworkClientsCollector:
                 "count": 0,
             })
 
+        visible_clients = [c for c in clients if not c.get("hidden")]
         summary = {
-            "total": len(clients),
-            "online": sum(1 for c in clients if c["online"]),
-            "band5g": sum(1 for c in clients if c["band"] == "5g"),
-            "band24g": sum(1 for c in clients if c["band"] == "2.4g"),
-            "wired": sum(1 for c in clients if c["band"] == "wired"),
-            "controlled": sum(1 for c in clients if c["controlled"]),
+            "total": len(visible_clients),
+            "online": sum(1 for c in visible_clients if c["online"]),
+            "band5g": sum(1 for c in visible_clients if c["band"] == "5g"),
+            "band24g": sum(1 for c in visible_clients if c["band"] == "2.4g"),
+            "wired": sum(1 for c in visible_clients if c["band"] == "wired"),
+            "controlled": sum(1 for c in visible_clients if c["controlled"]),
+            "hiddenCount": len(clients) - len(visible_clients),
             "totalUpBps": total_up_bps,
             "totalDownBps": total_down_bps,
         }

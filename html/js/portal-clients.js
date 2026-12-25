@@ -7,6 +7,7 @@
   "use strict";
 
   const POLL_INTERVAL_MS = 5000;
+  const HOME_SYNC_INTERVAL_MS = 15000;
   const CACHE_KEY = "homelab_clients_cache_v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -16,6 +17,8 @@
   let lastPayload = loadCachedPayload();
   let lastFetchedAt = 0;
   let pollTimer = null;
+  let homeSyncTimer = null;
+  let homeSyncActive = false;
   let inflightCtrl = null;
   let inflightPromise = null;
   let isActiveView = false;
@@ -476,11 +479,16 @@
   function filterAndSort(clients) {
     const q = searchQuery.trim().toLowerCase();
     const out = clients.filter((c) => {
-      if (activeFilter === "online" && !c.online) return false;
-      if (activeFilter === "5g" && c.band !== "5g") return false;
-      if (activeFilter === "2.4g" && c.band !== "2.4g") return false;
-      if (activeFilter === "wired" && c.band !== "wired") return false;
-      if (activeFilter === "controlled" && !c.controlled) return false;
+      if (activeFilter === "hidden") {
+        if (!c.hidden) return false;
+      } else {
+        if (c.hidden) return false;
+        if (activeFilter === "online" && !c.online) return false;
+        if (activeFilter === "5g" && c.band !== "5g") return false;
+        if (activeFilter === "2.4g" && c.band !== "2.4g") return false;
+        if (activeFilter === "wired" && c.band !== "wired") return false;
+        if (activeFilter === "controlled" && !c.controlled) return false;
+      }
       if (q) {
         const hay = `${c.name || ""} ${c.oname || ""} ${c.ip || ""} ${c.mac || ""} ${c.uplinkName || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -562,6 +570,48 @@
     }
   }
 
+  async function setClientHidden(mac, hidden) {
+    if (!mac || savingAlias) return false;
+    savingAlias = true;
+    try {
+      const headers = typeof window.getPortalAuthHeaders === "function"
+        ? window.getPortalAuthHeaders()
+        : { "Content-Type": "application/json" };
+      const res = await fetch("/api/clients/hide", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ mac, hidden: Boolean(hidden) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        if (res.status === 401) {
+          notifyToast("请先在「设置」中填写管理员口令后再操作");
+        } else if (res.status === 403) {
+          notifyToast("当前为只读模式，无法修改终端显示状态");
+        } else {
+          notifyToast(`操作失败：${data.error || res.status}`);
+        }
+        return false;
+      }
+      if (data.snapshot && Array.isArray(data.snapshot.clients)) {
+        lastPayload = data.snapshot;
+        lastFetchedAt = Date.now();
+        saveCachedPayload(lastPayload);
+        try {
+          window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
+        } catch {}
+      }
+      if (isActiveView) render();
+      notifyToast(hidden ? "已隐藏该终端（首页与终端页同步生效）" : "已恢复显示该终端");
+      return true;
+    } catch {
+      notifyToast("操作失败，请检查网络连接");
+      return false;
+    } finally {
+      savingAlias = false;
+    }
+  }
+
   function render() {
     const listEl = document.getElementById("clientsList");
     const bannerEl = document.getElementById("clientsStatusBanner");
@@ -569,6 +619,13 @@
 
     const payload = lastPayload;
     const summary = (payload && payload.summary) || {};
+    const hiddenCount = summary.hiddenCount || 0;
+    if (activeFilter === "hidden" && hiddenCount === 0) {
+      activeFilter = "all";
+    }
+    const hiddenBtn = document.getElementById("clientsHiddenFilterBtn");
+    if (hiddenBtn) hiddenBtn.hidden = hiddenCount <= 0;
+
     const countMap = {
       all: summary.total || 0,
       online: summary.online || 0,
@@ -576,6 +633,7 @@
       "2.4g": summary.band24g || 0,
       wired: summary.wired || 0,
       controlled: summary.controlled || 0,
+      hidden: hiddenCount,
     };
 
     document.querySelectorAll("#clientsFilterSeg .clients-filter-pill").forEach((btn) => {
@@ -743,9 +801,41 @@
           editingMac = c.mac;
           render();
         });
+
+        const hideBtn = document.createElement("button");
+        hideBtn.type = "button";
+        hideBtn.className = "clients-rename-btn clients-hide-btn" + (c.hidden ? " is-restore" : "");
+        hideBtn.title = c.hidden ? "恢复显示该终端" : "隐藏该终端（首页与终端页同步隐藏）";
+        hideBtn.setAttribute("aria-label", c.hidden ? `恢复显示 ${c.name || c.mac}` : `隐藏 ${c.name || c.mac}`);
+        const eyeSvg = createSvgEl("svg", {
+          width: 12,
+          height: 12,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "2",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          "aria-hidden": "true",
+        });
+        if (c.hidden) {
+          eyeSvg.appendChild(createSvgEl("path", { d: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" }));
+          eyeSvg.appendChild(createSvgEl("circle", { cx: 12, cy: 12, r: 3 }));
+        } else {
+          eyeSvg.appendChild(createSvgEl("path", { d: "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" }));
+          eyeSvg.appendChild(createSvgEl("path", { d: "M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" }));
+          eyeSvg.appendChild(createSvgEl("line", { x1: 1, y1: 1, x2: 23, y2: 23 }));
+        }
+        hideBtn.appendChild(eyeSvg);
+        hideBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setClientHidden(c.mac, !c.hidden);
+        });
+
         nameLine.appendChild(nameSpan);
         nameLine.appendChild(dot);
         nameLine.appendChild(renameBtn);
+        nameLine.appendChild(hideBtn);
       }
 
       const sub = document.createElement("div");
@@ -908,6 +998,24 @@
     }, POLL_INTERVAL_MS);
   }
 
+  function stopHomeSync() {
+    homeSyncActive = false;
+    if (homeSyncTimer !== null) {
+      clearInterval(homeSyncTimer);
+      homeSyncTimer = null;
+    }
+  }
+
+  function startHomeSync() {
+    stopHomeSync();
+    homeSyncActive = true;
+    if (document.hidden) return;
+    homeSyncTimer = setInterval(() => {
+      if (!homeSyncActive || isActiveView || document.hidden || !navigator.onLine) return;
+      fetchClients(false);
+    }, HOME_SYNC_INTERVAL_MS);
+  }
+
   function wireControls() {
     if (wired) return;
     wired = true;
@@ -941,9 +1049,16 @@
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         stopPolling();
+        if (homeSyncTimer !== null) {
+          clearInterval(homeSyncTimer);
+          homeSyncTimer = null;
+        }
       } else if (isActiveView) {
         fetchClients(false);
         startPolling();
+      } else if (homeSyncActive) {
+        fetchClients(false);
+        startHomeSync();
       }
     });
   }
@@ -951,6 +1066,7 @@
   window.HomelabClients = {
     activate(force) {
       wireControls();
+      stopHomeSync();
       isActiveView = true;
       render();
       if (force || (Date.now() - lastFetchedAt) > 3500) {
@@ -968,11 +1084,22 @@
       return fetchClients(Boolean(force));
     },
     prefetch() {
+      wireControls();
       if (document.hidden || !navigator.onLine) return Promise.resolve(lastPayload);
-      if (lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 15000) {
+      if (lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 12000) {
         return Promise.resolve(lastPayload);
       }
       return fetchClients(false);
+    },
+    startHomeSync() {
+      wireControls();
+      startHomeSync();
+    },
+    stopHomeSync() {
+      stopHomeSync();
+    },
+    setHidden(mac, hidden) {
+      return setClientHidden(mac, hidden);
     },
     getCachedPayload() {
       return lastPayload;
