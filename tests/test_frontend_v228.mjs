@@ -1567,13 +1567,14 @@ await test("v2.30.6+: Brand/model split, compact IP, Brother optical scaling & u
 });
 
 /* ==================== 23. v2.30.8–v2.31.0 Mobile Global Topbar Quick Actions ==================== */
-await test("v2.30.8+: Mobile topbar 4 icons (Refresh/Upgrade/Search/More), 3-tab context-aware refresh, 4 upgrade states & deduped more sheet", async () => {
+await test("v2.30.8+: Mobile topbar quick icons (Refresh/Upgrade/More), context-aware refresh, 4 upgrade states & deduped more sheet", async () => {
   const idxRef = HTML.indexOf('id="mobileRefreshBtn"');
   const idxUpd = HTML.indexOf('id="mobileUpgradeBtn"');
-  const idxSch = HTML.indexOf('id="mobileSearchToggle"');
   const idxMor = HTML.indexOf('id="mobileMoreBtn"');
-  assert.ok(idxRef > 0 && idxUpd > idxRef && idxSch > idxUpd && idxMor > idxSch,
-    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> Search -> More");
+  assert.ok(idxRef > 0 && idxUpd > idxRef && idxMor > idxUpd,
+    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> More (global search removed in v3.15.20)");
+  assert.ok(!HTML.includes('id="mobileSearchToggle"') && !HTML.includes('id="globalSearchTrigger"') && !HTML.includes('id="cmdPalette"'),
+    "Topbar search trigger, mobile search toggle & command palette cleanly removed (v3.15.20)");
   assert.ok(HTML.includes('id="mobUpgradeDot"'), "Upgrade blue dot element must exist");
   assert.ok(HTML.includes('id="updateModalCheckBtn"'), "Update modal must expose explicit check-update button");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -2287,95 +2288,31 @@ await test("v2.36.2: Device admin backend strictly separated from plugin backend
 });
 
 /* ==================== 36. v2.37.0: Personal Navigation Hub (4-Tab IA, Local Badges, Pinned Bar & Zero External Favicons) ==================== */
-await test("v2.37.0: 4-tab IA (devices/nav/links/settings), monogram/URL helpers, strict CSP & zero external favicons", () => {
-  for (const t of ["devices", "nav", "links", "settings"]) {
+await test("v3.15.20: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
+  for (const t of ["devices", "clients", "links", "settings"]) {
     assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
     assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
     assert.ok(HTML.includes(`id="view-${t}"`), `Missing view pane #view-${t}`);
   }
-  assert.ok(HTML.includes('id="homeNavPinnedSection"') && HTML.includes('id="bookmarkModal"') && HTML.includes('id="navGroupsModal"'), "Pinned Home strip and Bookmark/Groups modals present");
-  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "Mobile bottom dock updated to 4 equal columns");
+  assert.ok(!HTML.includes('id="view-nav"') && !HTML.includes('id="homeNavPinnedSection"') && !HTML.includes('id="bookmarkModal"') && !HTML.includes('id="navGroupsModal"') && !HTML.includes('id="bmImportModal"'), "Navigation view, pinned nav strip & bookmark modals removed cleanly");
+  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "Mobile bottom dock uses 4 equal columns");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
   assert.ok(!APP_JS.includes("google.com/s2/favicons") && !APP_JS.includes("favicon.ico"), "Zero external third-party favicon requests");
 
   const code = [
-    extractFn(APP_JS, "isSafeHttpUrl"),
-    extractFn(APP_JS, "getBookmarkMonogram"),
-    extractFn(APP_JS, "normalizeBookmarkUrlInput"),
     extractFn(APP_JS, "normalizeRouteSpec"),
-    "({ getBookmarkMonogram, normalizeBookmarkUrlInput, normalizeRouteSpec })"
+    "({ normalizeRouteSpec })"
   ].join("\n");
   const ctx = vm.runInNewContext(code, { URL, String, Boolean });
-
-  assert.equal(ctx.getBookmarkMonogram("3x-ui 面板", "https://panel.example.com"), "3U");
-  assert.equal(ctx.getBookmarkMonogram("订阅转换", "https://sub.example.com"), "订");
-  assert.equal(ctx.getBookmarkMonogram("GitHub", "https://github.com"), "GH");
-  assert.equal(ctx.getBookmarkMonogram("Cloudflare", "https://dash.cloudflare.com"), "CL");
-  assert.equal(ctx.normalizeBookmarkUrlInput("sub.example.com"), "https://sub.example.com");
-  assert.equal(ctx.normalizeBookmarkUrlInput("192.168.10.1:5140"), "http://192.168.10.1:5140");
-  assert.equal(ctx.normalizeBookmarkUrlInput("https://panel.example.com:2053"), "https://panel.example.com:2053");
-  assert.equal(ctx.normalizeBookmarkUrlInput("javascript:alert(1)"), "javascript:alert(1)");
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("nav"))), { tab: "nav", subtab: null, focus: "" });
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("#bookmarks"))), { tab: "nav", subtab: null, focus: "" });
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("clients"))), { tab: "clients", subtab: null, focus: "" });
+  assert.equal(ctx.normalizeRouteSpec("nav"), null);
+  assert.equal(ctx.normalizeRouteSpec("#bookmarks"), null);
 });
 
-/* ==================== 37. v2.37.1: Navigation Launchpad Polish (Container Grid, 4 Independent Modes, Safe URL Redaction & Custom Icons) ==================== */
-await test("v2.37.1: safe URL privacy redaction, group color inference, 4 independent view modes & container queries", () => {
-  // 1. HTML controls & strict CSP
-  for (const id of [
-    "navViewSeg", "navMobSearchBtn", "navMobLayoutBtn", "navSearchClearBtn",
-    "navSortCancelBtn", "navSortBanner", "navMenuExpandAllBtn",
-    "bmUploadIconBtn", "bmClearIconBtn", "bmImageFile"
-  ]) {
-    assert.ok(HTML.includes(`id="${id}"`), `Missing v2.37.1 Navigation control #${id}`);
-  }
+await test("v3.15.20: Clients tab markup & CSS present while obsolete Navigation code is removed", () => {
+  assert.ok(HTML.includes('id="clientsFilterSeg"') && HTML.includes('id="clientsList"') && HTML.includes('id="clientsHiddenFilterBtn"'), "Clients tab controls present");
+  assert.ok(!APP_JS.includes("function renderNavView(") && !APP_JS.includes("function bindNavEvents("), "Obsolete Navigation module code removed from app.js");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
-
-  // 2. Container-query grid & 4 display modes independent from device cardSizeMode
-  assert.ok(CSS.includes("container-name: navhost"), "Nav host uses CSS Container Queries for sidebar-aware column adaptation");
-  assert.ok(CSS.includes('@container navhost (min-width: 820px)'), "4-column desktop container threshold solves 3+1 orphan row");
-  for (const mode of ["lg", "sm"]) {
-    assert.ok(CSS.includes(`#view-nav[data-nav-mode="${mode}"]`), `Missing mode styles for data-nav-mode=${mode}`);
-  }
-  assert.ok(CSS.includes(".nav-list-table") && CSS.includes(".nav-list-row"), "Missing list view styles");
-  assert.ok(APP_JS.includes('const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1"'), "Nav view mode stored independently from device layout");
-  assert.ok(APP_JS.includes('const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1"'), "Collapsed nav groups persisted independently");
-
-  // 3. Pure helper verification: safe URL redaction (no query/token/hash leak) & category color defaults
-  const code = [
-    'const BM_IMAGE_DATA_URI_RE = /^data:image\\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$/;',
-    extractFn(APP_JS, "isValidBookmarkImage"),
-    extractFn(APP_JS, "formatSafeBookmarkUrlDisplay"),
-    extractFn(APP_JS, "inferBookmarkGroupColor"),
-    "({ isValidBookmarkImage, formatSafeBookmarkUrlDisplay, inferBookmarkGroupColor })"
-  ].join("\n");
-  const ctx = vm.runInNewContext(code, { URL, String, Boolean });
-
-  assert.equal(
-    ctx.formatSafeBookmarkUrlDisplay("https://sub.example.com:8443/sub?token=super_secret&key=123#frag"),
-    "sub.example.com:8443",
-    "Query tokens, paths & fragments must be redacted while preserving non-default port"
-  );
-  assert.equal(
-    ctx.formatSafeBookmarkUrlDisplay("https://user:pass@panel.example.com:443/admin/login?auth=xyz"),
-    "panel.example.com",
-    "Default port 443 and userinfo must be stripped cleanly"
-  );
-  assert.equal(
-    ctx.formatSafeBookmarkUrlDisplay("http://192.168.31.188:5005/api?k=1"),
-    "192.168.31.188:5005",
-    "LAN IP + port preserved without query string"
-  );
-  assert.equal(ctx.inferBookmarkGroupColor("自建服务"), "blue");
-  assert.equal(ctx.inferBookmarkGroupColor("网络代理"), "indigo");
-  assert.equal(ctx.inferBookmarkGroupColor("常用工具"), "teal");
-  assert.equal(ctx.inferBookmarkGroupColor("影音娱乐"), "violet");
-  assert.equal(ctx.inferBookmarkGroupColor("技术文档"), "amber");
-  assert.equal(ctx.inferBookmarkGroupColor("其他未分类"), "slate");
-
-  assert.equal(ctx.isValidBookmarkImage("data:image/png;base64,iVBORw0KGgo="), true);
-  assert.equal(ctx.isValidBookmarkImage("data:image/svg+xml;base64,PHN2Zz4="), false);
-  assert.equal(ctx.isValidBookmarkImage("https://example.com/a.png"), false);
 });
 
 /* ==================== 38. v2.37.2 Batch 1: Core Logic & Stability Fixes (M-01/02/04/07, P-01/02/04/06) ==================== */
@@ -2509,7 +2446,7 @@ await test("v2.37.2 Batch 1: Cross-platform P-06 health parity (Web vs TV ES5), 
 
   // 4. Static & behavioral contracts for M-01, M-02+P-02, M-04, P-04
   assert.ok(CSS.includes(".nav-card {") && CSS.includes("-webkit-touch-callout: none;"), "M-01: nav cards suppress Safari touch callout");
-  assert.ok(APP_JS.includes("if (sortMode || navSortMode || e.touches.length !== 1) return;"), "M-01: bindLongPress blocks during navSortMode");
+  assert.ok(APP_JS.includes("if (sortMode || e.touches.length !== 1) return;"), "M-01: bindLongPress blocks during sortMode");
   assert.ok(APP_JS.includes('getElementById("globalRefreshBtn").addEventListener("click", () => runContextAwareRefresh())'), "P-02: PC refresh button unified on runContextAwareRefresh");
   assert.ok(!APP_JS.includes("Date.now() - devicesLeftAt) > 8000"), "M-04: 8-second forced device rebuild removed");
   assert.ok(HTML.includes('id="devSortCancelBtn"') && HTML.includes('id="devSortBanner"'), "P-04: Device sort banner & cancel button present");
@@ -2556,70 +2493,19 @@ await test("v2.37.3 Batch 2: M-03 sheet swipe, M-05 scroll-top only, M-06 safe l
   // 4. Static & architectural contracts across M-03, M-05, M-06, M-08, M-09, M-10, P-10
   assert.ok(APP_JS.includes("initMobSheetSwipeDismiss") && CSS.includes(".ios-sheet.open.drag-dismiss"), "M-03: ActionSheet swipe-down handle/head dismiss with zero-inline CSS stages");
   assert.ok(APP_JS.includes('b.classList.contains("mob-tab") && b.dataset.tab === activeTab'), "M-05: Dock second tap scrolls to top without clearing filters");
-  assert.ok(HTML.includes('id="cmdInput" enterkeyhint="search"') && HTML.includes('id="navSearchInput" enterkeyhint="search"') && HTML.includes('id="cmdCloseBtn"'), "M-06: enterkeyhint=search and mobile global search close button present");
-  assert.ok(HTML.includes('id="navMobSearchBtn" title="筛选当前导航"') && HTML.includes('polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"'), "M-06: Nav toolbar filter uses distinct funnel icon");
   assert.ok(CSS.includes("touch-action: pan-y pinch-zoom;"), "M-08: Unzoomed mobile topology allows vertical scroll");
   assert.ok(HTML.includes('class="modal-box modal-form-box"') && CSS.includes("html.modal-sheet-mode .modal-form-box") && CSS.includes("#confirmModal {\n  z-index: 160;"), "M-09: Sheet form modals & confirm z-index layering present");
-  assert.ok(APP_JS.includes("requestCloseDeviceModal") && APP_JS.includes("requestCloseBookmarkModal"), "M-09: Unsaved changes discard confirmation wired for Device & Bookmark modals");
+  assert.ok(APP_JS.includes("requestCloseDeviceModal"), "M-09: Unsaved changes discard confirmation wired for Device modal");
   assert.ok(CSS.includes("top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 6px);") && CSS.includes("@media (prefers-reduced-motion: reduce)"), "M-10: Mobile top toast below topbar with reduced-motion guard");
   assert.ok(APP_JS.includes("function handleModalFocusTrapKeydown") && APP_JS.includes('if (top.container.id === "detailDrawer") return false;'), "P-10: True modal focus trap present & explicitly exempts non-modal detailDrawer");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
 
 /* ---------- 40. v2.37.4 Batch 3: P-03, P-08 (partial) & P-09 ---------- */
-await test("v2.37.4 Batch 3: P-03 platform shortcut & quick actions, P-08 sidebar collapse (no 30% highlight), P-09 safe URL key, folder map & drop payload", () => {
-  // 1. P-03 Platform shortcut label accuracy
-  const p03Ctx = vm.runInNewContext([
-    extractFn(APP_JS, "isApplePlatform"),
-    extractFn(APP_JS, "getPrimarySearchShortcutLabel"),
-    "({ isApplePlatform, getPrimarySearchShortcutLabel })"
-  ].join("\n"), { String });
-  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("Win32", "Mozilla/5.0 (Windows NT 10.0)"), "Ctrl+K");
-  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("Linux x86_64", "Mozilla/5.0 (X11; Linux)"), "Ctrl+K");
-  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X)"), "⌘K");
-  assert.equal(p03Ctx.getPrimarySearchShortcutLabel("iPhone", "Mozilla/5.0 (iPhone)"), "⌘K");
-
-  // 2. P-09 Query-preserving canonical URL key + dangerous protocol rejection + folder normalization + drop extractor
-  const p09Ctx = vm.runInNewContext([
-    extractFn(APP_JS, "isSafeHttpUrl"),
-    extractFn(APP_JS, "canonicalBookmarkUrlKey"),
-    extractFn(APP_JS, "normalizeImportedFolderName"),
-    extractFn(APP_JS, "extractDroppedBookmarkPayload"),
-    "({ canonicalBookmarkUrlKey, normalizeImportedFolderName, extractDroppedBookmarkPayload })"
-  ].join("\n"), { URL, String, Set });
-
-  // CRITICAL: distinct valid query parameters MUST produce distinct keys (never stripped/conflated!)
-  const k1 = p09Ctx.canonicalBookmarkUrlKey("https://panel.example.com/app?id=1&tab=a");
-  const k2 = p09Ctx.canonicalBookmarkUrlKey("https://panel.example.com/app?id=2&tab=a");
-  assert.ok(k1 && k2 && k1 !== k2, "Distinct query parameters MUST remain distinct keys");
-  assert.equal(
-    p09Ctx.canonicalBookmarkUrlKey("HTTPS://Example.COM:443/"),
-    p09Ctx.canonicalBookmarkUrlKey("https://example.com"),
-    "Host case & default port canonicalized cleanly"
-  );
-  // Dangerous & non-HTTP schemes strictly rejected
-  for (const bad of ["javascript:alert(1)", "data:text/html,hi", "chrome://settings", "edge://favorites", "file:///C:/Windows", "about:blank", "ftp://files.example.com"]) {
-    assert.equal(p09Ctx.canonicalBookmarkUrlKey(bad), "", `Unsafe scheme must be rejected: ${bad}`);
-  }
-  // Root wrapper folders normalized to empty, meaningful folders kept
-  assert.equal(p09Ctx.normalizeImportedFolderName("书签栏"), "");
-  assert.equal(p09Ctx.normalizeImportedFolderName("Bookmarks Bar"), "");
-  assert.equal(p09Ctx.normalizeImportedFolderName("Favorites bar"), "");
-  assert.equal(p09Ctx.normalizeImportedFolderName("自建服务"), "自建服务");
-
-  // Drop payload extraction: safe URL + rejected dangerous schemes
-  const dropOk = p09Ctx.extractDroppedBookmarkPayload({ uriList: "# comment\nhttps://sub.example.com/convert?token=abc\n", plainText: "" });
-  assert.equal(dropOk?.url, "https://sub.example.com/convert?token=abc");
-  assert.equal(dropOk?.name, "sub.example.com");
-  assert.equal(p09Ctx.extractDroppedBookmarkPayload({ uriList: "javascript:alert(1)", plainText: "javascript:alert(1)" }), null);
-
-  // 3. Static contracts for P-03, P-08 (partial ONLY — no 30% highlight), P-09
-  assert.ok(HTML.includes('id="globalSearchKbd"') && HTML.includes('id="shortcutsModal"') && HTML.includes('id="bmImportModal"'), "P-03/P-09 modals & keycap present");
+await test("v2.37.4 Batch 3: P-03 shortcuts modal & P-08 sidebar collapse (no 30% highlight)", () => {
+  assert.ok(HTML.includes('id="shortcutsModal"'), "P-03 shortcuts modal present");
   assert.ok(HTML.includes('id="inetCollapseDeskBtn"') && APP_JS.includes('e.key === "[" && window.innerWidth >= 960'), "P-08: Internet header collapse button & '[' shortcut present");
   assert.ok(!APP_JS.includes("0.3 * plan") && !CSS.includes("rate-high-load"), "P-08 negative guard: NO misleading 30% plan bandwidth highlight");
-  assert.ok(APP_JS.includes("openConfirm(\"启动宽带测速？\""), "P-03: Speedtest command strictly gated by confirmation dialog");
-  assert.ok(APP_JS.includes("MAX_BM_HTML_BYTES = 2 * 1024 * 1024") && APP_JS.includes("书签导入保存失败，已自动回滚至导入前状态"), "P-09: 2MB limit & atomic rollback present");
-  assert.ok(!extractFn(APP_JS, "parseNetscapeBookmarksHtml").includes("innerHTML") && !extractFn(APP_JS, "renderBmImportModal").includes("innerHTML") && !extractFn(APP_JS, "extractDroppedBookmarkPayload").includes("innerHTML"), "P-09 XSS guard: zero innerHTML in bookmark HTML parser, preview renderer, or drag-drop");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
 });
 
@@ -2876,9 +2762,6 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   assert.ok(APP_JS.includes("bar-chart\" + (isMobBar ? \" is-mobile\" : \" is-tabular\")") && APP_JS.includes("bar-metric-cell") && APP_JS.includes("bar-state-pill"), "Tabular latency comparison & explicit error/unprobed pills implemented");
   assert.ok(APP_JS.includes("hasOutlier") && APP_JS.includes("scaleCap") && CSS.includes(".bar-metric-val.is-clamped"), "Outlier clamping and visible scale cap present");
   assert.ok(CSS.includes(".bento-bottom-grid.is-ab-empty"), "Balanced compact bottom grid when no abnormal devices");
-
-  // P1-07: Navigation open-mode setting (new_tab / same_tab)
-  assert.ok(HTML.includes('id="navMenuOpenModeBtn"') && APP_JS.includes("homelab_nav_open_mode_v1") && APP_JS.includes("applyBookmarkAnchorTarget"), "Navigation open mode toggle persisted & applied across cards/list/pinned");
 
   // P1-08: Switchable Access / Logical topology + clickable edge detail + Fit vs 100% Reset
   assert.ok(HTML.includes('id="topoModeSeg"') && HTML.includes('data-topo-mode="logical"'), "Topology access/logical switcher present");
@@ -3258,10 +3141,9 @@ await test("v3.4.11: All Home top-level modules share identical vertical flex ga
   assert.ok(CSS.includes("#view-devices.active {\n  display: flex;\n  flex-direction: column;\n  gap: var(--home-section-gap);"), "Home view uses flex column gap for identical inter-module spacing");
 });
 
-await test("v3.4.12: Crafted micro-interactions (FLIP glide, SVG check morph, surface depth, Ctrl+K glide & CSP/motion guards)", () => {
+await test("v3.4.12: Crafted micro-interactions (FLIP glide, SVG check morph, surface depth & CSP/motion guards)", () => {
   assert.ok(APP_JS.includes("function animateActiveGlideFromRect(") && APP_JS.includes("initCraftGlideIndicators();"), "Zero-inline-style Web Animations FLIP glide wired across controls");
   assert.ok(APP_JS.includes("ico-check-path") && APP_JS.includes("ico-check-svg"), "Copy button morphs into animated SVG checkmark");
-  assert.ok(APP_JS.includes("const setCmdActive = (nextIdx, opts) =>"), "Command palette updates active row in-place with smooth glide");
   assert.ok(CSS.includes(".hl-glide-ghost.is-seg") && CSS.includes("@keyframes hl-check-draw") && CSS.includes("@keyframes hl-edge-sheen"), "Crafted motion CSS keyframes & glide ghost classes present");
   assert.ok(CSS.includes('body[data-motion="off"] .ico-check-svg'), "Off/reduced-motion guard disables SVG check animations");
 });

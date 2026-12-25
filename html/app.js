@@ -131,18 +131,8 @@
   const ACTIVITY_VIEW_KEY = "homelab_activity_view_v1";
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
-  const BOOKMARKS_CACHE_KEY = "homelab_portal_bookmarks_cache_v1";
-  const NAV_VIEW_MODE_KEY = "homelab_nav_view_mode_v1";
-  const NAV_VIEW_MODE_LABELS = {
-    lg: "大图标 · 应用启动台",
-    md: "中图标 · 日常主力",
-    sm: "小图标 · 高密度",
-    list: "列表 · 管理查找"
-  };
-  const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
-  const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.19";
+  const CLIENT_APP_VERSION = "3.15.20";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -153,7 +143,6 @@
     { id: "activeStrip", label: "当前活跃终端", visible: true },
     { id: "pinned", label: "常用设备", visible: true },
     { id: "devices", label: "全部设备", visible: true },
-    { id: "navPinned", label: "常用导航", visible: true },
     { id: "infra", label: "基础设施", visible: true },
     { id: "presence", label: "在线终端", visible: true },
     { id: "rackWiring", label: "物理接线", visible: true },
@@ -176,7 +165,6 @@
     activeStrip:    { group: "top",      title: "活跃终端快览",      sortable: true },
     pinned:         { group: "top",      title: "常用设备",          sortable: true },
     devices:        { group: "top",      title: "设备",              sortable: true },
-    navPinned:      { group: "top",      title: "常用导航",          sortable: true },
     infra:          { group: "top",      title: "基础设施",          sortable: true },
     presence:       { group: "top",      title: "在线终端",          sortable: true },
     rackWiring:     { group: "top",      title: "物理接线",          sortable: true },
@@ -331,7 +319,6 @@
   let homeInternetInView = false;
   let homeOverviewInView = true;
   let currentSite = "all";
-  let searchQuery = "";
   let diagFullRequested = false;
   let layoutMode = localStorage.getItem(LAYOUT_KEY) || (window.innerWidth < 960 ? "table" : "card");
   let cardSizeMode = (["lg", "md", "sm"].includes(localStorage.getItem(CARD_SIZE_KEY)) ? localStorage.getItem(CARD_SIZE_KEY) : "md");
@@ -428,47 +415,10 @@
   let oectReachable = null;
   let offlineRecoveredTimer = null;
 
-  // Personal Navigation Hub (Bookmarks & Self-Hosted Web Apps) state
-  let bookmarks = [];
-  let bookmarkGroups = [...DEFAULT_BM_GROUPS];
-  let bookmarksRev = 0;
-  let bookmarksLoaded = false;
-  let bookmarksReadOnly = false;
-  let navActiveGroup = "all";
-  let navSearchQuery = "";
-  let navSortMode = false;
-  let navSortSnapshot = null;
-  let navDragId = null;
-  let navViewMode = (() => {
-    const saved = localStorage.getItem(NAV_VIEW_MODE_KEY);
-    return ["lg", "md", "sm", "list"].includes(saved) ? saved : "md";
-  })();
-  let navCollapsedGroups = (() => {
-    try {
-      const arr = JSON.parse(localStorage.getItem(NAV_COLLAPSED_GROUPS_KEY) || "[]");
-      return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string" && x) : []);
-    } catch {
-      return new Set();
-    }
-  })();
-  let editingBmId = null;
-  let bmModalIcon = "auto";
-  let bmModalColor = "blue";
-  let bmModalImage = "";
-  let bmModalColorTouched = false;
-  let bmImageUploading = false;
-  let lastNavRenderSig = "";
-  let navSaveQueueRunning = false;
-  let navSavePendingToast = "";
-  let navNeedsResave = false;
-
   // Modal dirty-check baselines (topology pan/zoom state encapsulated in js/portal-topology.js)
   let deviceFormBaseline = null;
-  let bookmarkFormBaseline = null;
 
-  // Spotlight palette & Chart state
-  let cmdActiveIdx = 0;
-  let cmdItemsCache = [];
+  // Chart state
   let showSeriesTcp = true;
   let showSeriesHttp = true;
   function loadTrendRange() {
@@ -484,7 +434,7 @@
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
   const ovInView = { kpi: false, donut: false, trend: false, bar: false };
   const countRafMap = new WeakMap();
-  const TAB_ORDER = { devices: 0, clients: 1, nav: 2, links: 3, settings: 4 };
+  const TAB_ORDER = { devices: 0, clients: 1, links: 2, settings: 3 };
   let clientProbesRunning = false;
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
   const MOTION_LEVEL_DESCS = {
@@ -525,21 +475,14 @@
       if (!byId.has(def.id)) {
         if (def.id === "summaryStrip") {
           out.unshift({ ...def });
-        } else if (def.id === "navPinned") {
+        } else if (def.id === "infra") {
           const devIdx = out.findIndex((x) => x.id === "devices");
           if (devIdx >= 0) out.splice(devIdx + 1, 0, { ...def });
           else out.push({ ...def });
-        } else if (def.id === "infra") {
-          const navIdx = out.findIndex((x) => x.id === "navPinned");
-          const devIdx = out.findIndex((x) => x.id === "devices");
-          const anchor = navIdx >= 0 ? navIdx : devIdx;
-          if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
-          else out.push({ ...def });
         } else if (def.id === "presence") {
           const infIdx = out.findIndex((x) => x.id === "infra");
-          const navIdx = out.findIndex((x) => x.id === "navPinned");
           const devIdx = out.findIndex((x) => x.id === "devices");
-          const anchor = infIdx >= 0 ? infIdx : (navIdx >= 0 ? navIdx : devIdx);
+          const anchor = infIdx >= 0 ? infIdx : devIdx;
           if (anchor >= 0) out.splice(anchor + 1, 0, { ...def });
           else out.push({ ...def });
         } else if (def.id === "overview") {
@@ -774,7 +717,6 @@
       activeStrip: document.getElementById("porcActiveStrip"),
       pinned: document.getElementById("pinnedSection"),
       devices: document.getElementById("allDevicesSection"),
-      navPinned: document.getElementById("homeNavPinnedSection"),
       infra: document.getElementById("infraSection"),
       presence: document.getElementById("presenceSection"),
       rackWiring: document.getElementById("rackWiringSection"),
@@ -791,7 +733,7 @@
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
-      if (id === "pinned" || id === "navPinned" || id === "infra" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
+      if (id === "pinned" || id === "infra" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
       } else {
@@ -828,7 +770,6 @@
       const actStripOrd = map.get("activeStrip") ? map.get("activeStrip").order : 0.5;
       const pinOrd = map.get("pinned") ? map.get("pinned").order : 1;
       const devOrd = map.get("devices") ? map.get("devices").order : 2;
-      const navPinOrd = map.get("navPinned") ? map.get("navPinned").order : 3;
       const infraOrd = map.get("infra") ? map.get("infra").order : 4;
       const presOrd = map.get("presence") ? map.get("presence").order : 5;
       const rackOrd = map.get("rackWiring") ? map.get("rackWiring").order : 6;
@@ -842,7 +783,6 @@
         { id: "activeStrip", ord: actStripOrd },
         { id: "pinned", ord: pinOrd },
         { id: "devices", ord: devOrd },
-        { id: "navPinned", ord: navPinOrd },
         { id: "infra", ord: infraOrd },
         { id: "presence", ord: presOrd },
         { id: "rackWiring", ord: rackOrd },
@@ -859,7 +799,6 @@
         { els: [modNodes.activeStrip], ord: actStripOrd },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
-        { els: [document.getElementById("homeNavPinnedSection")], ord: navPinOrd },
         { els: [modNodes.rackWiring], ord: rackOrd },
         { els: [netBento], ord: ovOrd }
       ];
@@ -882,7 +821,6 @@
         }
       }
     }
-    if (typeof renderHomePinnedNav === "function") renderHomePinnedNav();
     if (typeof infraModule !== "undefined" && infraModule) {
       infraModule.renderSection();
       infraModule.reconcilePolling();
@@ -2258,200 +2196,6 @@
     return false;
   }
 
-  /* ==================== Batch 3 Pure Helpers (P-03 Platform Keycaps & P-09 Safe HTML Bookmarks Parser) ==================== */
-  const MAX_BM_HTML_BYTES = 2 * 1024 * 1024;
-  const MAX_BM_HTML_PREVIEW_ITEMS = 600;
-  const MAX_BOOKMARKS_LIMIT = 200;
-  const MAX_BOOKMARK_GROUPS_LIMIT = 24;
-
-  function isApplePlatform(platformStr, uaStr) {
-    const p = String(platformStr !== undefined ? platformStr : (typeof navigator !== "undefined" ? (navigator.platform || "") : ""));
-    const u = String(uaStr !== undefined ? uaStr : (typeof navigator !== "undefined" ? (navigator.userAgent || "") : ""));
-    return /Mac|iPhone|iPad|iPod/i.test(p) || /Macintosh|Mac OS X|iPhone|iPad|iPod/i.test(u);
-  }
-
-  function getPrimarySearchShortcutLabel(platformStr, uaStr) {
-    return isApplePlatform(platformStr, uaStr) ? "⌘K" : "Ctrl+K";
-  }
-
-  function canonicalBookmarkUrlKey(rawUrl) {
-    const s = String(rawUrl || "").trim();
-    if (!s || !isSafeHttpUrl(s)) return "";
-    try {
-      const u = new URL(s);
-      const proto = u.protocol.toLowerCase();
-      const host = u.hostname.toLowerCase();
-      const defaultPort = proto === "https:" ? "443" : "80";
-      const port = (u.port && u.port !== defaultPort) ? `:${u.port}` : "";
-      const path = u.pathname || "/";
-      // Strictly preserve exact pathname, query string (search), and hash so distinct valid params are never conflated
-      return `${proto}//${host}${port}${path}${u.search || ""}${u.hash || ""}`;
-    } catch {
-      return "";
-    }
-  }
-
-  function normalizeImportedFolderName(rawName) {
-    const clean = String(rawName || "").replace(/\s+/g, " ").trim();
-    if (!clean) return "";
-    const low = clean.toLowerCase();
-    const genericRoots = new Set([
-      "书签栏", "书签", "书签菜单", "收藏夹栏", "收藏夹", "其他书签", "其他收藏夹", "移动设备书签", "移动书签",
-      "bookmarks bar", "bookmarks", "bookmarks menu", "favorites bar", "favorites",
-      "other bookmarks", "other favorites", "mobile bookmarks", "toolbar", "menu",
-      "unsorted bookmarks", "unfiled bookmarks"
-    ]);
-    if (genericRoots.has(low)) return "";
-    return clean.slice(0, 32);
-  }
-
-  function parseNetscapeBookmarksHtml(htmlText, existingUrlKeys = null, opts = {}) {
-    const maxPreview = Math.max(1, Number(opts.maxPreview) || MAX_BM_HTML_PREVIEW_ITEMS);
-    const knownKeys = new Set(existingUrlKeys ? [...existingUrlKeys] : []);
-    const seenInFile = new Set();
-    const items = [];
-    const stats = {
-      totalLinks: 0,
-      validLinks: 0,
-      newLinks: 0,
-      duplicateCount: 0,
-      skippedInvalid: 0,
-      truncatedCount: 0
-    };
-    const raw = String(htmlText || "");
-    if (!raw.trim()) return { items, stats };
-
-    // Parse inside an inert DOMParser document (never attached to live DOM, never reads ICON attrs, zero network requests)
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(raw, "text/html");
-    const root = doc && doc.body ? doc.body : doc;
-    if (!root) return { items, stats };
-
-    const handleLinkNode = (aEl, folderStack) => {
-      stats.totalLinks += 1;
-      const rawHref = String(aEl.getAttribute("href") || "").trim();
-      const urlKey = canonicalBookmarkUrlKey(rawHref);
-      if (!urlKey) {
-        stats.skippedInvalid += 1;
-        return;
-      }
-      stats.validLinks += 1;
-      let dupReason = "";
-      if (knownKeys.has(urlKey)) dupReason = "existing";
-      else if (seenInFile.has(urlKey)) dupReason = "file_dup";
-      const isDuplicate = Boolean(dupReason);
-      if (isDuplicate) stats.duplicateCount += 1;
-      else stats.newLinks += 1;
-      seenInFile.add(urlKey);
-
-      if (items.length >= maxPreview) {
-        stats.truncatedCount += 1;
-        return;
-      }
-      let title = String(aEl.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
-      if (!title) {
-        try { title = new URL(rawHref).hostname.slice(0, 60); } catch { title = "未命名网址"; }
-      }
-      let mappedFolder = "";
-      for (let i = folderStack.length - 1; i >= 0; i--) {
-        if (folderStack[i]) { mappedFolder = folderStack[i]; break; }
-      }
-      items.push({
-        idx: items.length,
-        name: title,
-        url: rawHref,
-        urlKey,
-        rawFolder: mappedFolder,
-        isDuplicate,
-        dupReason,
-        checked: false
-      });
-    };
-
-    const walkContainer = (node, folderStack) => {
-      if (!node || !node.children) return;
-      let pendingFolder = null;
-      const kids = [...node.children];
-      for (let i = 0; i < kids.length; i++) {
-        const el = kids[i];
-        const tag = String(el.tagName || "").toUpperCase();
-        if (tag === "H3") {
-          pendingFolder = normalizeImportedFolderName(el.textContent);
-        } else if (tag === "A") {
-          handleLinkNode(el, folderStack);
-        } else if (tag === "DL") {
-          const nextStack = pendingFolder !== null
-            ? (pendingFolder ? [...folderStack, pendingFolder] : folderStack)
-            : folderStack;
-          pendingFolder = null;
-          walkContainer(el, nextStack);
-        } else if (tag === "DT") {
-          // Chrome/Edge typically nest <H3> + <DL> inside <DT>, OR place <DL> as next sibling after <DT><H3>
-          let dtFolder = null;
-          let dtHasDl = false;
-          for (const child of [...el.children]) {
-            const cTag = String(child.tagName || "").toUpperCase();
-            if (cTag === "H3") {
-              dtFolder = normalizeImportedFolderName(child.textContent);
-            } else if (cTag === "A") {
-              handleLinkNode(child, folderStack);
-            } else if (cTag === "DL") {
-              dtHasDl = true;
-              const nextStack = dtFolder ? [...folderStack, dtFolder] : folderStack;
-              walkContainer(child, nextStack);
-            } else {
-              walkContainer(child, folderStack);
-            }
-          }
-          if (dtFolder !== null && !dtHasDl) {
-            pendingFolder = dtFolder;
-          }
-        } else {
-          walkContainer(el, folderStack);
-        }
-      }
-    };
-
-    walkContainer(root, []);
-    return { items, stats };
-  }
-
-  function extractDroppedBookmarkPayload({ uriList = "", plainText = "", htmlSnippet = "" } = {}) {
-    const pickFirstHttpLine = (txt) => {
-      const lines = String(txt || "").split(/\r?\n/);
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("#")) continue;
-        if (isSafeHttpUrl(line)) return line;
-      }
-      return "";
-    };
-    let url = pickFirstHttpLine(uriList) || pickFirstHttpLine(plainText);
-    let name = "";
-    if (htmlSnippet && typeof DOMParser === "function") {
-      try {
-        const doc = new DOMParser().parseFromString(String(htmlSnippet), "text/html");
-        const a = doc && doc.querySelector ? doc.querySelector("a[href]") : null;
-        if (a) {
-          const href = String(a.getAttribute("href") || "").trim();
-          if (!url && isSafeHttpUrl(href)) url = href;
-          const txt = String(a.textContent || "").replace(/\s+/g, " ").trim();
-          if (txt && !/^https?:\/\//i.test(txt)) name = txt.slice(0, 60);
-        }
-      } catch {}
-    }
-    if (!url || !isSafeHttpUrl(url)) return null;
-    if (!name) {
-      try {
-        const u = new URL(url);
-        name = u.hostname.replace(/^www\./i, "").slice(0, 60);
-      } catch {
-        name = "新网址";
-      }
-    }
-    return { url, name };
-  }
-
   function openConfirm(title, desc, onOk) {
     document.getElementById("confirmTitle").textContent = title;
     document.getElementById("confirmDesc").textContent = desc;
@@ -2785,9 +2529,6 @@
     if (t === "clients" || t === "terminals" || t === "lan-clients") {
       return { tab: "clients", subtab: null, focus: opts.focus || "" };
     }
-    if (t === "nav" || t === "bookmarks" || t === "navigation") {
-      return { tab: "nav", subtab: null, focus: opts.focus || "" };
-    }
     if (t === "overview" || t === "network/overview") {
       return { tab: "devices", subtab: null, focus: opts.focus || "overview" };
     }
@@ -2892,13 +2633,6 @@
       window.portalShowToast = showToast;
       if (window.HomelabClients && typeof window.HomelabClients.activate === "function") {
         window.HomelabClients.activate(false);
-      }
-    } else if (tab === "nav") {
-      abortReadChannels(["rackWiring", "backups"]);
-      syncUrlHash("nav");
-      if (typeof renderNavView === "function") renderNavView();
-      if (!bookmarksLoaded && typeof loadBookmarksFromServer === "function") {
-        loadBookmarksFromServer(false);
       }
     } else if (tab === "links") {
       abortReadChannels(["rackWiring", "backups"]);
@@ -4439,8 +4173,6 @@
         if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
           tasks.push(window.HomelabClients.refresh(true));
         }
-      } else if (activeTab === "nav") {
-        if (typeof loadBookmarksFromServer === "function") tasks.push(loadBookmarksFromServer(true));
       } else if (activeTab === "links") {
         // Refresh link snapshot only — never auto-run full diagnostics or Speedtest
         tasks.push(refreshStatus(true, true));
@@ -4455,8 +4187,6 @@
       await Promise.allSettled(tasks);
       if (!timedOut && activeTab === "settings") {
         showToast("系统与版本信息已刷新");
-      } else if (!timedOut && activeTab === "nav") {
-        showToast("个人导航已同步最新");
       }
       return !timedOut;
     } catch {
@@ -4974,20 +4704,7 @@
   }
 
   function getFilteredDevices() {
-    const q = searchQuery.trim().toLowerCase();
-    const list = devices.filter((d) => {
-      if (currentSite !== "all" && d.site !== currentSite) return false;
-      if (!q) return true;
-      return (
-        d.name.toLowerCase().includes(q) ||
-        (d.desc || "").toLowerCase().includes(q) ||
-        (d.note || "").toLowerCase().includes(q) ||
-        d.url.toLowerCase().includes(q) ||
-        d.site.toLowerCase().includes(q) ||
-        (ICON_LABELS[d.icon] || "").toLowerCase().includes(q) ||
-        getDevicePlugins(d).some((s) => `${s.name} ${s.url}`.toLowerCase().includes(q))
-      );
-    });
+    const list = devices.filter((d) => currentSite === "all" || d.site === currentSite);
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
 
@@ -5031,7 +4748,7 @@
     const entryType = detectPortalEntry().accessType;
     // Exclude cardSizeMode & volatile probe telemetry (latency/status) from structural sig -> zero DOM rebuilds on 30s poll!
     const sig = JSON.stringify([
-      revision, editSeq, currentSite, searchQuery, layoutMode, sortMode ? 1 : 0,
+      revision, editSeq, currentSite, layoutMode, sortMode ? 1 : 0,
       groupBySite ? 1 : 0, getSiteColorsSignature(),
       selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
@@ -5056,9 +4773,9 @@
       const empty = document.createElement("div");
       empty.className = "panel empty-box";
       const h3 = document.createElement("h3");
-      h3.textContent = searchQuery ? "未找到匹配设备" : "暂无设备";
+      h3.textContent = "暂无设备";
       const p = document.createElement("p");
-      p.textContent = searchQuery ? "尝试更改搜索词或切换站点。" : "点击右上角「添加设备」开始管理家庭网络。";
+      p.textContent = "点击右上角「添加设备」开始管理家庭网络。";
       empty.append(h3, p);
       host.appendChild(empty);
       return;
@@ -5071,7 +4788,7 @@
 
     const orderedSites = getOrderedSites();
     const groups = [];
-    if (groupBySite && currentSite === "all" && !sortMode && !searchQuery.trim() && orderedSites.length >= 2) {
+    if (groupBySite && currentSite === "all" && !sortMode && orderedSites.length >= 2) {
       for (const sName of orderedSites) {
         const sDevs = list.filter((d) => d.site === sName);
         if (sDevs.length) groups.push([sName, sDevs]);
@@ -5651,7 +5368,7 @@
       }
     };
     el.addEventListener("touchstart", (e) => {
-      if (sortMode || navSortMode || e.touches.length !== 1) return;
+      if (sortMode || e.touches.length !== 1) return;
       if (e.target && e.target.closest && e.target.closest("button, input, select, textarea")) return;
       sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
@@ -6433,7 +6150,7 @@
     const host = document.getElementById("pinnedHost");
     const toggleBtn = document.getElementById("pinnedModeToggleBtn");
     const pinned = devices.filter((d) => d.pinned);
-    if (!sec || sec.dataset.layoutHidden === "1" || !pinned.length || searchQuery.trim()) {
+    if (!sec || sec.dataset.layoutHidden === "1" || !pinned.length) {
       if (sec) sec.hidden = true;
       return;
     }
@@ -10491,8 +10208,7 @@
     }
   }
 
-  let openCmdPalette = () => {};
-  let closeCmdPalette = () => {};
+  // Modal/drawer focus helper state
   let resizeTimer = null;
 
   function validateImportedDevices(parsed) {
@@ -10604,10 +10320,6 @@
     document.getElementById("railInetMiniBtn").addEventListener("click", () => {
       applyRailCollapsed(false);
     });
-
-    // P-03: Platform-accurate search shortcut badge (Ctrl+K on Windows/Linux, ⌘K on Apple)
-    const searchKbdEl = document.getElementById("globalSearchKbd");
-    if (searchKbdEl) searchKbdEl.textContent = getPrimarySearchShortcutLabel();
 
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -10731,35 +10443,14 @@
       applyThemeMode(cur === "dark" ? "light" : "dark");
     });
 
-    // Spotlight / Raycast Global Search Palette (Ctrl+K / Cmd+K / /)
-    const cmdMask = document.getElementById("cmdPalette");
-    const cmdInput = document.getElementById("cmdInput");
-    const cmdResults = document.getElementById("cmdResults");
-
-    const buildHighlightedEl = (text, q) => {
-      const span = document.createElement("span");
-      if (!q) { span.textContent = text; return span; }
-      const idx = text.toLowerCase().indexOf(q.toLowerCase());
-      if (idx < 0) { span.textContent = text; return span; }
-      span.append(
-        document.createTextNode(text.slice(0, idx)),
-        Object.assign(document.createElement("mark"), { textContent: text.slice(idx, idx + q.length) }),
-        document.createTextNode(text.slice(idx + q.length))
-      );
-      return span;
-    };
-
     const openShortcutsModal = () => {
       const list = document.getElementById("shortcutsModalList");
       if (list) {
         list.textContent = "";
-        const modKey = getPrimarySearchShortcutLabel();
         const rows = [
-          [modKey, "全局搜索与快捷指令（输入 > 仅搜指令）"],
-          ["/", "打开全局搜索"],
           ["R", "上下文刷新当前页面"],
           ["[", "收起 / 展开左侧 Internet 面板（PC）"],
-          ["1 – 4", "切换 首页 / 导航 / 链路 / 设置"],
+          ["1 – 4", "切换 首页 / 终端 / 链路 / 设置"],
           ["?", "打开本键盘快捷键一览"],
           ["Esc", "逐层关闭弹窗、抽屉或退出排序模式"]
         ];
@@ -10784,443 +10475,6 @@
     if (scModal) scModal.addEventListener("click", (e) => { if (e.target === scModal) closeTrueModal(scModal); });
     window.__openShortcutsModal = openShortcutsModal;
 
-    const buildCmdQuickActions = () => {
-      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-      const readOnly = Boolean(publicConfig && publicConfig.readOnly);
-      const actions = [
-        {
-          type: "action",
-          badge: "主题",
-          title: isDark ? "切换为浅色主题" : "切换为深色主题",
-          sub: "外观 · 深浅色即时切换",
-          keywords: "theme dark light 深色 浅色 暗黑 主题 切换",
-          hint: "执行 ↵",
-          run: () => applyThemeMode(isDark ? "light" : "dark")
-        },
-        {
-          type: "action",
-          badge: "皮肤",
-          title: "视觉风格 · 瓷白旗舰 (Porcelain OS)",
-          sub: "UniFi 瓷白纯画布、蓝上绿下双向吞吐与硬件英雄侧栏",
-          keywords: "skin ui porcelain unifi os 皮肤 风格 瓷白 旗舰",
-          hint: getUiSkin() === "porcelain-os" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("porcelain-os", true)
-        },
-        {
-          type: "action",
-          badge: "皮肤",
-          title: "视觉风格 · 精密单色 (Monochrome Precision)",
-          sub: "90% 极净单色灰阶、炭黑主交互与分段精密仪表",
-          keywords: "skin ui monochrome precision minimal 皮肤 风格 精密 单色 极简 仪表盘",
-          hint: getUiSkin() === "monochrome-precision" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("monochrome-precision", true)
-        },
-        {
-          type: "action",
-          badge: "皮肤",
-          title: "视觉风格 · 液态玻璃 (Apple Liquid Glass)",
-          sub: "柔光渐变氛围与高透磨砂质感",
-          keywords: "skin ui liquid glass apple 皮肤 风格 液态玻璃 毛玻璃",
-          hint: getUiSkin() === "liquid-glass" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("liquid-glass", true)
-        },
-        {
-          type: "action",
-          badge: "皮肤",
-          title: "视觉风格 · 经典原版 (Classic)",
-          sub: "恢复原始 Homelab 精密风格",
-          keywords: "skin ui classic original 皮肤 风格 经典 原版 还原",
-          hint: getUiSkin() === "classic" ? "当前" : "切换 ↵",
-          run: () => applyUiSkin("classic", true)
-        },
-        {
-          type: "action",
-          badge: "刷新",
-          title: "刷新当前页面数据",
-          sub: "快捷键 R · 上下文感知刷新当前视图",
-          keywords: "refresh reload 刷新 同步 r",
-          hint: "执行 ↵",
-          run: () => runContextAwareRefresh()
-        }
-      ];
-      if (window.innerWidth >= 960) {
-        actions.push({
-          type: "action",
-          badge: "侧栏",
-          title: railCollapsed ? "展开左侧 Internet 面板" : "收起左侧 Internet 面板",
-          sub: "快捷键 [ · 宽屏画布切换",
-          keywords: "sidebar internet panel 侧栏 折叠 收起 展开 宽屏 [",
-          hint: "执行 ↵",
-          run: () => applyRailCollapsed(!railCollapsed)
-        });
-      }
-      if (!readOnly) {
-        actions.push(
-          {
-            type: "action",
-            badge: "设备",
-            title: "添加家庭设备",
-            sub: "打开添加设备表单",
-            keywords: "add device 添加 新增 设备",
-            hint: "打开 ↵",
-            run: () => openDeviceModal(null)
-          },
-          {
-            type: "action",
-            badge: "导航",
-            title: "添加导航网址",
-            sub: "打开添加个人导航表单",
-            keywords: "add bookmark nav url 添加 新增 网址 导航 书签",
-            hint: "打开 ↵",
-            run: () => openBookmarkModal(null)
-          },
-          {
-            type: "action",
-            badge: "导入",
-            title: "导入 Chrome / Edge 书签 (HTML)",
-            sub: "纯本地安全解析、勾选预览与单次批量保存",
-            keywords: "import chrome edge html bookmark 导入 浏览器 书签",
-            hint: "选择文件 ↵",
-            run: () => {
-              const inp = document.getElementById("navImportHtmlFile");
-              if (inp) { inp.value = ""; inp.click(); }
-            }
-          }
-        );
-      }
-      actions.push(
-        {
-          type: "action",
-          badge: "视图",
-          title: "导航切换为大图标启动台",
-          sub: "导航视图 · 大图标模式",
-          keywords: "nav view lg 大图标 启动台 导航",
-          hint: "切换 ↵",
-          run: () => { switchTab("nav"); applyNavViewMode("lg", true); }
-        },
-        {
-          type: "action",
-          badge: "视图",
-          title: "导航切换为列表管理视图",
-          sub: "导航视图 · 列表模式",
-          keywords: "nav view list 列表 导航 管理",
-          hint: "切换 ↵",
-          run: () => { switchTab("nav"); applyNavViewMode("list", true); }
-        },
-        {
-          type: "action",
-          badge: "链路",
-          title: "打开链路拓扑与诊断页",
-          sub: "查看拓扑与状态（不自动跑完整探测）",
-          keywords: "links topology diag 链路 拓扑 诊断",
-          hint: "前往 ↵",
-          run: () => switchTab("links", { focus: "diag" })
-        },
-        {
-          type: "action",
-          badge: "更新",
-          title: "检查服务端版本与升级",
-          sub: "打开升级面板（保留原确认与授权流程）",
-          keywords: "update upgrade version 更新 升级 版本",
-          hint: "打开面板 ↵",
-          run: () => openUpdateModal()
-        },
-        {
-          type: "action",
-          badge: "测速",
-          title: "宽带下载测速（需二次确认）",
-          sub: "将消耗公网下行流量，弹窗确认后启动",
-          keywords: "speedtest speed 测速 宽带 网速",
-          hint: "需确认 ↵",
-          run: () => openConfirm("启动宽带测速？", "宽带测速将下载测试数据流并持续数秒，确认立即开始吗？", () => triggerSpeedtest())
-        },
-        {
-          type: "action",
-          badge: "帮助",
-          title: "查看键盘快捷键一览",
-          sub: "快捷键 ? · 全站键盘操作指南",
-          keywords: "shortcut keyboard help 快捷键 帮助 ?",
-          hint: "查看 ↵",
-          run: () => openShortcutsModal()
-        }
-      );
-      return actions;
-    };
-
-    const executeCmdItem = (it) => {
-      if (!it) return;
-      if (it.type === "action" && typeof it.run === "function") {
-        closeCmdPalette();
-        it.run();
-        return;
-      }
-      const safeTypes = new Set(["device", "service", "bookmark", "recent"]);
-      if (safeTypes.has(String(it.type || "").toLowerCase()) && isSafeHttpUrl(it.url)) {
-        recordVisit(it.title, it.url);
-        closeCmdPalette();
-        openExternalInNewTab(it.url);
-      }
-    };
-
-    const renderCmdResults = () => {
-      const q = cmdInput.value.trim();
-      const actionOnlyMode = q.startsWith(">");
-      const effQ = actionOnlyMode ? q.slice(1).trim() : q;
-      const ql = effQ.toLowerCase();
-      cmdResults.textContent = "";
-      cmdItemsCache = [];
-
-      const appendGroup = (label, items) => {
-        if (!items.length) return;
-        const lbl = document.createElement("div");
-        lbl.className = "cmd-group-label";
-        lbl.textContent = label;
-        cmdResults.appendChild(lbl);
-        for (const it of items) {
-          const idx = cmdItemsCache.length;
-          cmdItemsCache.push(it);
-          const isNavLink = it.type !== "action" && isSafeHttpUrl(it.url);
-          const btn = document.createElement(isNavLink ? "a" : "button");
-          if (isNavLink) {
-            btn.href = it.url;
-            btn.target = "_blank";
-            btn.rel = "noopener noreferrer";
-          } else {
-            btn.type = "button";
-          }
-          btn.className = "cmd-item";
-          btn.dataset.cmdIdx = String(idx);
-          const left = document.createElement("div");
-          left.className = "cmd-item-left";
-          if (it.dev) left.appendChild(buildThumbNode(it.dev, "cmd-item-thumb", 16));
-          else if (it.bm && typeof buildBookmarkBadge === "function") left.appendChild(buildBookmarkBadge(it.bm, "nav-badge-xs"));
-          else if (it.type === "action") {
-            const ab = document.createElement("span");
-            ab.className = "cmd-action-badge";
-            ab.textContent = it.badge || "指令";
-            left.appendChild(ab);
-          }
-          const txts = document.createElement("div");
-          txts.className = "u-min-w-0";
-          const t = document.createElement("div");
-          t.className = "cmd-item-title";
-          t.appendChild(buildHighlightedEl(it.title, effQ));
-          const s = document.createElement("div");
-          s.className = "cmd-item-sub" + (it.type === "action" ? "" : " mono");
-          s.appendChild(buildHighlightedEl(it.sub, effQ));
-          txts.append(t, s);
-          left.appendChild(txts);
-
-          const right = document.createElement("span");
-          right.className = "setting-desc";
-          right.textContent = it.hint || (it.type === "recent" ? "最近" : "打开 ↗");
-          btn.append(left, right);
-
-          btn.addEventListener("pointerenter", () => {
-            setCmdActive(idx, { scroll: false });
-          });
-          if (isNavLink) {
-            btn.addEventListener("click", () => {
-              recordVisit(it.title, it.url);
-              closeCmdPalette();
-            });
-          } else {
-            btn.addEventListener("click", () => executeCmdItem(it));
-          }
-          cmdResults.appendChild(btn);
-        }
-      };
-
-      if (!actionOnlyMode) {
-        if (!q && recentVisits.length) {
-          appendGroup("最近访问", recentVisits.slice(0, 4).map((r) => ({
-            type: "recent", title: r.name, sub: r.url, url: r.url, dev: null, bm: null
-          })));
-        }
-
-        const devMatches = devices.filter((d) => {
-          if (!ql) return true;
-          const svcText = (d.services || []).map((s) => `${s.name} ${s.url}`).join(" ").toLowerCase();
-          return `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url} ${svcText}`.toLowerCase().includes(ql);
-        });
-
-        const devItems = [];
-        for (const d of devMatches) {
-          const launch = resolveDeviceAdminUrl(d);
-          devItems.push({ type: "device", title: d.name, sub: `设备后台 · ${d.site} · ${d.desc || launch.displayHost}`, url: launch.url, dev: d, bm: null });
-          if (effQ) {
-            for (const s of getDevicePlugins(d)) {
-              if (`${s.name} ${s.url} ${d.name}`.toLowerCase().includes(ql)) {
-                const sResolved = resolveServiceLaunchUrl(d, s);
-                devItems.push({ type: "service", title: `${s.name}（${d.name}）`, sub: `插件后台 · ${sResolved.displayHost}`, url: sResolved.url, dev: d, bm: null });
-              }
-            }
-          }
-        }
-        appendGroup(effQ ? `设备与插件 (${devItems.length})` : "家庭设备", devItems);
-
-        const bmMatches = (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => {
-          if (!b || !isSafeHttpUrl(b.url)) return false;
-          if (!ql) return true;
-          return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(ql);
-        });
-        if (bmMatches.length) {
-          const shownBms = effQ ? bmMatches.slice(0, 12) : bmMatches.slice(0, 8);
-          appendGroup(effQ ? `个人导航 (${bmMatches.length})` : "个人导航", shownBms.map((b) => ({
-            type: "bookmark",
-            title: b.name,
-            sub: `${b.group || "导航"} · ${b.desc || formatSafeBookmarkUrlDisplay(b.url)}`,
-            url: b.url,
-            dev: null,
-            bm: b
-          })));
-        }
-      }
-
-      const allActions = buildCmdQuickActions();
-      const matchedActions = allActions.filter((a) => {
-        if (!ql) return true;
-        return `${a.title} ${a.sub} ${a.keywords || ""}`.toLowerCase().includes(ql);
-      });
-      if (ql && matchedActions.length > 1) {
-        matchedActions.sort((a, b) => {
-          const at = a.title.toLowerCase().includes(ql) ? 0 : 1;
-          const bt = b.title.toLowerCase().includes(ql) ? 0 : 1;
-          return at - bt;
-        });
-      }
-      if (actionOnlyMode) {
-        appendGroup(`快捷指令 (${matchedActions.length})`, matchedActions);
-      } else if (effQ) {
-        appendGroup(`快捷指令 (${matchedActions.length})`, matchedActions);
-      } else {
-        appendGroup("快捷指令（输入 > 查看全部）", matchedActions.slice(0, 5));
-      }
-
-      if (!cmdItemsCache.length) {
-        const empty = document.createElement("div");
-        empty.className = "setting-desc cmd-empty-box";
-        empty.textContent = actionOnlyMode ? "未找到匹配的快捷指令" : "未找到匹配的设备、插件、导航网址或指令";
-        cmdResults.appendChild(empty);
-        return;
-      }
-
-      if (cmdActiveIdx >= cmdItemsCache.length) cmdActiveIdx = 0;
-      cmdResults.querySelectorAll(".cmd-item").forEach((el) => {
-        el.classList.toggle("active", Number(el.dataset.cmdIdx) === cmdActiveIdx);
-      });
-    };
-
-    openCmdPalette = () => {
-      if (!bookmarksLoaded && typeof loadBookmarksFromServer === "function") {
-        loadBookmarksFromServer(false).then(() => {
-          if (cmdMask && cmdMask.classList.contains("open")) renderCmdResults();
-        }).catch(() => {});
-      }
-      cmdActiveIdx = 0;
-      cmdInput.value = "";
-      const toastEl = document.getElementById("toast");
-      const toastAct = document.getElementById("toastAction");
-      if (toastEl && toastEl.classList.contains("show") && (!toastAct || toastAct.hidden)) {
-        toastEl.classList.remove("show");
-      }
-      openTrueModal(cmdMask, { skipAutoFocus: true });
-      renderCmdResults();
-      setTimeout(() => cmdInput.focus(), 20);
-    };
-
-    closeCmdPalette = () => {
-      closeTrueModal(cmdMask);
-    };
-
-    document.getElementById("globalSearchTrigger").addEventListener("click", openCmdPalette);
-    const cmdCloseBtn = document.getElementById("cmdCloseBtn");
-    if (cmdCloseBtn) cmdCloseBtn.addEventListener("click", closeCmdPalette);
-    cmdMask.addEventListener("click", (e) => { if (e.target === cmdMask) closeCmdPalette(); });
-    const setCmdActive = (nextIdx, opts) => {
-      if (!cmdItemsCache.length) return;
-      const bounded = ((nextIdx % cmdItemsCache.length) + cmdItemsCache.length) % cmdItemsCache.length;
-      const prevEl = cmdResults.querySelector(".cmd-item.active");
-      const prevRect = prevEl ? prevEl.getBoundingClientRect() : null;
-      cmdActiveIdx = bounded;
-      let nextEl = null;
-      cmdResults.querySelectorAll(".cmd-item").forEach((el) => {
-        const isAct = Number(el.dataset.cmdIdx) === bounded;
-        el.classList.toggle("active", isAct);
-        if (isAct) nextEl = el;
-      });
-      if (nextEl && opts && opts.scroll) {
-        nextEl.scrollIntoView({ block: "nearest" });
-      }
-      if (prevEl && nextEl && prevEl !== nextEl && prevRect) {
-        animateActiveGlideFromRect(prevRect, nextEl, { ghostClass: "is-cmd", duration: 170 });
-      }
-    };
-
-    cmdInput.addEventListener("input", () => { cmdActiveIdx = 0; renderCmdResults(); });
-    cmdInput.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        if (cmdItemsCache.length) setCmdActive(cmdActiveIdx + 1, { scroll: true });
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        if (cmdItemsCache.length) setCmdActive(cmdActiveIdx - 1, { scroll: true });
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        executeCmdItem(cmdItemsCache[cmdActiveIdx]);
-      } else if (e.key === "Tab" && !e.shiftKey) {
-        const it = cmdItemsCache[cmdActiveIdx];
-        if (it && it.dev) {
-          e.preventDefault();
-          closeCmdPalette();
-          openDeviceDrawer(it.dev);
-        }
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        closeCmdPalette();
-      }
-    });
-
-    const mSearch = document.getElementById("mobileSearchInput");
-    mSearch.addEventListener("input", (e) => {
-      if (activeTab === "nav") {
-        navSearchQuery = e.target.value;
-        const nIn = document.getElementById("navSearchInput");
-        if (nIn && nIn.value !== navSearchQuery) nIn.value = navSearchQuery;
-        if (typeof renderNavView === "function") renderNavView();
-        return;
-      }
-      searchQuery = e.target.value;
-      if (activeTab !== "devices") switchTab("devices");
-      renderDevices();
-      if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
-        rackModule.renderSection();
-      }
-    });
-    mSearch.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
-      const q = mSearch.value.trim().toLowerCase();
-      if (!q) return;
-      const cands = activeTab === "nav"
-        ? (Array.isArray(bookmarks) ? bookmarks : [])
-          .filter((b) => b && isSafeHttpUrl(b.url) && `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(q))
-          .map((b) => ({ type: "bookmark", title: b.name, url: b.url }))
-        : devices
-          .filter((d) => `${d.name} ${d.desc || ""} ${d.site} ${d.note || ""} ${d.url}`.toLowerCase().includes(q))
-          .map((d) => ({ type: "device", title: d.name, url: resolveDeviceAdminUrl(d).url }));
-      const target = resolveSafeDirectLaunchTarget(cands, q);
-      if (target) {
-        e.preventDefault();
-        recordVisit(target.title, target.url);
-        openExternalInNewTab(target.url);
-      }
-    });
-    // M-06: Topbar search icon is dedicated to Global Search (Devices + Plugins + Navigation),
-    // cleanly separated from the Navigation page's current-page filter button.
-    document.getElementById("mobileSearchToggle").addEventListener("click", () => {
-      openCmdPalette();
-    });
   }
 
   function bindDeviceToolbarEvents() {
@@ -12863,7 +12117,6 @@
   }
 
   function bindLifecycleEvents() {
-    const cmdMask = document.getElementById("cmdPalette");
     syncSheetModalCapability();
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", syncSheetModalCapability);
@@ -12873,21 +12126,12 @@
       if (e.isComposing || e.keyCode === 229) return;
       if (!e.defaultPrevented && handleModalFocusTrapKeydown(e)) return;
       const keyLower = String(e.key || "").toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && keyLower === "k") {
-        if (e.repeat) return;
-        e.preventDefault();
-        if (cmdMask.classList.contains("open")) closeCmdPalette();
-        else openCmdPalette();
-        return;
-      }
       if (e.key === "Escape") {
         const ctxMenu = document.getElementById("devContextMenu");
-        const navMenu = document.getElementById("navMoreMenu");
         const presMenu = document.getElementById("presenceMoreMenu");
         const colPop = document.getElementById("colPopover");
         const hasOpenPopover = Boolean(
           (ctxMenu && !ctxMenu.hidden)
-          || (navMenu && !navMenu.hidden)
           || (presMenu && !presMenu.hidden)
           || (colPop && !colPop.hidden)
         );
@@ -12898,7 +12142,6 @@
         if (hasOpenPopover) {
           closeContextMenu();
           closePresenceMoreMenu();
-          if (typeof closeNavMoreMenu === "function") closeNavMoreMenu();
           if (colPop) colPop.hidden = true;
           return;
         }
@@ -12906,17 +12149,11 @@
         const topModal = getTopOpenTrueModal();
         if (topModal && topModal.container) {
           const cid = topModal.container.id;
-          if (cid === "cmdPalette") { closeCmdPalette(); return; }
           if (cid === "mobActionSheet") { closeMobSheet(); return; }
           if (cid === "deviceModal") { requestCloseDeviceModal(); return; }
-          if (cid === "bookmarkModal") { requestCloseBookmarkModal(); return; }
           if (cid === "infraDetailModal" && infraModule) { infraModule.closeNodeDetailModal(); return; }
           if (cid === "confirmModal") { confirmCallback = null; closeTrueModal(topModal.container); return; }
           closeTrueModal(topModal.container);
-          return;
-        }
-        if (cmdMask && cmdMask.classList.contains("open")) {
-          closeCmdPalette();
           return;
         }
         const mobSheet = document.getElementById("mobActionSheet");
@@ -12928,7 +12165,6 @@
         if (openModals.length) {
           const lastM = openModals[openModals.length - 1];
           if (lastM.id === "deviceModal") { requestCloseDeviceModal(); return; }
-          if (lastM.id === "bookmarkModal") { requestCloseBookmarkModal(); return; }
           closeTrueModal(lastM);
           return;
         }
@@ -12949,16 +12185,12 @@
           cancelDeviceSort();
           return;
         }
-        if (navSortMode && typeof cancelNavSort === "function") {
-          cancelNavSort();
-          return;
-        }
         return;
       }
 
       const uiState = {
         hasOpenModal: Boolean(document.querySelector(".modal-mask.open")),
-        cmdOpen: Boolean(cmdMask && cmdMask.classList.contains("open")),
+        cmdOpen: false,
         sheetOpen: Boolean(document.getElementById("mobActionSheet") && document.getElementById("mobActionSheet").classList.contains("open"))
       };
       if (shouldIgnoreGlobalShortcutEvent(e, uiState)) return;
@@ -12966,9 +12198,6 @@
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
         e.preventDefault();
         if (typeof window.__openShortcutsModal === "function") window.__openShortcutsModal();
-      } else if (e.key === "/") {
-        e.preventDefault();
-        openCmdPalette();
       } else if (e.key === "[" && window.innerWidth >= 960) {
         e.preventDefault();
         applyRailCollapsed(!railCollapsed);
@@ -12979,10 +12208,8 @@
       } else if (e.key === "2") {
         switchTab("clients");
       } else if (e.key === "3") {
-        switchTab("nav");
-      } else if (e.key === "4") {
         switchTab("links");
-      } else if (e.key === "5") {
+      } else if (e.key === "4") {
         switchTab("settings");
       }
     });
@@ -18504,2081 +17731,6 @@
     });
   }
 
-  /* ==================== Personal Navigation Launchpad (Self-Hosted & Curated Bookmarks, Zero External Icons) ==================== */
-  const BM_ICONS = [
-    { key: "auto", label: "首字母", svg: "" },
-    { key: "panel", label: "控制面板", svg: `<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="20" x2="9" y2="10"/>` },
-    { key: "sub", label: "订阅转换", svg: `<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>` },
-    { key: "proxy", label: "代理节点", svg: `<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>` },
-    { key: "cloud", label: "云服务", svg: `<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>` },
-    { key: "globe", label: "网站", svg: `<circle cx="12" cy="12" r="9.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><path d="M12 2.5a14.5 14.5 0 0 1 4 9.5 14.5 14.5 0 0 1-4 9.5 14.5 14.5 0 0 1-4-9.5 14.5 14.5 0 0 1 4-9.5z"/>` },
-    { key: "code", label: "代码", svg: `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>` },
-    { key: "video", label: "影音", svg: `<polygon points="6 4 20 12 6 20 6 4"/>` },
-    { key: "music", label: "音乐", svg: `<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>` },
-    { key: "book", label: "文档", svg: `<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>` },
-    { key: "tool", label: "工具", svg: `<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>` },
-    { key: "shield", label: "安全", svg: `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>` },
-    { key: "drive", label: "网盘", svg: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>` },
-    { key: "terminal", label: "终端", svg: `<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>` },
-    { key: "download", label: "下载", svg: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>` },
-    { key: "bell", label: "监控", svg: `<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>` },
-    { key: "star", label: "收藏", svg: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>` }
-  ];
-  const BM_ICON_MAP = new Map(BM_ICONS.map((x) => [x.key, x]));
-  const BM_COLORS = [
-    { key: "blue", label: "品牌蓝" },
-    { key: "indigo", label: "靛蓝" },
-    { key: "teal", label: "青色" },
-    { key: "emerald", label: "翠绿" },
-    { key: "amber", label: "暖琥珀" },
-    { key: "rose", label: "玫红" },
-    { key: "violet", label: "紫罗兰" },
-    { key: "slate", label: "石板灰" }
-  ];
-  const BM_IMAGE_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,48000}$/;
-
-  function isValidBookmarkImage(val) {
-    return typeof val === "string" && BM_IMAGE_DATA_URI_RE.test(val);
-  }
-
-  function formatSafeBookmarkUrlDisplay(rawUrl) {
-    const raw = String(rawUrl || "").trim();
-    if (!raw) return "";
-    try {
-      const u = new URL(raw);
-      return u.port ? `${u.hostname}:${u.port}` : u.hostname;
-    } catch {
-      return raw
-        .replace(/^https?:\/\//i, "")
-        .replace(/^[^/@]+@/, "")
-        .split(/[/?#]/)[0];
-    }
-  }
-
-  function inferBookmarkGroupColor(groupName) {
-    const g = String(groupName || "").trim().toLowerCase();
-    if (!g) return "slate";
-    if (/代理|网络|订阅|节点|proxy|vpn/.test(g)) return "indigo";
-    if (/自建|面板|服务|nas|vps|服务器|home/.test(g)) return "blue";
-    if (/工具|实用|效率|tool/.test(g)) return "teal";
-    if (/影音|娱乐|音乐|影视|媒体|media|video/.test(g)) return "violet";
-    if (/文档|技术|开发|代码|学习|doc|dev/.test(g)) return "amber";
-    if (/安全|监控|告警|shield|guard/.test(g)) return "emerald";
-    return "slate";
-  }
-
-  function getBookmarkMonogram(name, url) {
-    const raw = String(name || "").trim();
-    if (raw) {
-      if (/^[\u4e00-\u9fff]/.test(raw)) return raw.slice(0, 1);
-      const words = raw.split(/[\s._/-]+/).filter(Boolean);
-      if (words.length >= 2 && /^[A-Za-z0-9]/.test(words[0]) && /^[A-Za-z0-9]/.test(words[1])) {
-        return (words[0][0] + words[1][0]).toUpperCase();
-      }
-      const camel = raw.match(/^[A-Z][a-z0-9]+([A-Z])/);
-      if (camel) return (raw[0] + camel[1]).toUpperCase();
-      const alnum = raw.replace(/[^A-Za-z0-9\u4e00-\u9fff]/g, "");
-      if (alnum) {
-        if (/^[\u4e00-\u9fff]/.test(alnum)) return alnum.slice(0, 1);
-        return alnum.slice(0, 2).toUpperCase();
-      }
-    }
-    try {
-      const h = new URL(url).hostname.replace(/^www\./i, "");
-      if (h) return h.slice(0, 2).toUpperCase();
-    } catch {}
-    return "★";
-  }
-
-  function normalizeBookmarkUrlInput(rawUrl) {
-    const s = String(rawUrl || "").trim();
-    if (!s) return "";
-    if (/^https?:\/\//i.test(s)) return s;
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s; // Preserve non-http schemes so isSafeHttpUrl rejects them
-    if (/\s/.test(s)) return s;
-    if (/^(?:localhost|127\.|10\.|192\.168\.|100\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(s)) {
-      return `http://${s}`;
-    }
-    if (s.includes(".") || /^\[[0-9a-fA-F:]+\](?::\d+)?/.test(s)) {
-      return `https://${s}`;
-    }
-    return s;
-  }
-
-  function buildBookmarkBadge(bm, sizeCls = "") {
-    const badge = document.createElement("div");
-    badge.setAttribute("aria-hidden", "true");
-    if (bm && isValidBookmarkImage(bm.image)) {
-      badge.className = `nav-badge has-custom-img${sizeCls ? ` ${sizeCls}` : ""}`;
-      const img = document.createElement("img");
-      img.className = "nav-badge-img";
-      img.src = bm.image;
-      img.alt = "";
-      img.loading = "lazy";
-      img.decoding = "async";
-      badge.appendChild(img);
-      return badge;
-    }
-    const color = BM_COLORS.some((c) => c.key === (bm && bm.color))
-      ? bm.color
-      : inferBookmarkGroupColor(bm && bm.group);
-    const iconKey = (bm && bm.icon && BM_ICON_MAP.has(bm.icon)) ? bm.icon : "auto";
-    badge.className = `nav-badge bm-c-${color}${sizeCls ? ` ${sizeCls}` : ""}`;
-    const iconMeta = BM_ICON_MAP.get(iconKey);
-    if (iconMeta && iconMeta.svg) {
-      const sz = sizeCls === "nav-badge-lg" ? 20
-        : (sizeCls === "nav-badge-xs" ? 13 : (sizeCls === "nav-badge-sm" ? 14 : 17));
-      badge.appendChild(makeSvg(iconMeta.svg, sz));
-    } else {
-      const mono = document.createElement("span");
-      mono.className = "nav-badge-mono";
-      mono.textContent = getBookmarkMonogram(bm && bm.name, bm && bm.url);
-      badge.appendChild(mono);
-    }
-    return badge;
-  }
-
-  function persistNavCollapsedGroups() {
-    try {
-      localStorage.setItem(NAV_COLLAPSED_GROUPS_KEY, JSON.stringify([...navCollapsedGroups]));
-    } catch {}
-  }
-
-  function applyNavViewMode(mode, shouldRender = true) {
-    navViewMode = ["lg", "md", "sm", "list"].includes(mode) ? mode : "md";
-    localStorage.setItem(NAV_VIEW_MODE_KEY, navViewMode);
-    const pane = document.getElementById("view-nav");
-    if (pane) pane.dataset.navMode = navViewMode;
-    document.querySelectorAll("#navViewSeg .nav-seg-btn").forEach((btn) => {
-      const active = btn.dataset.navMode === navViewMode;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-checked", active ? "true" : "false");
-    });
-    const mobBtn = document.getElementById("navMobLayoutBtn");
-    if (mobBtn) mobBtn.title = `当前布局：${NAV_VIEW_MODE_LABELS[navViewMode] || "中图标"}`;
-    if (shouldRender && activeTab === "nav") renderNavView(true);
-  }
-
-  function openNavMobileLayoutSheet() {
-    const modes = [
-      { key: "lg", label: "大图标 · 应用启动台", desc: "3 列精致应用图标" },
-      { key: "md", label: "中图标 · 日常主力", desc: "2 列横向图标与备注" },
-      { key: "sm", label: "小图标 · 高密度", desc: "3 列紧凑纯图标与名称" },
-      { key: "list", label: "列表 · 管理查找", desc: "单列清晰域名与快捷操作" }
-    ];
-    openMobSheet("导航显示布局", "仅影响导航页面，与设备页布局独立", modes.map((m) => ({
-      label: m.label,
-      meta: navViewMode === m.key ? "✓" : m.desc,
-      accent: navViewMode === m.key,
-      action: () => applyNavViewMode(m.key, true)
-    })));
-  }
-
-  function hydrateBookmarksFromCache() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(BOOKMARKS_CACHE_KEY) || "null");
-      if (raw && Array.isArray(raw.items)) {
-        bookmarks = raw.items.filter((x) => x && x.name && isSafeHttpUrl(x.url));
-        if (Array.isArray(raw.groups) && raw.groups.length) bookmarkGroups = raw.groups.slice(0, 24);
-        if (typeof raw.revision === "number") bookmarksRev = raw.revision;
-      }
-    } catch {}
-  }
-
-  function persistBookmarksCache() {
-    try {
-      localStorage.setItem(BOOKMARKS_CACHE_KEY, JSON.stringify({
-        revision: bookmarksRev,
-        groups: bookmarkGroups,
-        items: bookmarks
-      }));
-    } catch {}
-  }
-
-  async function loadBookmarksFromServer(force = false) {
-    try {
-      const { res, data } = await fetchJsonWithTimeout("/api/bookmarks", { cache: "no-store" }, 5000, "bookmarksLoad", !force);
-      if (!res.ok || !data || !data.ok) return false;
-      bookmarks = Array.isArray(data.items) ? data.items : [];
-      bookmarkGroups = (Array.isArray(data.groups) && data.groups.length) ? data.groups : [...DEFAULT_BM_GROUPS];
-      bookmarksRev = typeof data.revision === "number" ? data.revision : 0;
-      bookmarksReadOnly = Boolean(data.readOnly || (publicConfig && publicConfig.readOnly));
-      bookmarksLoaded = true;
-      persistBookmarksCache();
-      renderHomePinnedNav();
-      if (activeTab === "nav") renderNavView();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  let lastBookmarksSaveOutcome = "ok"; // "ok" | "conflict" | "error"
-
-  async function saveBookmarksToServer(successToast = "") {
-    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
-      lastBookmarksSaveOutcome = "error";
-      showToast("只读模式禁止修改导航");
-      return false;
-    }
-    if (navSaveQueueRunning) {
-      navNeedsResave = true;
-      if (successToast) navSavePendingToast = successToast;
-      return true;
-    }
-    navSaveQueueRunning = true;
-    lastBookmarksSaveOutcome = "error";
-    let pendingMsg = successToast;
-    try {
-      while (true) {
-        navNeedsResave = false;
-        const payload = {
-          expectedRevision: bookmarksRev,
-          groups: bookmarkGroups,
-          items: bookmarks.map((b, idx) => ({ ...b, order: idx }))
-        };
-        const { res, data } = await fetchJsonWithTimeout("/api/bookmarks", {
-          method: "POST",
-          headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify(payload)
-        }, 7000, "bookmarksSave", false);
-        if (res.status === 429 && data && data.error === "auth_rate_limited") {
-          lastBookmarksSaveOutcome = "error";
-          showToast("管理员口令错误次数过多，请 1 分钟后再试");
-          return false;
-        }
-        if (res.status === 401) {
-          lastBookmarksSaveOutcome = "error";
-          showToast("需要管理员口令才能保存导航，请在设置页解锁");
-          return false;
-        }
-        if (res.status === 409 && data && data.latest) {
-          lastBookmarksSaveOutcome = "conflict";
-          bookmarks = Array.isArray(data.latest.items) ? data.latest.items : bookmarks;
-          bookmarkGroups = Array.isArray(data.latest.groups) ? data.latest.groups : bookmarkGroups;
-          bookmarksRev = typeof data.latest.revision === "number" ? data.latest.revision : bookmarksRev;
-          persistBookmarksCache();
-          renderHomePinnedNav();
-          if (activeTab === "nav") renderNavView();
-          showToast("其他设备刚更新了导航，已同步最新版本");
-          return false;
-        }
-        if (!res.ok || !data || !data.ok) {
-          lastBookmarksSaveOutcome = "error";
-          showToast(`保存导航失败：${(data && data.error) || `HTTP ${res.status}`}`);
-          return false;
-        }
-        lastBookmarksSaveOutcome = "ok";
-        bookmarks = Array.isArray(data.items) ? data.items : bookmarks;
-        bookmarkGroups = (Array.isArray(data.groups) && data.groups.length) ? data.groups : bookmarkGroups;
-        bookmarksRev = typeof data.revision === "number" ? data.revision : (bookmarksRev + 1);
-        bookmarksLoaded = true;
-        persistBookmarksCache();
-        renderHomePinnedNav();
-        if (activeTab === "nav") renderNavView();
-        if (pendingMsg) { showToast(pendingMsg); pendingMsg = ""; }
-        if (!navNeedsResave) break;
-        pendingMsg = navSavePendingToast;
-        navSavePendingToast = "";
-      }
-      return true;
-    } catch {
-      lastBookmarksSaveOutcome = "error";
-      showToast("网络连接异常，导航暂未同步到服务端");
-      return false;
-    } finally {
-      navSaveQueueRunning = false;
-    }
-  }
-
-  function closeNavMoreMenu() {
-    const m = document.getElementById("navMoreMenu");
-    const b = document.getElementById("navMoreBtn");
-    if (m) m.hidden = true;
-    if (b) b.setAttribute("aria-expanded", "false");
-  }
-
-  function getOrderedBookmarkGroups() {
-    const out = [];
-    const seen = new Set();
-    for (const g of bookmarkGroups) {
-      const gn = String(g || "").trim();
-      if (gn && !seen.has(gn)) { seen.add(gn); out.push(gn); }
-    }
-    for (const b of bookmarks) {
-      const gn = String(b.group || "").trim();
-      if (gn && !seen.has(gn)) { seen.add(gn); out.push(gn); }
-    }
-    return out.length ? out : [...DEFAULT_BM_GROUPS];
-  }
-
-  function openBookmarkMoveGroupPicker(bmRef, anchorOrEvent) {
-    const bm = bookmarks.find((x) => x.id === bmRef.id) || bmRef;
-    const groups = getOrderedBookmarkGroups();
-    if (!groups.length) return;
-    const moveTo = (targetGroup) => {
-      if (!targetGroup || bm.group === targetGroup) return;
-      bm.group = targetGroup;
-      renderHomePinnedNav();
-      renderNavView(true);
-      saveBookmarksToServer(`已将「${bm.name}」移至「${targetGroup}」`);
-    };
-
-    if (window.innerWidth < 960) {
-      openMobSheet("移动到分类", bm.name, groups.map((g) => ({
-        label: g,
-        meta: bm.group === g ? "✓ 当前" : "",
-        accent: bm.group === g,
-        action: () => moveTo(g)
-      })));
-      return;
-    }
-
-    const menu = document.getElementById("devContextMenu");
-    if (!menu) return;
-    menu.textContent = "";
-    menu.dataset.pluginAnchor = `bm-move:${bm.id}`;
-
-    const head = document.createElement("div");
-    head.className = "ctx-head";
-    head.textContent = `移动到分类 · ${bm.name}`;
-    menu.appendChild(head);
-
-    for (const g of groups) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = bm.group === g ? `✓ ${g}` : `  ${g}`;
-      b.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        closeContextMenu();
-        moveTo(g);
-      });
-      menu.appendChild(b);
-    }
-
-    menu.hidden = false;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const mw = menu.offsetWidth || 190;
-    const mh = menu.offsetHeight || 180;
-    let x = vw / 2 - mw / 2;
-    let y = vh / 2 - mh / 2;
-    if (anchorOrEvent && typeof anchorOrEvent.clientX === "number") {
-      x = Math.min(anchorOrEvent.clientX, vw - mw - 10);
-      y = Math.min(anchorOrEvent.clientY, vh - mh - 10);
-    } else if (anchorOrEvent && typeof anchorOrEvent.getBoundingClientRect === "function") {
-      const r = anchorOrEvent.getBoundingClientRect();
-      x = Math.max(10, Math.min(r.right - mw, vw - mw - 10));
-      y = (r.bottom + mh + 10 <= vh) ? (r.bottom + 6) : Math.max(10, r.top - mh - 6);
-    }
-    menu.style.left = `${Math.max(10, x)}px`;
-    menu.style.top = `${Math.max(10, y)}px`;
-  }
-
-  function openBookmarkActionMenu(bmRef, anchorOrEvent) {
-    const bm = bookmarks.find((x) => x.id === bmRef.id) || bmRef;
-    const readOnly = Boolean(bookmarksReadOnly || (publicConfig && publicConfig.readOnly));
-    const displayHost = formatSafeBookmarkUrlDisplay(bm.url);
-
-    if (window.innerWidth < 960) {
-      const items = [
-        {
-          label: "打开网址",
-          meta: "↗",
-          accent: true,
-          href: isSafeHttpUrl(bm.url) ? bm.url : "",
-          onNavigate: () => recordVisit(bm.name, bm.url),
-          action: () => {
-            if (!isSafeHttpUrl(bm.url)) return;
-            recordVisit(bm.name, bm.url);
-            openExternalInNewTab(bm.url);
-          }
-        },
-        {
-          label: "复制链接",
-          meta: displayHost,
-          action: () => copyText(bm.url).then((ok) => showToast(ok ? `已复制「${bm.name}」链接` : "复制失败"))
-        }
-      ];
-      if (!readOnly) {
-        items.push({
-          label: bm.pinned ? "取消首页快捷置顶" : "置顶到首页快捷导航",
-          action: () => toggleBookmarkPin(bm.id)
-        });
-        items.push({ sep: true });
-        items.push({
-          label: "移动分类",
-          meta: `${bm.group || "默认"} ›`,
-          action: () => openBookmarkMoveGroupPicker(bm, anchorOrEvent)
-        });
-        items.push({
-          label: "更换图标",
-          action: () => openBookmarkModal(bm, { focusIcon: true })
-        });
-        items.push({
-          label: "编辑网址",
-          action: () => openBookmarkModal(bm)
-        });
-        items.push({ sep: true });
-        items.push({
-          label: "删除网址",
-          danger: true,
-          action: () => confirmDeleteBookmark(bm)
-        });
-      }
-      openMobSheet(bm.name, `${bm.group || "导航"} · ${displayHost}`, items);
-      return;
-    }
-
-    const menu = document.getElementById("devContextMenu");
-    if (!menu) return;
-    const anchorKey = `bm:${bm.id}`;
-    if (!menu.hidden && menu.dataset.pluginAnchor === anchorKey) {
-      closeContextMenu();
-      return;
-    }
-    menu.textContent = "";
-    menu.dataset.pluginAnchor = anchorKey;
-
-    const head = document.createElement("div");
-    head.className = "ctx-head";
-    head.textContent = bm.name;
-    menu.appendChild(head);
-
-    const addBtn = (label, fn) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = label;
-      b.addEventListener("click", (ev) => { ev.stopPropagation(); closeContextMenu(); fn(); });
-      menu.appendChild(b);
-    };
-    const addSep = () => {
-      const s = document.createElement("div");
-      s.className = "ctx-sep";
-      menu.appendChild(s);
-    };
-
-    addBtn("↗ 新标签打开", () => {
-      if (!isSafeHttpUrl(bm.url)) return;
-      recordVisit(bm.name, bm.url);
-      openExternalInNewTab(bm.url);
-    });
-    addBtn("⎘ 复制网址", () => copyText(bm.url).then((ok) => showToast(ok ? `已复制「${bm.name}」链接` : "复制失败")));
-    if (!readOnly) {
-      addSep();
-      addBtn(bm.pinned ? "☆ 取消首页置顶" : "★ 置顶到首页导航", () => toggleBookmarkPin(bm.id));
-      addBtn("⇄ 移动分类 ›", () => openBookmarkMoveGroupPicker(bm, anchorOrEvent));
-      addBtn("◈ 更换图标", () => openBookmarkModal(bm, { focusIcon: true }));
-      addBtn("✎ 编辑网址", () => openBookmarkModal(bm));
-      addSep();
-      addBtn("✕ 删除网址", () => confirmDeleteBookmark(bm));
-    }
-
-    menu.hidden = false;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const mw = menu.offsetWidth || 190;
-    const mh = menu.offsetHeight || 240;
-    let x = vw / 2 - mw / 2;
-    let y = vh / 2 - mh / 2;
-    if (anchorOrEvent && typeof anchorOrEvent.clientX === "number") {
-      x = Math.min(anchorOrEvent.clientX, vw - mw - 10);
-      y = Math.min(anchorOrEvent.clientY, vh - mh - 10);
-    } else if (anchorOrEvent && typeof anchorOrEvent.getBoundingClientRect === "function") {
-      const r = anchorOrEvent.getBoundingClientRect();
-      x = Math.max(10, Math.min(r.right - mw, vw - mw - 10));
-      y = (r.bottom + mh + 10 <= vh) ? (r.bottom + 6) : Math.max(10, r.top - mh - 6);
-    }
-    menu.style.left = `${Math.max(10, x)}px`;
-    menu.style.top = `${Math.max(10, y)}px`;
-  }
-
-  function toggleBookmarkPin(bmId) {
-    const bm = bookmarks.find((x) => x.id === bmId);
-    if (!bm) return;
-    bm.pinned = !bm.pinned;
-    renderHomePinnedNav();
-    if (activeTab === "nav") renderNavView(true);
-    saveBookmarksToServer(bm.pinned ? `已将「${bm.name}」置顶到首页` : `已取消「${bm.name}」首页置顶`);
-  }
-
-  function moveBookmark(bmId, delta) {
-    const idx = bookmarks.findIndex((x) => x.id === bmId);
-    const next = idx + delta;
-    if (idx < 0 || next < 0 || next >= bookmarks.length) return;
-    const [moved] = bookmarks.splice(idx, 1);
-    bookmarks.splice(next, 0, moved);
-    renderHomePinnedNav();
-    renderNavView(true);
-    if (!navSortMode) saveBookmarksToServer("");
-  }
-
-  function reorderBookmarkById(fromId, toId) {
-    if (!fromId || !toId || fromId === toId) return;
-    const fromIdx = bookmarks.findIndex((x) => x.id === fromId);
-    const toIdx = bookmarks.findIndex((x) => x.id === toId);
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
-    const [moved] = bookmarks.splice(fromIdx, 1);
-    bookmarks.splice(toIdx, 0, moved);
-    renderHomePinnedNav();
-    renderNavView(true);
-  }
-
-  function enterNavSortMode() {
-    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
-      showToast("只读模式禁止调整排序");
-      return;
-    }
-    if (navSortMode) return;
-    navSortSnapshot = bookmarks.map((b) => ({ ...b }));
-    navSortMode = true;
-    renderNavView(true);
-    showToast("排序模式已开启，完成后点击「完成」保存");
-  }
-
-  function cancelNavSort() {
-    if (!navSortMode) return;
-    if (Array.isArray(navSortSnapshot)) {
-      bookmarks = navSortSnapshot.map((b) => ({ ...b }));
-    }
-    navSortSnapshot = null;
-    navDragId = null;
-    navSortMode = false;
-    renderHomePinnedNav();
-    renderNavView(true);
-    showToast("已取消排序更改");
-  }
-
-  function finishNavSort() {
-    if (!navSortMode) return;
-    const prevOrder = Array.isArray(navSortSnapshot) ? navSortSnapshot.map((b) => b.id).join(",") : "";
-    const nextOrder = bookmarks.map((b) => b.id).join(",");
-    navSortSnapshot = null;
-    navDragId = null;
-    navSortMode = false;
-    renderHomePinnedNav();
-    renderNavView(true);
-    if (prevOrder !== nextOrder) {
-      saveBookmarksToServer("网址排序已保存");
-    } else {
-      showToast("已退出排序模式");
-    }
-  }
-
-  function confirmDeleteBookmark(bm) {
-    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
-    openConfirmModal(
-      "删除导航网址",
-      `确定删除「${bm.name}」（${safeHost}）吗？删除后将自动同步到各端。`,
-      "删除",
-      true,
-      () => {
-        bookmarks = bookmarks.filter((x) => x.id !== bm.id);
-        renderHomePinnedNav();
-        renderNavView(true);
-        saveBookmarksToServer(`已删除「${bm.name}」`);
-      }
-    );
-  }
-
-  const NAV_OPEN_MODE_KEY = "homelab_nav_open_mode_v1";
-  let navOpenMode = (function () {
-    try { return localStorage.getItem(NAV_OPEN_MODE_KEY) === "same_tab" ? "same_tab" : "new_tab"; } catch { return "new_tab"; }
-  })();
-
-  function applyBookmarkAnchorTarget(a) {
-    if (navOpenMode === "same_tab") {
-      a.target = "_self";
-      a.removeAttribute("rel");
-    } else {
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-    }
-  }
-
-  function renderHomePinnedNav() {
-    const sec = document.getElementById("homeNavPinnedSection");
-    const host = document.getElementById("homeNavPinnedHost");
-    const cnt = document.getElementById("homeNavPinnedCount");
-    if (!sec || !host) return;
-    const pinned = bookmarks.filter((b) => b && b.pinned && isSafeHttpUrl(b.url));
-    if (sec.dataset.layoutHidden === "1" || pinned.length === 0) {
-      sec.hidden = true;
-      return;
-    }
-    sec.hidden = false;
-    if (cnt) cnt.textContent = String(pinned.length);
-    host.textContent = "";
-    for (const bm of pinned) {
-      const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
-      const a = document.createElement("a");
-      a.className = "nav-pin-tile";
-      a.href = bm.url;
-      applyBookmarkAnchorTarget(a);
-      a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
-      a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
-      const txt = document.createElement("div");
-      txt.className = "nav-pin-txt";
-      const nm = document.createElement("div");
-      nm.className = "nav-pin-name";
-      nm.textContent = bm.name;
-      const sub = document.createElement("div");
-      sub.className = "nav-pin-sub";
-      sub.textContent = bm.desc || safeHost;
-      txt.append(nm, sub);
-      const arr = makeSvg(`<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>`, 12);
-      arr.classList.add("nav-pin-arrow");
-      a.append(txt, arr);
-      a.addEventListener("click", (e) => {
-        if (Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
-        recordVisit(bm.name, bm.url);
-      });
-      a.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openBookmarkActionMenu(bm, e);
-      });
-      bindLongPress(a, () => openBookmarkActionMenu(bm, a));
-      host.appendChild(a);
-    }
-  }
-
-  function makePinStarSvg(pinned) {
-    const svg = makeSvg(
-      `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>`,
-      13
-    );
-    if (pinned) {
-      const poly = svg.querySelector("polygon");
-      if (poly) poly.setAttribute("fill", "currentColor");
-    }
-    return svg;
-  }
-
-  function bindNavItemDragEvents(el, bm) {
-    if (!navSortMode) return;
-    el.draggable = true;
-    el.addEventListener("dragstart", (e) => {
-      navDragId = bm.id;
-      el.classList.add("is-dragging");
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = "move";
-        try { e.dataTransfer.setData("text/plain", bm.id); } catch {}
-      }
-    });
-    el.addEventListener("dragover", (e) => {
-      if (!navDragId || navDragId === bm.id) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      el.classList.add("drag-over");
-    });
-    el.addEventListener("dragleave", () => {
-      el.classList.remove("drag-over");
-    });
-    el.addEventListener("drop", (e) => {
-      e.preventDefault();
-      el.classList.remove("drag-over");
-      const fromId = navDragId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
-      if (fromId && fromId !== bm.id) reorderBookmarkById(fromId, bm.id);
-    });
-    el.addEventListener("dragend", () => {
-      navDragId = null;
-      el.classList.remove("is-dragging");
-      document.querySelectorAll("#navHost .drag-over").forEach((n) => n.classList.remove("drag-over"));
-    });
-  }
-
-  function buildNavActionControls(bm, readOnly, isList = false) {
-    const acts = document.createElement("div");
-    acts.className = "nav-card-acts";
-    if (navSortMode) {
-      const prevBtn = document.createElement("button");
-      prevBtn.type = "button";
-      prevBtn.className = "icon-btn nav-sort-step";
-      prevBtn.textContent = isList ? "↑" : "←";
-      prevBtn.title = "前移";
-      prevBtn.setAttribute("aria-label", `前移 ${bm.name}`);
-      prevBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveBookmark(bm.id, -1); });
-      const nextBtn = document.createElement("button");
-      nextBtn.type = "button";
-      nextBtn.className = "icon-btn nav-sort-step";
-      nextBtn.textContent = isList ? "↓" : "→";
-      nextBtn.title = "后移";
-      nextBtn.setAttribute("aria-label", `后移 ${bm.name}`);
-      nextBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); moveBookmark(bm.id, 1); });
-      acts.append(prevBtn, nextBtn);
-    } else {
-      if (!readOnly) {
-        const pinBtn = document.createElement("button");
-        pinBtn.type = "button";
-        pinBtn.className = "icon-btn nav-pin-btn" + (bm.pinned ? " is-pinned" : "");
-        pinBtn.title = bm.pinned ? "取消首页置顶" : "置顶到首页导航";
-        pinBtn.setAttribute("aria-label", bm.pinned ? `取消 ${bm.name} 首页置顶` : `置顶 ${bm.name} 到首页`);
-        pinBtn.setAttribute("aria-pressed", bm.pinned ? "true" : "false");
-        pinBtn.appendChild(makePinStarSvg(Boolean(bm.pinned)));
-        pinBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          toggleBookmarkPin(bm.id);
-        });
-        acts.appendChild(pinBtn);
-      }
-      const moreBtn = document.createElement("button");
-      moreBtn.type = "button";
-      moreBtn.className = "icon-btn nav-card-more";
-      moreBtn.title = "更多操作";
-      moreBtn.setAttribute("aria-label", `${bm.name} 更多操作`);
-      moreBtn.appendChild(makeSvg(`<circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/><circle cx="5" cy="12" r="1.4" fill="currentColor"/>`, 15));
-      moreBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openBookmarkActionMenu(bm, moreBtn);
-      });
-      acts.appendChild(moreBtn);
-    }
-    return acts;
-  }
-
-  function buildNavCard(bm, readOnly) {
-    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
-    const badgeSize = navViewMode === "lg" ? "nav-badge-lg" : (navViewMode === "sm" ? "nav-badge-sm" : "");
-    const a = document.createElement("a");
-    a.className = "nav-card"
-      + (navSortMode ? " is-sorting" : "")
-      + (bm.pinned ? " is-pinned-item" : "");
-    a.dataset.bmId = bm.id;
-    a.href = bm.url;
-    applyBookmarkAnchorTarget(a);
-    a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
-    a.appendChild(buildBookmarkBadge(bm, badgeSize));
-
-    const body = document.createElement("div");
-    body.className = "nav-card-body";
-    const nm = document.createElement("div");
-    nm.className = "nav-card-title";
-    nm.textContent = bm.name;
-    const sub = document.createElement("div");
-    sub.className = "nav-card-sub" + (bm.desc ? "" : " mono");
-    sub.textContent = bm.desc || safeHost;
-    body.append(nm, sub);
-    a.appendChild(body);
-
-    a.appendChild(buildNavActionControls(bm, readOnly, false));
-
-    a.addEventListener("click", (e) => {
-      if (navSortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
-      recordVisit(bm.name, bm.url);
-    });
-    a.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openBookmarkActionMenu(bm, e);
-    });
-    bindLongPress(a, () => openBookmarkActionMenu(bm, a));
-    bindNavItemDragEvents(a, bm);
-    return a;
-  }
-
-  function buildNavListRow(bm, readOnly, showGroupTag) {
-    const safeHost = formatSafeBookmarkUrlDisplay(bm.url);
-    const a = document.createElement("a");
-    a.className = "nav-list-row"
-      + (navSortMode ? " is-sorting" : "")
-      + (bm.pinned ? " is-pinned-item" : "");
-    a.dataset.bmId = bm.id;
-    a.href = bm.url;
-    applyBookmarkAnchorTarget(a);
-    a.title = bm.desc ? `${bm.name} · ${bm.desc} (${safeHost})` : `${bm.name} (${safeHost})`;
-
-    a.appendChild(buildBookmarkBadge(bm, "nav-badge-sm"));
-
-    const main = document.createElement("div");
-    main.className = "nav-list-main";
-    const nm = document.createElement("span");
-    nm.className = "nav-list-name";
-    nm.textContent = bm.name;
-    main.appendChild(nm);
-    if (bm.desc) {
-      const desc = document.createElement("span");
-      desc.className = "nav-list-desc";
-      desc.textContent = bm.desc;
-      main.appendChild(desc);
-    }
-    a.appendChild(main);
-
-    if (showGroupTag && bm.group) {
-      const grp = document.createElement("span");
-      grp.className = "nav-list-group";
-      grp.textContent = bm.group;
-      a.appendChild(grp);
-    }
-
-    const hostEl = document.createElement("span");
-    hostEl.className = "nav-list-host mono";
-    hostEl.textContent = safeHost;
-    a.appendChild(hostEl);
-
-    a.appendChild(buildNavActionControls(bm, readOnly, true));
-
-    a.addEventListener("click", (e) => {
-      if (navSortMode || Date.now() < suppressNextClickUntil) { e.preventDefault(); return; }
-      recordVisit(bm.name, bm.url);
-    });
-    a.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openBookmarkActionMenu(bm, e);
-    });
-    bindLongPress(a, () => openBookmarkActionMenu(bm, a));
-    bindNavItemDragEvents(a, bm);
-    return a;
-  }
-
-  function renderNavItemsContainer(list, readOnly, showGroupTagInList) {
-    if (navViewMode === "list") {
-      const wrap = document.createElement("div");
-      wrap.className = "nav-list-table";
-      for (const bm of list) wrap.appendChild(buildNavListRow(bm, readOnly, showGroupTagInList));
-      return wrap;
-    }
-    const grid = document.createElement("div");
-    grid.className = "nav-grid";
-    for (const bm of list) grid.appendChild(buildNavCard(bm, readOnly));
-    return grid;
-  }
-
-  function renderNavView(force = false) {
-    const cntEl = document.getElementById("navTotalCount");
-    const tabsEl = document.getElementById("navGroupTabs");
-    const host = document.getElementById("navHost");
-    if (!tabsEl || !host) return;
-
-    const validItems = bookmarks.filter((b) => b && isSafeHttpUrl(b.url));
-    const groups = getOrderedBookmarkGroups();
-    const readOnly = Boolean(bookmarksReadOnly || (publicConfig && publicConfig.readOnly));
-
-    const pane = document.getElementById("view-nav");
-    if (pane && pane.dataset.navMode !== navViewMode) pane.dataset.navMode = navViewMode;
-
-    // Validate active group still exists
-    const pinnedCount = validItems.filter((b) => b.pinned).length;
-    if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && !groups.includes(navActiveGroup)) {
-      navActiveGroup = "all";
-    }
-    if (navActiveGroup === "pinned" && pinnedCount === 0) navActiveGroup = "all";
-
-    const q = navSearchQuery.trim().toLowerCase();
-    const sig = JSON.stringify([
-      navViewMode,
-      navActiveGroup,
-      q,
-      navSortMode,
-      readOnly,
-      [...navCollapsedGroups].sort(),
-      groups,
-      validItems.map((b) => [b.id, b.name, b.url, b.desc || "", b.group || "", b.icon || "", b.color || "", Boolean(b.pinned), b.image ? `${b.image.length}:${b.image.slice(-24)}` : ""])
-    ]);
-    if (!force && sig === lastNavRenderSig && host.childElementCount > 0) return;
-    lastNavRenderSig = sig;
-
-    if (cntEl) {
-      cntEl.textContent = "";
-      const num = document.createElement("span");
-      num.className = "nav-total-num";
-      num.textContent = String(validItems.length);
-      const unit = document.createElement("span");
-      unit.className = "nav-total-unit";
-      unit.textContent = " 个网址";
-      cntEl.append(num, unit);
-    }
-
-    const clearBtn = document.getElementById("navSearchClearBtn");
-    if (clearBtn) clearBtn.hidden = !navSearchQuery.length;
-
-    const sortBtn = document.getElementById("navSortBtn");
-    if (sortBtn) {
-      sortBtn.hidden = readOnly || validItems.length < 2;
-      sortBtn.textContent = navSortMode ? "完成" : "排序";
-      sortBtn.classList.toggle("active", navSortMode);
-    }
-    const sortCancelBtn = document.getElementById("navSortCancelBtn");
-    if (sortCancelBtn) sortCancelBtn.hidden = !navSortMode;
-    const sortBanner = document.getElementById("navSortBanner");
-    if (sortBanner) sortBanner.hidden = !navSortMode;
-
-    const addBtn = document.getElementById("navAddBtn");
-    if (addBtn) addBtn.hidden = readOnly;
-
-    const nonEmptyGroups = groups.filter((g) => validItems.some((b) => b.group === g));
-    const expandAllBtn = document.getElementById("navMenuExpandAllBtn");
-    if (expandAllBtn) {
-      const hasAnyCollapsed = nonEmptyGroups.some((g) => navCollapsedGroups.has(g));
-      expandAllBtn.hidden = nonEmptyGroups.length === 0;
-      expandAllBtn.textContent = hasAnyCollapsed ? "全部展开分组" : "全部折叠分组";
-      expandAllBtn.dataset.action = hasAnyCollapsed ? "expand" : "collapse";
-    }
-
-    // Render horizontal segmented group filter tabs (no zero-count noise)
-    tabsEl.textContent = "";
-    const addPill = (key, label, count) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "site-tab" + (navActiveGroup === key ? " active" : "");
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", navActiveGroup === key ? "true" : "false");
-      const lbl = document.createElement("span");
-      lbl.textContent = label;
-      b.appendChild(lbl);
-      if (typeof count === "number" && count > 0) {
-        const c = document.createElement("span");
-        c.className = "nav-tab-cnt tabular";
-        c.textContent = String(count);
-        b.appendChild(c);
-      }
-      b.addEventListener("click", () => {
-        navActiveGroup = key;
-        renderNavView(true);
-      });
-      tabsEl.appendChild(b);
-    };
-    addPill("all", "全部", validItems.length);
-    if (pinnedCount > 0) addPill("pinned", "首页置顶", pinnedCount);
-    for (const g of groups) {
-      const gc = validItems.filter((b) => b.group === g).length;
-      if (gc > 0 || validItems.length > 0) addPill(g, g, gc);
-    }
-
-    // Filter items
-    const filtered = validItems.filter((b) => {
-      if (navActiveGroup === "pinned" && !b.pinned) return false;
-      if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && b.group !== navActiveGroup) return false;
-      if (!q) return true;
-      return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(q);
-    });
-
-    host.textContent = "";
-
-    // Quiet, restrained empty state when user hasn't added any bookmarks yet
-    if (validItems.length === 0) {
-      const box = document.createElement("div");
-      box.className = "nav-empty-quiet";
-      const txt = document.createElement("div");
-      txt.className = "nav-empty-quiet-txt";
-      const title = document.createElement("div");
-      title.className = "nav-empty-quiet-title";
-      title.textContent = "暂无收藏网址";
-      const sub = document.createElement("div");
-      sub.className = "nav-empty-quiet-sub";
-      sub.textContent = "收录 3x-ui、订阅转换、自建面板或常用网站，手机与电脑同步直达。";
-      txt.append(title, sub);
-      box.appendChild(txt);
-      if (!readOnly) {
-        const acts = document.createElement("div");
-        acts.className = "nav-empty-quiet-acts";
-        const primary = document.createElement("button");
-        primary.type = "button";
-        primary.className = "btn btn-primary";
-        primary.textContent = "+ 添加网址";
-        primary.addEventListener("click", () => openBookmarkModal(null));
-        acts.appendChild(primary);
-        const quickPresets = [
-          { label: "自建面板", preset: { group: "自建服务", icon: "panel", color: "blue", pinned: true } },
-          { label: "常用网站", preset: { group: "常用工具", icon: "auto", color: "teal", pinned: false } }
-        ];
-        for (const tpl of quickPresets) {
-          const tb = document.createElement("button");
-          tb.type = "button";
-          tb.className = "btn btn-secondary";
-          tb.textContent = `+ ${tpl.label}`;
-          tb.addEventListener("click", () => openBookmarkModal(null, tpl.preset));
-          acts.appendChild(tb);
-        }
-        box.appendChild(acts);
-      }
-      host.appendChild(box);
-      return;
-    }
-
-    if (filtered.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "nav-empty-quiet";
-      const txt = document.createElement("div");
-      txt.className = "nav-empty-quiet-txt";
-      const title = document.createElement("div");
-      title.className = "nav-empty-quiet-title";
-      title.textContent = q ? "未找到匹配的网址" : `「${navActiveGroup}」暂无网址`;
-      const sub = document.createElement("div");
-      sub.className = "nav-empty-quiet-sub";
-      sub.textContent = q ? "请尝试更换关键词或清除筛选条件。" : "可点击右侧按钮向此分类添加网址。";
-      txt.append(title, sub);
-      empty.appendChild(txt);
-
-      const acts = document.createElement("div");
-      acts.className = "nav-empty-quiet-acts";
-      if (q) {
-        const resetBtn = document.createElement("button");
-        resetBtn.type = "button";
-        resetBtn.className = "btn btn-secondary";
-        resetBtn.textContent = "清除筛选";
-        resetBtn.addEventListener("click", () => {
-          navSearchQuery = "";
-          const nIn = document.getElementById("navSearchInput");
-          if (nIn) nIn.value = "";
-          const mIn = document.getElementById("mobileSearchInput");
-          if (mIn && activeTab === "nav") mIn.value = "";
-          renderNavView(true);
-        });
-        acts.appendChild(resetBtn);
-      } else if (!readOnly && navActiveGroup !== "all" && navActiveGroup !== "pinned") {
-        const addHere = document.createElement("button");
-        addHere.type = "button";
-        addHere.className = "btn btn-primary";
-        addHere.textContent = `+ 添加到「${navActiveGroup}」`;
-        addHere.addEventListener("click", () => openBookmarkModal(null, { group: navActiveGroup }));
-        acts.appendChild(addHere);
-      }
-      if (acts.childElementCount > 0) empty.appendChild(acts);
-      host.appendChild(empty);
-      return;
-    }
-
-    // Grouped collapsible layout on "全部" when no search query & not sorting across groups
-    if (navActiveGroup === "all" && !q && !navSortMode) {
-      for (const g of groups) {
-        const list = filtered.filter((b) => b.group === g);
-        if (!list.length) continue;
-        const isCollapsed = navCollapsedGroups.has(g);
-        const sec = document.createElement("section");
-        sec.className = "nav-group-sec" + (isCollapsed ? " is-collapsed" : "");
-        sec.dataset.groupName = g;
-
-        const hd = document.createElement("div");
-        hd.className = "nav-group-head";
-
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.className = "nav-group-toggle";
-        toggle.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
-        const chev = makeSvg(`<polyline points="9 18 15 12 9 6"/>`, 13);
-        chev.classList.add("nav-group-chev");
-        const title = document.createElement("span");
-        title.className = "nav-group-title";
-        title.textContent = g;
-        const cnt = document.createElement("span");
-        cnt.className = "nav-group-cnt tabular";
-        cnt.textContent = String(list.length);
-        toggle.append(chev, title, cnt);
-        toggle.addEventListener("click", () => {
-          if (navCollapsedGroups.has(g)) navCollapsedGroups.delete(g);
-          else navCollapsedGroups.add(g);
-          persistNavCollapsedGroups();
-          renderNavView(true);
-        });
-        hd.appendChild(toggle);
-
-        if (!readOnly) {
-          const addG = document.createElement("button");
-          addG.type = "button";
-          addG.className = "btn btn-ghost btn-xs nav-group-add";
-          addG.textContent = "+ 添加";
-          addG.title = `向「${g}」添加网址`;
-          addG.addEventListener("click", () => openBookmarkModal(null, { group: g }));
-          hd.appendChild(addG);
-        }
-
-        sec.appendChild(hd);
-        if (!isCollapsed) {
-          sec.appendChild(renderNavItemsContainer(list, readOnly, false));
-        }
-        host.appendChild(sec);
-      }
-    } else {
-      host.appendChild(renderNavItemsContainer(filtered, readOnly, true));
-    }
-  }
-
-  function updateBmModalPreview() {
-    const badgeHost = document.getElementById("bmPreviewBadge");
-    const nameEl = document.getElementById("bmPreviewName");
-    const subEl = document.getElementById("bmPreviewSub");
-    const clearBtn = document.getElementById("bmClearIconBtn");
-    if (clearBtn) clearBtn.hidden = !isValidBookmarkImage(bmModalImage);
-    if (!badgeHost || !nameEl || !subEl) return;
-    const nm = document.getElementById("bmInName").value.trim() || "示例网址";
-    const url = normalizeBookmarkUrlInput(document.getElementById("bmInUrl").value.trim()) || "https://example.com";
-    const grp = document.getElementById("bmInGroup").value.trim() || bookmarkGroups[0] || "自建服务";
-    const desc = document.getElementById("bmInDesc").value.trim();
-    const freshBadge = buildBookmarkBadge({
-      name: nm,
-      url,
-      group: grp,
-      icon: bmModalIcon,
-      color: bmModalColor,
-      image: bmModalImage
-    });
-    freshBadge.id = "bmPreviewBadge";
-    badgeHost.replaceWith(freshBadge);
-    nameEl.textContent = nm;
-    subEl.textContent = desc ? `${grp} · ${desc}` : `${grp} · ${formatSafeBookmarkUrlDisplay(url)}`;
-  }
-
-  function renderBmIconAndColorPickers() {
-    const iconGrid = document.getElementById("bmIconGrid");
-    const colorRow = document.getElementById("bmColorRow");
-    const usingCustomImg = isValidBookmarkImage(bmModalImage);
-    if (iconGrid) {
-      iconGrid.textContent = "";
-      for (const ic of BM_ICONS) {
-        const b = document.createElement("button");
-        b.type = "button";
-        const isActive = !usingCustomImg && bmModalIcon === ic.key;
-        b.className = "bm-icon-opt" + (isActive ? " active" : "");
-        b.title = ic.label;
-        b.setAttribute("role", "radio");
-        b.setAttribute("aria-checked", isActive ? "true" : "false");
-        if (ic.svg) {
-          b.appendChild(makeSvg(ic.svg, 15));
-        } else {
-          const sp = document.createElement("span");
-          sp.className = "bm-icon-auto-txt";
-          sp.textContent = "Aa";
-          b.appendChild(sp);
-        }
-        const lbl = document.createElement("span");
-        lbl.className = "bm-icon-lbl";
-        lbl.textContent = ic.label;
-        b.appendChild(lbl);
-        b.addEventListener("click", () => {
-          bmModalIcon = ic.key;
-          bmModalImage = "";
-          renderBmIconAndColorPickers();
-          updateBmModalPreview();
-        });
-        iconGrid.appendChild(b);
-      }
-    }
-    if (colorRow) {
-      colorRow.textContent = "";
-      for (const c of BM_COLORS) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `bm-color-dot bm-c-${c.key}` + (bmModalColor === c.key ? " active" : "");
-        b.title = c.label;
-        b.setAttribute("role", "radio");
-        b.setAttribute("aria-label", c.label);
-        b.setAttribute("aria-checked", bmModalColor === c.key ? "true" : "false");
-        b.addEventListener("click", () => {
-          bmModalColor = c.key;
-          bmModalColorTouched = true;
-          renderBmIconAndColorPickers();
-          updateBmModalPreview();
-        });
-        colorRow.appendChild(b);
-      }
-    }
-  }
-
-  function captureBookmarkFormSnapshot() {
-    return JSON.stringify({
-      name: document.getElementById("bmInName")?.value || "",
-      url: document.getElementById("bmInUrl")?.value || "",
-      group: document.getElementById("bmInGroup")?.value || "",
-      desc: document.getElementById("bmInDesc")?.value || "",
-      pinned: Boolean(document.getElementById("bmInPinned")?.checked),
-      icon: bmModalIcon || "auto",
-      color: bmModalColor || "",
-      image: bmModalImage || ""
-    });
-  }
-
-  function isBookmarkFormDirty() {
-    if (bookmarkFormBaseline === null) return false;
-    return captureBookmarkFormSnapshot() !== bookmarkFormBaseline;
-  }
-
-  function forceCloseBookmarkModal() {
-    bookmarkFormBaseline = null;
-    closeTrueModal(document.getElementById("bookmarkModal"));
-  }
-
-  function requestCloseBookmarkModal() {
-    const modal = document.getElementById("bookmarkModal");
-    if (!modal || !modal.classList.contains("open")) return;
-    if (isBookmarkFormDirty()) {
-      openConfirm("放弃未保存的修改？", "当前导航表单有尚未保存的改动，确认放弃并关闭吗？", forceCloseBookmarkModal);
-      return;
-    }
-    forceCloseBookmarkModal();
-  }
-
-  function openBookmarkModal(bm = null, preset = null) {
-    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
-      showToast("只读模式禁止修改导航");
-      return;
-    }
-    editingBmId = bm ? bm.id : null;
-    const defGroup = (preset && preset.group)
-      || (navActiveGroup !== "all" && navActiveGroup !== "pinned" ? navActiveGroup : "")
-      || bookmarkGroups[0]
-      || DEFAULT_BM_GROUPS[0];
-    document.getElementById("bmModalTitle").textContent = bm ? "编辑导航网址" : "添加导航网址";
-    document.getElementById("bmInName").value = bm ? bm.name : String((preset && preset.name) || "").slice(0, 60);
-    document.getElementById("bmInUrl").value = bm ? bm.url : String((preset && preset.url) || "").slice(0, 512);
-    document.getElementById("bmInGroup").value = bm ? (bm.group || defGroup) : defGroup;
-    document.getElementById("bmInDesc").value = bm ? (bm.desc || "") : "";
-    document.getElementById("bmInPinned").checked = bm ? Boolean(bm.pinned) : Boolean(preset && preset.pinned);
-    bmModalIcon = bm ? (bm.icon || "auto") : ((preset && preset.icon) || "auto");
-    bmModalColor = bm ? (bm.color || inferBookmarkGroupColor(bm.group)) : ((preset && preset.color) || inferBookmarkGroupColor(defGroup));
-    bmModalImage = (bm && isValidBookmarkImage(bm.image)) ? bm.image : "";
-    bmModalColorTouched = Boolean(bm || (preset && preset.color));
-
-    const dl = document.getElementById("bmGroupOptions");
-    if (dl) {
-      dl.textContent = "";
-      for (const g of getOrderedBookmarkGroups()) {
-        const opt = document.createElement("option");
-        opt.value = g;
-        dl.appendChild(opt);
-      }
-    }
-    renderBmIconAndColorPickers();
-    updateBmModalPreview();
-    bookmarkFormBaseline = captureBookmarkFormSnapshot();
-    openTrueModal(document.getElementById("bookmarkModal"), { skipAutoFocus: true });
-    setTimeout(() => {
-      if (preset && preset.focusIcon) {
-        const upBtn = document.getElementById("bmUploadIconBtn");
-        const grid = document.getElementById("bmIconGrid");
-        if (grid && typeof grid.scrollIntoView === "function") grid.scrollIntoView({ block: "center" });
-        if (upBtn) upBtn.focus();
-      } else {
-        document.getElementById("bmInName").focus();
-      }
-    }, 40);
-  }
-
-  function saveBookmarkFromModal() {
-    const name = document.getElementById("bmInName").value.trim();
-    const rawUrl = document.getElementById("bmInUrl").value.trim();
-    const group = document.getElementById("bmInGroup").value.trim() || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0];
-    const desc = document.getElementById("bmInDesc").value.trim();
-    const pinned = document.getElementById("bmInPinned").checked;
-
-    if (!name) { showToast("请输入网址名称"); document.getElementById("bmInName").focus(); return; }
-    const normUrl = normalizeBookmarkUrlInput(rawUrl);
-    if (!isSafeHttpUrl(normUrl)) {
-      showToast("请输入合法的 http:// 或 https:// 网址");
-      document.getElementById("bmInUrl").focus();
-      return;
-    }
-
-    if (!bookmarkGroups.includes(group) && bookmarkGroups.length < 24) {
-      bookmarkGroups.push(group);
-    }
-
-    const entry = {
-      id: editingBmId || `bm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      name: name.slice(0, 60),
-      url: normUrl,
-      desc: desc.slice(0, 100),
-      group: group.slice(0, 32),
-      icon: bmModalIcon || "auto",
-      color: bmModalColor || inferBookmarkGroupColor(group),
-      pinned
-    };
-    if (isValidBookmarkImage(bmModalImage)) {
-      entry.image = bmModalImage;
-    }
-
-    let msg = "已添加到个人导航";
-    if (editingBmId) {
-      const idx = bookmarks.findIndex((x) => x.id === editingBmId);
-      if (idx >= 0) {
-        const merged = { ...bookmarks[idx], ...entry };
-        if (!entry.image) delete merged.image;
-        bookmarks[idx] = merged;
-      } else {
-        bookmarks.push(entry);
-      }
-      msg = "导航网址已更新";
-    } else {
-      bookmarks.push(entry);
-    }
-
-    bookmarkFormBaseline = null;
-    closeTrueModal(document.getElementById("bookmarkModal"));
-    renderHomePinnedNav();
-    renderNavView(true);
-    saveBookmarksToServer(msg);
-  }
-
-  let draftNavGroups = [];
-
-  function renderNavGroupsEditor() {
-    const listEl = document.getElementById("navGroupsEditorList");
-    if (!listEl) return;
-    listEl.textContent = "";
-    draftNavGroups.forEach((g, idx) => {
-      const row = document.createElement("div");
-      row.className = "nav-group-edit-row";
-      const inp = document.createElement("input");
-      inp.type = "text";
-      inp.maxLength = 32;
-      inp.value = g.name;
-      inp.addEventListener("input", () => { g.name = inp.value; });
-      const cnt = document.createElement("span");
-      cnt.className = "setting-desc tabular";
-      cnt.textContent = `${bookmarks.filter((b) => b.group === g.orig).length} 项`;
-      const up = document.createElement("button");
-      up.type = "button"; up.className = "icon-btn"; up.textContent = "↑"; up.disabled = idx === 0;
-      up.addEventListener("click", () => {
-        if (idx === 0) return;
-        const [m] = draftNavGroups.splice(idx, 1);
-        draftNavGroups.splice(idx - 1, 0, m);
-        renderNavGroupsEditor();
-      });
-      const dn = document.createElement("button");
-      dn.type = "button"; dn.className = "icon-btn"; dn.textContent = "↓"; dn.disabled = idx === draftNavGroups.length - 1;
-      dn.addEventListener("click", () => {
-        if (idx >= draftNavGroups.length - 1) return;
-        const [m] = draftNavGroups.splice(idx, 1);
-        draftNavGroups.splice(idx + 1, 0, m);
-        renderNavGroupsEditor();
-      });
-      const rm = document.createElement("button");
-      rm.type = "button"; rm.className = "btn btn-ghost btn-compact-26"; rm.textContent = "移除"; rm.disabled = draftNavGroups.length <= 1;
-      rm.addEventListener("click", () => {
-        if (draftNavGroups.length <= 1) return;
-        draftNavGroups.splice(idx, 1);
-        renderNavGroupsEditor();
-      });
-      row.append(inp, cnt, up, dn, rm);
-      listEl.appendChild(row);
-    });
-  }
-
-  function openNavGroupsModal() {
-    draftNavGroups = getOrderedBookmarkGroups().map((g) => ({ orig: g, name: g }));
-    renderNavGroupsEditor();
-    const nIn = document.getElementById("navNewGroupInput");
-    if (nIn) nIn.value = "";
-    openTrueModal(document.getElementById("navGroupsModal"));
-  }
-
-  function saveNavGroupsModal() {
-    const cleaned = [];
-    const seen = new Set();
-    const renameMap = new Map();
-    for (const g of draftNavGroups) {
-      const nm = String(g.name || "").trim().slice(0, 32);
-      if (!nm) continue;
-      if (!seen.has(nm)) { seen.add(nm); cleaned.push(nm); }
-      if (g.orig) renameMap.set(g.orig, nm);
-    }
-    if (!cleaned.length) { showToast("至少保留一个分组"); return; }
-    const fallbackGroup = cleaned[0];
-    bookmarks = bookmarks.map((b) => {
-      const mapped = renameMap.get(b.group);
-      const nextGroup = (mapped && seen.has(mapped)) ? mapped : (seen.has(b.group) ? b.group : fallbackGroup);
-      return { ...b, group: nextGroup };
-    });
-    bookmarkGroups = cleaned;
-    closeTrueModal(document.getElementById("navGroupsModal"));
-    renderHomePinnedNav();
-    renderNavView();
-    saveBookmarksToServer("导航分组已保存");
-  }
-
-  function exportBookmarksJson() {
-    const payload = {
-      app: "homelab-portal-bookmarks",
-      version: CLIENT_APP_VERSION,
-      exportedAt: new Date().toISOString(),
-      groups: getOrderedBookmarkGroups(),
-      items: bookmarks
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    a.href = URL.createObjectURL(blob);
-    a.download = `homelab-nav-${stamp}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    showToast(`已导出 ${bookmarks.length} 条个人导航`);
-  }
-
-  function importBookmarksJsonFile(file) {
-    if (!file) return;
-    if (file.size > MAX_BM_HTML_BYTES) {
-      showToast("导入文件超过 2MB 限制");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const prevBookmarks = bookmarks.map((b) => ({ ...b }));
-      const prevGroups = [...bookmarkGroups];
-      try {
-        const parsed = JSON.parse(String(reader.result || ""));
-        const rawItems = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : null);
-        if (!rawItems) { showToast("导入文件格式不正确"); return; }
-        const rawGroups = (parsed && Array.isArray(parsed.groups)) ? parsed.groups : [];
-        const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
-        let added = 0;
-        for (const g of rawGroups) {
-          const gn = String(g || "").trim().slice(0, 32);
-          if (gn && !bookmarkGroups.includes(gn) && bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(gn);
-        }
-        for (const it of rawItems) {
-          if (!it || typeof it !== "object") continue;
-          const nm = String(it.name || "").trim().slice(0, 60);
-          const u = normalizeBookmarkUrlInput(it.url);
-          const uKey = canonicalBookmarkUrlKey(u);
-          if (!nm || !uKey || existingKeys.has(uKey)) continue;
-          if (bookmarks.length >= MAX_BOOKMARKS_LIMIT) break;
-          existingKeys.add(uKey);
-          const grp = String(it.group || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0]).trim().slice(0, 32) || DEFAULT_BM_GROUPS[0];
-          if (!bookmarkGroups.includes(grp) && bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(grp);
-          const importedItem = {
-            id: `bm_${Date.now().toString(36)}_${added}_${Math.random().toString(36).slice(2, 5)}`,
-            name: nm,
-            url: u,
-            desc: String(it.desc || "").trim().slice(0, 100),
-            group: grp,
-            icon: BM_ICON_MAP.has(it.icon) ? it.icon : "auto",
-            color: BM_COLORS.some((c) => c.key === it.color) ? it.color : inferBookmarkGroupColor(grp),
-            pinned: Boolean(it.pinned)
-          };
-          if (isValidBookmarkImage(it.image)) importedItem.image = it.image;
-          bookmarks.push(importedItem);
-          added++;
-        }
-        if (added === 0) {
-          bookmarkGroups = prevGroups;
-          showToast("未发现可导入的新网址（已自动跳过重复项）");
-          return;
-        }
-        renderHomePinnedNav();
-        renderNavView(true);
-        const ok = await saveBookmarksToServer(`已导入 ${added} 条新导航网址`);
-        if (!ok && lastBookmarksSaveOutcome !== "conflict") {
-          bookmarks = prevBookmarks;
-          bookmarkGroups = prevGroups;
-          persistBookmarksCache();
-          renderHomePinnedNav();
-          renderNavView(true);
-          showToast("导入保存失败，已自动回滚至导入前状态");
-        }
-      } catch {
-        bookmarks = prevBookmarks;
-        bookmarkGroups = prevGroups;
-        showToast("解析导航 JSON 失败");
-      }
-    };
-    reader.readAsText(file, "utf-8");
-  }
-
-  /* ==================== P-09: Chrome / Edge HTML Bookmarks Preview Importer & Atomic Batch Save ==================== */
-  let bmImportState = null;
-
-  function getBmImportRemainingQuota() {
-    return Math.max(0, MAX_BOOKMARKS_LIMIT - bookmarks.length);
-  }
-
-  function renderBmImportModal() {
-    if (!bmImportState) return;
-    const sumEl = document.getElementById("bmImportSummary");
-    const listEl = document.getElementById("bmImportList");
-    const confirmBtn = document.getElementById("bmImportConfirmBtn");
-    const defGroup = document.getElementById("bmImportDefaultGroup")?.value || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0];
-    const keepFolders = Boolean(document.getElementById("bmImportKeepFolders")?.checked);
-    const filterQ = (document.getElementById("bmImportFilterInput")?.value || "").trim().toLowerCase();
-    const quota = getBmImportRemainingQuota();
-    const checkedCount = bmImportState.items.filter((x) => x.checked && !x.isDuplicate).length;
-
-    if (sumEl) {
-      const st = bmImportState.stats;
-      const parts = [
-        `解析 ${st.totalLinks} 条`,
-        `新增可选 ${st.newLinks}`,
-        `重复 ${st.duplicateCount}`,
-        `过滤无效 ${st.skippedInvalid}`,
-        `剩余额度 ${quota}`
-      ];
-      if (st.truncatedCount > 0) parts.push(`已截断预览前 ${MAX_BM_HTML_PREVIEW_ITEMS} 条`);
-      sumEl.textContent = parts.join(" · ");
-    }
-    if (confirmBtn) {
-      confirmBtn.textContent = checkedCount > 0 ? `导入选中 (${checkedCount})` : "导入选中";
-      confirmBtn.disabled = checkedCount === 0 || quota === 0 || bmImportState.saving;
-    }
-    if (!listEl) return;
-    listEl.textContent = "";
-
-    const visible = bmImportState.items.filter((it) => {
-      if (!filterQ) return true;
-      const effGroup = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
-      return `${it.name} ${it.url} ${effGroup}`.toLowerCase().includes(filterQ);
-    });
-    if (!visible.length) {
-      const empty = document.createElement("div");
-      empty.className = "setting-desc bm-import-empty";
-      empty.textContent = bmImportState.items.length ? "当前筛选条件下无匹配书签" : "未在文件中检测到合法的 http(s) 书签";
-      listEl.appendChild(empty);
-      return;
-    }
-
-    const frag = document.createDocumentFragment();
-    for (const it of visible) {
-      const row = document.createElement("label");
-      row.className = "bm-import-row" + (it.isDuplicate ? " is-dup" : "");
-      row.setAttribute("role", "listitem");
-
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = Boolean(it.checked && !it.isDuplicate);
-      cb.disabled = it.isDuplicate || quota === 0;
-      cb.addEventListener("change", () => {
-        if (cb.checked) {
-          const curChecked = bmImportState.items.filter((x) => x.checked && !x.isDuplicate).length;
-          if (curChecked >= quota) {
-            cb.checked = false;
-            showToast(`最多还可导入 ${quota} 条（上限 ${MAX_BOOKMARKS_LIMIT} 条）`);
-            return;
-          }
-          it.checked = true;
-        } else {
-          it.checked = false;
-        }
-        renderBmImportModal();
-      });
-
-      const info = document.createElement("div");
-      info.className = "bm-import-info";
-      const nm = document.createElement("div");
-      nm.className = "bm-import-name";
-      nm.textContent = it.name;
-      const sub = document.createElement("div");
-      sub.className = "bm-import-url mono";
-      sub.textContent = formatSafeBookmarkUrlDisplay(it.url);
-      info.append(nm, sub);
-
-      const meta = document.createElement("div");
-      meta.className = "bm-import-meta";
-      const grpPill = document.createElement("span");
-      grpPill.className = "bm-import-group-pill";
-      grpPill.textContent = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
-      meta.appendChild(grpPill);
-
-      const tag = document.createElement("span");
-      tag.className = "bm-import-status " + (it.isDuplicate ? "is-dup" : "is-new");
-      tag.textContent = it.isDuplicate ? (it.dupReason === "file_dup" ? "文件内重复" : "已存在") : "新项";
-      meta.appendChild(tag);
-
-      row.append(cb, info, meta);
-      frag.appendChild(row);
-    }
-    listEl.appendChild(frag);
-  }
-
-  function importBookmarksHtmlFile(file) {
-    if (!file) return;
-    if (bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) {
-      showToast("只读模式禁止导入导航");
-      return;
-    }
-    if (file.size > MAX_BM_HTML_BYTES) {
-      showToast("书签 HTML 文件超过 2MB 限制，请先精简后再导入");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
-        const parsed = parseNetscapeBookmarksHtml(String(reader.result || ""), existingKeys, {
-          maxPreview: MAX_BM_HTML_PREVIEW_ITEMS
-        });
-        if (!parsed.items.length) {
-          showToast(parsed.stats.skippedInvalid > 0
-            ? `未发现合法的 http(s) 书签（已过滤 ${parsed.stats.skippedInvalid} 条无效或受限协议链接）`
-            : "该 HTML 文件中未发现可识别的浏览器书签");
-          return;
-        }
-        const quota = getBmImportRemainingQuota();
-        let autoSelected = 0;
-        for (const it of parsed.items) {
-          if (!it.isDuplicate && autoSelected < quota) {
-            it.checked = true;
-            autoSelected += 1;
-          } else {
-            it.checked = false;
-          }
-        }
-        bmImportState = { items: parsed.items, stats: parsed.stats, saving: false };
-
-        const sel = document.getElementById("bmImportDefaultGroup");
-        if (sel) {
-          sel.textContent = "";
-          const groups = getOrderedBookmarkGroups();
-          for (const g of groups) {
-            const opt = document.createElement("option");
-            opt.value = g;
-            opt.textContent = g;
-            sel.appendChild(opt);
-          }
-          if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && groups.includes(navActiveGroup)) {
-            sel.value = navActiveGroup;
-          }
-        }
-        const flt = document.getElementById("bmImportFilterInput");
-        if (flt) flt.value = "";
-        const keepCb = document.getElementById("bmImportKeepFolders");
-        if (keepCb) keepCb.checked = true;
-
-        renderBmImportModal();
-        openTrueModal(document.getElementById("bmImportModal"));
-      } catch {
-        showToast("解析浏览器书签 HTML 失败");
-      }
-    };
-    reader.readAsText(file, "utf-8");
-  }
-
-  async function commitHtmlBookmarksImport() {
-    if (!bmImportState || bmImportState.saving) return;
-    const selected = bmImportState.items.filter((x) => x.checked && !x.isDuplicate);
-    if (!selected.length) return;
-    const quota = getBmImportRemainingQuota();
-    if (selected.length > quota) {
-      showToast(`所选数量超出剩余额度（最多还可导入 ${quota} 条）`);
-      return;
-    }
-
-    const defGroup = document.getElementById("bmImportDefaultGroup")?.value || bookmarkGroups[0] || DEFAULT_BM_GROUPS[0];
-    const keepFolders = Boolean(document.getElementById("bmImportKeepFolders")?.checked);
-
-    const prevBookmarks = bookmarks.map((b) => ({ ...b }));
-    const prevGroups = [...bookmarkGroups];
-    const existingKeys = new Set(bookmarks.map((b) => canonicalBookmarkUrlKey(b.url)).filter(Boolean));
-    let added = 0;
-
-    bmImportState.saving = true;
-    renderBmImportModal();
-
-    try {
-      for (const it of selected) {
-        if (bookmarks.length >= MAX_BOOKMARKS_LIMIT) break;
-        if (!it.urlKey || existingKeys.has(it.urlKey) || !isSafeHttpUrl(it.url)) continue;
-        existingKeys.add(it.urlKey);
-        let grp = (keepFolders && it.rawFolder) ? it.rawFolder : defGroup;
-        if (!bookmarkGroups.includes(grp)) {
-          if (bookmarkGroups.length < MAX_BOOKMARK_GROUPS_LIMIT) bookmarkGroups.push(grp);
-          else grp = defGroup;
-        }
-        bookmarks.push({
-          id: `bm_${Date.now().toString(36)}_${added}_${Math.random().toString(36).slice(2, 5)}`,
-          name: String(it.name || "").trim().slice(0, 60) || "未命名网址",
-          url: it.url,
-          desc: "",
-          group: grp,
-          icon: "auto",
-          color: inferBookmarkGroupColor(grp),
-          pinned: false
-        });
-        added += 1;
-      }
-      if (added === 0) {
-        bookmarks = prevBookmarks;
-        bookmarkGroups = prevGroups;
-        bmImportState.saving = false;
-        showToast("没有可新增的有效书签");
-        renderBmImportModal();
-        return;
-      }
-
-      const ok = await saveBookmarksToServer(`已批量导入 ${added} 条浏览器书签`);
-      if (ok) {
-        bmImportState = null;
-        closeTrueModal(document.getElementById("bmImportModal"));
-        switchTab("nav");
-      } else {
-        // Atomic rollback on non-conflict save failure (409 already synced server latest)
-        if (lastBookmarksSaveOutcome !== "conflict") {
-          bookmarks = prevBookmarks;
-          bookmarkGroups = prevGroups;
-          persistBookmarksCache();
-          renderHomePinnedNav();
-          if (activeTab === "nav") renderNavView(true);
-          showToast("书签导入保存失败，已自动回滚至导入前状态");
-        }
-        if (bmImportState) {
-          bmImportState.saving = false;
-          renderBmImportModal();
-        }
-      }
-    } catch {
-      bookmarks = prevBookmarks;
-      bookmarkGroups = prevGroups;
-      persistBookmarksCache();
-      renderHomePinnedNav();
-      if (activeTab === "nav") renderNavView(true);
-      if (bmImportState) {
-        bmImportState.saving = false;
-        renderBmImportModal();
-      }
-      showToast("导入异常，已自动回滚至导入前状态");
-    }
-  }
-
-  function bindNavEvents() {
-    const addBtn = document.getElementById("navAddBtn");
-    if (addBtn) addBtn.addEventListener("click", () => openBookmarkModal(null));
-    const homeAdd = document.getElementById("homeNavAddBtn");
-    if (homeAdd) homeAdd.addEventListener("click", () => openBookmarkModal(null, { pinned: true }));
-    const homeAll = document.getElementById("homeNavAllBtn");
-    if (homeAll) homeAll.addEventListener("click", () => switchTab("nav"));
-
-    const nSearch = document.getElementById("navSearchInput");
-    const nSearchClear = document.getElementById("navSearchClearBtn");
-    if (nSearch) {
-      nSearch.addEventListener("input", (e) => {
-        navSearchQuery = e.target.value;
-        const mIn = document.getElementById("mobileSearchInput");
-        if (mIn && activeTab === "nav" && mIn.value !== navSearchQuery) mIn.value = navSearchQuery;
-        renderNavView();
-      });
-      // M-06: Safe Enter direct-launch ONLY when current filter has a single unambiguous bookmark URL
-      nSearch.addEventListener("keydown", (e) => {
-        if (e.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
-        const q = navSearchQuery.trim().toLowerCase();
-        if (!q) return;
-        const validItems = (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => b && isSafeHttpUrl(b.url));
-        const filtered = validItems.filter((b) => {
-          if (navActiveGroup === "pinned" && !b.pinned) return false;
-          if (navActiveGroup !== "all" && navActiveGroup !== "pinned" && b.group !== navActiveGroup) return false;
-          return `${b.name} ${b.desc || ""} ${b.group || ""} ${b.url}`.toLowerCase().includes(q);
-        });
-        const target = resolveSafeDirectLaunchTarget(
-          filtered.map((b) => ({ type: "bookmark", title: b.name, url: b.url })),
-          q
-        );
-        if (target) {
-          e.preventDefault();
-          recordVisit(target.title, target.url);
-          openExternalInNewTab(target.url);
-        }
-      });
-    }
-    if (nSearchClear) {
-      nSearchClear.addEventListener("click", () => {
-        navSearchQuery = "";
-        if (nSearch) { nSearch.value = ""; nSearch.focus(); }
-        const mIn = document.getElementById("mobileSearchInput");
-        if (mIn && activeTab === "nav") mIn.value = "";
-        renderNavView(true);
-      });
-    }
-
-    const mobSearchBtn = document.getElementById("navMobSearchBtn");
-    if (mobSearchBtn) {
-      mobSearchBtn.addEventListener("click", () => {
-        const pane = document.getElementById("view-nav");
-        if (!pane) return;
-        const nextOpen = !pane.classList.contains("nav-mob-search-open");
-        pane.classList.toggle("nav-mob-search-open", nextOpen);
-        mobSearchBtn.classList.toggle("active", nextOpen);
-        mobSearchBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-        if (nextOpen) {
-          if (nSearch) setTimeout(() => nSearch.focus(), 30);
-        } else if (navSearchQuery) {
-          navSearchQuery = "";
-          if (nSearch) nSearch.value = "";
-          renderNavView(true);
-        }
-      });
-    }
-
-    // Independent Navigation Display Mode switcher (lg / md / sm / list)
-    document.querySelectorAll("#navViewSeg .nav-seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const mode = btn.dataset.navMode;
-        if (mode) applyNavViewMode(mode, true);
-      });
-    });
-    const mobLayoutBtn = document.getElementById("navMobLayoutBtn");
-    if (mobLayoutBtn) mobLayoutBtn.addEventListener("click", openNavMobileLayoutSheet);
-
-    // Sort Mode (Enter / Cancel / Done)
-    const toggleNavSort = () => {
-      if (navSortMode) finishNavSort();
-      else enterNavSortMode();
-    };
-    const sortBtn = document.getElementById("navSortBtn");
-    if (sortBtn) sortBtn.addEventListener("click", toggleNavSort);
-    const sortCancelBtn = document.getElementById("navSortCancelBtn");
-    if (sortCancelBtn) sortCancelBtn.addEventListener("click", cancelNavSort);
-    const sortBannerCancel = document.getElementById("navSortBannerCancelBtn");
-    if (sortBannerCancel) sortBannerCancel.addEventListener("click", cancelNavSort);
-    const sortBannerDone = document.getElementById("navSortBannerDoneBtn");
-    if (sortBannerDone) sortBannerDone.addEventListener("click", finishNavSort);
-
-    const moreBtn = document.getElementById("navMoreBtn");
-    const moreMenu = document.getElementById("navMoreMenu");
-    const openModeBtn = document.getElementById("navMenuOpenModeBtn");
-    const syncNavOpenModeUi = () => {
-      if (openModeBtn) {
-        openModeBtn.textContent = navOpenMode === "same_tab" ? "打开方式：当前窗口" : "打开方式：新标签页";
-      }
-    };
-    syncNavOpenModeUi();
-    if (openModeBtn) {
-      openModeBtn.addEventListener("click", () => {
-        navOpenMode = navOpenMode === "same_tab" ? "new_tab" : "same_tab";
-        try { localStorage.setItem(NAV_OPEN_MODE_KEY, navOpenMode); } catch {}
-        syncNavOpenModeUi();
-        renderHomePinnedNav();
-        renderNavView(true);
-        closeNavMoreMenu();
-        showToast(navOpenMode === "same_tab" ? "导航链接将在当前窗口打开" : "导航链接将在新标签页打开");
-      });
-    }
-    if (moreBtn && moreMenu) {
-      moreBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const nextOpen = moreMenu.hidden;
-        closePresenceMoreMenu();
-        closeContextMenu();
-        moreMenu.hidden = !nextOpen;
-        moreBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-      });
-      document.addEventListener("click", (e) => {
-        if (!moreMenu.hidden && !moreMenu.contains(e.target) && !moreBtn.contains(e.target)) {
-          closeNavMoreMenu();
-        }
-      });
-    }
-    const mSort = document.getElementById("navMenuSortBtn");
-    if (mSort) mSort.addEventListener("click", () => { closeNavMoreMenu(); toggleNavSort(); });
-    const mGroups = document.getElementById("navMenuGroupsBtn");
-    if (mGroups) mGroups.addEventListener("click", () => { closeNavMoreMenu(); openNavGroupsModal(); });
-    const mExpandAll = document.getElementById("navMenuExpandAllBtn");
-    if (mExpandAll) {
-      mExpandAll.addEventListener("click", () => {
-        closeNavMoreMenu();
-        if (mExpandAll.dataset.action === "collapse") {
-          for (const g of getOrderedBookmarkGroups()) {
-            if (bookmarks.some((b) => b && b.group === g)) navCollapsedGroups.add(g);
-          }
-        } else {
-          navCollapsedGroups.clear();
-        }
-        persistNavCollapsedGroups();
-        renderNavView(true);
-      });
-    }
-    const mImpHtml = document.getElementById("navMenuImportHtmlBtn");
-    const impHtmlFile = document.getElementById("navImportHtmlFile");
-    if (mImpHtml && impHtmlFile) {
-      mImpHtml.addEventListener("click", () => { closeNavMoreMenu(); impHtmlFile.value = ""; impHtmlFile.click(); });
-      impHtmlFile.addEventListener("change", () => {
-        if (impHtmlFile.files && impHtmlFile.files[0]) importBookmarksHtmlFile(impHtmlFile.files[0]);
-      });
-    }
-
-    // HTML Bookmarks Import Preview Modal bindings
-    const impModal = document.getElementById("bmImportModal");
-    const closeImpModal = () => { bmImportState = null; closeTrueModal(impModal); };
-    if (impModal) impModal.addEventListener("click", (e) => { if (e.target === impModal) closeImpModal(); });
-    const impCancel = document.getElementById("bmImportCancelBtn");
-    if (impCancel) impCancel.addEventListener("click", closeImpModal);
-    const impConfirm = document.getElementById("bmImportConfirmBtn");
-    if (impConfirm) impConfirm.addEventListener("click", commitHtmlBookmarksImport);
-    const impDefGroup = document.getElementById("bmImportDefaultGroup");
-    if (impDefGroup) impDefGroup.addEventListener("change", renderBmImportModal);
-    const impKeepFolders = document.getElementById("bmImportKeepFolders");
-    if (impKeepFolders) impKeepFolders.addEventListener("change", renderBmImportModal);
-    const impFilter = document.getElementById("bmImportFilterInput");
-    if (impFilter) impFilter.addEventListener("input", renderBmImportModal);
-    const impSelAll = document.getElementById("bmImportSelectAllBtn");
-    if (impSelAll) {
-      impSelAll.addEventListener("click", () => {
-        if (!bmImportState) return;
-        const quota = getBmImportRemainingQuota();
-        let cnt = 0;
-        for (const it of bmImportState.items) {
-          if (!it.isDuplicate && cnt < quota) { it.checked = true; cnt += 1; }
-          else it.checked = false;
-        }
-        renderBmImportModal();
-      });
-    }
-    const impClearSel = document.getElementById("bmImportClearSelBtn");
-    if (impClearSel) {
-      impClearSel.addEventListener("click", () => {
-        if (!bmImportState) return;
-        for (const it of bmImportState.items) it.checked = false;
-        renderBmImportModal();
-      });
-    }
-
-    // P-09: PC Drag-and-Drop URL (or Chrome/Edge HTML bookmarks file) onto Navigation view for quick bookmarking
-    const navPane = document.getElementById("view-nav");
-    if (navPane) {
-      let dropDepth = 0;
-      const isExternalBookmarkDrop = (e) => {
-        if (navDragId || navSortMode || bookmarksReadOnly || (publicConfig && publicConfig.readOnly)) return false;
-        const dt = e.dataTransfer;
-        if (!dt) return false;
-        const types = Array.from(dt.types || []);
-        return types.includes("text/uri-list") || types.includes("text/plain") || types.includes("Files");
-      };
-      navPane.addEventListener("dragenter", (e) => {
-        if (!isExternalBookmarkDrop(e)) return;
-        e.preventDefault();
-        dropDepth += 1;
-        navPane.classList.add("nav-drop-active");
-      });
-      navPane.addEventListener("dragover", (e) => {
-        if (!isExternalBookmarkDrop(e)) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-      });
-      navPane.addEventListener("dragleave", () => {
-        if (dropDepth > 0) dropDepth -= 1;
-        if (dropDepth === 0) navPane.classList.remove("nav-drop-active");
-      });
-      navPane.addEventListener("drop", (e) => {
-        dropDepth = 0;
-        navPane.classList.remove("nav-drop-active");
-        if (!isExternalBookmarkDrop(e)) return;
-        e.preventDefault();
-        const dt = e.dataTransfer;
-        if (dt && dt.files && dt.files.length === 1 && /\.html?$/i.test(dt.files[0].name || "")) {
-          importBookmarksHtmlFile(dt.files[0]);
-          return;
-        }
-        const extracted = extractDroppedBookmarkPayload({
-          uriList: dt ? dt.getData("text/uri-list") : "",
-          plainText: dt ? dt.getData("text/plain") : "",
-          htmlSnippet: dt ? dt.getData("text/html") : ""
-        });
-        if (!extracted) {
-          showToast("仅支持拖入合法的 http(s):// 网址或浏览器书签 HTML 文件");
-          return;
-        }
-        openBookmarkModal(null, { url: extracted.url, name: extracted.name });
-      });
-    }
-
-    const mExp = document.getElementById("navMenuExportBtn");
-    if (mExp) mExp.addEventListener("click", () => { closeNavMoreMenu(); exportBookmarksJson(); });
-    const mImp = document.getElementById("navMenuImportBtn");
-    const impFile = document.getElementById("navImportFile");
-    if (mImp && impFile) {
-      mImp.addEventListener("click", () => { closeNavMoreMenu(); impFile.value = ""; impFile.click(); });
-      impFile.addEventListener("change", () => {
-        if (impFile.files && impFile.files[0]) importBookmarksJsonFile(impFile.files[0]);
-      });
-    }
-
-    // Bookmark Modal bindings (including safe custom local icon upload)
-    const bmModal = document.getElementById("bookmarkModal");
-    if (bmModal) {
-      bmModal.addEventListener("click", (e) => { if (e.target === bmModal) requestCloseBookmarkModal(); });
-    }
-    const bmCancel = document.getElementById("bmCancelBtn");
-    if (bmCancel) bmCancel.addEventListener("click", requestCloseBookmarkModal);
-    const bmSave = document.getElementById("bmSaveBtn");
-    if (bmSave) bmSave.addEventListener("click", saveBookmarkFromModal);
-    for (const id of ["bmInName", "bmInUrl", "bmInDesc"]) {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener("input", updateBmModalPreview);
-    }
-    const bmGroupIn = document.getElementById("bmInGroup");
-    if (bmGroupIn) {
-      bmGroupIn.addEventListener("input", () => {
-        if (!editingBmId && !bmModalColorTouched) {
-          const inferred = inferBookmarkGroupColor(bmGroupIn.value);
-          if (inferred !== bmModalColor) {
-            bmModalColor = inferred;
-            renderBmIconAndColorPickers();
-          }
-        }
-        updateBmModalPreview();
-      });
-    }
-
-    const upIconBtn = document.getElementById("bmUploadIconBtn");
-    const clrIconBtn = document.getElementById("bmClearIconBtn");
-    const bmImgFile = document.getElementById("bmImageFile");
-    if (upIconBtn && bmImgFile) {
-      upIconBtn.addEventListener("click", () => {
-        if (bmImageUploading) return;
-        bmImgFile.value = "";
-        bmImgFile.click();
-      });
-      bmImgFile.addEventListener("change", async () => {
-        const f = bmImgFile.files && bmImgFile.files[0];
-        if (!f) return;
-        if (!/^image\/(?:png|jpeg|webp)$/i.test(f.type || "")) {
-          showToast("仅支持 PNG / JPG / WebP 格式图标");
-          return;
-        }
-        if (f.size > 2 * 1024 * 1024) {
-          showToast("图片体积超过 2MB，请选择较小的图标文件");
-          return;
-        }
-        bmImageUploading = true;
-        upIconBtn.disabled = true;
-        try {
-          const compressed = await compressImageFile(f);
-          if (!isValidBookmarkImage(compressed)) {
-            showToast("图标压缩后仍超出安全限制，请更换简洁图片");
-            return;
-          }
-          bmModalImage = compressed;
-          renderBmIconAndColorPickers();
-          updateBmModalPreview();
-          showToast("自定义图标已就绪，点击「保存网址」生效");
-        } catch {
-          showToast("图标解析失败，请更换图片重试");
-        } finally {
-          bmImageUploading = false;
-          upIconBtn.disabled = false;
-        }
-      });
-    }
-    if (clrIconBtn) {
-      clrIconBtn.addEventListener("click", () => {
-        bmModalImage = "";
-        renderBmIconAndColorPickers();
-        updateBmModalPreview();
-      });
-    }
-
-    // Group Manager Modal bindings
-    const ngModal = document.getElementById("navGroupsModal");
-    if (ngModal) {
-      ngModal.addEventListener("click", (e) => { if (e.target === ngModal) closeTrueModal(ngModal); });
-    }
-    const ngCancel = document.getElementById("navGroupsCancelBtn");
-    if (ngCancel) ngCancel.addEventListener("click", () => closeTrueModal(document.getElementById("navGroupsModal")));
-    const ngSave = document.getElementById("navGroupsSaveBtn");
-    if (ngSave) ngSave.addEventListener("click", saveNavGroupsModal);
-    const ngAdd = document.getElementById("navAddGroupBtn");
-    if (ngAdd) {
-      ngAdd.addEventListener("click", () => {
-        const nIn = document.getElementById("navNewGroupInput");
-        const val = nIn ? nIn.value.trim().slice(0, 32) : "";
-        if (!val) { showToast("请输入分组名称"); return; }
-        if (draftNavGroups.some((x) => x.name.trim() === val)) { showToast("分组已存在"); return; }
-        if (draftNavGroups.length >= 24) { showToast("最多支持 24 个分组"); return; }
-        draftNavGroups.push({ orig: "", name: val });
-        if (nIn) nIn.value = "";
-        renderNavGroupsEditor();
-      });
-    }
-  }
-
   // Hydrate non-sensitive last-sync clock for honest offline boot labeling (never fakes live status)
   try {
     const syncMeta = JSON.parse(localStorage.getItem(LAST_SYNC_META_KEY) || "null");
@@ -20607,18 +17759,15 @@
       }
     } catch {}
   }
-  hydrateBookmarksFromCache();
   applyUiSkin(getUiSkin(), false);
   applyThemeMode(getThemeMode());
   applyMotionLevel(motionLevel, false);
   applyCardSizeMode(cardSizeMode);
   applyLayoutMode(layoutMode);
-  applyNavViewMode(navViewMode, false);
   applyHomeLayout();
   syncInternetHostForViewport();
   renderColumnPicker();
   bindEvents();
-  bindNavEvents();
   bindPresenceEvents();
   if (typeof infraModule !== "undefined" && infraModule) {
     infraModule.bindEvents();
@@ -20627,7 +17776,6 @@
   if (typeof rackModule !== "undefined" && rackModule) {
     rackModule.bindEvents();
   }
-  renderHomePinnedNav();
   renderPresenceSection();
   registerServiceWorker();
   loadAssetMap();

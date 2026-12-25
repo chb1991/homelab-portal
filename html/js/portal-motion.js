@@ -39,7 +39,7 @@
   /* =========================================================================
      1. React Bits · Spotlight Card (Desktop fine-pointer only, zero inline CSS)
      ========================================================================= */
-  const SPOT_SEL = ".u-card, .infra-card, .rack-card, .bm-card";
+  const SPOT_SEL = ".u-card, .infra-card, .rack-card";
   let activeSpotCard = null;
   let activeSpotOrb = null;
   let spotAnim = null;
