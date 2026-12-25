@@ -34,12 +34,23 @@ class TestNetworkClientsCollector(unittest.TestCase):
         self.assertEqual(_normalize_band(2, ssids, zero_based=True), ("5g", "HomeLab (5G)"))
 
     def test_infer_device_kind(self):
-        self.assertEqual(_infer_device_kind("MacBook Pro 14", "macbook-pro"), "laptop")
+        self.assertEqual(_infer_device_kind("MacBook Pro 14", "macbook-pro"), "macbook")
+        self.assertEqual(_infer_device_kind("iPhone", "iPhone"), "iphone")
+        self.assertEqual(_infer_device_kind("iPad", "iPad"), "ipad")
+        self.assertEqual(_infer_device_kind("M2012K11AC", ""), "android_phone")
         self.assertEqual(_infer_device_kind("打印机", "onecloud-wifi"), "printer")
-        self.assertEqual(_infer_device_kind("lumi-acpartner-v3", ""), "iot")
+        self.assertEqual(_infer_device_kind("lumi-acpartner-v3_miio93994142", ""), "ac")
+        self.assertEqual(_infer_device_kind("rockrobo", ""), "vacuum")
+        self.assertEqual(_infer_device_kind("zhimi-airpurifier-v6_miio75159030", ""), "air_purifier")
+        self.assertEqual(_infer_device_kind("yeelink-light-lamp27_mibtDCE1", ""), "light")
+        self.assertEqual(_infer_device_kind("斐讯M1", ""), "air_monitor")
+        self.assertEqual(_infer_device_kind("cuco-plug-v3_mibt5992", ""), "plug")
+        self.assertEqual(_infer_device_kind("zimi-powerstrip-v2_miio48568377", ""), "powerstrip")
+        self.assertEqual(_infer_device_kind("viomi-bhf_light-v1_miap3B01", ""), "bath_heater")
+        self.assertEqual(_infer_device_kind("uplus-haier-0123-0a50-v5-sapkz", ""), "washer")
+        self.assertEqual(_infer_device_kind("小米音箱", ""), "speaker")
         self.assertEqual(_infer_device_kind("OWRT", ""), "router")
-        self.assertEqual(_infer_device_kind("M2012K11AC", ""), "phone")
-        self.assertEqual(_infer_device_kind("rockrobo", ""), "iot")
+        self.assertEqual(_infer_device_kind("QCA4002", ""), "iot")
         self.assertEqual(_infer_device_kind("客厅设备", "", "nas"), "nas")
 
     def test_collect_merges_miwifi_and_portal_devices(self):

@@ -60,82 +60,299 @@
     return el;
   }
 
-  function buildDeviceSvgIcon(kind) {
+  function ensureSvgDefs() {
+    if (document.getElementById("clientsSvgDefs")) return;
+    const host = document.body;
+    if (!host) return;
     const svg = createSvgEl("svg", {
-      viewBox: "0 0 24 24",
+      id: "clientsSvgDefs",
+      class: "clients-svg-defs",
+      "aria-hidden": "true",
+      focusable: "false",
+    });
+    const defs = createSvgEl("defs");
+    const addGrad = (id, x1, y1, x2, y2, stops) => {
+      const lg = createSvgEl("linearGradient", { id, x1, y1, x2, y2 });
+      stops.forEach(([off, col, op]) => {
+        const st = createSvgEl("stop", { offset: off, "stop-color": col });
+        if (op !== undefined) st.setAttribute("stop-opacity", String(op));
+        lg.appendChild(st);
+      });
+      defs.appendChild(lg);
+    };
+    addGrad("cli-g-white", "0%", "0%", "0%", "100%", [["0%", "#ffffff"], ["100%", "#e2e8f0"]]);
+    addGrad("cli-g-silver", "0%", "0%", "0%", "100%", [["0%", "#f1f5f9"], ["100%", "#cbd5e1"]]);
+    addGrad("cli-g-dark", "0%", "0%", "0%", "100%", [["0%", "#334155"], ["100%", "#0f172a"]]);
+    addGrad("cli-g-chassis", "0%", "0%", "100%", "100%", [["0%", "#475569"], ["100%", "#1e293b"]]);
+    addGrad("cli-g-blue-scr", "0%", "0%", "100%", "100%", [["0%", "#38bdf8"], ["55%", "#2563eb"], ["100%", "#1d4ed8"]]);
+    addGrad("cli-g-ipad-scr", "0%", "0%", "100%", "100%", [["0%", "#60a5fa"], ["50%", "#6366f1"], ["100%", "#9333ea"]]);
+    addGrad("cli-g-teal-scr", "0%", "0%", "100%", "100%", [["0%", "#2dd4bf"], ["100%", "#0284c7"]]);
+    addGrad("cli-g-warm", "0%", "0%", "0%", "100%", [["0%", "#fef08a"], ["100%", "#f59e0b"]]);
+    svg.appendChild(defs);
+    host.insertBefore(svg, host.firstChild);
+  }
+
+  function buildDeviceSvgIcon(kind) {
+    ensureSvgDefs();
+    const svg = createSvgEl("svg", {
+      viewBox: "0 0 36 36",
       fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "1.75",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
       "aria-hidden": "true",
     });
     const add = (t, a) => svg.appendChild(createSvgEl(t, a));
+    const shadow = (cx, cy, rx, ry) => add("ellipse", { cx, cy, rx, ry, fill: "#0f172a", opacity: "0.10" });
+
     switch (kind) {
-      case "laptop":
-        add("rect", { x: 4, y: 5, width: 16, height: 11, rx: 1.8 });
-        add("path", { d: "M2 19h20" });
+      case "iphone":
+        shadow(18, 32.5, 6.5, 1.4);
+        add("rect", { x: 10.5, y: 3.5, width: 15, height: 28, rx: 3.4, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("rect", { x: 11.8, y: 5, width: 12.4, height: 25, rx: 2.3, fill: "url(#cli-g-blue-scr)" });
+        add("rect", { x: 15.5, y: 6.1, width: 5, height: 1.4, rx: 0.7, fill: "#0f172a" });
+        add("rect", { x: 15.8, y: 28.2, width: 4.4, height: 0.9, rx: 0.45, fill: "#ffffff", opacity: "0.7" });
         break;
-      case "desktop":
-        add("rect", { x: 3, y: 4, width: 18, height: 12, rx: 2 });
-        add("line", { x1: 8, y1: 20, x2: 16, y2: 20 });
-        add("line", { x1: 12, y1: 16, x2: 12, y2: 20 });
-        break;
+
+      case "android_phone":
       case "phone":
-        add("rect", { x: 7, y: 2.5, width: 10, height: 19, rx: 2.2 });
-        add("line", { x1: 10.5, y1: 18, x2: 13.5, y2: 18 });
+        shadow(18, 32.5, 6.5, 1.4);
+        add("rect", { x: 10.5, y: 3.5, width: 15, height: 28, rx: 3, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("rect", { x: 11.7, y: 4.8, width: 12.6, height: 25.4, rx: 2, fill: "url(#cli-g-teal-scr)" });
+        add("circle", { cx: 18, cy: 6.5, r: 0.9, fill: "#0f172a" });
+        add("rect", { x: 15.6, y: 28.4, width: 4.8, height: 0.8, rx: 0.4, fill: "#ffffff", opacity: "0.65" });
         break;
+
+      case "ipad":
       case "tablet":
-        add("rect", { x: 5, y: 3, width: 14, height: 18, rx: 2 });
-        add("circle", { cx: 12, cy: 17.5, r: 0.7, fill: "currentColor" });
+        shadow(18, 30.5, 11.5, 1.6);
+        add("rect", { x: 4, y: 7, width: 28, height: 21, rx: 3, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("rect", { x: 5.5, y: 8.5, width: 25, height: 18, rx: 1.8, fill: "url(#cli-g-ipad-scr)" });
+        add("circle", { cx: 18, cy: 7.75, r: 0.45, fill: "#94a3b8" });
         break;
-      case "tv":
-        add("rect", { x: 3, y: 5, width: 18, height: 12, rx: 2 });
-        add("path", { d: "M8 20h8" });
+
+      case "macbook":
+      case "laptop":
+        shadow(18, 29.5, 13.5, 1.6);
+        add("rect", { x: 6, y: 7, width: 24, height: 17, rx: 2, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("rect", { x: 7.4, y: 8.4, width: 21.2, height: 14.2, rx: 1, fill: "url(#cli-g-ipad-scr)" });
+        add("path", { d: "M3.2 24.5h29.6c0 1.8-1.4 3-3.2 3H6.4c-1.8 0-3.2-1.2-3.2-3z", fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.7" });
+        add("rect", { x: 15.2, y: 24.5, width: 5.6, height: 1.1, rx: 0.5, fill: "#94a3b8" });
         break;
-      case "console":
-        add("rect", { x: 3, y: 7, width: 18, height: 10, rx: 4 });
-        add("line", { x1: 7.5, y1: 10.5, x2: 7.5, y2: 13.5 });
-        add("line", { x1: 6, y1: 12, x2: 9, y2: 12 });
-        add("circle", { cx: 15.5, cy: 11, r: 0.8, fill: "currentColor" });
-        add("circle", { cx: 17.5, cy: 13, r: 0.8, fill: "currentColor" });
+
+      case "windows_laptop":
+        shadow(18, 29.5, 13.5, 1.6);
+        add("rect", { x: 6, y: 7, width: 24, height: 17, rx: 1.6, fill: "url(#cli-g-chassis)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("rect", { x: 7.4, y: 8.4, width: 21.2, height: 14.2, rx: 0.8, fill: "url(#cli-g-blue-scr)" });
+        add("rect", { x: 14.5, y: 12, width: 3.1, height: 3.1, fill: "#ffffff", opacity: "0.9" });
+        add("rect", { x: 18.4, y: 12, width: 3.1, height: 3.1, fill: "#ffffff", opacity: "0.9" });
+        add("rect", { x: 14.5, y: 15.9, width: 3.1, height: 3.1, fill: "#ffffff", opacity: "0.9" });
+        add("rect", { x: 18.4, y: 15.9, width: 3.1, height: 3.1, fill: "#ffffff", opacity: "0.9" });
+        add("path", { d: "M3 24.5h30c0 1.6-1.2 2.8-2.8 2.8H5.8C4.2 27.3 3 26.1 3 24.5z", fill: "#64748b" });
         break;
-      case "printer":
-        add("path", { d: "M6 9V4h12v5" });
-        add("rect", { x: 4, y: 9, width: 16, height: 8, rx: 1.8 });
-        add("path", { d: "M7 14h10v6H7z" });
+
+      case "mac_studio":
+        shadow(18, 27.5, 12.5, 1.8);
+        add("rect", { x: 5, y: 11.5, width: 26, height: 13.5, rx: 3.6, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("rect", { x: 7.2, y: 24.5, width: 21.6, height: 1.8, rx: 0.9, fill: "#334155" });
+        add("rect", { x: 11.2, y: 19.6, width: 1.6, height: 2.6, rx: 0.6, fill: "#475569" });
+        add("rect", { x: 14, y: 19.6, width: 1.6, height: 2.6, rx: 0.6, fill: "#475569" });
+        add("rect", { x: 17.4, y: 20.3, width: 5.5, height: 1.2, rx: 0.5, fill: "#475569" });
+        add("circle", { cx: 26.2, cy: 20.9, r: 0.9, fill: "#22c55e" });
         break;
+
+      case "desktop":
+        shadow(18, 31, 9, 1.5);
+        add("rect", { x: 4.5, y: 5.5, width: 27, height: 19, rx: 2.2, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("rect", { x: 6, y: 7, width: 24, height: 14.5, rx: 1, fill: "url(#cli-g-blue-scr)" });
+        add("path", { d: "M15 24.5h6l1 4.5h-8z", fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.6" });
+        add("rect", { x: 11.5, y: 28.8, width: 13, height: 1.6, rx: 0.8, fill: "#94a3b8" });
+        break;
+
+      case "router":
+        shadow(18, 32, 9.5, 1.6);
+        add("rect", { x: 10.5, y: 5, width: 15, height: 25.5, rx: 2.6, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.85" });
+        add("path", { d: "M12.5 5.6h11v2.2h-11z", fill: "#475569", opacity: "0.7" });
+        add("line", { x1: 14, y1: 11, x2: 14, y2: 26, stroke: "#475569", "stroke-width": "1", opacity: "0.6" });
+        add("line", { x1: 22, y1: 11, x2: 22, y2: 26, stroke: "#475569", "stroke-width": "1", opacity: "0.6" });
+        add("rect", { x: 15.5, y: 26.8, width: 5, height: 1.3, rx: 0.65, fill: "#38bdf8" });
+        break;
+
       case "server":
       case "nas":
-        add("rect", { x: 4, y: 4, width: 16, height: 6.5, rx: 1.5 });
-        add("rect", { x: 4, y: 13.5, width: 16, height: 6.5, rx: 1.5 });
-        add("circle", { cx: 7.5, cy: 7.25, r: 0.8, fill: "currentColor" });
-        add("circle", { cx: 7.5, cy: 16.75, r: 0.8, fill: "currentColor" });
+        shadow(18, 32, 9.5, 1.6);
+        add("rect", { x: 9.5, y: 5, width: 17, height: 25.5, rx: 2.8, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.85" });
+        add("rect", { x: 12, y: 8.2, width: 5.2, height: 15.5, rx: 1, fill: "#1e293b", stroke: "#475569", "stroke-width": "0.7" });
+        add("rect", { x: 18.8, y: 8.2, width: 5.2, height: 15.5, rx: 1, fill: "#1e293b", stroke: "#475569", "stroke-width": "0.7" });
+        add("circle", { cx: 13.5, cy: 26.8, r: 1.0, fill: "#22c55e" });
+        add("circle", { cx: 16.8, cy: 26.8, r: 1.0, fill: "#38bdf8" });
+        add("rect", { x: 20.5, y: 26.1, width: 3.5, height: 1.4, rx: 0.7, fill: "#64748b" });
         break;
-      case "router":
-        add("rect", { x: 3, y: 13, width: 18, height: 6.5, rx: 1.8 });
-        add("line", { x1: 7, y1: 13, x2: 7, y2: 6 });
-        add("line", { x1: 17, y1: 13, x2: 17, y2: 6 });
-        add("circle", { cx: 7.5, cy: 16.2, r: 0.7, fill: "currentColor" });
-        add("circle", { cx: 11, cy: 16.2, r: 0.7, fill: "currentColor" });
+
+      case "printer":
+        shadow(18, 31, 12.5, 1.6);
+        add("rect", { x: 9.5, y: 5.5, width: 17, height: 7.5, rx: 1.4, fill: "url(#cli-g-white)", stroke: "#94a3b8", "stroke-width": "0.8" });
+        add("rect", { x: 5, y: 11.5, width: 26, height: 13.5, rx: 2.6, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("rect", { x: 9.5, y: 20.5, width: 17, height: 8.5, rx: 1.2, fill: "#ffffff", stroke: "#94a3b8", "stroke-width": "0.8" });
+        add("line", { x1: 12.5, y1: 23.5, x2: 23.5, y2: 23.5, stroke: "#cbd5e1", "stroke-width": "1.2", "stroke-linecap": "round" });
+        add("line", { x1: 12.5, y1: 26, x2: 20.5, y2: 26, stroke: "#cbd5e1", "stroke-width": "1.2", "stroke-linecap": "round" });
+        add("circle", { cx: 26.8, cy: 15.5, r: 1.2, fill: "#22c55e" });
         break;
-      case "camera":
-        add("circle", { cx: 12, cy: 11, r: 6.5 });
-        add("circle", { cx: 12, cy: 11, r: 2.3 });
-        add("path", { d: "M8 20h8" });
+
+      case "vacuum":
+        shadow(18, 31.5, 11, 1.6);
+        add("circle", { cx: 18, cy: 18, r: 12.5, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1.1" });
+        add("circle", { cx: 18, cy: 18, r: 9.5, fill: "none", stroke: "#e2e8f0", "stroke-width": "0.8" });
+        add("circle", { cx: 18, cy: 15.2, r: 3.4, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("circle", { cx: 18, cy: 15.2, r: 1.3, fill: "#334155" });
+        add("rect", { x: 15.5, y: 22.8, width: 5, height: 1.6, rx: 0.8, fill: "#38bdf8" });
         break;
+
+      case "air_purifier":
+        shadow(18, 32.5, 8.5, 1.5);
+        add("rect", { x: 10.5, y: 4, width: 15, height: 27, rx: 2.6, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("circle", { cx: 18, cy: 12.5, r: 3.2, fill: "#0f172a" });
+        add("circle", { cx: 18, cy: 12.5, r: 1.9, fill: "none", stroke: "#22c55e", "stroke-width": "1" });
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 4; c++) {
+            add("circle", { cx: 13.5 + c * 3, cy: 20 + r * 3.1, r: 0.75, fill: "#94a3b8" });
+          }
+        }
+        break;
+
+      case "ac":
+        shadow(18, 28, 13, 1.5);
+        add("rect", { x: 3.5, y: 9.5, width: 29, height: 12, rx: 2.6, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("rect", { x: 6, y: 17.6, width: 24, height: 2.2, rx: 1, fill: "#cbd5e1" });
+        add("circle", { cx: 28.2, cy: 13.2, r: 1, fill: "#22c55e" });
+        add("path", { d: "M11 23.5c-0.7 1.4 0.7 2.4 0 3.8M18 23.5c-0.7 1.4 0.7 2.4 0 3.8M25 23.5c-0.7 1.4 0.7 2.4 0 3.8", stroke: "#38bdf8", "stroke-width": "1.3", "stroke-linecap": "round" });
+        break;
+
+      case "light":
+        shadow(18, 30.5, 9.5, 1.5);
+        add("circle", { cx: 18, cy: 18, r: 12, fill: "#fef9c3", stroke: "#fde68a", "stroke-width": "1" });
+        add("circle", { cx: 18, cy: 18, r: 8.5, fill: "url(#cli-g-white)", stroke: "#f59e0b", "stroke-width": "1.1" });
+        add("circle", { cx: 18, cy: 18, r: 4.5, fill: "url(#cli-g-warm)" });
+        break;
+
+      case "bath_heater":
+        shadow(18, 30.5, 11, 1.5);
+        add("rect", { x: 5.5, y: 6.5, width: 25, height: 22.5, rx: 3, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("rect", { x: 8, y: 9, width: 20, height: 11, rx: 1.8, fill: "url(#cli-g-warm)", opacity: "0.85" });
+        add("line", { x1: 8.5, y1: 23.2, x2: 27.5, y2: 23.2, stroke: "#94a3b8", "stroke-width": "1.3", "stroke-linecap": "round" });
+        add("line", { x1: 8.5, y1: 26, x2: 27.5, y2: 26, stroke: "#94a3b8", "stroke-width": "1.3", "stroke-linecap": "round" });
+        break;
+
+      case "air_monitor":
+        shadow(18, 29.5, 12.5, 1.5);
+        add("rect", { x: 4.5, y: 9.5, width: 27, height: 17.5, rx: 2.6, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.9" });
+        add("rect", { x: 7.5, y: 13.5, width: 9.5, height: 2.2, rx: 1, fill: "#4ade80" });
+        add("rect", { x: 7.5, y: 17.8, width: 6.5, height: 2, rx: 1, fill: "#38bdf8" });
+        add("rect", { x: 7.5, y: 21.6, width: 12, height: 1.6, rx: 0.8, fill: "#94a3b8", opacity: "0.7" });
+        add("circle", { cx: 25.5, cy: 18, r: 3.4, fill: "none", stroke: "#4ade80", "stroke-width": "1.6" });
+        break;
+
+      case "plug":
+        shadow(18, 30, 9.5, 1.5);
+        add("rect", { x: 7.5, y: 8, width: 21, height: 19.5, rx: 4.2, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("rect", { x: 17.2, y: 12, width: 1.6, height: 3.8, rx: 0.7, fill: "#475569" });
+        add("line", { x1: 13.8, y1: 18.2, x2: 12.2, y2: 21.4, stroke: "#475569", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("line", { x1: 22.2, y1: 18.2, x2: 23.8, y2: 21.4, stroke: "#475569", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("circle", { cx: 18, cy: 24.4, r: 1.1, fill: "#38bdf8" });
+        break;
+
+      case "powerstrip":
+        shadow(18, 26.5, 14, 1.5);
+        add("rect", { x: 3, y: 12, width: 30, height: 12, rx: 3.5, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        [10, 18, 26].forEach((cx) => {
+          add("circle", { cx: cx - 1.5, cy: 18, r: 0.85, fill: "#475569" });
+          add("circle", { cx: cx + 1.5, cy: 18, r: 0.85, fill: "#475569" });
+          add("rect", { x: cx - 0.5, y: 15, width: 1, height: 1.8, rx: 0.4, fill: "#64748b" });
+        });
+        add("circle", { cx: 5.8, cy: 18, r: 1, fill: "#22c55e" });
+        break;
+
+      case "washer":
+        shadow(18, 32, 10, 1.5);
+        add("rect", { x: 7.5, y: 5, width: 21, height: 25.5, rx: 2.8, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("line", { x1: 7.5, y1: 10.5, x2: 28.5, y2: 10.5, stroke: "#cbd5e1", "stroke-width": "0.8" });
+        add("rect", { x: 10, y: 7, width: 6, height: 1.8, rx: 0.9, fill: "#cbd5e1" });
+        add("circle", { cx: 24.5, cy: 7.9, r: 1.1, fill: "#38bdf8" });
+        add("circle", { cx: 18, cy: 20.2, r: 6.4, fill: "#e2e8f0", stroke: "#94a3b8", "stroke-width": "1" });
+        add("circle", { cx: 18, cy: 20.2, r: 4.3, fill: "url(#cli-g-blue-scr)", opacity: "0.75" });
+        break;
+
+      case "fridge":
+        shadow(18, 32.5, 9, 1.5);
+        add("rect", { x: 9.5, y: 4, width: 17, height: 27, rx: 2.6, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("line", { x1: 9.5, y1: 18.5, x2: 26.5, y2: 18.5, stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("line", { x1: 18, y1: 4, x2: 18, y2: 18.5, stroke: "#94a3b8", "stroke-width": "0.7" });
+        add("rect", { x: 15.8, y: 9.5, width: 1.1, height: 5, rx: 0.5, fill: "#64748b" });
+        add("rect", { x: 19.1, y: 9.5, width: 1.1, height: 5, rx: 0.5, fill: "#64748b" });
+        add("rect", { x: 14, y: 20.5, width: 8, height: 1.1, rx: 0.5, fill: "#64748b" });
+        break;
+
+      case "curtain":
+        shadow(18, 31.5, 11.5, 1.4);
+        add("rect", { x: 4.5, y: 6.5, width: 27, height: 2, rx: 1, fill: "#94a3b8" });
+        add("rect", { x: 6, y: 8.5, width: 9.5, height: 20.5, rx: 1.4, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "0.9" });
+        add("rect", { x: 20.5, y: 8.5, width: 9.5, height: 20.5, rx: 1.4, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "0.9" });
+        add("line", { x1: 9.2, y1: 9, x2: 9.2, y2: 28.5, stroke: "#cbd5e1", "stroke-width": "0.8" });
+        add("line", { x1: 12.4, y1: 9, x2: 12.4, y2: 28.5, stroke: "#cbd5e1", "stroke-width": "0.8" });
+        add("line", { x1: 23.6, y1: 9, x2: 23.6, y2: 28.5, stroke: "#cbd5e1", "stroke-width": "0.8" });
+        add("line", { x1: 26.8, y1: 9, x2: 26.8, y2: 28.5, stroke: "#cbd5e1", "stroke-width": "0.8" });
+        break;
+
       case "speaker":
-        add("rect", { x: 6, y: 3, width: 12, height: 18, rx: 3 });
-        add("circle", { cx: 12, cy: 14, r: 3 });
-        add("circle", { cx: 12, cy: 7.5, r: 1, fill: "currentColor" });
+        shadow(18, 32, 8.5, 1.5);
+        add("rect", { x: 10.5, y: 5.5, width: 15, height: 25, rx: 5.5, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("ellipse", { cx: 18, cy: 8.2, rx: 5.6, ry: 1.4, fill: "#e2e8f0", stroke: "#38bdf8", "stroke-width": "0.9" });
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 4; c++) {
+            add("circle", { cx: 13.5 + c * 3, cy: 17 + r * 3.2, r: 0.7, fill: "#94a3b8" });
+          }
+        }
         break;
+
+      case "camera":
+        shadow(18, 32, 8, 1.5);
+        add("rect", { x: 11, y: 5.5, width: 14, height: 19.5, rx: 7, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("circle", { cx: 18, cy: 14, r: 4.6, fill: "#0f172a" });
+        add("circle", { cx: 18, cy: 14, r: 2.1, fill: "#2563eb" });
+        add("circle", { cx: 19.1, cy: 12.9, r: 0.7, fill: "#ffffff" });
+        add("circle", { cx: 18, cy: 21.2, r: 0.9, fill: "#22c55e" });
+        add("rect", { x: 12, y: 25.5, width: 12, height: 4, rx: 2, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.7" });
+        break;
+
+      case "apple_tv":
+      case "tv":
+        shadow(18, 29.5, 12.5, 1.5);
+        add("rect", { x: 5.5, y: 9.5, width: 18.5, height: 16, rx: 3.4, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("circle", { cx: 14.8, cy: 17.5, r: 2.4, fill: "#475569" });
+        add("rect", { x: 26, y: 8, width: 5.2, height: 19, rx: 2, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.8" });
+        add("circle", { cx: 28.6, cy: 12.5, r: 1.4, fill: "#334155" });
+        break;
+
+      case "console":
+        shadow(18, 27.5, 12, 1.5);
+        add("rect", { x: 5, y: 11, width: 26, height: 14, rx: 6.5, fill: "url(#cli-g-dark)", stroke: "#64748b", "stroke-width": "0.8" });
+        add("line", { x1: 11.5, y1: 15.5, x2: 11.5, y2: 20.5, stroke: "#e2e8f0", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("line", { x1: 9, y1: 18, x2: 14, y2: 18, stroke: "#e2e8f0", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("circle", { cx: 23.2, cy: 16.5, r: 1.1, fill: "#38bdf8" });
+        add("circle", { cx: 25.8, cy: 18.5, r: 1.1, fill: "#f43f5e" });
+        add("circle", { cx: 23.2, cy: 20, r: 1.1, fill: "#22c55e" });
+        break;
+
       case "iot":
-        add("circle", { cx: 12, cy: 12, r: 3.5 });
-        add("path", { d: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" });
+        shadow(18, 30.5, 10, 1.5);
+        add("rect", { x: 7, y: 7.5, width: 22, height: 20.5, rx: 5, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("circle", { cx: 18, cy: 17.5, r: 5.2, fill: "url(#cli-g-blue-scr)", opacity: "0.18" });
+        add("circle", { cx: 18, cy: 17.5, r: 2.3, fill: "#2563eb" });
+        add("path", { d: "M13.5 13.5a6.5 6.5 0 0 1 9 0", stroke: "#38bdf8", "stroke-width": "1.3", "stroke-linecap": "round" });
         break;
+
       default:
-        add("rect", { x: 4, y: 5, width: 16, height: 14, rx: 2.2 });
-        add("circle", { cx: 12, cy: 12, r: 2.5 });
+        shadow(18, 30, 10.5, 1.5);
+        add("rect", { x: 6.5, y: 8.5, width: 23, height: 18.5, rx: 3.6, fill: "url(#cli-g-silver)", stroke: "#94a3b8", "stroke-width": "0.9" });
+        add("rect", { x: 10.5, y: 13, width: 15, height: 9.5, rx: 1.6, fill: "url(#cli-g-dark)" });
+        add("circle", { cx: 18, cy: 17.8, r: 2, fill: "#38bdf8" });
         break;
     }
     return svg;

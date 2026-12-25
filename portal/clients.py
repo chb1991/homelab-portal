@@ -31,25 +31,60 @@ def _safe_int(val, default=0):
 def _infer_device_kind(name, oname, portal_type=""):
     pt = str(portal_type or "").strip().lower()
     if pt in ("router", "server", "nas", "printer", "camera", "switch", "ap"):
-        return pt
+        return "router" if pt == "ap" else pt
     text = f"{name} {oname}".lower()
-    if any(k in text for k in ("macbook", "thinkbook", "thinkpad", "laptop", "notebook", "matebook", "surface")):
-        return "laptop"
-    if any(k in text for k in ("mac-studio", "mac studio", "mac-mini", "mac mini", "imac", "desktop", "pc-", "workstation", "windows")):
+    # Specific smart-home appliances & IoT devices first so generic tokens don't shadow them
+    if any(k in text for k in ("rockrobo", "roborock", "dreame", "vacuum", "扫地")):
+        return "vacuum"
+    if any(k in text for k in ("airpurifier", "purifier", "净化器")):
+        return "air_purifier"
+    if any(k in text for k in ("acpartner", "aircon", "空调")):
+        return "ac"
+    if any(k in text for k in ("斐讯", "phicomm", "airmonitor", "空气检测")):
+        return "air_monitor"
+    if any(k in text for k in ("viomi-bhf", "bhf_light", "浴霸")):
+        return "bath_heater"
+    if any(k in text for k in ("powerstrip", "插线板", "排插")):
+        return "powerstrip"
+    if any(k in text for k in ("cuco-plug", "plug", "socket", "插座")):
+        return "plug"
+    if any(k in text for k in ("yeelink", "yeelight", "lamp", "light", "吸顶灯", "台灯")):
+        return "light"
+    if any(k in text for k in ("curtain", "窗帘")):
+        return "curtain"
+    if any(k in text for k in ("fridge", "冰箱")):
+        return "fridge"
+    if any(k in text for k in ("washer", "洗衣机", "uplus-haier", "haier")):
+        return "washer"
+    # Apple & personal computing / mobile
+    if "iphone" in text:
+        return "iphone"
+    if "ipad" in text:
+        return "ipad"
+    if any(k in text for k in ("mac-studio", "mac studio", "mac-mini", "mac mini")):
+        return "mac_studio"
+    if "macbook" in text:
+        return "macbook"
+    if any(k in text for k in ("thinkbook", "thinkpad", "laptop", "notebook", "matebook", "surface", "lenovo")):
+        return "windows_laptop"
+    if any(k in text for k in ("imac", "desktop", "pc-", "workstation", "windows")):
         return "desktop"
-    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "miap", "mibt", "yeelight", "yeelink", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "powerstrip", "sensor", "iot", "zhimi", "zimi", "viomi", "rockrobo", "roborock", "dreame", "haier", "uplus", "phicomm", "斐讯", "lamp", "light", "airpurifier")):
-        return "iot"
-    if any(k in text for k in ("iphone", "pixel", "redmi", "xiaomi-", "huawei", "honor", "oppo", "vivo", "oneplus", "galaxy", "phone")) or re.search(r"\bm\d{4}[a-z]\d{2}[a-z]{1,2}\b", text):
-        return "phone"
-    if any(k in text for k in ("ipad", "tablet", "pad")):
-        return "tablet"
-    if any(k in text for k in ("apple-tv", "apple tv", "mitv", "tv", "projector", "投影")):
+    if any(k in text for k in ("apple-tv", "apple tv")):
+        return "apple_tv"
+    if any(k in text for k in ("mitv", "tv", "projector", "投影")):
         return "tv"
-    if any(k in text for k in ("ps5", "playstation", "xbox", "switch", "nintendo", "steamdeck")):
+    if any(k in text for k in ("ps5", "playstation", "xbox", "nintendo", "steamdeck")):
         return "console"
+    if any(k in text for k in ("pixel", "redmi", "xiaomi-", "huawei", "honor", "oppo", "vivo", "oneplus", "galaxy", "phone")) or re.search(r"\bm\d{4}[a-z]\d{2}[a-z]{1,2}\b", text):
+        return "android_phone"
+    if any(k in text for k in ("tablet", "pad")):
+        return "ipad"
+    # Infrastructure & peripherals
     if any(k in text for k in ("printer", "打印", "brother", "epson", "canon", "hp-laser", "onecloud")):
         return "printer"
-    if any(k in text for k in ("nas", "synology", "ds220", "fnos", "oect", "pve", "esxi", "server", "ubuntu", "debian")):
+    if any(k in text for k in ("nas", "synology", "ds220")):
+        return "nas"
+    if any(k in text for k in ("fnos", "oect", "pve", "esxi", "server", "ubuntu", "debian")):
         return "server"
     if any(k in text for k in ("router", "openwrt", "owrt", "ax1800", "ax3000", "be6500", "ap-", "mesh", "miwifi", "ubnt", "unifi")):
         return "router"
@@ -57,7 +92,7 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "camera"
     if any(k in text for k in ("homepod", "speaker", "音箱", "xiaoai", "小爱", "sonos")):
         return "speaker"
-    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "yeelight", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "sensor", "switch", "iot", "zhimi", "roborock", "dreame")):
+    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "miap", "mibt", "tuya", "esp", "qca4002", "sensor", "iot", "zhimi", "zimi", "viomi")):
         return "iot"
     return "generic"
 

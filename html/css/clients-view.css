@@ -253,29 +253,37 @@
 }
 
 .clients-dev-ico {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 9px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-subtle, rgba(15, 23, 42, 0.04));
+  background: transparent;
   color: var(--text-secondary, #475569);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .clients-dev-ico img {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
   display: block;
 }
 
 .clients-dev-ico svg {
-  width: 20px;
-  height: 20px;
+  width: 34px;
+  height: 34px;
   display: block;
+}
+
+.clients-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .clients-dev-meta {
