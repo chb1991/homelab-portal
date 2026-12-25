@@ -92,7 +92,7 @@ def _read_linux_uptime_sec():
 _MIWIFI_DEFAULT_KEY = "a2ffa5c9be07488bbb04a3a47d3c5f6a"
 _MIWIFI_KEY_RE = re.compile(r"key\s*[:=]\s*['\"]([0-9a-fA-F]{16,64})['\"]")
 _MIWIFI_DEVID_RE = re.compile(r"deviceId\s*[:=]\s*['\"]([0-9a-fA-F:_-]{6,32})['\"]")
-_MIWIFI_NEWENC_RE = re.compile(r"newEncryptMode\s*[:=]\s*['\"]?1['\"]?")
+_MIWIFI_NEWENC_RE = re.compile(r"newEncryptMode\s*[:=]\s*(?:parseInt\(\s*)?['\"]?1['\"]?")
 
 
 class MiWiFiTrafficClient:

@@ -19,7 +19,7 @@
 (function () {
   "use strict";
 
-  var TV_ASSET_VERSION      = "3.15.5";
+  var TV_ASSET_VERSION      = "3.15.6";
   var STORAGE_THEME         = "homelab_tv_theme_v1";
   var STORAGE_OVERSCAN      = "homelab_tv_overscan_v1";
   var STORAGE_DENSITY       = "homelab_tv_density_v1";

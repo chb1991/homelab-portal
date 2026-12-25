@@ -25,7 +25,7 @@ class TestMiWiFiTrafficCollector(unittest.TestCase):
         def fake_http(url, data=None):
             calls.append((url, data is not None))
             if url.endswith("/cgi-bin/luci/web"):
-                return "var key='a2ffa5c9be07488bbb04a3a47d3c5f6a'; var deviceId='aa:bb:cc:dd:ee:ff'; var newEncryptMode='1';"
+                return "var newEncryptMode = parseInt('1')\nvar Encrypt = { key: 'a2ffa5c9be07488bbb04a3a47d3c5f6a', }; var deviceId = 'aa:bb:cc:dd:ee:ff';"
             if url.endswith("/api/xqsystem/login"):
                 tok = "tok_2" if sum(1 for u, _ in calls if "login" in u) > 1 else "tok_1"
                 return json.dumps({"code": 0, "token": tok})
