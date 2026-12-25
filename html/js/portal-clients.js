@@ -20,6 +20,8 @@
   let inflightPromise = null;
   let isActiveView = false;
   let wired = false;
+  let editingMac = "";
+  let savingAlias = false;
 
   function loadCachedPayload() {
     try {
@@ -513,6 +515,53 @@
     return out;
   }
 
+  function notifyToast(msg) {
+    if (typeof window.portalShowToast === "function") {
+      window.portalShowToast(msg);
+    }
+  }
+
+  async function saveClientAlias(mac, nextName) {
+    if (savingAlias) return;
+    savingAlias = true;
+    try {
+      const headers = typeof window.getPortalAuthHeaders === "function"
+        ? window.getPortalAuthHeaders()
+        : { "Content-Type": "application/json" };
+      const res = await fetch("/api/clients/alias", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ mac, name: String(nextName || "").trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        if (res.status === 401) {
+          notifyToast("请先在「设置」中填写管理员口令后再修改名称");
+        } else if (res.status === 403) {
+          notifyToast("当前为只读模式，无法修改设备名称");
+        } else {
+          notifyToast(`修改名称失败：${data.error || res.status}`);
+        }
+        return;
+      }
+      editingMac = "";
+      if (data.snapshot && Array.isArray(data.snapshot.clients)) {
+        lastPayload = data.snapshot;
+        lastFetchedAt = Date.now();
+        saveCachedPayload(lastPayload);
+        try {
+          window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
+        } catch {}
+      }
+      render();
+      notifyToast(data.name ? `已重命名为「${data.name}」` : "已恢复默认设备名称");
+    } catch {
+      notifyToast("保存失败，请检查网络连接");
+    } finally {
+      savingAlias = false;
+    }
+  }
+
   function render() {
     const listEl = document.getElementById("clientsList");
     const bannerEl = document.getElementById("clientsStatusBanner");
@@ -610,13 +659,95 @@
       meta.className = "clients-dev-meta";
       const nameLine = document.createElement("div");
       nameLine.className = "clients-dev-name-line";
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "clients-dev-name";
-      nameSpan.textContent = c.name || c.ip || c.mac;
-      const dot = document.createElement("span");
-      dot.className = "clients-dot" + (c.online ? "" : " offline");
-      nameLine.appendChild(nameSpan);
-      nameLine.appendChild(dot);
+
+      if (editingMac && editingMac === c.mac) {
+        const editWrap = document.createElement("div");
+        editWrap.className = "clients-rename-form";
+        editWrap.addEventListener("click", (e) => e.stopPropagation());
+
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "clients-rename-input";
+        inp.maxLength = 48;
+        inp.value = c.name || "";
+        inp.placeholder = "留空则恢复默认名称";
+        inp.setAttribute("aria-label", "修改终端名称");
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "clients-rename-act is-save";
+        saveBtn.textContent = "保存";
+        saveBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          saveClientAlias(c.mac, inp.value);
+        });
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "clients-rename-act";
+        cancelBtn.textContent = "取消";
+        cancelBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          editingMac = "";
+          render();
+        });
+
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            saveClientAlias(c.mac, inp.value);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            editingMac = "";
+            render();
+          }
+        });
+
+        editWrap.appendChild(inp);
+        editWrap.appendChild(saveBtn);
+        editWrap.appendChild(cancelBtn);
+        nameLine.appendChild(editWrap);
+        requestAnimationFrame(() => {
+          try {
+            inp.focus();
+            inp.select();
+          } catch {}
+        });
+      } else {
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "clients-dev-name";
+        nameSpan.textContent = c.name || c.ip || c.mac;
+        const dot = document.createElement("span");
+        dot.className = "clients-dot" + (c.online ? "" : " offline");
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "clients-rename-btn";
+        renameBtn.title = "修改设备名称";
+        renameBtn.setAttribute("aria-label", `修改 ${c.name || c.mac} 的名称`);
+        const penSvg = createSvgEl("svg", {
+          width: 12,
+          height: 12,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "2",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          "aria-hidden": "true",
+        });
+        penSvg.appendChild(createSvgEl("path", { d: "M12 20h9" }));
+        penSvg.appendChild(createSvgEl("path", { d: "M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" }));
+        renameBtn.appendChild(penSvg);
+        renameBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          editingMac = c.mac;
+          render();
+        });
+        nameLine.appendChild(nameSpan);
+        nameLine.appendChild(dot);
+        nameLine.appendChild(renameBtn);
+      }
+
       const sub = document.createElement("div");
       sub.className = "clients-dev-sub";
       sub.textContent = c.subtitle || c.mac || "";
@@ -734,7 +865,7 @@
         lastPayload = await res.json();
         lastFetchedAt = Date.now();
         saveCachedPayload(lastPayload);
-        if (isActiveView) render();
+        if (isActiveView && !editingMac) render();
         try {
           window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
         } catch {}
@@ -746,7 +877,7 @@
         } else {
           lastPayload = Object.assign({}, lastPayload, { stale: true });
         }
-        if (isActiveView) render();
+        if (isActiveView && !editingMac) render();
         return lastPayload;
       } finally {
         if (inflightCtrl === ctrl) inflightCtrl = null;
@@ -772,7 +903,7 @@
     stopPolling();
     if (!isActiveView || document.hidden) return;
     pollTimer = setInterval(() => {
-      if (!isActiveView || document.hidden || !navigator.onLine) return;
+      if (!isActiveView || document.hidden || !navigator.onLine || editingMac) return;
       fetchClients(false);
     }, POLL_INTERVAL_MS);
   }
@@ -829,6 +960,7 @@
     },
     deactivate() {
       isActiveView = false;
+      editingMac = "";
       stopPolling();
     },
     refresh(force) {

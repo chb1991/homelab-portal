@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 
 from portal.clients import NetworkClientsCollector, _infer_device_kind, _normalize_band
@@ -46,6 +47,7 @@ class TestNetworkClientsCollector(unittest.TestCase):
         self.assertEqual(_infer_device_kind("斐讯M1", ""), "air_monitor")
         self.assertEqual(_infer_device_kind("cuco-plug-v3_mibt5992", ""), "plug")
         self.assertEqual(_infer_device_kind("弱电功耗总开关", "CC:4D:75:4F:22:CD"), "smart_switch")
+        self.assertEqual(_infer_device_kind("zair-switch-zsc02w_mibt8FA7", ""), "smart_switch")
         self.assertEqual(_infer_device_kind("zimi-powerstrip-v2_miio48568377", ""), "powerstrip")
         self.assertEqual(_infer_device_kind("viomi-bhf_light-v1_miap3B01", ""), "bath_heater")
         self.assertEqual(_infer_device_kind("uplus-haier-0123-0a50-v5-sapkz", ""), "washer")
@@ -150,12 +152,29 @@ class TestNetworkClientsCollector(unittest.TestCase):
                 }
             ],
         }
-        cfg = {"presence": {"devices": [{"name": "测试洗衣机", "ip": "10.0.0.53", "mac": "34:5B:BB:CB:B4:1E"}]}}
-        col = NetworkClientsCollector(_FakeInternet(payload), _FakeStore(), config_getter=lambda: cfg)
-        snap = col.get_snapshot(force=True)
-        self.assertEqual(snap["clients"][0]["name"], "测试洗衣机")
-        self.assertEqual(snap["clients"][0]["subtitle"], "QCA4002")
-        self.assertEqual(snap["clients"][0]["kind"], "washer")
+        cfg = {"lan_clients": [{"name": "测试洗衣机", "ip": "10.0.0.53", "mac": "34:5B:BB:CB:B4:1E"}]}
+        with tempfile.TemporaryDirectory() as td:
+            col = NetworkClientsCollector(_FakeInternet(payload), _FakeStore(), config_getter=lambda: cfg, data_dir=td)
+            snap = col.get_snapshot(force=True)
+            self.assertEqual(snap["clients"][0]["name"], "测试洗衣机")
+            self.assertEqual(snap["clients"][0]["subtitle"], "QCA4002")
+            self.assertEqual(snap["clients"][0]["kind"], "washer")
+
+            # Custom alias overrides lan_clients and persists atomically across restarts
+            col.set_alias("34:5B:BB:CB:B4:1E", "阳台洗衣机")
+            col2 = NetworkClientsCollector(_FakeInternet(payload), _FakeStore(), config_getter=lambda: cfg, data_dir=td)
+            snap2 = col2.get_snapshot(force=True)
+            self.assertEqual(snap2["clients"][0]["name"], "阳台洗衣机")
+            self.assertEqual(snap2["clients"][0]["customAlias"], "阳台洗衣机")
+
+            # Empty alias clears override and restores lan_clients name
+            col2.set_alias("34:5B:BB:CB:B4:1E", "")
+            snap3 = col2.get_snapshot(force=True)
+            self.assertEqual(snap3["clients"][0]["name"], "测试洗衣机")
+            self.assertEqual(snap3["clients"][0]["customAlias"], "")
+
+            with self.assertRaises(ValueError):
+                col2.set_alias("not-a-mac", "bad")
 
 
 if __name__ == "__main__":

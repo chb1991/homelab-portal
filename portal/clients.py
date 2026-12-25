@@ -7,7 +7,10 @@ Homelab Portal Network Clients Collector (Python 3 stdlib only):
 """
 
 import collections
+import json
+import os
 import re
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -15,6 +18,8 @@ from datetime import datetime, timezone
 CLIENT_CACHE_TTL_SEC = 4.0
 HISTORY_MAX_POINTS = 24
 MAX_TRACKED_MACS = 256
+MAX_CLIENT_ALIASES = 512
+_MAC_RE = re.compile(r"^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$")
 
 
 def _now_iso():
@@ -48,7 +53,7 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "powerstrip"
     if any(k in text for k in ("cuco-plug", "plug", "socket", "插座")):
         return "plug"
-    if any(k in text for k in ("总开", "开关", "breaker", "smart-switch")):
+    if any(k in text for k in ("总开", "开关", "breaker", "smart-switch", "zair-switch", "-switch-", "_switch_")):
         return "smart_switch"
     if any(k in text for k in ("yeelink", "yeelight", "lamp", "light", "吸顶灯", "台灯")):
         return "light"
@@ -147,19 +152,88 @@ def _extract_ip_from_url(url):
     return m.group(1) if m else ""
 
 
+def _sanitize_alias_name(raw):
+    s = "".join(ch for ch in str(raw or "") if ord(ch) >= 32 and ord(ch) != 127).strip()
+    return s[:48]
+
+
 class NetworkClientsCollector:
     """On-demand LAN clients aggregator with non-blocking SWR cache, single-flight lock, and bounded rate history."""
 
-    def __init__(self, internet_monitor, device_store, config_getter=None):
+    def __init__(self, internet_monitor, device_store, config_getter=None, data_dir=None):
         self._internet = internet_monitor
         self._store = device_store
         self._config_getter = config_getter
+        self._aliases_file = os.path.join(data_dir, "client_aliases.json") if data_dir else ""
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
         self._inflight = False
         self._cond = threading.Condition(self._lock)
         self._cache = None
         self._cache_at = 0.0
         self._history = collections.OrderedDict()  # MAC -> deque([(up_bps, down_bps), ...])
+        self._aliases = self._load_aliases()
+
+    def _load_aliases(self):
+        if not self._aliases_file or not os.path.isfile(self._aliases_file):
+            return {}
+        try:
+            with open(self._aliases_file, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                raise ValueError("aliases_not_dict")
+            out = {}
+            for k, v in raw.items():
+                mac = str(k or "").strip().upper()
+                nm = _sanitize_alias_name(v)
+                if _MAC_RE.match(mac) and nm:
+                    out[mac] = nm
+                    if len(out) >= MAX_CLIENT_ALIASES:
+                        break
+            return out
+        except Exception:
+            try:
+                ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                os.replace(self._aliases_file, f"{self._aliases_file}.corrupt.{ts}")
+            except Exception:
+                pass
+            return {}
+
+    def set_alias(self, raw_mac, raw_name):
+        mac = str(raw_mac or "").strip().upper().replace("-", ":")
+        if not _MAC_RE.match(mac):
+            raise ValueError("invalid_mac")
+        name = _sanitize_alias_name(raw_name)
+        with self._io_lock:
+            with self._lock:
+                updated = dict(self._aliases)
+                if name:
+                    if mac not in updated and len(updated) >= MAX_CLIENT_ALIASES:
+                        raise ValueError("alias_limit_reached")
+                    updated[mac] = name
+                else:
+                    updated.pop(mac, None)
+            if self._aliases_file:
+                parent = os.path.dirname(os.path.abspath(self._aliases_file))
+                os.makedirs(parent, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".client_aliases.", dir=parent)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                        json.dump(updated, f, ensure_ascii=False, indent=2, sort_keys=True)
+                        f.write("\n")
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp_path, self._aliases_file)
+                except Exception:
+                    try:
+                        os.unlink(tmp_path)
+                    except Exception:
+                        pass
+                    raise
+            with self._lock:
+                self._aliases = updated
+                self._cache_at = 0.0
+        return {"mac": mac, "name": name}
 
     def _build_presence_alias_index(self):
         by_ip = {}
@@ -168,7 +242,10 @@ class NetworkClientsCollector:
             return by_ip, by_mac
         try:
             cfg = self._config_getter() or {}
-            p_devs = ((cfg.get("presence") or {}).get("devices")) or []
+            # Canonical schema in storage.py / presence.py is config["lan_clients"]
+            p_devs = list(cfg.get("lan_clients") or [])
+            if not p_devs:
+                p_devs = list(((cfg.get("presence") or {}).get("devices")) or [])
         except Exception:
             p_devs = []
         for pd in p_devs:
@@ -238,6 +315,8 @@ class NetworkClientsCollector:
         mi = self._internet.fetch_miwifi_clients() if self._internet else {"ok": False, "enabled": False, "error": "no_monitor"}
         portal_by_ip = self._build_portal_device_index()
         pres_by_ip, pres_by_mac = self._build_presence_alias_index()
+        with self._lock:
+            aliases_map = dict(self._aliases)
         clients = []
         sources = []
         total_up_bps = 0
@@ -291,8 +370,14 @@ class NetworkClientsCollector:
                 band, medium_label = _normalize_band(row.get("type"), band_map, zero_based=zero_based_types)
                 raw_name = str(row.get("name") or row.get("oname") or ip_addr or mac).strip()
                 oname = str(row.get("oname") or "").strip()
+                custom_alias = aliases_map.get(mac, "")
                 pres_match = pres_by_mac.get(mac) or (pres_by_ip.get(ip_addr) if ip_addr else None)
-                name = pres_match["name"] if (pres_match and pres_match.get("name")) else raw_name
+                if custom_alias:
+                    name = custom_alias
+                elif pres_match and pres_match.get("name"):
+                    name = pres_match["name"]
+                else:
+                    name = raw_name
                 if oname and oname.lower() != name.lower():
                     subtitle = oname
                 elif raw_name and raw_name.lower() != name.lower():
@@ -322,6 +407,8 @@ class NetworkClientsCollector:
                 clients.append({
                     "mac": mac,
                     "name": name,
+                    "customAlias": custom_alias,
+                    "rawName": raw_name,
                     "subtitle": subtitle,
                     "oname": oname,
                     "ip": ip_addr,

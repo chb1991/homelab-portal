@@ -143,7 +143,7 @@ class PortalApp:
             self.internet = InternetMonitor({}, data_dir=data_dir)
 
         try:
-            self.clients = NetworkClientsCollector(self.internet, self.store, config_getter=lambda: self.config)
+            self.clients = NetworkClientsCollector(self.internet, self.store, config_getter=lambda: self.config, data_dir=data_dir)
         except Exception as exc:
             self.degraded_modules["clients"] = type(exc).__name__
             _sec_log("module_init_degraded", f"clients={type(exc).__name__}")
@@ -1224,6 +1224,23 @@ def make_handler(app: PortalApp):
                         "expectedRevision": exc.expected_revision,
                         "latest": app.store.get_snapshot(),
                     })
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except Exception:
+                    self.send_json(500, {"ok": False, "error": "internal_save_error"})
+                return
+
+            if path == "/api/clients/alias":
+                if not self._guard_write():
+                    return
+                body, err = self._read_json_body(max_bytes=4096)
+                if err or not isinstance(body, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.clients.set_alias(body.get("mac"), body.get("name", ""))
+                    snap = app.clients.get_snapshot(force=True)
+                    self.send_json(200, {"ok": True, **res, "snapshot": snap})
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 except Exception:
