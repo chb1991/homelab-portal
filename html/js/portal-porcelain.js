@@ -279,11 +279,11 @@
     }
     var measuredW = hostEl._cachedVw > 0 ? hostEl._cachedVw : Math.round(hostEl.clientWidth || (compact ? 256 : 760));
     var vw = Math.max(compact ? 220 : 320, measuredW);
-    var vh = compact ? 62 : (global.innerWidth < 960 ? 96 : 136);
+    var vh = compact ? 62 : (global.innerWidth < 960 ? 116 : 136);
     var padL = 2;
     var padR = 2;
     var padT = compact ? 4 : 16;
-    var padB = compact ? 4 : 16;
+    var padB = compact ? 4 : 18;
     var spanX = Math.max(40, vw - padL - padR);
     var midY = padT + (vh - padT - padB) * 0.48;
     var upMaxH = Math.max(12, midY - padT - 1);
@@ -343,6 +343,7 @@
         "width": "100%",
         "height": String(vh)
       });
+      var guide = makeSvgEl("line", { "data-role": "guide", "class": "porc-tp-guide" });
       var axis = makeSvgEl("line", { "data-role": "axis", "class": "porc-tp-axis" });
       var barsGrp = makeSvgEl("g", { "data-role": "bars" });
       var ticksGrp = makeSvgEl("g", { "data-role": "ticks" });
@@ -351,13 +352,20 @@
       var scrubBg = makeSvgEl("rect", { "data-role": "scrub-bg", "class": "porc-tp-scrub-bg", "height": "15", "rx": "4" });
       var scrubTxt = makeSvgEl("text", { "data-role": "scrub-txt", "class": "porc-tp-scrub-txt" });
       scrubGrp.append(scrubLine, scrubBg, scrubTxt);
-      svg.append(axis, barsGrp, ticksGrp, scrubGrp);
+      svg.append(guide, axis, barsGrp, ticksGrp, scrubGrp);
       hostEl.appendChild(svg);
     }
 
     svg.setAttribute("height", String(vh));
     svg.setAttribute("viewBox", "0 0 " + vw + " " + vh);
 
+    var guideEl = svg.querySelector("[data-role='guide']");
+    if (guideEl) {
+      guideEl.setAttribute("x1", String(padL));
+      guideEl.setAttribute("x2", String(vw - padR));
+      guideEl.setAttribute("y1", String(compact ? -10 : padT));
+      guideEl.setAttribute("y2", String(compact ? -10 : padT));
+    }
     var axisEl = svg.querySelector("[data-role='axis']");
     if (axisEl) {
       axisEl.setAttribute("x1", String(padL));
@@ -421,7 +429,7 @@
       tickPool = [];
       svg._tickPool = tickPool;
     }
-    var desiredTicks = (!compact && n >= 4) ? (vw >= 620 ? 4 : 3) : 0;
+    var desiredTicks = (!compact && n >= 4) ? (vw >= 310 ? 5 : 3) : 0;
     while (tickPool.length < desiredTicks) {
       var tn = makeSvgEl("text", { "class": "porc-tp-tick-txt" });
       tickPool.push(tn);
@@ -503,13 +511,35 @@
     return true;
   }
 
+  function fmtSeriesWindow(series) {
+    if (!Array.isArray(series) || series.length < 2) return "实时";
+    var t0 = Date.parse(series[0] && series[0].ts);
+    var t1 = Date.parse(series[series.length - 1] && series[series.length - 1].ts);
+    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return "实时";
+    var mins = Math.round((t1 - t0) / 60000);
+    if (mins < 1) return "实时";
+    if (mins < 60) return "近 " + mins + " 分钟";
+    var hrs = Math.floor(mins / 60);
+    var rem = mins % 60;
+    return rem > 0 ? ("近 " + hrs + "h " + rem + "m") : ("近 " + hrs + " 小时");
+  }
+
   function renderThroughputHero(ctx) {
     var sec = document.getElementById("porcThroughputHero");
     var stage = document.getElementById("porcTpStage");
     var upEl = document.getElementById("porcTpUpVal");
     var dnEl = document.getElementById("porcTpDownVal");
     var peakEl = document.getElementById("porcTpPeakVal");
+    var winEl = document.getElementById("porcTpWindow");
+    var moreBtn = document.getElementById("porcTpMoreBtn");
     if (!sec || !stage) return;
+    if (moreBtn && !moreBtn.dataset.bound) {
+      moreBtn.dataset.bound = "1";
+      moreBtn.addEventListener("click", function () {
+        if (sec._switchTab) sec._switchTab("links");
+      });
+    }
+    if (ctx && typeof ctx.switchTab === "function") sec._switchTab = ctx.switchTab;
     if (sec.dataset.layoutHidden === "1") {
       sec.hidden = true;
       return;
@@ -525,6 +555,7 @@
     var curDn = traffic ? traffic.downMbps : null;
     if (upEl) upEl.textContent = "↑ " + fmtShortRate(curUp);
     if (dnEl) dnEl.textContent = "↓ " + fmtShortRate(curDn);
+    if (winEl) winEl.textContent = fmtSeriesWindow(series);
 
     var peakUp = 0;
     var peakDn = 0;
@@ -535,12 +566,123 @@
       if (d > peakDn) peakDn = d;
     }
     if (peakEl) {
-      peakEl.textContent = series.length >= 2
-        ? ("峰值 ↑ " + fmtShortRate(peakUp) + " / ↓ " + fmtShortRate(peakDn))
-        : (traffic && traffic.sourceLabel ? traffic.sourceLabel : "采集中");
+      if (series.length >= 2) {
+        if (global.innerWidth < 960) {
+          peakEl.textContent = "峰值 " + fmtShortRate(Math.max(peakDn, peakUp));
+        } else {
+          peakEl.textContent = "峰值 ↑ " + fmtShortRate(peakUp) + " / ↓ " + fmtShortRate(peakDn);
+        }
+      } else {
+        peakEl.textContent = (traffic && traffic.sourceLabel) ? traffic.sourceLabel : "采集中";
+      }
     }
 
     renderMirroredThroughput(stage, series, { compact: false });
+  }
+
+  var lastMobTelemetryCtx = null;
+  function extractIpv4FromDevice(d) {
+    if (!d) return "";
+    var cands = [d.ip, d.lanUrl, d.url, d.localUrl];
+    for (var i = 0; i < cands.length; i++) {
+      var m = String(cands[i] || "").match(/\b((?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3})\b/);
+      if (m) return m[1];
+    }
+    return "";
+  }
+
+  function renderMobileHeroTelemetry(ctx) {
+    if (ctx) lastMobTelemetryCtx = ctx;
+    var cur = lastMobTelemetryCtx;
+    var wrap = document.getElementById("mobHeroTelemetry");
+    if (!wrap || !cur) return;
+
+    var gwBtn = document.getElementById("mobHeroGwIp");
+    var devVal = document.getElementById("mobHcDevVal");
+    var wifiVal = document.getElementById("mobHcWifiVal");
+    var cliVal = document.getElementById("mobHcClientVal");
+    var nodeVal = document.getElementById("mobHcNodeVal");
+
+    if (!wrap.dataset.bound) {
+      wrap.dataset.bound = "1";
+      if (gwBtn) {
+        gwBtn.addEventListener("click", function () {
+          var ipTxt = String(gwBtn.textContent || "").trim();
+          if (!ipTxt || ipTxt === "—") return;
+          if (cur.copyText) {
+            cur.copyText(ipTxt);
+          } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(ipTxt).catch(function () {});
+          }
+          if (cur.showToast) cur.showToast("已复制 " + ipTxt);
+        });
+      }
+      var devBtn = document.getElementById("mobHcDevBtn");
+      if (devBtn) devBtn.addEventListener("click", function () {
+        var el = document.getElementById("allDevicesSection");
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      var wifiBtn = document.getElementById("mobHcWifiBtn");
+      if (wifiBtn) wifiBtn.addEventListener("click", function () {
+        if (lastMobTelemetryCtx && lastMobTelemetryCtx.switchTab) lastMobTelemetryCtx.switchTab("clients");
+      });
+      var cliBtn = document.getElementById("mobHcClientBtn");
+      if (cliBtn) cliBtn.addEventListener("click", function () {
+        if (lastMobTelemetryCtx && lastMobTelemetryCtx.switchTab) lastMobTelemetryCtx.switchTab("clients");
+      });
+      var nodeBtn = document.getElementById("mobHcNodeBtn");
+      if (nodeBtn) nodeBtn.addEventListener("click", function () {
+        if (lastMobTelemetryCtx && lastMobTelemetryCtx.switchTab) lastMobTelemetryCtx.switchTab("links");
+      });
+    }
+
+    var devices = Array.isArray(cur.devices) ? cur.devices : [];
+    var localSite = String(cur.localSite || "");
+    var gwIp = String(cur.gatewayIp || "").trim();
+    if (!gwIp) {
+      var localDevs = localSite ? devices.filter(function (d) { return d && d.site === localSite; }) : devices;
+      var routerDev = localDevs.find(function (d) { return d && (d.role === "router" || d.role === "gateway" || /路由|小米|router/i.test(String(d.name || ""))); }) || localDevs[0];
+      gwIp = extractIpv4FromDevice(routerDev) || (global.location && global.location.hostname) || "—";
+    }
+    if (gwBtn) gwBtn.textContent = gwIp;
+
+    var hc = cur.healthCounts || {};
+    var onlineDevs = typeof hc.healthy === "number" ? hc.healthy : devices.length;
+    if (devVal) devVal.textContent = String(onlineDevs);
+
+    var clientsPayload = (global.HomelabClients && typeof global.HomelabClients.getCachedPayload === "function")
+      ? global.HomelabClients.getCachedPayload() : null;
+    var clientList = (clientsPayload && Array.isArray(clientsPayload.clients)) ? clientsPayload.clients : [];
+    var wifiCount = null;
+    var onlineClients = null;
+    if (clientList.length) {
+      var wCnt = 0;
+      var oCnt = 0;
+      for (var i = 0; i < clientList.length; i++) {
+        var c = clientList[i];
+        if (!c || c.hidden || !c.online) continue;
+        oCnt += 1;
+        var b = String(c.band || c.connection || "").toLowerCase();
+        if (b === "5g" || b === "2.4g" || b === "wifi" || b === "wireless") wCnt += 1;
+      }
+      wifiCount = wCnt;
+      onlineClients = oCnt;
+    } else if (cur.presence && Array.isArray(cur.presence.items)) {
+      var pOn = cur.presence.items.filter(function (it) { return it && it.online; }).length;
+      onlineClients = pOn;
+    }
+    if (wifiVal) wifiVal.textContent = wifiCount !== null ? String(wifiCount) : "—";
+    if (cliVal) cliVal.textContent = onlineClients !== null ? String(onlineClients) : "—";
+
+    var ts = cur.tailscale || {};
+    var peers = Array.isArray(ts.peers) ? ts.peers : [];
+    var tsOnline = ts.available ? (1 + peers.filter(function (p) { return p && p.online; }).length) : 0;
+    var siteSet = new Set();
+    for (var s = 0; s < devices.length; s++) {
+      if (devices[s] && devices[s].site) siteSet.add(devices[s].site);
+    }
+    var nodeCount = tsOnline > 0 ? tsOnline : Math.max(1, siteSet.size);
+    if (nodeVal) nodeVal.textContent = String(nodeCount);
   }
 
   /* ==================== 3. Active Online Terminals Horizontal Quick Strip ==================== */
@@ -1062,6 +1204,7 @@
       clientsStripBound = true;
       window.addEventListener("homelab:clients-updated", function () {
         if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+        if (lastMobTelemetryCtx) renderMobileHeroTelemetry();
       });
     }
     if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
@@ -1637,6 +1780,7 @@
     renderHeroRail: renderHeroRail,
     renderMirroredThroughput: renderMirroredThroughput,
     renderThroughputHero: renderThroughputHero,
+    renderMobileHeroTelemetry: renderMobileHeroTelemetry,
     renderActiveTerminalsStrip: renderActiveTerminalsStrip,
     renderNetworkTimeline: renderNetworkTimeline,
     renderSpeedtestHistory: renderSpeedtestHistory,

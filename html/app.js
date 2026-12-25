@@ -132,7 +132,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.21";
+  const CLIENT_APP_VERSION = "3.15.22";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -11856,6 +11856,13 @@
       if (spDet && !spDet.open) spDet.open = true;
       triggerSpeedtest();
     });
+    const mobSpeedBtn = document.getElementById("mobIspSpeedBtn");
+    if (mobSpeedBtn) {
+      mobSpeedBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        triggerSpeedtest();
+      });
+    }
     document.getElementById("inetEditTargetsBtn").addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -13103,7 +13110,7 @@
     if (!downEl || !upEl || !chartHost) {
       renderHomeNetworkSummary();
       if (isLocalSelected && traffic && porc && typeof porc.renderThroughputHero === "function") {
-        porc.renderThroughputHero({ traffic });
+        porc.renderThroughputHero({ traffic, switchTab });
       }
       return;
     }
@@ -13171,7 +13178,7 @@
     renderHomeNetworkSummary();
 
     if (porc && typeof porc.renderThroughputHero === "function") {
-      porc.renderThroughputHero({ traffic });
+      porc.renderThroughputHero({ traffic, switchTab });
     }
     if (porc && document.documentElement.getAttribute("data-skin") === "porcelain-os" && typeof porc.renderMirroredThroughput === "function") {
       if (!porc.renderMirroredThroughput(chartHost, traffic.series || [], { compact: true })) {
@@ -13703,8 +13710,10 @@
     lastInetTargetsArgs = { isLocal, targets, remoteData };
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
     const tList = document.getElementById("inetTargetsList");
+    const mobTList = document.getElementById("mobIspTargets");
     const tTip = document.getElementById("inetTargetTip");
     tList.textContent = "";
+    if (mobTList) mobTList.textContent = "";
     const hasRemote = Boolean(remoteData && (remoteData.ok || remoteData.stale));
     const activeTargets = isLocal ? targets : (hasRemote ? (remoteData.targets || []) : []);
     if (!isLocal && !hasRemote) {
@@ -13712,11 +13721,13 @@
       note.className = "inet-source-note";
       note.textContent = remoteData && remoteData.lastError ? `远端节点异常：${remoteData.lastError}` : "远端未配置采集节点";
       tList.appendChild(note);
+      if (mobTList) mobTList.appendChild(note.cloneNode(true));
     } else if (!activeTargets.length) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
       note.textContent = "探测中...";
       tList.appendChild(note);
+      if (mobTList) mobTList.appendChild(note.cloneNode(true));
     } else {
       for (const t of activeTargets) {
         const item = document.createElement("button");
@@ -13805,6 +13816,11 @@
         val.textContent = shortTxt;
 
         item.append(ico, val);
+        const onChipClick = () => {
+          showToast(detailTxt);
+          if (isGoogleClient) probeClientGoogle(true);
+          else if (isCloudflareClient) probeClientCloudflare(true);
+        };
         item.addEventListener("pointerenter", () => {
           if (!tTip) return;
           tTip.textContent = detailTxt;
@@ -13812,12 +13828,14 @@
           tTip.hidden = false;
         });
         item.addEventListener("pointerleave", () => { if (tTip) tTip.hidden = true; });
-        item.addEventListener("click", () => {
-          showToast(detailTxt);
-          if (isGoogleClient) probeClientGoogle(true);
-          else if (isCloudflareClient) probeClientCloudflare(true);
-        });
+        item.addEventListener("click", onChipClick);
         tList.appendChild(item);
+
+        if (mobTList) {
+          const mItem = item.cloneNode(true);
+          mItem.addEventListener("click", onChipClick);
+          mobTList.appendChild(mItem);
+        }
       }
     }
   }
@@ -13889,6 +13907,7 @@
           hBar.children[i].className = "health-slot nodata";
           healthSlotData[i] = { tip: metaTxt };
         }
+        renderMobileIspHealthBar(null, metaTxt);
         return;
       }
       renderHealthDataIntoBar(remHealth, hBar, availEl, hStart, hMeta);
@@ -13897,6 +13916,66 @@
 
     const health = (internetPayload && internetPayload.health) || { bins48: [], buckets: [], availabilityPct: null, sampleCount: 0, coverageComplete24h: false };
     renderHealthDataIntoBar(health, hBar, availEl, hStart, hMeta);
+  }
+
+  let mobHealthTips = [];
+  function renderMobileIspHealthBar(health, fallbackTip) {
+    const bar = document.getElementById("mobIspHealthBar");
+    if (!bar) return;
+    if (bar.children.length !== 24) {
+      bar.textContent = "";
+      for (let i = 0; i < 24; i++) {
+        const s = document.createElement("span");
+        s.className = "mob-isp-hslot nodata";
+        s.dataset.mIdx = String(i);
+        bar.appendChild(s);
+      }
+      if (!bar.dataset.delegated) {
+        bar.dataset.delegated = "1";
+        bar.addEventListener("click", (e) => {
+          const s = e.target && e.target.closest ? e.target.closest(".mob-isp-hslot") : null;
+          if (!s) return;
+          const idx = parseInt(s.dataset.mIdx || "-1", 10);
+          if (mobHealthTips[idx]) showToast(mobHealthTips[idx]);
+        });
+      }
+    }
+    const sevRank = { nodata: 0, ok: 1, minor: 2, degraded: 3, down: 4 };
+    const statusLabelMap = { ok: "正常", minor: "轻微波动", degraded: "网络降级", down: "严重异常", nodata: "未采样" };
+    const fmtHM = (iso) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    };
+    const bins48 = (health && Array.isArray(health.bins48) && health.bins48.length === 48) ? health.bins48 : null;
+    mobHealthTips = new Array(24);
+    for (let i = 0; i < 24; i++) {
+      let status = "nodata";
+      let tip = fallbackTip || "未采样（运行前时段）";
+      if (bins48) {
+        const b1 = bins48[i * 2];
+        const b2 = bins48[i * 2 + 1];
+        const s1 = (b1 && b1.samples > 0 && b1.status) ? b1.status : "nodata";
+        const s2 = (b2 && b2.samples > 0 && b2.status) ? b2.status : "nodata";
+        status = (sevRank[s2] || 0) > (sevRank[s1] || 0) ? s2 : s1;
+        const startIso = (b1 && (b1.startTs || b1.startAt)) || "";
+        const endIso = (b2 && (b2.endTs || b2.endAt)) || (b1 && (b1.endTs || b1.endAt)) || "";
+        const span = startIso && endIso ? `${fmtHM(startIso)}–${fmtHM(endIso)}` : "";
+        const totSamples = Number((b1 && b1.samples) || 0) + Number((b2 && b2.samples) || 0);
+        tip = status === "nodata"
+          ? `${span ? span + " · " : ""}未采样`
+          : `${span ? span + " · " : ""}${statusLabelMap[status] || "异常"}（${totSamples} 次采样）`;
+      } else if (health && Array.isArray(health.buckets) && health.buckets.length) {
+        const buckets = health.buckets;
+        const pad = Math.max(0, 24 - buckets.length);
+        const b = i < pad ? null : buckets[i - pad];
+        if (b && b.status) {
+          status = b.status;
+          tip = `${fmtHM(b.ts)} · ${statusLabelMap[status] || "异常"}`;
+        }
+      }
+      bar.children[i].className = `mob-isp-hslot ${status}`;
+      mobHealthTips[i] = tip;
+    }
   }
 
   function renderHealthDataIntoBar(health, hBar, availEl, hStart, hMeta) {
@@ -13968,6 +14047,7 @@
         }
       }
     }
+    renderMobileIspHealthBar(health);
   }
 
   function renderInternetSpeedtest(isLocal) {
@@ -14016,6 +14096,30 @@
     const histEl = document.getElementById("inetSpeedHist");
     if (histEl && window.HomelabModules && window.HomelabModules.porcelain) {
       window.HomelabModules.porcelain.renderSpeedtestHistory(histEl, isLocal ? (sp.history || []) : []);
+    }
+    const mobSpBtn = document.getElementById("mobIspSpeedBtn");
+    const mobSpTxt = document.getElementById("mobIspSpeedBtnTxt");
+    const mobSpProg = document.getElementById("mobIspSpeedProg");
+    const mobSpFill = document.getElementById("mobIspSpeedFill");
+    const mobSpLive = document.getElementById("mobIspSpeedLive");
+    if (mobSpBtn && mobSpTxt) {
+      mobSpBtn.disabled = Boolean(sp.running) || !isLocal;
+      if (sp.running) {
+        mobSpTxt.textContent = `测速中 ${sp.progress || 0}%`;
+      } else if (!isLocal) {
+        mobSpTxt.textContent = "仅本地节点支持测速";
+      } else if (sp.lastResult && sp.lastResult.downMbps != null) {
+        mobSpTxt.textContent = `一键测速 · ${sp.lastResult.downMbps} Mbps`;
+      } else {
+        mobSpTxt.textContent = "一键测速";
+      }
+    }
+    if (mobSpProg) {
+      mobSpProg.hidden = !sp.running;
+      if (sp.running) {
+        if (mobSpFill) mobSpFill.value = Math.max(0, Math.min(100, Number(sp.progress) || 10));
+        if (mobSpLive) mobSpLive.textContent = `实时下载 ${sp.liveDownMbps != null ? sp.liveDownMbps + " Mbps" : "..."}`;
+      }
     }
   }
 
@@ -14154,6 +14258,40 @@
     }
   }
 
+  function renderMobileIspCardHeader(curSite, isLocal, remoteData, ispBrand) {
+    const ipBtn = document.getElementById("mobIspIpBtn");
+    const logoHost = document.getElementById("mobIspLogo");
+    const nameEl = document.getElementById("mobIspName");
+    if (!ipBtn && !logoHost && !nameEl) return;
+    const inetCfg = (curSite && curSite.internet) || {};
+    const hasRemote = Boolean(remoteData && (remoteData.ok || remoteData.stale));
+    const rawIp = isLocal
+      ? ((internetPayload && internetPayload.publicIpv4) || "")
+      : ((hasRemote && remoteData.publicIpv4) || "");
+    const refreshing = Boolean(isLocal && internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp);
+    if (ipBtn) {
+      ipBtn.dataset.realIp = rawIp;
+      ipBtn.textContent = rawIp ? (inetMasked ? maskIpText(rawIp) : rawIp) : (refreshing ? "获取中..." : "—");
+      if (!ipBtn.dataset.bound) {
+        ipBtn.dataset.bound = "1";
+        ipBtn.addEventListener("click", () => {
+          const val = String(ipBtn.dataset.realIp || "").trim();
+          if (!val) return;
+          copyText(val);
+          showToast(`已复制 ${inetMasked ? maskIpText(val) : val}`);
+        });
+      }
+    }
+    if (logoHost) {
+      logoHost.textContent = "";
+      logoHost.appendChild(makeIspLogoNode(ispBrand && ispBrand.code, inetCfg.isp || (ispBrand && ispBrand.title) || "宽带"));
+    }
+    if (nameEl) {
+      const baseName = inetCfg.isp || (ispBrand && ispBrand.title) || "家庭宽带";
+      nameEl.textContent = inetCfg.plan ? `${baseName} · ${inetCfg.plan}` : baseName;
+    }
+  }
+
   function renderInternetSidebar() {
     const sites = getInternetSites();
     const ts = (statusPayload && statusPayload.tailscale) || {};
@@ -14164,7 +14302,8 @@
     const remoteData = (!isLocal && internetPayload && internetPayload.remoteSites) ? internetPayload.remoteSites[curSite.name] : null;
 
     renderInternetSiteSwitcher(sites, curSite, ts);
-    renderInternetHeader(curSite, ts, isLocal, targets, remoteData);
+    const ispBrand = renderInternetHeader(curSite, ts, isLocal, targets, remoteData);
+    renderMobileIspCardHeader(curSite, isLocal, remoteData, ispBrand);
     renderInternetTrafficOnly();
     renderInternetIpSection(curSite, ts, isLocal, remoteData);
     renderInternetTargets(isLocal, targets, remoteData);
@@ -14182,6 +14321,26 @@
     const probes = (statusPayload && statusPayload.probes) || {};
     const staleNow = Boolean(isStale || (typeof navigator !== "undefined" && !navigator.onLine));
     const healthCounts = getHealthSummaryCounts(devices, probes, { stale: staleNow });
+    const sites = getInternetSites();
+    const curSite = resolveSelectedInternetSite(sites, ts);
+    const inferred = curSite ? inferSiteRouter(curSite) : {};
+    const effGateway = (curSite && curSite.internet && curSite.internet.gateway)
+      || inferred.gateway
+      || (internetPayload && internetPayload.gatewayDetected)
+      || "";
+    if (typeof porc.renderMobileHeroTelemetry === "function") {
+      porc.renderMobileHeroTelemetry({
+        devices,
+        healthCounts,
+        tailscale: ts,
+        presence: presencePayload,
+        localSite: (ts && ts.localSite) || (publicConfig && publicConfig.localSite) || "",
+        gatewayIp: effGateway,
+        switchTab,
+        copyText,
+        showToast
+      });
+    }
     if (typeof porc.renderHeroRail === "function") {
       porc.renderHeroRail({
         devices,

@@ -173,6 +173,11 @@
   display: none !important;
 }
 
+.mob-hero-telemetry,
+.mob-isp-card {
+  display: none;
+}
+
 /* ---- 1B. Bidirectional Mirrored Throughput Hero Module ---- */
 .porc-throughput-hero {
   background: var(--surface);
@@ -188,15 +193,30 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.porc-tp-left {
-  display: flex;
+.porc-tp-row1 {
+  display: inline-flex;
   align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.porc-tp-title-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.porc-tp-row2 {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -205,6 +225,32 @@
   font-weight: 650;
   color: var(--text);
   letter-spacing: -0.015em;
+}
+
+.porc-tp-window {
+  font-size: 11.5px;
+  font-weight: 450;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.porc-tp-more-btn {
+  display: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent, #006FFF);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.porc-tp-guide {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 2.5 3.5;
+  opacity: 0.72;
 }
 
 .porc-tp-live {
@@ -1391,36 +1437,195 @@
 /* ==================== 3. Mobile Porcelain Experience (< 960px) ==================== */
 @media (max-width: 959px) {
   :root[data-skin="porcelain-os"] {
-    --bg: #F4F5F7;
-    background: #F4F5F7;
+    --bg: #F2F3F5;
+    --mobile-header-height: 56px;
+    --topbar-h: 56px;
+    background: #F2F3F5;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] {
-    --bg: #0D0E11;
-    background: #0D0E11;
+    --bg: #0B0C0F;
+    background: #0B0C0F;
   }
 
+  /* Floating iOS 26 Glass Pill Header */
   :root[data-skin="porcelain-os"] .topbar {
-    background: rgba(244, 245, 247, 0.94);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border-bottom: 1px solid var(--border-subtle);
+    height: auto;
+    min-height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+    background: linear-gradient(180deg, rgba(242, 243, 245, 0.96) 0%, rgba(242, 243, 245, 0.78) 72%, rgba(242, 243, 245, 0) 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom: 0;
+    box-shadow: none;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left,
+  :root[data-skin="porcelain-os"] .topbar-right {
+    pointer-events: auto;
   }
 
   :root[data-skin="porcelain-os"] .topbar::before {
-    background: #F4F5F7;
+    background: #F2F3F5;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar {
-    background: rgba(13, 14, 17, 0.94);
+    background: linear-gradient(180deg, rgba(11, 12, 15, 0.96) 0%, rgba(11, 12, 15, 0.78) 72%, rgba(11, 12, 15, 0) 100%);
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar::before {
-    background: #0D0E11;
+    background: #0B0C0F;
   }
 
-  :root[data-skin="porcelain-os"] .dev-brief-bar,
+  :root[data-skin="porcelain-os"] .topbar-left {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 15px 0 12px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(20px) saturate(190%);
+    -webkit-backdrop-filter: blur(20px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left .brand-group {
+    gap: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left .brand-logo,
+  :root[data-skin="porcelain-os"] .topbar-left .brand-product {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left .brand-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left .topbar-site {
+    order: -1;
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteText {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot {
+    width: 10px;
+    height: 10px;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-right {
+    height: 40px;
+    padding: 0 5px;
+    gap: 1px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(20px) saturate(190%);
+    -webkit-backdrop-filter: blur(20px) saturate(190%);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-right #updateBadgeBtn {
+    display: none !important;
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-right .mob-top-act {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    border-radius: 9999px;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .topbar-left,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .topbar-right {
+    background: rgba(28, 30, 38, 0.78);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  :root[data-skin="porcelain-os"] .main-content {
+    padding-top: 6px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  /* Sub-header Gateway IP & Live Counters Strip */
+  :root[data-skin="porcelain-os"] .mob-hero-telemetry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-hero-gw {
+    border: 0;
+    background: transparent;
+    padding: 2px 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-hero-counts {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-hc-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    background: transparent;
+    padding: 2px 0;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-hc-item svg {
+    opacity: 0.76;
+    flex-shrink: 0;
+  }
+
+  /* Deduplicate legacy mobile blocks already elevated into top Telemetry & Card 2 ISP Health */
+  :root[data-skin="porcelain-os"] #devBriefBar,
+  :root[data-skin="porcelain-os"] #netMobInetSlot #porcHeroCard,
+  :root[data-skin="porcelain-os"] #netMobInetSlot #inetQualitySec,
+  :root[data-skin="porcelain-os"] #netMobInetSlot .inet-sec-last {
+    display: none !important;
+  }
+
   :root[data-skin="porcelain-os"] .porc-throughput-hero,
+  :root[data-skin="porcelain-os"] .mob-isp-card,
   :root[data-skin="porcelain-os"] .porc-active-strip,
   :root[data-skin="porcelain-os"] .porc-hero-card,
   :root[data-skin="porcelain-os"] .infra-section,
@@ -1429,9 +1634,267 @@
   :root[data-skin="porcelain-os"] .panel.net-metric-card,
   :root[data-skin="porcelain-os"] .inet-sec {
     background: var(--surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: 16px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 22px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .porc-throughput-hero,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mob-isp-card,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .porc-active-strip,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .presence-section,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .panel.net-metric-card,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .inet-sec {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  /* Card 1: Mobile Network Activity Waveform Card */
+  :root[data-skin="porcelain-os"] .porc-throughput-hero {
+    padding: 18px 18px 14px;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-row1 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-window {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-more-btn {
+    display: inline-flex;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-row2 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-live {
+    font-size: 15px;
+    font-weight: 650;
+    gap: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-right {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-stage {
+    min-height: 116px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-tp-svg {
+    height: 116px;
+  }
+
+  /* Card 2: Unified Mobile ISP Health Card */
+  :root[data-skin="porcelain-os"] .mob-isp-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 18px 18px;
+    margin-bottom: 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-ip {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 450;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-provider {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: -2px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--surface-2, #F2F4F8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-logo img,
+  :root[data-skin="porcelain-os"] .mob-isp-logo svg {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-name {
+    font-size: 15px;
+    font-weight: 550;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-health-bar {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    gap: 3px;
+    width: 100%;
+    height: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-hslot {
+    border-radius: 4px;
+    background: #E5E7EB;
+    cursor: pointer;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mob-isp-hslot {
+    background: rgba(255, 255, 255, 0.10);
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-hslot.ok {
+    background: #22C55E;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-hslot.minor {
+    background: #6EE7B7;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-hslot.degraded {
+    background: #F59E0B;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-hslot.down {
+    background: #EF4444;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-targets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+    gap: 4px;
+    padding: 4px 0 2px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-targets .inet-target-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 4px 2px;
+    border: 0;
+    background: transparent;
+    border-radius: 10px;
+    min-width: 0;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-targets .inet-target-ico {
+    width: 24px;
+    height: 24px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-targets .inet-brand-logo {
+    width: 22px;
+    height: 22px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-targets .inet-target-ms {
+    font-size: 13.5px;
+    font-weight: 550;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-speed-btn {
+    width: 100%;
+    height: 44px;
+    border: 0;
+    border-radius: 14px;
+    background: #F1F3F7;
+    color: #006FFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease, transform 120ms ease;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-speed-btn:active:not(:disabled) {
+    transform: scale(0.985);
+    background: #E7ECF4;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-speed-btn:disabled {
+    opacity: 0.65;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mob-isp-speed-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #4A9BFF;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-speed-prog {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: -4px;
+  }
+
+  :root[data-skin="porcelain-os"] .mob-isp-speed-live {
+    font-size: 12px;
+    color: var(--text-muted);
+    text-align: center;
   }
 
   /* Fuse WAN/Tailscale switcher seamlessly as the rounded top tab header of the active card on mobile */
@@ -1440,17 +1903,22 @@
     gap: 5px;
     margin: 0 0 -10px 0;
     background: var(--surface);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid rgba(15, 23, 42, 0.055);
     border-bottom: 1px solid var(--border-subtle);
-    border-radius: 16px 16px 0 0;
+    border-radius: 22px 22px 0 0;
     box-shadow: none;
     position: relative;
     z-index: 1;
   }
 
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .porc-rail-seg {
+    border-color: rgba(255, 255, 255, 0.08);
+    border-bottom-color: var(--border-subtle);
+  }
+
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn {
     height: 34px;
-    border-radius: 11px;
+    border-radius: 14px;
     font-size: 13px;
     font-weight: 550;
     color: var(--text-secondary);
@@ -1473,7 +1941,7 @@
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetIpEgressSec,
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec {
     border-top: 0;
-    border-radius: 0 0 16px 16px;
+    border-radius: 0 0 22px 22px;
     padding-top: 10px;
   }
 
@@ -1483,66 +1951,49 @@
   }
 
   :root[data-skin="porcelain-os"] .porc-active-strip {
-    padding: 12px 14px 8px;
-  }
-
-  :root[data-skin="porcelain-os"] .porc-throughput-hero {
-    padding: 13px 14px 10px;
-  }
-
-  :root[data-skin="porcelain-os"] .porc-tp-svg {
-    height: 92px;
+    padding: 15px 16px 12px;
+    margin-bottom: 14px;
   }
 
   /* ==========================================================================
-     Unified Mobile Floating Capsule Dock (All 4 Skins: Porcelain / Monochrome / Liquid Glass / Classic)
-     Identical 58px sleek geometry, PWA safe-area isolation, single-pill glide & zero double shadow
+     Apple iOS 26 Liquid Glass Floating Capsule Dock (All 4 Skins)
+     True translucent optical refraction, multi-edge specular rim & frosted lens pill
      ========================================================================== */
   :root[data-skin] {
-    --dock-surface: rgba(255, 255, 255, 0.94);
-    --dock-border: rgba(15, 23, 42, 0.08);
-    --dock-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-    --dock-active-bg: rgba(0, 111, 255, 0.11);
-    --dock-active-fg: #006FFF;
-    --dock-idle-fg: #6B7382;
+    --dock-glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.34) 48%, rgba(255, 255, 255, 0.48) 100%);
+    --dock-border: rgba(255, 255, 255, 0.78);
+    --dock-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+      inset 0 -1.5px 2px rgba(255, 255, 255, 0.44),
+      inset 1px 0 1px rgba(255, 255, 255, 0.56),
+      inset -1px 0 1px rgba(255, 255, 255, 0.56),
+      0 12px 32px -6px rgba(15, 23, 42, 0.15),
+      0 2px 8px rgba(15, 23, 42, 0.06);
+    --dock-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(226, 232, 242, 0.52) 100%);
+    --dock-active-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.94),
+      inset 0 -0.5px 1px rgba(15, 23, 42, 0.06),
+      0 1px 4px rgba(15, 23, 42, 0.07);
+    --dock-active-fg: #007AFF;
+    --dock-idle-fg: #2C313A;
   }
 
   :root[data-skin][data-theme="dark"] {
-    --dock-surface: rgba(27, 28, 32, 0.92);
-    --dock-border: rgba(255, 255, 255, 0.10);
-    --dock-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-    --dock-active-bg: rgba(59, 139, 255, 0.20);
-    --dock-active-fg: #3B8BFF;
-    --dock-idle-fg: #989EA8;
-  }
-
-  :root[data-skin="monochrome-precision"] {
-    --dock-active-bg: #ECEEF2;
-    --dock-active-fg: #111318;
-    --dock-idle-fg: #525866;
-  }
-
-  :root[data-skin="monochrome-precision"][data-theme="dark"] {
-    --dock-surface: rgba(18, 20, 26, 0.92);
-    --dock-active-bg: rgba(255, 255, 255, 0.14);
-    --dock-active-fg: #FFFFFF;
-    --dock-idle-fg: #9CA3AF;
-  }
-
-  :root[data-skin="liquid-glass"] {
-    --dock-surface: rgba(248, 251, 255, 0.90);
-    --dock-border: rgba(255, 255, 255, 0.92);
-    --dock-active-bg: rgba(0, 113, 227, 0.11);
-    --dock-active-fg: #0071E3;
-    --dock-idle-fg: #475569;
-  }
-
-  :root[data-skin="liquid-glass"][data-theme="dark"] {
-    --dock-surface: rgba(24, 33, 52, 0.88);
-    --dock-border: rgba(255, 255, 255, 0.16);
-    --dock-active-bg: rgba(96, 165, 250, 0.20);
-    --dock-active-fg: #60A5FA;
-    --dock-idle-fg: #CBD5E1;
+    --dock-glass-bg: linear-gradient(180deg, rgba(38, 41, 50, 0.60) 0%, rgba(22, 24, 30, 0.46) 52%, rgba(30, 33, 42, 0.56) 100%);
+    --dock-border: rgba(255, 255, 255, 0.18);
+    --dock-shadow:
+      inset 0 1.25px 0.75px rgba(255, 255, 255, 0.28),
+      inset 0 -1px 1.5px rgba(255, 255, 255, 0.07),
+      inset 0.75px 0 0.75px rgba(255, 255, 255, 0.12),
+      inset -0.75px 0 0.75px rgba(255, 255, 255, 0.12),
+      0 14px 36px -4px rgba(0, 0, 0, 0.58),
+      0 4px 12px rgba(0, 0, 0, 0.30);
+    --dock-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%);
+    --dock-active-shadow:
+      inset 0 1px 0.75px rgba(255, 255, 255, 0.26),
+      0 2px 8px rgba(0, 0, 0, 0.28);
+    --dock-active-fg: #3B9BFF;
+    --dock-idle-fg: #D1D6E0;
   }
 
   :root[data-skin] .mobile-tabbar,
@@ -1551,31 +2002,68 @@
     left: 50%;
     right: auto;
     transform: translate3d(-50%, 0, 0);
-    bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) - 10px));
-    width: min(396px, calc(100vw - 36px));
-    height: 58px;
-    min-height: 58px;
-    padding: 4px 5px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    padding-left: 5px;
-    padding-right: 5px;
+    bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) - 8px));
+    width: min(392px, calc(100vw - 32px));
+    height: 60px;
+    min-height: 60px;
+    padding: 5px 6px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    padding-left: 6px;
+    padding-right: 6px;
     border-radius: 9999px;
-    gap: 2px;
+    gap: 3px;
     align-items: center;
-    background: var(--dock-surface);
-    background-image: none;
-    backdrop-filter: blur(26px) saturate(165%);
-    -webkit-backdrop-filter: blur(26px) saturate(165%);
+    background: var(--dock-glass-bg);
+    backdrop-filter: blur(20px) saturate(210%) brightness(1.06);
+    -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.06);
     border: 1px solid var(--dock-border);
     box-shadow: var(--dock-shadow);
+  }
+
+  :root[data-skin] .mobile-tabbar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+      168deg,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.08) 28%,
+      rgba(255, 255, 255, 0) 56%,
+      rgba(255, 255, 255, 0.22) 100%
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  :root[data-skin][data-theme="dark"] .mobile-tabbar::before {
+    background: linear-gradient(
+      168deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.03) 30%,
+      rgba(255, 255, 255, 0) 60%,
+      rgba(255, 255, 255, 0.07) 100%
+    );
   }
 
   :root[data-skin] .mobile-tabbar::after {
     display: none !important;
   }
 
+  :root[data-skin] body[data-motion="light"] .mobile-tabbar,
+  :root[data-skin] body[data-motion="off"] .mobile-tabbar {
+    background: rgba(255, 255, 255, 0.96);
+  }
+
+  :root[data-skin][data-theme="dark"] body[data-motion="light"] .mobile-tabbar,
+  :root[data-skin][data-theme="dark"] body[data-motion="off"] .mobile-tabbar {
+    background: rgba(27, 28, 34, 0.96);
+  }
+
   :root[data-skin] .mobile-tabbar .mob-tab {
+    position: relative;
+    z-index: 1;
     height: 48px;
     min-height: 48px;
     padding: 4px 2px;
@@ -1588,6 +2076,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    transition: color 180ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :root[data-skin] .mobile-tabbar .mob-tab:active {
+    transform: scale(0.95);
   }
 
   :root[data-skin] .mobile-tabbar .mob-tab-ico,
@@ -1604,8 +2097,13 @@
     height: 20px;
   }
 
+  :root[data-skin] .mobile-tabbar .mob-tab.active svg {
+    fill: currentColor;
+    fill-opacity: 0.16;
+  }
+
   :root[data-skin] .mobile-tabbar .mob-tab > span:last-child {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 500;
     line-height: 1.15;
   }
@@ -1614,7 +2112,7 @@
   :root[data-skin][data-theme="dark"] .mobile-tabbar .mob-tab.active {
     background: var(--dock-active-bg) !important;
     color: var(--dock-active-fg) !important;
-    box-shadow: none !important;
+    box-shadow: var(--dock-active-shadow) !important;
   }
 
   :root[data-skin] .mobile-tabbar .mob-tab.active > span:last-child {
@@ -1635,11 +2133,11 @@
   :root[data-skin] .mobile-tabbar .hl-nav-pill-ghost,
   :root[data-skin][data-theme="dark"] .mobile-tabbar .hl-nav-pill-ghost {
     background: var(--dock-active-bg) !important;
-    box-shadow: none !important;
+    box-shadow: var(--dock-active-shadow) !important;
     border-radius: 9999px;
   }
 
   :root[data-skin] .main-content {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
 }
