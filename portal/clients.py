@@ -48,6 +48,8 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "powerstrip"
     if any(k in text for k in ("cuco-plug", "plug", "socket", "插座")):
         return "plug"
+    if any(k in text for k in ("总开", "开关", "breaker", "smart-switch")):
+        return "smart_switch"
     if any(k in text for k in ("yeelink", "yeelight", "lamp", "light", "吸顶灯", "台灯")):
         return "light"
     if any(k in text for k in ("curtain", "窗帘")):

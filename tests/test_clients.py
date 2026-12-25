@@ -45,6 +45,7 @@ class TestNetworkClientsCollector(unittest.TestCase):
         self.assertEqual(_infer_device_kind("yeelink-light-lamp27_mibtDCE1", ""), "light")
         self.assertEqual(_infer_device_kind("斐讯M1", ""), "air_monitor")
         self.assertEqual(_infer_device_kind("cuco-plug-v3_mibt5992", ""), "plug")
+        self.assertEqual(_infer_device_kind("弱电功耗总开关", "CC:4D:75:4F:22:CD"), "smart_switch")
         self.assertEqual(_infer_device_kind("zimi-powerstrip-v2_miio48568377", ""), "powerstrip")
         self.assertEqual(_infer_device_kind("viomi-bhf_light-v1_miap3B01", ""), "bath_heater")
         self.assertEqual(_infer_device_kind("uplus-haier-0123-0a50-v5-sapkz", ""), "washer")

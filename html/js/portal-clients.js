@@ -269,6 +269,16 @@
         add("circle", { cx: 25.5, cy: 18, r: 3.4, fill: "none", stroke: "#4ade80", "stroke-width": "1.6" });
         break;
 
+      case "smart_switch":
+      case "switch":
+        shadow(18, 30.5, 9.5, 1.5);
+        add("rect", { x: 7.5, y: 6.5, width: 21, height: 22, rx: 4, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
+        add("rect", { x: 10.5, y: 9.5, width: 15, height: 15, rx: 2.6, fill: "url(#cli-g-silver)", stroke: "#cbd5e1", "stroke-width": "0.8" });
+        add("path", { d: "M15.2 14.3a4.2 4.2 0 1 0 5.6 0", stroke: "#2563eb", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("line", { x1: 18, y1: 12.2, x2: 18, y2: 16.5, stroke: "#2563eb", "stroke-width": "1.6", "stroke-linecap": "round" });
+        add("rect", { x: 15.6, y: 26, width: 4.8, height: 1.2, rx: 0.6, fill: "#22c55e" });
+        break;
+
       case "plug":
         shadow(18, 30, 9.5, 1.5);
         add("rect", { x: 7.5, y: 8, width: 21, height: 19.5, rx: 4.2, fill: "url(#cli-g-white)", stroke: "#cbd5e1", "stroke-width": "1" });
@@ -834,6 +844,9 @@
     },
     getCachedPayload() {
       return lastPayload;
+    },
+    buildIconSvg(kind) {
+      return buildDeviceSvgIcon(kind || "generic");
     },
   };
 })();

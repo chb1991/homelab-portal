@@ -854,11 +854,43 @@
       if (!c) continue;
       var total = (Number(c.totalUpBytes) || 0) + (Number(c.totalDownBytes) || 0);
       var rate = (Number(c.upBps) || 0) + (Number(c.downBps) || 0);
-      var rec = { totalBytes: total, liveBps: rate, upBps: Number(c.upBps) || 0, downBps: Number(c.downBps) || 0 };
+      var rec = { totalBytes: total, liveBps: rate, upBps: Number(c.upBps) || 0, downBps: Number(c.downBps) || 0, kind: c.kind || "" };
       if (c.ip) byIp[String(c.ip).trim()] = rec;
       if (c.mac) byMac[String(c.mac).trim().toUpperCase()] = rec;
     }
     return { byIp: byIp, byMac: byMac, hasData: list.length > 0 };
+  }
+
+  function resolveRichTerminalKind(it, tr) {
+    if (tr && tr.kind && tr.kind !== "generic") return tr.kind;
+    var nm = String((it && (it.name || it.hostname)) || "").toLowerCase();
+    if (/插线板|排插|powerstrip/.test(nm)) return "powerstrip";
+    if (/斐讯|空气检测|airmonitor/.test(nm)) return "air_monitor";
+    if (/窗帘|curtain/.test(nm)) return "curtain";
+    if (/冰箱|fridge/.test(nm)) return "fridge";
+    if (/摄像|监控|cam/.test(nm)) return "camera";
+    if (/打印|printer/.test(nm) && !/开关|插座/.test(nm)) return "printer";
+    var cat = inferTerminalIconKey(it);
+    var map = {
+      iphone: "iphone",
+      android: "android_phone",
+      phone: "android_phone",
+      tablet: "ipad",
+      speaker: "speaker",
+      plug: "plug",
+      switch: "smart_switch",
+      bathheater: "bath_heater",
+      vacuum: "vacuum",
+      washer: "washer",
+      purifier: "air_purifier",
+      ac: "ac",
+      light: "light",
+      tv: "tv",
+      pc: "desktop",
+      laptop: "macbook",
+      home: "iot"
+    };
+    return map[cat] || "iot";
   }
 
   function lookupTerminalTraffic(it, map) {
@@ -1008,8 +1040,9 @@
 
     var sig = activeTermFilter + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
       var tr = lookupTerminalTraffic(it, trafficMap);
+      var rk = resolveRichTerminalKind(it, tr);
       var tTag = tr ? (fmtCompactBytes(tr.totalBytes) + "/" + (tr.liveBps > 1024 ? 1 : 0)) : "-";
-      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, it.icon || it.category || "", tTag].join(":");
+      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, rk, tTag].join(":");
     }).join("|");
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
@@ -1034,8 +1067,14 @@
         tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + "（点击查看终端详情）";
         var ico = document.createElement("div");
         ico.className = "porc-active-ico";
-        var cat = inferTerminalIconKey(it);
-        ico.appendChild(makeTerminalGlyphSvg(cat));
+        var richKind = resolveRichTerminalKind(it, tr);
+        var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
+        if (cliApi && typeof cliApi.buildIconSvg === "function") {
+          ico.appendChild(cliApi.buildIconSvg(richKind));
+        } else {
+          var cat = inferTerminalIconKey(it);
+          ico.appendChild(makeTerminalGlyphSvg(cat));
+        }
         var dot = document.createElement("span");
         dot.className = "porc-active-dot" + (it.online ? "" : " is-off");
         dot.setAttribute("aria-hidden", "true");
