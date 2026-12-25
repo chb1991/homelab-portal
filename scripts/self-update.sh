@@ -335,6 +335,9 @@ if [ "$MANIFEST_OK" -ne 1 ] && [ "$ALLOW_MIRROR_QUORUM" = "1" ]; then
     "https://cdn.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://fastly.jsdelivr.net/gh/${REPO}@${TARGET_VER}/SHA256SUMS"
     "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+    "https://ghfast.top/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+    "https://ghproxy.net/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS"
+    "https://cdn.statically.io/gh/${REPO}/${TARGET_VER}/SHA256SUMS"
   )
   if [ -n "$TRUSTED_MIRROR" ]; then
     QUORUM_URLS+=("${TRUSTED_MIRROR%/}/https://raw.githubusercontent.com/${REPO}/${TARGET_VER}/SHA256SUMS")
@@ -371,6 +374,12 @@ def provider_of(url):
         return "github"
     if host == "gh-proxy.com" or host.endswith(".gh-proxy.com"):
         return "ghproxy"
+    if host == "ghfast.top" or host.endswith(".ghfast.top"):
+        return "ghfast"
+    if host == "ghproxy.net" or host.endswith(".ghproxy.net"):
+        return "ghproxy_net"
+    if host == "statically.io" or host.endswith(".statically.io"):
+        return "statically"
     return f"custom:{host}" if host else ""
 
 provider_digests = {}
