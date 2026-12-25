@@ -40,6 +40,18 @@ if [ -f "$HOST_ENV" ]; then
   fi
 fi
 
+# Optional host-admin-controlled outbound proxy strictly scoped to updates (never affects main portal monitoring)
+if [ -n "${PORTAL_UPDATE_PROXY:-}" ]; then
+  export HTTPS_PROXY="$PORTAL_UPDATE_PROXY"
+  export HTTP_PROXY="$PORTAL_UPDATE_PROXY"
+  export ALL_PROXY="$PORTAL_UPDATE_PROXY"
+  export https_proxy="$PORTAL_UPDATE_PROXY"
+  export http_proxy="$PORTAL_UPDATE_PROXY"
+  export all_proxy="$PORTAL_UPDATE_PROXY"
+  export NO_PROXY="127.0.0.1,localhost,::1,192.168.0.0/16,10.0.0.0/8,100.64.0.0/10"
+  export no_proxy="$NO_PROXY"
+fi
+
 mkdir -p "$DATA_DIR" "$STATE_DIR"
 chown "root:${SERVICE_USER}" "$STATE_DIR" 2>/dev/null || true
 chmod 0750 "$STATE_DIR" 2>/dev/null || true

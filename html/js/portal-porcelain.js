@@ -272,21 +272,21 @@
     }
     var measuredW = hostEl._cachedVw > 0 ? hostEl._cachedVw : Math.round(hostEl.clientWidth || (compact ? 256 : 760));
     var vw = Math.max(compact ? 220 : 320, measuredW);
-    var vh = compact ? 62 : (global.innerWidth < 960 ? 92 : 108);
+    var vh = compact ? 62 : (global.innerWidth < 960 ? 96 : 136);
     var padL = 2;
     var padR = 2;
-    var padT = compact ? 4 : 18;
+    var padT = compact ? 4 : 16;
     var padB = compact ? 4 : 16;
     var spanX = Math.max(40, vw - padL - padR);
-    var midY = padT + (vh - padT - padB) * 0.44;
-    var upMaxH = Math.max(10, midY - padT - 1);
-    var dnMaxH = Math.max(12, (vh - padB) - midY - 1);
+    var midY = padT + (vh - padT - padB) * 0.48;
+    var upMaxH = Math.max(12, midY - padT - 1);
+    var dnMaxH = Math.max(14, (vh - padB) - midY - 1);
 
-    // Target razor-dense UniFi waveform (~180-220 crisp 2px vertical bars on desktop, ~96 on mobile, ~56 compact)
+    // Target razor-dense UniFi waveform (adapts up to 380 crisp bars on ultra-wide PC, ~96 on mobile, ~56 compact)
     var targetBars = compact
       ? Math.min(56, Math.max(24, Math.floor(spanX / 4.2)))
       : (vw >= 720
-        ? Math.min(220, Math.max(150, Math.floor(spanX / 4.6)))
+        ? Math.min(380, Math.max(180, Math.floor(spanX / 3.8)))
         : Math.min(110, Math.max(72, Math.floor(spanX / 4.0))));
 
     var bars = [];
@@ -321,8 +321,8 @@
       if (u > maxUp) maxUp = u;
       if (d > maxDn) maxDn = d;
     }
-    maxUp *= 1.12;
-    maxDn *= 1.12;
+    maxUp *= 1.06;
+    maxDn *= 1.06;
 
     var slotW = spanX / n;
     var barW = Math.max(1.5, Math.min(compact ? 2.4 : 2.35, slotW * 0.62));
@@ -392,10 +392,10 @@
       var xStr = (cx - barW / 2).toFixed(1);
       var uVal = Math.max(0, Number(pt.upMbps || 0));
       var dVal = Math.max(0, Number(pt.downMbps || 0));
-      var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.72) : 0;
-      var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.72) : 0;
-      var uh = Math.max(uVal > 0 ? 2.2 : 0.8, uRatio * upMaxH);
-      var dh = Math.max(dVal > 0 ? 2.2 : 0.8, dRatio * dnMaxH);
+      var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.62) : 0;
+      var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.62) : 0;
+      var uh = Math.max(uVal > 0 ? 3.0 : 1.0, uRatio * upMaxH);
+      var dh = Math.max(dVal > 0 ? 3.0 : 1.0, dRatio * dnMaxH);
       var ur = pool.up[j];
       ur.setAttribute("x", xStr);
       ur.setAttribute("y", (midY - uh - 0.6).toFixed(1));

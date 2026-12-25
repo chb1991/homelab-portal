@@ -235,15 +235,24 @@
 .porc-tp-stage {
   position: relative;
   width: 100%;
-  min-height: 98px;
+  min-height: 120px;
 }
 
 .porc-tp-svg {
   display: block;
   width: 100%;
-  height: 108px;
+  height: 136px;
   cursor: crosshair;
   touch-action: pan-y;
+}
+
+@media (max-width: 959px) {
+  .porc-tp-stage {
+    min-height: 92px;
+  }
+  .porc-tp-svg {
+    height: 96px;
+  }
 }
 
 .porc-tp-bar-up {
