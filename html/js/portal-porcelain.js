@@ -31,6 +31,13 @@
     return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
   }
 
+  function fmtHMS(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+
   function fmtShortRate(mbps) {
     if (typeof mbps !== "number" || !Number.isFinite(mbps)) return "—";
     if (mbps >= 1000) return (mbps / 1000).toFixed(2) + " Gbps";
@@ -424,19 +431,35 @@
       var rt = tickPool.pop();
       if (rt && rt.parentNode) rt.parentNode.removeChild(rt);
     }
+    var firstHM = fmtHM(bars[0] && bars[0].ts);
+    var lastHM = fmtHM(bars[n - 1] && bars[n - 1].ts);
+    var useSec = Boolean(firstHM && lastHM && firstHM === lastHM);
+    var fmtTick = useSec ? fmtHMS : fmtHM;
+    var lastTok = fmtTick(bars[n - 1] && bars[n - 1].ts);
+    var seenTicks = {};
+    if (lastTok) seenTicks[lastTok] = true;
     for (var t = 0; t < desiredTicks; t++) {
       var idx = Math.round((t / (desiredTicks - 1)) * (n - 1));
-      var lbl = t === desiredTicks - 1 ? "现在" : fmtHM(bars[idx] && bars[idx].ts);
+      var lbl = "";
+      if (t === desiredTicks - 1) {
+        lbl = "现在";
+      } else {
+        var rawLbl = fmtTick(bars[idx] && bars[idx].ts);
+        if (rawLbl && !seenTicks[rawLbl]) {
+          lbl = rawLbl;
+          seenTicks[rawLbl] = true;
+        }
+      }
       var tx = padL + (idx + 0.5) * slotW;
       var anchor = t === 0 ? "start" : (t === desiredTicks - 1 ? "end" : "middle");
       var txtNode = tickPool[t];
       txtNode.setAttribute("x", (t === 0 ? padL + 2 : (t === desiredTicks - 1 ? vw - padR - 2 : tx)).toFixed(1));
       txtNode.setAttribute("y", String(vh - 2));
       txtNode.setAttribute("text-anchor", anchor);
-      if (txtNode.textContent !== (lbl || "")) txtNode.textContent = lbl || "";
+      if (txtNode.textContent !== lbl) txtNode.textContent = lbl;
     }
 
-    svg._mirrorMeta = { bars: bars, vw: vw, vh: vh, padL: padL, spanX: spanX, padT: padT, padB: padB };
+    svg._mirrorMeta = { bars: bars, vw: vw, vh: vh, padL: padL, spanX: spanX, padT: padT, padB: padB, useSec: useSec };
     if (!svg._mirrorBound) {
       svg._mirrorBound = true;
       var onMove = function (clientX) {
@@ -460,7 +483,7 @@
           sl.setAttribute("y1", String(meta.padT));
           sl.setAttribute("y2", String(meta.vh - meta.padB));
         }
-        var tm = fmtHM(item.ts);
+        var tm = meta.useSec ? fmtHMS(item.ts) : fmtHM(item.ts);
         var txt = "↑" + fmtCompactRate(item.upMbps) + " ↓" + fmtCompactRate(item.downMbps) + (tm ? " · " + tm : "");
         var pw = Math.min(meta.vw - 6, Math.max(92, Math.round(txt.length * 5.6 + 12)));
         var px = Math.max(3, Math.min(meta.vw - pw - 3, sx - pw / 2));

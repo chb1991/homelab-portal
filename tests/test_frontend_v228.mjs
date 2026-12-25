@@ -1572,9 +1572,9 @@ await test("v2.30.8+: Mobile topbar quick icons (Refresh/Upgrade/More), context-
   const idxUpd = HTML.indexOf('id="mobileUpgradeBtn"');
   const idxMor = HTML.indexOf('id="mobileMoreBtn"');
   assert.ok(idxRef > 0 && idxUpd > idxRef && idxMor > idxUpd,
-    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> More (global search removed in v3.15.20)");
+    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> More (global search removed in v3.15.21)");
   assert.ok(!HTML.includes('id="mobileSearchToggle"') && !HTML.includes('id="globalSearchTrigger"') && !HTML.includes('id="cmdPalette"'),
-    "Topbar search trigger, mobile search toggle & command palette cleanly removed (v3.15.20)");
+    "Topbar search trigger, mobile search toggle & command palette cleanly removed (v3.15.21)");
   assert.ok(HTML.includes('id="mobUpgradeDot"'), "Upgrade blue dot element must exist");
   assert.ok(HTML.includes('id="updateModalCheckBtn"'), "Update modal must expose explicit check-update button");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -2288,7 +2288,7 @@ await test("v2.36.2: Device admin backend strictly separated from plugin backend
 });
 
 /* ==================== 36. v2.37.0: Personal Navigation Hub (4-Tab IA, Local Badges, Pinned Bar & Zero External Favicons) ==================== */
-await test("v3.15.20: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
+await test("v3.15.21: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
   for (const t of ["devices", "clients", "links", "settings"]) {
     assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
     assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
@@ -2309,7 +2309,7 @@ await test("v3.15.20: 4-tab IA (devices/clients/links/settings), Navigation & Se
   assert.equal(ctx.normalizeRouteSpec("#bookmarks"), null);
 });
 
-await test("v3.15.20: Clients tab markup & CSS present while obsolete Navigation code is removed", () => {
+await test("v3.15.21: Clients tab markup & CSS present while obsolete Navigation code is removed", () => {
   assert.ok(HTML.includes('id="clientsFilterSeg"') && HTML.includes('id="clientsList"') && HTML.includes('id="clientsHiddenFilterBtn"'), "Clients tab controls present");
   assert.ok(!APP_JS.includes("function renderNavView(") && !APP_JS.includes("function bindNavEvents("), "Obsolete Navigation module code removed from app.js");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -3545,6 +3545,24 @@ await test("Product Batch 3 (OPT-07/08/10/11): TV fallback SVG + site badge, ove
 await test("RC Readiness: OPT-09 synchronous vp-resizing snap & honest stale #homeAnomBar semantics", () => {
   assert.ok(APP_JS.includes('document.body.classList.add("vp-resizing")') && CSS.includes("body.vp-resizing .main-content"), "OPT-09 snaps layout synchronously across 960px breakpoint with zero transition lag");
   assert.ok(APP_JS.includes("不代表已恢复") && APP_JS.includes('bar.classList.add("is-stale")'), "#homeAnomBar never hides anomalies as recovered when cache is stale");
+});
+
+await test("v3.15.21: Fused mobile WAN/TS switcher, deduplicated throughput ticks, and Cloudflare browser HTTPS fallback", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.ok(porcCss.includes(".net-mob-inet-slot .porc-rail-seg") && porcCss.includes(".net-mob-inet-slot #inetIpEgressSec"), "Mobile Porcelain fuses #porcRailSeg seamlessly into active WAN/TS card header");
+  assert.ok(porcJs.includes("var seenTicks = {};") && porcJs.includes("if (lastTok) seenTicks[lastTok] = true;"), "renderMirroredThroughput deduplicates X-axis labels and suppresses collisions with current minute");
+  const cfSrc = [
+    extractFn(APP_JS, "isBuiltInClientCloudflareTarget"),
+    "({ isBuiltInClientCloudflareTarget })"
+  ].join("\n");
+  const { isBuiltInClientCloudflareTarget } = vm.runInNewContext(cfSrc, { String });
+  assert.equal(isBuiltInClientCloudflareTarget({ host: "1.1.1.1" }), true);
+  assert.equal(isBuiltInClientCloudflareTarget({ host: "www.cloudflare.com" }), true);
+  assert.equal(isBuiltInClientCloudflareTarget({ host: "cp.cloudflare.com" }), true);
+  assert.equal(isBuiltInClientCloudflareTarget({ host: "example.com" }), false);
+  const suspendFn = extractFn(APP_JS, "suspendBackgroundTasks");
+  assert.ok(suspendFn.includes("abortActiveClientCloudflareProbe()"), "Background hide aborts any in-flight Cloudflare browser probe");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

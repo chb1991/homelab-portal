@@ -132,7 +132,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.20";
+  const CLIENT_APP_VERSION = "3.15.21";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -12014,6 +12014,8 @@
     clientProbesRunning = false;
     abortActiveClientGoogleProbe();
     clientGoogleProbe.probing = false;
+    abortActiveClientCloudflareProbe();
+    clientCloudflareProbe.probing = false;
     abortAllReadRequests();
   }
 
@@ -12073,9 +12075,13 @@
     startProxyEgressScheduler();
     if (!lowPower) {
       scheduleClientEgressOnNetChange(fromBfCache || fromOnline);
-      if (isInternetVisible()) probeClientGoogle(fromBfCache || fromOnline);
-    } else if (isInternetVisible() && (fromOnline || !clientGoogleProbe.checked || !clientGoogleProbe.ok)) {
+      if (isInternetVisible()) {
+        probeClientGoogle(fromBfCache || fromOnline);
+        probeClientCloudflare(fromBfCache || fromOnline);
+      }
+    } else if (isInternetVisible() && (fromOnline || !clientGoogleProbe.checked || !clientGoogleProbe.ok || !clientCloudflareProbe.checked || !clientCloudflareProbe.ok)) {
       probeClientGoogle(fromOnline);
+      probeClientCloudflare(fromOnline);
     }
     if (activeSpeedtestStartedAt && !inetSpeedPollTimer) {
       scheduleSpeedtestPoll(600);
@@ -12381,7 +12387,10 @@
         clientAutoFallback = {};
         if (!isRemoteLowPowerMode()) {
           scheduleClientEgressOnNetChange(true);
-          if (isInternetVisible()) probeClientGoogle(true);
+          if (isInternetVisible()) {
+            probeClientGoogle(true);
+            probeClientCloudflare(true);
+          }
         }
       });
     }
@@ -12522,6 +12531,7 @@
         internetPayload = data;
         renderInternetSidebar();
         probeClientGoogle(force);
+        probeClientCloudflare(force);
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "互联网状态已刷新");
         const ref = data.refreshing || {};
         const anyRefreshing = Boolean(ref.targets || ref.publicIp || ref.netcheck || ref.remote);
@@ -13448,6 +13458,10 @@
     { url: "https://www.google.com/generate_204", label: "www.google.com/generate_204", timeoutMs: 5500 },
     { url: "https://clients3.google.com/generate_204", label: "clients3.google.com/generate_204", timeoutMs: 5000 }
   ];
+  const CLOUDFLARE_CLIENT_PROBE_ENDPOINTS = [
+    { url: "https://cp.cloudflare.com/generate_204", label: "cp.cloudflare.com/generate_204", timeoutMs: 5000 },
+    { url: "https://www.cloudflare.com/cdn-cgi/trace", label: "www.cloudflare.com/cdn-cgi/trace", timeoutMs: 5000 }
+  ];
   const GOOGLE_PROBE_STAGGER_MS = 1800;
   const GOOGLE_PROBE_OK_TTL_MS = 60000;
   const GOOGLE_PROBE_FAIL_TTL_MS = 15000;
@@ -13463,12 +13477,31 @@
     seq: 0
   };
   let clientGoogleActiveAbort = null;
+  const clientCloudflareProbe = {
+    checked: false,
+    probing: false,
+    ok: false,
+    ms: null,
+    checkedAt: 0,
+    error: "",
+    endpoint: CLOUDFLARE_CLIENT_PROBE_ENDPOINTS[0].label,
+    seq: 0
+  };
+  let clientCloudflareActiveAbort = null;
   let lastInetTargetsArgs = null;
 
   function abortActiveClientGoogleProbe() {
     if (typeof clientGoogleActiveAbort === "function") {
       const fn = clientGoogleActiveAbort;
       clientGoogleActiveAbort = null;
+      try { fn(); } catch (_) {}
+    }
+  }
+
+  function abortActiveClientCloudflareProbe() {
+    if (typeof clientCloudflareActiveAbort === "function") {
+      const fn = clientCloudflareActiveAbort;
+      clientCloudflareActiveAbort = null;
       try { fn(); } catch (_) {}
     }
   }
@@ -13480,11 +13513,26 @@
     return host === "www.google.com" || host === "google.com";
   }
 
+  function isBuiltInClientCloudflareTarget(t) {
+    if (!t) return false;
+    const host = String(t.host || "").trim().toLowerCase();
+    return host === "1.1.1.1" || host === "1.0.0.1" || host === "www.cloudflare.com" || host === "cloudflare.com" || host === "cp.cloudflare.com";
+  }
+
   function hasConfiguredLocalGoogleTarget() {
     const targets = (internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [];
     const saved = (publicConfig && publicConfig.internetMonitor && Array.isArray(publicConfig.internetMonitor.targets))
       ? publicConfig.internetMonitor.targets : [];
     return targets.some(isBuiltInClientGoogleTarget) || saved.some(isBuiltInClientGoogleTarget);
+  }
+
+  function needsLocalCloudflareClientProbe() {
+    const targets = (internetPayload && Array.isArray(internetPayload.targets)) ? internetPayload.targets : [];
+    const cfLive = targets.filter(isBuiltInClientCloudflareTarget);
+    if (cfLive.length) return cfLive.some((t) => t.ok !== true);
+    const saved = (publicConfig && publicConfig.internetMonitor && Array.isArray(publicConfig.internetMonitor.targets))
+      ? publicConfig.internetMonitor.targets : [];
+    return saved.some(isBuiltInClientCloudflareTarget);
   }
 
   function renderInternetTargetsOnlySafe() {
@@ -13616,6 +13664,41 @@
     renderHomeNetworkSummary();
   }
 
+  async function probeClientCloudflare(force = false) {
+    if (document.hidden || !navigator.onLine) return;
+    if (!force && !isInternetVisible()) return;
+    if (!force && isRemoteLowPowerMode() && window.innerWidth < 960 && !isInternetVisible()) return;
+    if (!needsLocalCloudflareClientProbe()) return;
+    const now = Date.now();
+    if (!force && clientCloudflareProbe.probing) return;
+    const ttlMs = clientCloudflareProbe.ok ? GOOGLE_PROBE_OK_TTL_MS : GOOGLE_PROBE_FAIL_TTL_MS;
+    if (!force && clientCloudflareProbe.checked && (now - clientCloudflareProbe.checkedAt) < ttlMs) return;
+
+    abortActiveClientCloudflareProbe();
+    const mySeq = ++clientCloudflareProbe.seq;
+    clientCloudflareProbe.probing = true;
+    if (!clientCloudflareProbe.checked || force || !clientCloudflareProbe.ok) {
+      renderInternetTargetsOnlySafe();
+    }
+
+    const outcome = await runHappyEyeballsGoogleProbe(
+      CLOUDFLARE_CLIENT_PROBE_ENDPOINTS,
+      GOOGLE_PROBE_STAGGER_MS,
+      (abortFn) => { clientCloudflareActiveAbort = abortFn; }
+    );
+    if (mySeq !== clientCloudflareProbe.seq || (outcome && outcome.cancelled)) return;
+    clientCloudflareActiveAbort = null;
+    clientCloudflareProbe.ok = Boolean(outcome && outcome.ok);
+    clientCloudflareProbe.ms = outcome && outcome.ok ? outcome.ms : null;
+    clientCloudflareProbe.error = outcome && !outcome.ok ? (outcome.error || "timeout") : "";
+    clientCloudflareProbe.endpoint = (outcome && outcome.endpoint) || CLOUDFLARE_CLIENT_PROBE_ENDPOINTS[0].label;
+    clientCloudflareProbe.checked = true;
+    clientCloudflareProbe.probing = false;
+    clientCloudflareProbe.checkedAt = Date.now();
+    renderInternetTargetsOnlySafe();
+    renderHomeNetworkSummary();
+  }
+
   function renderInternetTargets(isLocal, targets, remoteData) {
     lastInetTargetsArgs = { isLocal, targets, remoteData };
     document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
@@ -13642,22 +13725,25 @@
         const bInfo = BRAND_BADGES[t.brand] || BRAND_BADGES.custom;
         // Remote site rows MUST always display their remote agent's real probe result (never hijacked by local browser probe)
         const isGoogleClient = Boolean(isLocal && isBuiltInClientGoogleTarget(t));
+        const isCloudflareClient = Boolean(isLocal && isBuiltInClientCloudflareTarget(t) && t.ok !== true);
         let shortTxt = "";
         let detailTxt = "";
         let toneCls = "err";
 
-        if (isGoogleClient) {
-          const epLabel = clientGoogleProbe.endpoint || "www.google.com/generate_204";
-          if (!clientGoogleProbe.checked || (clientGoogleProbe.probing && !clientGoogleProbe.ok)) {
+        if (isGoogleClient || isCloudflareClient) {
+          const probeState = isGoogleClient ? clientGoogleProbe : clientCloudflareProbe;
+          const fallbackEp = isGoogleClient ? "www.google.com/generate_204" : "cp.cloudflare.com/generate_204";
+          const epLabel = probeState.endpoint || fallbackEp;
+          if (!probeState.checked || (probeState.probing && !probeState.ok)) {
             shortTxt = "检测中";
             toneCls = "relay";
             detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · 检测中...`;
-          } else if (clientGoogleProbe.ok) {
-            shortTxt = `${clientGoogleProbe.ms}ms`;
+          } else if (probeState.ok) {
+            shortTxt = `${probeState.ms}ms`;
             toneCls = "ok";
-            detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · ${clientGoogleProbe.ms} ms（点击重测）`;
+            detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · ${probeState.ms} ms（点击重测）`;
           } else {
-            const isTo = clientGoogleProbe.error === "timeout";
+            const isTo = probeState.error === "timeout";
             shortTxt = isTo ? "超时" : "不可达";
             toneCls = "relay";
             detailTxt = `${t.name} · ${epLabel} · 浏览器当前网络直测 (HTTPS) · ${isTo ? "连接超时" : "当前网络未连通"}（点击重测）`;
@@ -13729,6 +13815,7 @@
         item.addEventListener("click", () => {
           showToast(detailTxt);
           if (isGoogleClient) probeClientGoogle(true);
+          else if (isCloudflareClient) probeClientCloudflare(true);
         });
         tList.appendChild(item);
       }

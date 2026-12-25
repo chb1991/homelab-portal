@@ -129,30 +129,39 @@
   width: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface-2, #EEF0F5);
-  margin: 4px 0 8px;
+  border: 1px solid var(--border-subtle);
+  margin: 10px 0 4px;
+}
+
+.porc-rail-seg[hidden] {
+  display: none !important;
 }
 
 .porc-rail-seg-btn {
-  height: 26px;
+  height: 28px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 550;
   cursor: pointer;
   transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.porc-rail-seg-btn:hover:not(.active) {
+  color: var(--text);
 }
 
 .porc-rail-seg-btn.active {
   background: var(--surface, #FFFFFF);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 :root[data-theme="dark"] .porc-rail-seg-btn.active {
@@ -1423,6 +1432,49 @@
     border: 1px solid var(--border-subtle);
     border-radius: 16px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  /* Fuse WAN/Tailscale switcher seamlessly as the rounded top tab header of the active card on mobile */
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg {
+    padding: 5px;
+    gap: 5px;
+    margin: 0 0 -10px 0;
+    background: var(--surface);
+    border: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    border-radius: 16px 16px 0 0;
+    box-shadow: none;
+    position: relative;
+    z-index: 1;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn {
+    height: 34px;
+    border-radius: 11px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--text-secondary);
+    background: transparent;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn.active {
+    background: var(--accent-soft, rgba(0, 111, 255, 0.09));
+    color: var(--accent, #006FFF);
+    font-weight: 650;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .porc-rail-seg-btn.active {
+    background: rgba(59, 139, 255, 0.18);
+    color: #5DA0FF;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetIpEgressSec,
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec {
+    border-top: 0;
+    border-radius: 0 0 16px 16px;
+    padding-top: 10px;
   }
 
   :root[data-skin="porcelain-os"] .porc-hero-card {
