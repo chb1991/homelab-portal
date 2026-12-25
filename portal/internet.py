@@ -318,7 +318,7 @@ class MiWiFiTrafficClient:
         with self._lock:
             if self._wifi_band_map and (now_m - self._wifi_band_at) < 600.0:
                 return dict(self._wifi_band_map)
-        band_map = {}
+        ssids = {}
         try:
             obj = self._fetch_json_authed("/api/xqnetwork/wifi_detail_all")
             infos = (obj or {}).get("info") if isinstance(obj, dict) else None
@@ -326,33 +326,33 @@ class MiWiFiTrafficClient:
                 for idx, item in enumerate(infos):
                     if not isinstance(item, dict):
                         continue
-                    # MiWiFi devicelist type: 0=wired, 1=wl0 (info[0]), 2=wl1 (info[1]), 3=guest/wl2
-                    t_idx = idx + 1
                     ssid = str(item.get("ssid") or "").strip()
-                    ch_raw = item.get("channel")
+                    if not ssid:
+                        continue
                     ch_num = 0
                     try:
-                        ch_num = int(str(ch_raw or "0").split()[0])
+                        ch_num = int(str(item.get("channel") or "0").split()[0])
                     except (TypeError, ValueError):
                         ch_num = 0
                     ifname = str(item.get("ifname") or "").lower()
-                    b_raw = str(item.get("band") or item.get("bandwidth") or "").lower()
-                    if "5g" in b_raw or ch_num > 14 or "5g" in ssid.lower():
+                    b_raw = str(item.get("band") or "").lower()
+                    bw_raw = str(item.get("bandwidth") or "").lower()
+                    if "guest" in ifname:
+                        band = "guest"
+                    elif "5g" in b_raw or ch_num > 14 or "80" in bw_raw or "160" in bw_raw or "5g" in ssid.lower():
                         band = "5g"
                     elif "2g" in b_raw or "2.4" in b_raw or (1 <= ch_num <= 14):
                         band = "2.4g"
-                    elif "guest" in ifname:
-                        band = "guest"
                     else:
-                        band = "5g" if t_idx == 1 else "2.4g"
-                    band_map[t_idx] = {"band": band, "ssid": ssid}
+                        band = "2.4g" if idx == 0 else "5g"
+                    ssids.setdefault(band, ssid)
         except Exception:
             pass
-        if band_map:
+        if ssids:
             with self._lock:
-                self._wifi_band_map = dict(band_map)
+                self._wifi_band_map = dict(ssids)
                 self._wifi_band_at = now_m
-        return band_map
+        return ssids
 
     def _refresh_static_macs(self, now_m):
         with self._lock:

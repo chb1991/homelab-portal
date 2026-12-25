@@ -23,15 +23,23 @@ class _FakeStore:
 
 class TestNetworkClientsCollector(unittest.TestCase):
     def test_band_normalization_with_wifi_map(self):
-        bmap = {1: {"band": "5g", "ssid": "HomeLab"}, 2: {"band": "2.4g", "ssid": "HomeLab-IoT"}}
-        self.assertEqual(_normalize_band(0, bmap), ("wired", "有线"))
-        self.assertEqual(_normalize_band(1, bmap), ("5g", "HomeLab (5G)"))
-        self.assertEqual(_normalize_band(2, bmap), ("2.4g", "HomeLab-IoT (2.4G)"))
+        ssids = {"5g": "HomeLab", "2.4g": "HomeLab-IoT", "guest": "Guest"}
+        # Modern MiWiFi (1-based: BE6500 Pro: 1=wired, 2=2.4G, 3=5G)
+        self.assertEqual(_normalize_band(1, ssids, zero_based=False), ("wired", "有线"))
+        self.assertEqual(_normalize_band(2, ssids, zero_based=False), ("2.4g", "HomeLab-IoT (2.4G)"))
+        self.assertEqual(_normalize_band(3, ssids, zero_based=False), ("5g", "HomeLab (5G)"))
+        # Legacy MiWiFi (0-based: 0=wired, 1=2.4G, 2=5G)
+        self.assertEqual(_normalize_band(0, ssids, zero_based=True), ("wired", "有线"))
+        self.assertEqual(_normalize_band(1, ssids, zero_based=True), ("2.4g", "HomeLab-IoT (2.4G)"))
+        self.assertEqual(_normalize_band(2, ssids, zero_based=True), ("5g", "HomeLab (5G)"))
 
     def test_infer_device_kind(self):
         self.assertEqual(_infer_device_kind("MacBook Pro 14", "macbook-pro"), "laptop")
         self.assertEqual(_infer_device_kind("打印机", "onecloud-wifi"), "printer")
         self.assertEqual(_infer_device_kind("lumi-acpartner-v3", ""), "iot")
+        self.assertEqual(_infer_device_kind("OWRT", ""), "router")
+        self.assertEqual(_infer_device_kind("M2012K11AC", ""), "phone")
+        self.assertEqual(_infer_device_kind("rockrobo", ""), "iot")
         self.assertEqual(_infer_device_kind("客厅设备", "", "nas"), "nas")
 
     def test_collect_merges_miwifi_and_portal_devices(self):
@@ -41,7 +49,7 @@ class TestNetworkClientsCollector(unittest.TestCase):
             "routerLabel": "小米路由器",
             "wanUpBps": 200000,
             "wanDownBps": 1500000,
-            "bandMap": {1: {"band": "5g", "ssid": "Home"}, 2: {"band": "2.4g", "ssid": "Home"}},
+            "bandMap": {"5g": "Home", "2.4g": "Home"},
             "staticMacs": ["00:11:22:33:44:55"],
             "cumByMac": {
                 "00:11:22:33:44:55": {"download": 104857600, "upload": 5242880, "downspeed": 1000, "upspeed": 500},
@@ -63,11 +71,22 @@ class TestNetworkClientsCollector(unittest.TestCase):
                     "name": "工作站",
                     "oname": "workstation",
                     "online": 1,
-                    "type": 0,
+                    "type": 1,
                     "authority": {"wan": 0},
                     "pctlv2": 1,
                     "ip": [{"ip": "10.0.0.10", "downspeed": "0", "upspeed": "0", "online": "7200"}],
                     "statistics": {"downspeed": "0", "upspeed": "0", "online": "7200"},
+                },
+                {
+                    "mac": "11:22:33:44:55:66",
+                    "name": "iPhone",
+                    "oname": "iPhone",
+                    "online": 1,
+                    "type": 3,
+                    "authority": {"wan": 1},
+                    "pctlv2": 0,
+                    "ip": [{"ip": "10.0.0.212", "downspeed": "512", "upspeed": "128", "online": "1800"}],
+                    "statistics": {"downspeed": "512", "upspeed": "128", "online": "1800"},
                 },
             ],
         }
@@ -75,8 +94,9 @@ class TestNetworkClientsCollector(unittest.TestCase):
         col = NetworkClientsCollector(_FakeInternet(payload), store)
         snap = col.get_snapshot(force=True)
         self.assertTrue(snap["ok"])
-        self.assertEqual(snap["summary"]["total"], 2)
-        self.assertEqual(snap["summary"]["online"], 2)
+        self.assertEqual(snap["summary"]["total"], 3)
+        self.assertEqual(snap["summary"]["online"], 3)
+        self.assertEqual(snap["summary"]["band5g"], 1)
         self.assertEqual(snap["summary"]["band24g"], 1)
         self.assertEqual(snap["summary"]["wired"], 1)
         self.assertEqual(snap["summary"]["controlled"], 1)

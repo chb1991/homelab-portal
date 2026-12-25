@@ -37,9 +37,9 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "laptop"
     if any(k in text for k in ("mac-studio", "mac studio", "mac-mini", "mac mini", "imac", "desktop", "pc-", "workstation", "windows")):
         return "desktop"
-    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "yeelight", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "sensor", "iot", "zhimi", "roborock", "dreame")):
+    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "miap", "mibt", "yeelight", "yeelink", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "powerstrip", "sensor", "iot", "zhimi", "zimi", "viomi", "rockrobo", "roborock", "dreame", "haier", "uplus", "phicomm", "斐讯", "lamp", "light", "airpurifier")):
         return "iot"
-    if any(k in text for k in ("iphone", "pixel", "redmi", "xiaomi-", "huawei", "honor", "oppo", "vivo", "oneplus", "galaxy", "phone")):
+    if any(k in text for k in ("iphone", "pixel", "redmi", "xiaomi-", "huawei", "honor", "oppo", "vivo", "oneplus", "galaxy", "phone")) or re.search(r"\bm\d{4}[a-z]\d{2}[a-z]{1,2}\b", text):
         return "phone"
     if any(k in text for k in ("ipad", "tablet", "pad")):
         return "tablet"
@@ -51,7 +51,7 @@ def _infer_device_kind(name, oname, portal_type=""):
         return "printer"
     if any(k in text for k in ("nas", "synology", "ds220", "fnos", "oect", "pve", "esxi", "server", "ubuntu", "debian")):
         return "server"
-    if any(k in text for k in ("router", "openwrt", "ax1800", "ax3000", "be6500", "ap-", "mesh", "miwifi", "ubnt", "unifi")):
+    if any(k in text for k in ("router", "openwrt", "owrt", "ax1800", "ax3000", "be6500", "ap-", "mesh", "miwifi", "ubnt", "unifi")):
         return "router"
     if any(k in text for k in ("cam", "camera", "监控", "摄像", "ipc", "chuangmi", "ezviz", "hikvision")):
         return "camera"
@@ -62,30 +62,43 @@ def _infer_device_kind(name, oname, portal_type=""):
     return "generic"
 
 
-def _normalize_band(raw_type, band_map):
+def _normalize_band(raw_type, wifi_ssids, zero_based=False):
+    """Map MiWiFi /api/misystem/devicelist `type` to canonical band + medium label.
+    - Modern MiWiFi (BE/AX series, 1-based): 1=wired, 2=2.4G, 3=5G, 4=guest(2.4G), 6=5G-2, 7/8=5G MLO
+    - Legacy MiWiFi (0-based when type 0 is present): 0=wired, 1=2.4G, 2=5G, 3=guest(2.4G), 6=5G-2
+    """
     try:
         t = int(raw_type)
     except (TypeError, ValueError):
         t = -1
-    if t == 0:
+    ssids = wifi_ssids if isinstance(wifi_ssids, dict) else {}
+
+    def _fmt(band_key, default_lbl, suffix):
+        s = str(ssids.get(band_key) or "").strip()
+        if not s:
+            return default_lbl
+        return f"{s} ({suffix})"
+
+    if zero_based:
+        if t == 0:
+            return "wired", "有线"
+        if t == 1:
+            return "2.4g", _fmt("2.4g", "2.4G Wi-Fi", "2.4G")
+        if t in (2, 6, 7, 8):
+            return "5g", _fmt("5g", "5G Wi-Fi", "5G")
+        if t == 3:
+            return "2.4g", _fmt("guest", "访客 Wi-Fi", "访客")
+        return "unknown", "无线"
+
+    # Modern MiWiFi (1-based: BE6500 Pro / AX6000 / MiWiFi OS 3+)
+    if t in (0, 1):
         return "wired", "有线"
-    info = (band_map or {}).get(t) if isinstance(band_map, dict) else None
-    if isinstance(info, dict):
-        b = str(info.get("band") or "")
-        ssid = str(info.get("ssid") or "").strip()
-        if b == "5g":
-            return "5g", (f"{ssid} (5G)" if ssid else "5G Wi-Fi")
-        if b == "2.4g":
-            return "2.4g", (f"{ssid} (2.4G)" if ssid else "2.4G Wi-Fi")
-        if b == "guest":
-            return "2.4g", (f"{ssid} (访客)" if ssid else "访客 Wi-Fi")
-    # Default Qualcomm/BE6500 fallback: 1=5G, 2=2.4G, 3=5G-2/Guest
-    if t == 1:
-        return "5g", "5G Wi-Fi"
     if t == 2:
-        return "2.4g", "2.4G Wi-Fi"
-    if t == 3:
-        return "5g", "5G Wi-Fi"
+        return "2.4g", _fmt("2.4g", "2.4G Wi-Fi", "2.4G")
+    if t in (3, 6, 7, 8):
+        return "5g", _fmt("5g", "5G Wi-Fi", "5G")
+    if t == 4:
+        return "2.4g", _fmt("guest", "访客 Wi-Fi", "访客")
     return "unknown", "无线"
 
 
@@ -162,6 +175,14 @@ class NetworkClientsCollector:
             static_macs = set(mi.get("staticMacs") or [])
             cum_by_mac = mi.get("cumByMac") or {}
             raw_list = mi.get("rawList") or []
+            seen_types = set()
+            for r in raw_list:
+                if isinstance(r, dict) and r.get("type") is not None:
+                    try:
+                        seen_types.add(int(r.get("type")))
+                    except (TypeError, ValueError):
+                        pass
+            zero_based_types = 0 in seen_types
             sources.append({"id": "miwifi", "label": router_label, "ok": True, "count": len(raw_list)})
 
             for row in raw_list:
@@ -193,7 +214,7 @@ class NetworkClientsCollector:
                 pctl = _safe_int(row.get("pctlv2"))
                 controlled = (not wan_allowed) or (pctl > 0)
 
-                band, medium_label = _normalize_band(row.get("type"), band_map)
+                band, medium_label = _normalize_band(row.get("type"), band_map, zero_based=zero_based_types)
                 name = str(row.get("name") or row.get("oname") or ip_addr or mac).strip()
                 oname = str(row.get("oname") or "").strip()
                 subtitle = oname if (oname and oname.lower() != name.lower()) else mac

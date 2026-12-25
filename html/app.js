@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.12";
+  const CLIENT_APP_VERSION = "3.15.13";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2874,6 +2874,10 @@
     } else if (tab === "clients") {
       abortReadChannels(["rackWiring", "backups"]);
       syncUrlHash("clients");
+      window.openDeviceDrawerById = (id) => {
+        const d = getDeviceById(id);
+        if (d) openDeviceDrawer(d);
+      };
       if (window.HomelabClients && typeof window.HomelabClients.activate === "function") {
         window.HomelabClients.activate(false);
       }
