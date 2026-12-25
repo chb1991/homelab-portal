@@ -7,16 +7,36 @@
   "use strict";
 
   const POLL_INTERVAL_MS = 5000;
+  const CACHE_KEY = "homelab_clients_cache_v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   let activeFilter = "all";
   let searchQuery = "";
   let sortBy = "traffic";
-  let lastPayload = null;
+  let lastPayload = loadCachedPayload();
+  let lastFetchedAt = 0;
   let pollTimer = null;
   let inflightCtrl = null;
+  let inflightPromise = null;
   let isActiveView = false;
   let wired = false;
+
+  function loadCachedPayload() {
+    try {
+      const raw = window.localStorage && localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (obj && Array.isArray(obj.clients)) return obj;
+    } catch {}
+    return null;
+  }
+
+  function saveCachedPayload(payload) {
+    try {
+      if (!payload || !payload.ok || !Array.isArray(payload.clients)) return;
+      if (window.localStorage) localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+    } catch {}
+  }
 
   function formatRate(bps) {
     const v = Number(bps) || 0;
@@ -687,28 +707,44 @@
   }
 
   async function fetchClients(force) {
+    if (!force && inflightPromise) return inflightPromise;
     if (inflightCtrl) {
       try { inflightCtrl.abort(); } catch {}
     }
     inflightCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    try {
-      const url = force ? "/api/clients?force=1" : "/api/clients";
-      const res = await fetch(url, {
-        cache: "no-store",
-        signal: inflightCtrl ? inflightCtrl.signal : undefined,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      lastPayload = await res.json();
-      render();
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (!lastPayload) {
-        lastPayload = { ok: false, error: "network_error", summary: {}, clients: [] };
-      } else {
-        lastPayload = Object.assign({}, lastPayload, { stale: true });
+    const ctrl = inflightCtrl;
+    const run = (async () => {
+      try {
+        const url = force ? "/api/clients?force=1" : "/api/clients";
+        const res = await fetch(url, {
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        lastPayload = await res.json();
+        lastFetchedAt = Date.now();
+        saveCachedPayload(lastPayload);
+        if (isActiveView) render();
+        try {
+          window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
+        } catch {}
+        return lastPayload;
+      } catch (err) {
+        if (err && err.name === "AbortError") return lastPayload;
+        if (!lastPayload) {
+          lastPayload = { ok: false, error: "network_error", summary: {}, clients: [] };
+        } else {
+          lastPayload = Object.assign({}, lastPayload, { stale: true });
+        }
+        if (isActiveView) render();
+        return lastPayload;
+      } finally {
+        if (inflightCtrl === ctrl) inflightCtrl = null;
+        if (inflightPromise === run) inflightPromise = null;
       }
-      render();
-    }
+    })();
+    inflightPromise = run;
+    return run;
   }
 
   function stopPolling() {
@@ -776,7 +812,9 @@
       wireControls();
       isActiveView = true;
       render();
-      fetchClients(Boolean(force));
+      if (force || (Date.now() - lastFetchedAt) > 3500) {
+        fetchClients(Boolean(force));
+      }
       startPolling();
     },
     deactivate() {
@@ -786,6 +824,16 @@
     refresh(force) {
       wireControls();
       return fetchClients(Boolean(force));
+    },
+    prefetch() {
+      if (document.hidden || !navigator.onLine) return Promise.resolve(lastPayload);
+      if (lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 15000) {
+        return Promise.resolve(lastPayload);
+      }
+      return fetchClients(false);
+    },
+    getCachedPayload() {
+      return lastPayload;
     },
   };
 })();

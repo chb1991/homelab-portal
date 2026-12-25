@@ -120,6 +120,8 @@ class MiWiFiTrafficClient:
         self._wifi_band_at = 0.0
         self._static_macs = set()
         self._static_macs_at = 0.0
+        self._last_status_obj = None
+        self._last_status_at = 0.0
 
     def configure(self, url="", password="", label="小米主路由"):
         clean_url = str(url or "").strip().rstrip("/")
@@ -145,6 +147,8 @@ class MiWiFiTrafficClient:
                 self._backoff_until = 0.0
                 self._fail_streak = 0
                 self._last_err = ""
+                self._last_status_obj = None
+                self._last_status_at = 0.0
 
     def is_enabled(self):
         with self._lock:
@@ -227,6 +231,9 @@ class MiWiFiTrafficClient:
                     uptime_sec = u_val
             except (TypeError, ValueError):
                 pass
+        with self._lock:
+            self._last_status_obj = obj
+            self._last_status_at = time.monotonic()
         return (down_mbps, up_mbps, uptime_sec), False
 
     def sample_wan_mbps(self):
@@ -383,12 +390,40 @@ class MiWiFiTrafficClient:
                 return {"ok": False, "enabled": True, "error": self._last_err or "miwifi_backoff", "clients": []}
             label = self._label
         try:
-            dl = self._fetch_json_authed("/api/misystem/devicelist")
+            # Ensure session token once before dispatching parallel router calls
+            self._ensure_stok()
+            with self._lock:
+                cached_st = self._last_status_obj if (self._last_status_obj and (now_m - self._last_status_at) < 12.0) else None
+                need_band = not (self._wifi_band_map and (now_m - self._wifi_band_at) < 600.0)
+                need_static = not (self._static_macs_at > 0.0 and (now_m - self._static_macs_at) < 300.0)
+                cached_band = dict(self._wifi_band_map)
+                cached_static = set(self._static_macs)
+
+            if cached_st is not None and not need_band and not need_static:
+                dl = self._fetch_json_authed("/api/misystem/devicelist")
+                st = cached_st
+                band_map = cached_band
+                static_macs = cached_static
+            else:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                    fut_dl = pool.submit(self._fetch_json_authed, "/api/misystem/devicelist")
+                    fut_st = None if cached_st is not None else pool.submit(self._fetch_json_authed, "/api/misystem/status")
+                    fut_band = pool.submit(self._refresh_wifi_band_map, now_m) if need_band else None
+                    fut_static = pool.submit(self._refresh_static_macs, now_m) if need_static else None
+                    dl = fut_dl.result()
+                    if fut_st is not None:
+                        st = fut_st.result() or {}
+                        if isinstance(st, dict) and st.get("code") in (0, None):
+                            with self._lock:
+                                self._last_status_obj = st
+                                self._last_status_at = time.monotonic()
+                    else:
+                        st = cached_st
+                    band_map = fut_band.result() if fut_band is not None else cached_band
+                    static_macs = fut_static.result() if fut_static is not None else cached_static
+
             if not isinstance(dl, dict) or dl.get("code") not in (0, None):
                 raise RuntimeError(f"miwifi_devicelist_code_{(dl or {}).get('code')}")
-            st = self._fetch_json_authed("/api/misystem/status") or {}
-            band_map = self._refresh_wifi_band_map(now_m)
-            static_macs = self._refresh_static_macs(now_m)
 
             # Map MAC -> cumulative download/upload bytes from /api/misystem/status dev[]
             cum_by_mac = {}

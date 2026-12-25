@@ -825,8 +825,74 @@
     modal.classList.add("open");
   }
 
+  var clientsStripBound = false;
+
+  function fmtCompactBytes(bytes) {
+    var v = Number(bytes) || 0;
+    if (v <= 0) return "0 B";
+    if (v >= 1099511627776) return (v / 1099511627776).toFixed(1) + " TB";
+    if (v >= 1073741824) {
+      var g = v / 1073741824;
+      return (g >= 100 ? Math.round(g) : g.toFixed(1)) + " GB";
+    }
+    if (v >= 1048576) {
+      var m = v / 1048576;
+      return (m >= 100 ? Math.round(m) : m.toFixed(1)) + " MB";
+    }
+    if (v >= 1024) return Math.round(v / 1024) + " KB";
+    return Math.round(v) + " B";
+  }
+
+  function buildClientTrafficLookup() {
+    var byIp = {};
+    var byMac = {};
+    var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
+    var payload = cliApi && typeof cliApi.getCachedPayload === "function" ? cliApi.getCachedPayload() : null;
+    var list = payload && Array.isArray(payload.clients) ? payload.clients : [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c) continue;
+      var total = (Number(c.totalUpBytes) || 0) + (Number(c.totalDownBytes) || 0);
+      var rate = (Number(c.upBps) || 0) + (Number(c.downBps) || 0);
+      var rec = { totalBytes: total, liveBps: rate, upBps: Number(c.upBps) || 0, downBps: Number(c.downBps) || 0 };
+      if (c.ip) byIp[String(c.ip).trim()] = rec;
+      if (c.mac) byMac[String(c.mac).trim().toUpperCase()] = rec;
+    }
+    return { byIp: byIp, byMac: byMac, hasData: list.length > 0 };
+  }
+
+  function lookupTerminalTraffic(it, map) {
+    if (!it || !map || !map.hasData) return null;
+    var ip = it.ip ? String(it.ip).trim() : "";
+    if (ip && map.byIp[ip]) return map.byIp[ip];
+    if (Array.isArray(it.ips)) {
+      for (var i = 0; i < it.ips.length; i++) {
+        var k = String(it.ips[i] || "").trim();
+        if (k && map.byIp[k]) return map.byIp[k];
+      }
+    }
+    var mac = it.mac ? String(it.mac).trim().toUpperCase() : "";
+    if (mac && map.byMac[mac]) return map.byMac[mac];
+    if (Array.isArray(it.macs)) {
+      for (var j = 0; j < it.macs.length; j++) {
+        var m = String(it.macs[j] || "").trim().toUpperCase();
+        if (m && map.byMac[m]) return map.byMac[m];
+      }
+    }
+    return null;
+  }
+
   function renderActiveTerminalsStrip(ctx) {
     lastPresenceCtx = ctx;
+    if (!clientsStripBound && typeof window !== "undefined") {
+      clientsStripBound = true;
+      window.addEventListener("homelab:clients-updated", function () {
+        if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+      });
+    }
+    if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
+      window.HomelabClients.prefetch();
+    }
     var sec = document.getElementById("porcActiveStrip");
     var row = document.getElementById("porcActiveRow");
     var cntEl = document.getElementById("porcActiveCount");
@@ -925,8 +991,25 @@
       return gc.subnet === activeTermFilter;
     });
 
+    // Sort high -> low by real client traffic usage (total bytes, tie-break live speed), online first
+    var trafficMap = buildClientTrafficLookup();
+    shown = shown.slice().sort(function (a, b) {
+      if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+      var ta = lookupTerminalTraffic(a, trafficMap);
+      var tb = lookupTerminalTraffic(b, trafficMap);
+      var ba = ta ? ta.totalBytes : -1;
+      var bb = tb ? tb.totalBytes : -1;
+      if (bb !== ba) return bb - ba;
+      var ra = ta ? ta.liveBps : -1;
+      var rb = tb ? tb.liveBps : -1;
+      if (rb !== ra) return rb - ra;
+      return 0;
+    });
+
     var sig = activeTermFilter + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
-      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, it.icon || it.category || ""].join(":");
+      var tr = lookupTerminalTraffic(it, trafficMap);
+      var tTag = tr ? (fmtCompactBytes(tr.totalBytes) + "/" + (tr.liveBps > 1024 ? 1 : 0)) : "-";
+      return [it.id || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, it.icon || it.category || "", tTag].join(":");
     }).join("|");
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
@@ -942,11 +1025,13 @@
 
     for (var i = 0; i < shown.length; i++) {
       (function (it) {
+        var tr = lookupTerminalTraffic(it, trafficMap);
         var tile = document.createElement("button");
         tile.type = "button";
         tile.className = "porc-active-tile" + (it.online ? "" : " is-offline");
         var label = it.name || it.hostname || it.ip || "终端";
-        tile.title = label + (it.ip ? " · " + it.ip : "") + "（点击查看终端详情）";
+        var trTip = tr ? (" · 累计流量 " + fmtCompactBytes(tr.totalBytes)) : "";
+        tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + "（点击查看终端详情）";
         var ico = document.createElement("div");
         ico.className = "porc-active-ico";
         var cat = inferTerminalIconKey(it);
@@ -961,9 +1046,15 @@
         nameSp.textContent = label;
         var subSp = document.createElement("span");
         subSp.className = "porc-active-sub";
-        subSp.textContent = it.online
-          ? (it.ip ? it.ip.split(".").slice(-2).join(".") : "在线")
-          : "离线";
+        if (it.online && tr) {
+          subSp.classList.add("porc-active-traffic");
+          if (tr.liveBps >= 1024) subSp.classList.add("is-busy");
+          subSp.textContent = fmtCompactBytes(tr.totalBytes);
+        } else {
+          subSp.textContent = it.online
+            ? (it.ip ? it.ip.split(".").slice(-2).join(".") : "在线")
+            : "离线";
+        }
 
         tile.append(ico, nameSp, subSp);
         tile.addEventListener("click", function () { openTerminalDetailModal(it); });

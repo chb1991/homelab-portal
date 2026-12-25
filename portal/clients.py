@@ -146,17 +146,53 @@ def _extract_ip_from_url(url):
 
 
 class NetworkClientsCollector:
-    """On-demand LAN clients aggregator with SWR cache, single-flight lock, and bounded rate history."""
+    """On-demand LAN clients aggregator with non-blocking SWR cache, single-flight lock, and bounded rate history."""
 
-    def __init__(self, internet_monitor, device_store):
+    def __init__(self, internet_monitor, device_store, config_getter=None):
         self._internet = internet_monitor
         self._store = device_store
+        self._config_getter = config_getter
         self._lock = threading.Lock()
         self._inflight = False
         self._cond = threading.Condition(self._lock)
         self._cache = None
         self._cache_at = 0.0
         self._history = collections.OrderedDict()  # MAC -> deque([(up_bps, down_bps), ...])
+
+    def _build_presence_alias_index(self):
+        by_ip = {}
+        by_mac = {}
+        if not callable(self._config_getter):
+            return by_ip, by_mac
+        try:
+            cfg = self._config_getter() or {}
+            p_devs = ((cfg.get("presence") or {}).get("devices")) or []
+        except Exception:
+            p_devs = []
+        for pd in p_devs:
+            if not isinstance(pd, dict):
+                continue
+            nm = str(pd.get("name") or "").strip()
+            if not nm:
+                continue
+            cat = str(pd.get("icon") or pd.get("category") or "").strip()
+            entry = {"name": nm, "category": cat}
+            for ip_field in ("ip",):
+                raw_ip = str(pd.get(ip_field) or "").strip()
+                if raw_ip:
+                    by_ip[raw_ip] = entry
+            for ip_extra in (pd.get("ips") or []):
+                raw_ip = str(ip_extra or "").strip()
+                if raw_ip:
+                    by_ip[raw_ip] = entry
+            raw_mac = str(pd.get("mac") or "").strip().upper()
+            if raw_mac:
+                by_mac[raw_mac] = entry
+            for mac_extra in (pd.get("macs") or []):
+                rm = str(mac_extra or "").strip().upper()
+                if rm:
+                    by_mac[rm] = entry
+        return by_ip, by_mac
 
     def _build_portal_device_index(self):
         by_ip = {}
@@ -199,6 +235,7 @@ class NetworkClientsCollector:
     def _collect_fresh(self):
         mi = self._internet.fetch_miwifi_clients() if self._internet else {"ok": False, "enabled": False, "error": "no_monitor"}
         portal_by_ip = self._build_portal_device_index()
+        pres_by_ip, pres_by_mac = self._build_presence_alias_index()
         clients = []
         sources = []
         total_up_bps = 0
@@ -250,13 +287,20 @@ class NetworkClientsCollector:
                 controlled = (not wan_allowed) or (pctl > 0)
 
                 band, medium_label = _normalize_band(row.get("type"), band_map, zero_based=zero_based_types)
-                name = str(row.get("name") or row.get("oname") or ip_addr or mac).strip()
+                raw_name = str(row.get("name") or row.get("oname") or ip_addr or mac).strip()
                 oname = str(row.get("oname") or "").strip()
-                subtitle = oname if (oname and oname.lower() != name.lower()) else mac
+                pres_match = pres_by_mac.get(mac) or (pres_by_ip.get(ip_addr) if ip_addr else None)
+                name = pres_match["name"] if (pres_match and pres_match.get("name")) else raw_name
+                if oname and oname.lower() != name.lower():
+                    subtitle = oname
+                elif raw_name and raw_name.lower() != name.lower():
+                    subtitle = raw_name
+                else:
+                    subtitle = mac
 
                 portal_match = portal_by_ip.get(ip_addr) if ip_addr else None
                 portal_type = portal_match["type"] if portal_match else ""
-                kind = _infer_device_kind(name, oname, portal_type)
+                kind = _infer_device_kind(name, f"{raw_name} {oname}", portal_type)
 
                 # Signal: stock MiWiFi devicelist may include rssi/signal on some builds; never fabricate
                 rssi = None
@@ -333,21 +377,7 @@ class NetworkClientsCollector:
             "error": "" if any_ok else (sources[0].get("error") if sources else "no_source"),
         }
 
-    def get_snapshot(self, force=False):
-        now_m = time.monotonic()
-        with self._lock:
-            if not force and self._cache is not None and (now_m - self._cache_at) < CLIENT_CACHE_TTL_SEC:
-                return dict(self._cache)
-            if self._inflight:
-                if self._cache is not None:
-                    snap = dict(self._cache)
-                    snap["stale"] = True
-                    return snap
-                self._cond.wait(timeout=3.5)
-                if self._cache is not None:
-                    return dict(self._cache)
-            self._inflight = True
-
+    def _run_refresh(self):
         try:
             fresh = self._collect_fresh()
             with self._lock:
@@ -355,7 +385,6 @@ class NetworkClientsCollector:
                     self._cache = fresh
                     self._cache_at = time.monotonic()
                     return dict(fresh)
-                # Preserve last good cache on transient failure, marked stale
                 stale_snap = dict(self._cache)
                 stale_snap["stale"] = True
                 stale_snap["error"] = fresh.get("error") or "refresh_failed"
@@ -364,3 +393,49 @@ class NetworkClientsCollector:
             with self._lock:
                 self._inflight = False
                 self._cond.notify_all()
+
+    def _trigger_async_refresh(self):
+        with self._lock:
+            if self._inflight:
+                return
+            self._inflight = True
+        try:
+            t = threading.Thread(target=self._run_refresh, name="clients-swr", daemon=True)
+            t.start()
+        except Exception:
+            with self._lock:
+                self._inflight = False
+                self._cond.notify_all()
+
+    def get_snapshot(self, force=False):
+        now_m = time.monotonic()
+        with self._lock:
+            if not force and self._cache is not None and (now_m - self._cache_at) < CLIENT_CACHE_TTL_SEC:
+                return dict(self._cache)
+            # Non-blocking SWR: when warm cache exists and not forced, return instantly (<1ms) and refresh in background
+            if not force and self._cache is not None:
+                snap = dict(self._cache)
+                need_bg = not self._inflight
+                if need_bg:
+                    self._inflight = True
+            else:
+                snap = None
+                need_bg = False
+                if self._inflight:
+                    self._cond.wait(timeout=3.5)
+                    if self._cache is not None:
+                        return dict(self._cache)
+                self._inflight = True
+
+        if snap is not None:
+            if need_bg:
+                try:
+                    t = threading.Thread(target=self._run_refresh, name="clients-swr", daemon=True)
+                    t.start()
+                except Exception:
+                    with self._lock:
+                        self._inflight = False
+                        self._cond.notify_all()
+            return snap
+
+        return self._run_refresh()

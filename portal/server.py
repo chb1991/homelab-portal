@@ -143,7 +143,7 @@ class PortalApp:
             self.internet = InternetMonitor({}, data_dir=data_dir)
 
         try:
-            self.clients = NetworkClientsCollector(self.internet, self.store)
+            self.clients = NetworkClientsCollector(self.internet, self.store, config_getter=lambda: self.config)
         except Exception as exc:
             self.degraded_modules["clients"] = type(exc).__name__
             _sec_log("module_init_degraded", f"clients={type(exc).__name__}")

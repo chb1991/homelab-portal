@@ -125,6 +125,37 @@ class TestNetworkClientsCollector(unittest.TestCase):
         self.assertEqual(snap["error"], "miwifi_not_configured")
         self.assertEqual(snap["clients"], [])
 
+    def test_presence_alias_enriches_name_and_kind(self):
+        payload = {
+            "ok": True,
+            "enabled": True,
+            "routerLabel": "小米路由器",
+            "wanUpBps": 0,
+            "wanDownBps": 0,
+            "bandMap": {"2.4g": "Home"},
+            "staticMacs": [],
+            "cumByMac": {},
+            "rawList": [
+                {
+                    "mac": "34:5B:BB:CB:B4:1E",
+                    "name": "QCA4002",
+                    "oname": "QCA4002",
+                    "online": 1,
+                    "type": 2,
+                    "authority": {"wan": 1},
+                    "pctlv2": 0,
+                    "ip": [{"ip": "10.0.0.53", "downspeed": "0", "upspeed": "0", "online": "100"}],
+                    "statistics": {"downspeed": "0", "upspeed": "0", "online": "100"},
+                }
+            ],
+        }
+        cfg = {"presence": {"devices": [{"name": "测试洗衣机", "ip": "10.0.0.53", "mac": "34:5B:BB:CB:B4:1E"}]}}
+        col = NetworkClientsCollector(_FakeInternet(payload), _FakeStore(), config_getter=lambda: cfg)
+        snap = col.get_snapshot(force=True)
+        self.assertEqual(snap["clients"][0]["name"], "测试洗衣机")
+        self.assertEqual(snap["clients"][0]["subtitle"], "QCA4002")
+        self.assertEqual(snap["clients"][0]["kind"], "washer")
+
 
 if __name__ == "__main__":
     unittest.main()
