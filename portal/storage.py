@@ -244,6 +244,14 @@ def apply_env_overrides(disk_cfg):
         sec["read_only"] = True
     if os.environ.get("PORTAL_PRIVATE_ONLY", "").lower() in ("0", "false", "no"):
         sec["private_only"] = False
+    # Optional Xiaomi MiWiFi WAN traffic source via /etc/homelab-portal/portal.env (never persisted to config.json)
+    env_mi_pwd = os.environ.get("PORTAL_MIWIFI_PASSWORD")
+    env_mi_url = os.environ.get("PORTAL_MIWIFI_URL")
+    if env_mi_pwd is not None and env_mi_pwd.strip():
+        im_rt = runtime_cfg.setdefault("internet_monitor", {})
+        im_rt["_miwifi_password"] = env_mi_pwd.strip()
+        im_rt["_miwifi_url"] = (env_mi_url or "http://192.168.31.1").strip()
+        im_rt["_miwifi_label"] = (os.environ.get("PORTAL_MIWIFI_LABEL") or "小米主路由").strip()[:32]
     norm_probe, degraded_probe = normalize_probe_config(runtime_cfg.get("probe"))
     runtime_cfg["probe"] = norm_probe
     # Defense-in-depth: strip any legacy embedded userinfo in controllerUrl in runtime copy

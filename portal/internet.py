@@ -10,10 +10,12 @@ Homelab Portal Internet & Host Telemetry Collector (v2.29.0, Python 3 stdlib onl
 
 import collections
 import concurrent.futures
+import hashlib
 import http.client
 import ipaddress
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -23,6 +25,9 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 
@@ -82,6 +87,178 @@ def _read_linux_uptime_sec():
             return int(float(f.read().split()[0]))
     except Exception:
         return None
+
+
+_MIWIFI_DEFAULT_KEY = "a2ffa5c9be07488bbb04a3a47d3c5f6a"
+_MIWIFI_KEY_RE = re.compile(r"key\s*[:=]\s*['\"]([0-9a-fA-F]{16,64})['\"]")
+_MIWIFI_DEVID_RE = re.compile(r"deviceId\s*[:=]\s*['\"]([0-9a-fA-F:_-]{6,32})['\"]")
+_MIWIFI_NEWENC_RE = re.compile(r"newEncryptMode\s*[:=]\s*['\"]?1['\"]?")
+
+
+class MiWiFiTrafficClient:
+    """
+    Lightweight, stdlib-only Xiaomi MiWiFi WAN throughput client (e.g. BE6500 Pro):
+    - Supports both classic SHA-1 and newEncryptMode SHA-256 LuCI login
+    - Zero background threads; sampled on-demand only when UI requests traffic
+    - Automatic stok re-login on 401 and exponential backoff (15s -> 30s -> 60s) on failure
+    """
+
+    def __init__(self, timeout_sec=2.0):
+        self._lock = threading.Lock()
+        self._timeout = float(timeout_sec)
+        self._base_url = ""
+        self._password = ""
+        self._label = "小米主路由"
+        self._stok = ""
+        self._key = _MIWIFI_DEFAULT_KEY
+        self._device_id = "00:00:00:00:00:00"
+        self._new_encrypt = False
+        self._backoff_until = 0.0
+        self._fail_streak = 0
+        self._last_err = ""
+
+    def configure(self, url="", password="", label="小米主路由"):
+        clean_url = str(url or "").strip().rstrip("/")
+        if clean_url and not clean_url.startswith(("http://", "https://")):
+            clean_url = "http://" + clean_url
+        if clean_url:
+            try:
+                parsed = urlparse(clean_url)
+                host = parsed.hostname or ""
+                if not host or not is_valid_http_url(clean_url) or is_ip_allowed_for_policy(host, "public"):
+                    clean_url = ""
+            except Exception:
+                clean_url = ""
+        clean_pwd = str(password or "").strip()
+        clean_lbl = str(label or "小米主路由").strip()[:32] or "小米主路由"
+        with self._lock:
+            changed = (clean_url != self._base_url) or (clean_pwd != self._password)
+            self._base_url = clean_url
+            self._password = clean_pwd
+            self._label = clean_lbl
+            if changed:
+                self._stok = ""
+                self._backoff_until = 0.0
+                self._fail_streak = 0
+                self._last_err = ""
+
+    def is_enabled(self):
+        with self._lock:
+            return bool(self._base_url and self._password)
+
+    def _http_request(self, url, data=None):
+        req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
+        req.add_header("User-Agent", "HomelabPortal-MiWiFi/1.0")
+        if data is not None:
+            req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            return resp.read(256 * 1024).decode("utf-8", errors="replace")
+
+    @staticmethod
+    def _compute_login_hash(password, key, nonce, new_encrypt=False):
+        h = hashlib.sha256 if new_encrypt else hashlib.sha1
+        first = h((password + key).encode("utf-8")).hexdigest()
+        return h((nonce + first).encode("utf-8")).hexdigest()
+
+    def _discover_login_params(self, base_url):
+        key = _MIWIFI_DEFAULT_KEY
+        dev_id = "00:00:00:00:00:00"
+        new_enc = False
+        try:
+            body = self._http_request(f"{base_url}/cgi-bin/luci/web")
+            mk = _MIWIFI_KEY_RE.search(body)
+            if mk:
+                key = mk.group(1)
+            md = _MIWIFI_DEVID_RE.search(body)
+            if md:
+                dev_id = md.group(1)
+            if _MIWIFI_NEWENC_RE.search(body):
+                new_enc = True
+        except Exception:
+            pass
+        return key, dev_id, new_enc
+
+    def _login(self, base_url, password):
+        key, dev_id, new_enc = self._discover_login_params(base_url)
+        nonce = f"0_{dev_id}_{int(time.time())}_{random.randint(1000, 9999)}"
+        pwd_hash = self._compute_login_hash(password, key, nonce, new_encrypt=new_enc)
+        form = urllib.parse.urlencode({
+            "username": "admin",
+            "password": pwd_hash,
+            "logtype": "2",
+            "nonce": nonce,
+        }).encode("utf-8")
+        raw = self._http_request(f"{base_url}/cgi-bin/luci/api/xqsystem/login", data=form)
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and obj.get("code") == 0 and obj.get("token"):
+            return str(obj["token"]), key, dev_id, new_enc
+        raise RuntimeError(f"miwifi_login_code_{obj.get('code') if isinstance(obj, dict) else 'bad'}")
+
+    def _fetch_status_with_token(self, base_url, stok):
+        raw = self._http_request(f"{base_url}/cgi-bin/luci/;stok={stok}/api/misystem/status")
+        obj = json.loads(raw)
+        if not isinstance(obj, dict):
+            raise RuntimeError("miwifi_invalid_json")
+        if obj.get("code") == 401:
+            return None, True
+        if obj.get("code") not in (0, None):
+            raise RuntimeError(f"miwifi_status_code_{obj.get('code')}")
+        wan = obj.get("wan") or {}
+        if not isinstance(wan, dict):
+            raise RuntimeError("miwifi_missing_wan")
+        down_bps = float(wan.get("downspeed") or 0)
+        up_bps = float(wan.get("upspeed") or 0)
+        if down_bps < 0 or up_bps < 0:
+            raise RuntimeError("miwifi_negative_speed")
+        down_mbps = round((down_bps * 8.0) / 1_000_000.0, 2)
+        up_mbps = round((up_bps * 8.0) / 1_000_000.0, 2)
+        return (down_mbps, up_mbps), False
+
+    def sample_wan_mbps(self):
+        now = time.monotonic()
+        with self._lock:
+            if not (self._base_url and self._password):
+                return None
+            if now < self._backoff_until:
+                return None
+            base_url = self._base_url
+            password = self._password
+            stok = self._stok
+            label = self._label
+
+        try:
+            if not stok:
+                stok, key, dev_id, new_enc = self._login(base_url, password)
+                with self._lock:
+                    self._stok = stok
+                    self._key = key
+                    self._device_id = dev_id
+                    self._new_encrypt = new_enc
+            rates, need_relogin = self._fetch_status_with_token(base_url, stok)
+            if need_relogin:
+                stok, key, dev_id, new_enc = self._login(base_url, password)
+                with self._lock:
+                    self._stok = stok
+                    self._key = key
+                    self._device_id = dev_id
+                    self._new_encrypt = new_enc
+                rates, need_relogin = self._fetch_status_with_token(base_url, stok)
+                if need_relogin or rates is None:
+                    raise RuntimeError("miwifi_auth_rejected")
+            with self._lock:
+                self._fail_streak = 0
+                self._backoff_until = 0.0
+                self._last_err = ""
+            return rates[0], rates[1], label
+        except Exception as exc:
+            with self._lock:
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403):
+                    self._stok = ""
+                self._fail_streak += 1
+                delay = min(60.0, 15.0 * (2 ** min(self._fail_streak - 1, 2)))
+                self._backoff_until = time.monotonic() + delay
+                self._last_err = type(exc).__name__
+            return None
 
 
 def _read_linux_default_gateway():
@@ -497,6 +674,9 @@ class InternetMonitor:
         self._traffic_series = collections.deque(maxlen=200)
         self._current_rx_mbps = None
         self._current_tx_mbps = None
+        self._miwifi_client = MiWiFiTrafficClient(timeout_sec=2.0)
+        self._traffic_source_mode = "local"
+        self._last_miwifi_ts = 0.0
 
         # Isolated module caches (preserve last good value on error)
         self._public_v4 = ""
@@ -746,6 +926,11 @@ class InternetMonitor:
             self._remote_gen += 1
             self._targets_at = 0.0
             self._remote_at = 0.0
+        self._miwifi_client.configure(
+            url=im.get("_miwifi_url") or "",
+            password=im.get("_miwifi_password") or "",
+            label=im.get("_miwifi_label") or "小米主路由",
+        )
 
     def public_settings(self):
         with self._lock:
@@ -753,14 +938,51 @@ class InternetMonitor:
                 "targets": [dict(t) for t in self.targets],
                 "speedtestUrl": self.speedtest_url,
                 "speedtestScheduleSupported": False,
+                "miwifiConfigured": self._miwifi_client.is_enabled(),
             }
 
     def sample_traffic(self):
+        # Optional Xiaomi MiWiFi WAN throughput source (lock-free HTTP I/O, auto-fallback to local NIC)
+        if self._miwifi_client.is_enabled():
+            mi_sample = self._miwifi_client.sample_wan_mbps()
+            if mi_sample is not None:
+                down_mbps, up_mbps, mi_label = mi_sample
+                now_mi = time.monotonic()
+                with self._lock:
+                    if self._traffic_source_mode != "miwifi":
+                        self._traffic_series.clear()
+                        self._traffic_source_mode = "miwifi"
+                    if self._last_miwifi_ts <= 0 or (now_mi - self._last_miwifi_ts) >= 0.8:
+                        self._current_rx_mbps = down_mbps
+                        self._current_tx_mbps = up_mbps
+                        self._traffic_series.append({
+                            "ts": _now_iso(),
+                            "downMbps": down_mbps,
+                            "upMbps": up_mbps,
+                        })
+                        self._last_miwifi_ts = now_mi
+                    return {
+                        "available": True,
+                        "iface": "WAN",
+                        "sourceLabel": f"{mi_label} (WAN)",
+                        "downMbps": self._current_rx_mbps,
+                        "upMbps": self._current_tx_mbps,
+                        "calibrating": False,
+                        "samplingState": "ok",
+                        "series": list(self._traffic_series),
+                    }
+
         iface, gw = _read_linux_default_gateway()
         nic, rx, tx = _read_linux_nic_bytes(iface)
         now = time.monotonic()
         wall_now = time.time()
         with self._lock:
+            if self._traffic_source_mode != "local":
+                self._traffic_series.clear()
+                self._last_rx = None
+                self._last_tx = None
+                self._last_nic_ts = 0.0
+                self._traffic_source_mode = "local"
             if gw:
                 self._gateway_ip = gw
             if nic:

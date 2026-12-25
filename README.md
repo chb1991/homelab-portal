@@ -16,7 +16,7 @@
 ### 方式 1：原生 systemd 安装（推荐，非 root 运行、零 Docker 依赖、~15MB 内存）
 > 正式版本默认强制校验 `SHA256SUMS` 清单，推荐先核对发布页 `SHA256SUMS` 摘要后再提权执行：
 ```bash
-VER="v3.15.4"
+VER="v3.15.5"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
@@ -25,7 +25,7 @@ sudo bash /tmp/homelab-install.sh --version="${VER}" --manifest=/tmp/homelab-SHA
 
 ### 方式 2：Docker Compose 安装（非 root + `cap_drop: ALL`）
 ```bash
-VER="v3.15.4"
+VER="v3.15.5"
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/install.sh" -o /tmp/homelab-install.sh
 curl -fsSL "https://raw.githubusercontent.com/chb1991/homelab-portal/${VER}/SHA256SUMS" -o /tmp/homelab-SHA256SUMS
 grep ' install\.sh$' /tmp/homelab-SHA256SUMS | awk '{print $1 "  /tmp/homelab-install.sh"}' | sha256sum -c -
@@ -34,7 +34,7 @@ sudo bash /tmp/homelab-install.sh --docker --version="${VER}" --manifest=/tmp/ho
 
 ### 常用参数
 - **自定义端口**：`PORT=8080`
-- **固定版本**（正式版默认开启 `--require-verified` 强制校验清单）：`--version=v3.15.4`
+- **固定版本**（正式版默认开启 `--require-verified` 强制校验清单）：`--version=v3.15.5`
 - **管理员固定清单摘要**（适合国内加速环境或离线校验）：`--pinned-manifest-sha256=<SHA256SUMS的SHA256>` 或在宿主机写入 root 只读文件 `/etc/homelab-portal/pinned-manifest.sha256`（每行 `<sha256> <vX.Y.Z>`）
 - **国内加速**：`GH_PROXY="https://gh-proxy.com/"`（所有下载文件均严格校验 SHA-256，本地未变更文件直接增量复用）
 - **网页一键升级与管理口令安全前提**：推荐通过 `/etc/homelab-portal/portal.env`（`chmod 0640`，`root:homelab-portal`）注入 `PORTAL_ADMIN_TOKEN`（systemd 通过 `EnvironmentFile=-/etc/homelab-portal/portal.env` 加载，升级与回滚均自动保留且绝不写回 `config.json`）。配置口令后，`/api/backups`、`/api/config/export` 与升级日志均受口令保护，电视端 `/tv/` 保持严格只读。
