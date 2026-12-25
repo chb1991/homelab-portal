@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.16.2";
+  const CLIENT_APP_VERSION = "3.16.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -6691,7 +6691,7 @@
     if (!ts || ts.available === false) {
       return {
         dot: "unk",
-        label: ts && ts.error ? "未接入" : "未接入",
+        label: "未接入",
         title: ts && ts.error ? `Tailscale 状态不可用：${ts.error}` : "Tailscale 未接入或 LocalAPI 不可访问"
       };
     }
@@ -6699,29 +6699,71 @@
     if (ts.backendState && ts.backendState !== "Running") {
       return { dot: "relay", label: ts.backendState, title: `Tailscale 状态：${ts.backendState}` };
     }
-    const siteLinks = ts.siteLinks && typeof ts.siteLinks === "object" ? Object.values(ts.siteLinks).filter((s) => s && !s.isLocal) : [];
-    const remotePeers = Array.isArray(ts.peers) ? ts.peers.filter((p) => p && p.hostName) : [];
-    if (siteLinks.length > 0) {
-      const off = siteLinks.find((s) => s.state === "offline" || s.state === "device_offline" || s.onlineStatus === "offline");
-      if (off) return { dot: "err", label: "对端离线", title: `跨站点路由节点 ${off.hostname || off.site || ""} 当前离线` };
-      const rel = siteLinks.find((s) => s.state === "relay" || s.state === "derp" || s.relay);
-      if (rel) {
-        const reg = rel.relay ? String(rel.relay).toUpperCase() : "DERP";
+
+    const isOff = (s) => s.state === "device_offline" || s.state === "offline" || s.onlineStatus === "offline";
+    const isDerp = (s) => s.state === "ts_derp_relay" || s.transportType === "derp" || s.state === "relay" || s.state === "derp";
+    const isPeerRelay = (s) => s.state === "ts_peer_relay" || s.transportType === "peer-relay";
+    const isDirect = (s) => s.state === "ts_direct" || s.transportType === "direct" || s.state === "direct" || s.direct === true;
+    const isIdle = (s) => s.state === "link_idle";
+    const derpCode = (s) => String(s.derpRegion || (isDerp(s) ? s.relay : "") || "").trim().toUpperCase() || "DERP";
+    const peerLabel = (s, siteKey) => s.hostname || s.hostName || siteKey || "";
+
+    const siteEntries = ts.siteLinks && typeof ts.siteLinks === "object"
+      ? Object.entries(ts.siteLinks).filter(([, s]) => s && !s.isLocal)
+      : [];
+    const matchedSites = siteEntries.filter(([, s]) => s.state !== "link_unknown" || s.hostname || s.hostName || s.peerId);
+    const remotePeers = Array.isArray(ts.peers)
+      ? ts.peers.filter((p) => p && (p.hostname || p.hostName))
+      : [];
+
+    if (matchedSites.length > 0) {
+      const offEntry = matchedSites.find(([, s]) => isOff(s));
+      if (offEntry) {
+        const who = peerLabel(offEntry[1], offEntry[0]);
+        return { dot: "err", label: "对端离线", title: `跨站点路由节点 ${who} 当前离线` };
+      }
+      const relEntry = matchedSites.find(([, s]) => isDerp(s));
+      if (relEntry) {
+        const [siteKey, rel] = relEntry;
+        const reg = derpCode(rel);
         const ms = typeof rel.latencyMs === "number" && Number.isFinite(rel.latencyMs) ? ` ${Math.round(rel.latencyMs)}ms` : "";
-        return { dot: "relay", label: `中继 ${reg}${ms}`, title: `跨站点经 DERP 中继 (${reg}${ms})，数据来自实际 Peer 连接` };
+        const who = peerLabel(rel, siteKey);
+        return { dot: "relay", label: `中继 ${reg}${ms}`, title: `跨站点节点 ${who} 当前经 DERP 中继 (${reg}${ms})，数据来自实际活跃 Peer 连接` };
       }
-      const dir = siteLinks.find((s) => s.state === "direct" || s.direct === true);
-      if (dir) return { dot: "ts", label: "跨站直连", title: "跨站点 Peer 当前为直连（来自实际 Peer 状态）" };
+      const prEntry = matchedSites.find(([, s]) => isPeerRelay(s));
+      if (prEntry) {
+        const who = peerLabel(prEntry[1], prEntry[0]);
+        return { dot: "relay", label: "Peer 中继", title: `跨站点节点 ${who} 当前经 Peer Relay 转发` };
+      }
+      const dirEntries = matchedSites.filter(([, s]) => isDirect(s));
+      if (dirEntries.length > 0) {
+        const whoList = dirEntries.map(([k, s]) => peerLabel(s, k)).filter(Boolean).join("、");
+        return { dot: "ts", label: "跨站直连", title: `跨站点 Peer 当前为 P2P 直连${whoList ? `（${whoList}）` : ""}` };
+      }
+      const idleEntries = matchedSites.filter(([, s]) => isIdle(s));
+      if (idleEntries.length > 0) {
+        const hadDirect = idleEntries.some(([, s]) => s.lastConnectionType === "ts_direct" || s.lastObservedTransport === "direct");
+        const hadDerp = idleEntries.some(([, s]) => s.lastConnectionType === "ts_derp_relay" || s.lastObservedTransport === "derp");
+        const whoList = idleEntries.map(([k, s]) => peerLabel(s, k)).filter(Boolean).join("、");
+        if (hadDirect && !hadDerp) {
+          return { dot: "ts", label: "直连 · 待机", title: `跨站点在线（最近 P2P 直连，当前无活跃流量${whoList ? ` · ${whoList}` : ""}）` };
+        }
+        return { dot: "ts", label: "在线 · 待机", title: `跨站点节点在线待机（当前无活跃流量，低功耗下不主动唤醒${whoList ? ` · ${whoList}` : ""}）` };
+      }
     } else if (remotePeers.length > 0) {
-      const anyOffline = remotePeers.every((p) => p.online === false);
-      if (anyOffline) return { dot: "err", label: "对端离线", title: "所有远端 Tailscale Peer 当前离线" };
-      const relayed = remotePeers.find((p) => p.online !== false && p.direct === false && p.relay);
+      const anyOnline = remotePeers.some((p) => !isOff(p) && p.online !== false);
+      if (!anyOnline) return { dot: "err", label: "对端离线", title: "所有远端 Tailscale Peer 当前离线" };
+      const relayed = remotePeers.find((p) => !isOff(p) && p.online !== false && isDerp(p));
       if (relayed) {
-        const reg = String(relayed.relay).toUpperCase();
-        return { dot: "relay", label: `中继 ${reg}`, title: `Peer ${relayed.hostName} 当前经 DERP 中继 (${reg})` };
+        const reg = derpCode(relayed);
+        const who = peerLabel(relayed, "");
+        return { dot: "relay", label: `中继 ${reg}`, title: `Peer ${who} 当前经 DERP 中继 (${reg})` };
       }
-      const direct = remotePeers.find((p) => p.online !== false && p.direct === true);
-      if (direct) return { dot: "ts", label: "Peer 直连", title: `Peer ${direct.hostName} 当前直连` };
+      const direct = remotePeers.find((p) => !isOff(p) && p.online !== false && isDirect(p));
+      if (direct) {
+        const who = peerLabel(direct, "");
+        return { dot: "ts", label: "Peer 直连", title: `Peer ${who} 当前为 P2P 直连` };
+      }
     }
     return { dot: "ts", label: "运行中", title: "Tailscale 正常运行（暂无活跃跨站 Peer 流量，低功耗下不主动唤醒）" };
   }

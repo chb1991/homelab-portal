@@ -3596,5 +3596,59 @@ await test("v3.16.2: Only unifi主题 (porcelain-os) & 经典原版 (classic) re
   assert.equal(getUiSkin(), "classic", "saved classic skin is preserved");
 });
 
+await test("v3.16.3: summarizeTailscaleCrossSite never treats Home DERP (relay) as active DERP relay on ts_direct or link_idle", () => {
+  const fnSrc = [extractFn(APP_JS, "summarizeTailscaleCrossSite"), "({ summarizeTailscaleCrossSite })"].join("\n");
+  const { summarizeTailscaleCrossSite } = vm.runInNewContext(fnSrc, { Object, Array, String, Number, Math });
+
+  // 1. Direct peer with Home DERP "nue" MUST show 跨站直连 (never 中继 NUE)
+  const directRes = summarizeTailscaleCrossSite({
+    available: true,
+    backendState: "Running",
+    siteLinks: {
+      "嘉森小区": { isLocal: true, state: "lan" },
+      "金叶小区": { isLocal: false, hostname: "chb-nas", state: "ts_direct", transportType: "direct", relay: "nue", derpRegion: "", homeDerpRegion: "nue", online: true, onlineStatus: "online" },
+      "5G-WiFi": { isLocal: false, hostname: "", state: "link_unknown", transportType: "unknown", relay: "", derpRegion: "", online: false, onlineStatus: "unknown" }
+    }
+  }, false);
+  assert.equal(directRes.dot, "ts");
+  assert.equal(directRes.label, "跨站直连");
+
+  // 2. Idle peer with Home DERP "nue" and prior direct observation MUST show 直连 · 待机 (never 中继 NUE)
+  const idleRes = summarizeTailscaleCrossSite({
+    available: true,
+    backendState: "Running",
+    siteLinks: {
+      "金叶小区": { isLocal: false, hostname: "chb-nas", state: "link_idle", transportType: "unknown", relay: "nue", derpRegion: "", homeDerpRegion: "nue", lastConnectionType: "ts_direct", online: true, onlineStatus: "online" }
+    }
+  }, false);
+  assert.equal(idleRes.dot, "ts");
+  assert.equal(idleRes.label, "直连 · 待机");
+
+  // 3. Genuine active DERP relay MUST honestly show 中继 NUE
+  const derpRes = summarizeTailscaleCrossSite({
+    available: true,
+    backendState: "Running",
+    siteLinks: {
+      "金叶小区": { isLocal: false, hostname: "chb-nas", state: "ts_derp_relay", transportType: "derp", relay: "nue", derpRegion: "nue", online: true, onlineStatus: "online" }
+    }
+  }, false);
+  assert.equal(derpRes.dot, "relay");
+  assert.equal(derpRes.label, "中继 NUE");
+
+  // 4. Fallback remotePeers with lowercase hostname & direct state
+  const peerRes = summarizeTailscaleCrossSite({
+    available: true,
+    backendState: "Running",
+    siteLinks: {},
+    peers: [{ hostname: "mu300-f50", online: true, state: "ts_direct", transportType: "direct", relay: "nue", derpRegion: "" }]
+  }, false);
+  assert.equal(peerRes.dot, "ts");
+  assert.equal(peerRes.label, "Peer 直连");
+
+  // 5. Diagnostic intel export never falls back to home DERP when not actively relayed
+  const intelJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
+  assert.equal(intelJs.includes("sl && (sl.derpRegion || sl.relay)"), false, "portal-links-intel.js never exports home DERP as active derpRegion");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

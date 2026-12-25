@@ -1480,7 +1480,7 @@
         peer: sl && (sl.hostname || sl.peerHost) || "",
         peerId: sl && sl.peerId || "",
         endpoint: sl && sl.curAddr || "",
-        derpRegion: sl && (sl.derpRegion || sl.relay) || "",
+        derpRegion: sl && (sl.derpRegion || ((sl.state === "ts_derp_relay" || sl.transportType === "derp") ? sl.relay : "")) || "",
         peerRelay: sl && sl.peerRelay || "",
         online: sl && (sl.onlineStatus || sl.online),
         active: sl && (sl.activityStatus || sl.active),
