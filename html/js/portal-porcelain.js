@@ -82,12 +82,12 @@
     var tsSec = document.getElementById("inetTsSec");
     var heroCard = document.getElementById("porcHeroCard");
     var segWrap = document.getElementById("porcRailSeg");
-    var isPorcelain = skin === "porcelain-os";
+    var isHeroRailSkin = skin === "porcelain-os" || skin === "unifi-classic";
 
-    if (heroCard) heroCard.hidden = !isPorcelain;
-    if (segWrap) segWrap.hidden = !isPorcelain;
+    if (heroCard) heroCard.hidden = !isHeroRailSkin;
+    if (segWrap) segWrap.hidden = !isHeroRailSkin;
 
-    if (!isPorcelain) {
+    if (!isHeroRailSkin) {
       if (ipSec) ipSec.classList.remove("porc-rail-tab-hidden");
       if (tsSec) tsSec.classList.remove("porc-rail-tab-hidden");
       return;
@@ -123,7 +123,7 @@
     bindRailSegOnce();
     var skin = document.documentElement.getAttribute("data-skin") || "";
     syncRailTabVisibility(skin);
-    if (skin !== "porcelain-os") return;
+    if (skin !== "porcelain-os" && skin !== "unifi-classic") return;
 
     var devices = (ctx && Array.isArray(ctx.devices)) ? ctx.devices : [];
     var probes = (ctx && ctx.probes) || {};

@@ -1572,9 +1572,9 @@ await test("v2.30.8+: Mobile topbar quick icons (Refresh/Upgrade/More), context-
   const idxUpd = HTML.indexOf('id="mobileUpgradeBtn"');
   const idxMor = HTML.indexOf('id="mobileMoreBtn"');
   assert.ok(idxRef > 0 && idxUpd > idxRef && idxMor > idxUpd,
-    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> More (global search removed in v3.15.23)");
+    "Mobile topbar buttons must appear in exact order: Refresh -> Upgrade -> More (global search removed in v3.16.0)");
   assert.ok(!HTML.includes('id="mobileSearchToggle"') && !HTML.includes('id="globalSearchTrigger"') && !HTML.includes('id="cmdPalette"'),
-    "Topbar search trigger, mobile search toggle & command palette cleanly removed (v3.15.23)");
+    "Topbar search trigger, mobile search toggle & command palette cleanly removed (v3.16.0)");
   assert.ok(HTML.includes('id="mobUpgradeDot"'), "Upgrade blue dot element must exist");
   assert.ok(HTML.includes('id="updateModalCheckBtn"'), "Update modal must expose explicit check-update button");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -2288,7 +2288,7 @@ await test("v2.36.2: Device admin backend strictly separated from plugin backend
 });
 
 /* ==================== 36. v2.37.0: Personal Navigation Hub (4-Tab IA, Local Badges, Pinned Bar & Zero External Favicons) ==================== */
-await test("v3.15.23: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
+await test("v3.16.0: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
   for (const t of ["devices", "clients", "links", "settings"]) {
     assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
     assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
@@ -2309,7 +2309,7 @@ await test("v3.15.23: 4-tab IA (devices/clients/links/settings), Navigation & Se
   assert.equal(ctx.normalizeRouteSpec("#bookmarks"), null);
 });
 
-await test("v3.15.23: Clients tab markup & CSS present while obsolete Navigation code is removed", () => {
+await test("v3.16.0: Clients tab markup & CSS present while obsolete Navigation code is removed", () => {
   assert.ok(HTML.includes('id="clientsFilterSeg"') && HTML.includes('id="clientsList"') && HTML.includes('id="clientsHiddenFilterBtn"'), "Clients tab controls present");
   assert.ok(!APP_JS.includes("function renderNavView(") && !APP_JS.includes("function bindNavEvents("), "Obsolete Navigation module code removed from app.js");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -3354,7 +3354,7 @@ await test("v3.12.0: Porcelain OS flagship skin + mirrored throughput, hero rail
   const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html/asset-map.json"), "utf8"));
-  assert.ok(HTML.includes('data-skin="porcelain-os"') && HTML.includes('data-skin-val="porcelain-os"'), "index.html defaults to porcelain-os skin and exposes it in Settings");
+  assert.ok(HTML.includes('data-skin="unifi-classic"') && HTML.includes('data-skin-val="porcelain-os"'), "index.html defaults to unifi-classic skin and keeps porcelain-os rollback option in Settings");
   assert.ok(HTML.includes('id="porcHeroCard"') && HTML.includes('id="porcRailSeg"') && HTML.includes('id="porcThroughputHero"') && HTML.includes('id="porcActiveStrip"') && HTML.includes('id="modTimeline"'), "index.html mounts Hero Rail, WAN/TS switcher, Mirrored Throughput Hero, Active Strip & Timeline");
   assert.ok(porcCss.includes(':root[data-skin="porcelain-os"]') && porcCss.includes(':root[data-skin="porcelain-os"][data-theme="dark"]'), "porcelain-os.css defines light porcelain & dark graphite palettes");
   assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--/.test(porcCss), false, "porcelain-os.css preserves transparent <progress> element background");
@@ -3547,7 +3547,7 @@ await test("RC Readiness: OPT-09 synchronous vp-resizing snap & honest stale #ho
   assert.ok(APP_JS.includes("不代表已恢复") && APP_JS.includes('bar.classList.add("is-stale")'), "#homeAnomBar never hides anomalies as recovered when cache is stale");
 });
 
-await test("v3.15.23: Fused mobile WAN/TS switcher, deduplicated throughput ticks, and Cloudflare browser HTTPS fallback", () => {
+await test("v3.16.0: Fused mobile WAN/TS switcher, deduplicated throughput ticks, and Cloudflare browser HTTPS fallback", () => {
   const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
   const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
   assert.ok(porcCss.includes(".net-mob-inet-slot .porc-rail-seg") && porcCss.includes(".net-mob-inet-slot #inetIpEgressSec"), "Mobile Porcelain fuses #porcRailSeg seamlessly into active WAN/TS card header");
@@ -3565,7 +3565,7 @@ await test("v3.15.23: Fused mobile WAN/TS switcher, deduplicated throughput tick
   assert.ok(suspendFn.includes("abortActiveClientCloudflareProbe()"), "Background hide aborts any in-flight Cloudflare browser probe");
 });
 
-await test("v3.15.23: iOS 26 mobile Home layout (floating pills, telemetry strip, ISP Health card) and Apple Liquid Glass Dock", () => {
+await test("v3.16.0: iOS 26 mobile Home layout (floating pills, telemetry strip, ISP Health card) and Apple Liquid Glass Dock", () => {
   const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
   const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
   assert.ok(HTML.includes('id="mobHeroTelemetry"') && HTML.includes('id="mobIspHealthCard"') && HTML.includes('id="mobIspSpeedBtn"'), "index.html mounts mobile telemetry strip and unified ISP Health card");
@@ -3574,6 +3574,22 @@ await test("v3.15.23: iOS 26 mobile Home layout (floating pills, telemetry strip
   assert.ok(porcJs.includes("function renderMobileHeroTelemetry(") && porcJs.includes("function fmtSeriesWindow("), "portal-porcelain.js renders live mobile telemetry strip and honest series time window");
   assert.ok(APP_JS.includes("function renderMobileIspHealthBar(") && APP_JS.includes("function renderMobileIspCardHeader("), "app.js syncs mobile ISP Health card header, 24-slot health strip, targets, and one-tap speedtest");
   assert.ok(porcCss.includes("--dock-glass-bg:") && porcCss.includes(".mobile-tabbar::before") && porcCss.includes("blur(20px) saturate(210%)"), "Apple iOS 26 Liquid Glass Dock styles present with specular sheen and refraction");
+});
+
+await test("v3.16.0: Classic UniFi Network Controller Design System (tokens, 48px rail, 264px gateway, 3-row dashboard, flat mobile, TV isolation & strict CSP)", () => {
+  const unifiCss = fs.readFileSync(path.join(REPO, "html/css/unifi-classic.css"), "utf8");
+  const unifiJs = fs.readFileSync(path.join(REPO, "html/js/portal-unifi-classic.js"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  assert.ok(HTML.includes('data-skin="unifi-classic"') && HTML.includes('data-skin-val="unifi-classic"'), "index.html defaults to unifi-classic and exposes it in Settings");
+  assert.ok(HTML.includes('id="unifiSubbar"') && HTML.includes('id="unifiDashGrid"') && HTML.includes('id="unifiSiteConsoleBtn"'), "index.html mounts UniFi Classic subbar, 3-row dashboard grid, and Dual-Site console switcher");
+  assert.ok(unifiCss.includes(':root[data-skin="unifi-classic"]') && unifiCss.includes(':root[data-skin="unifi-classic"][data-theme="dark"]'), "unifi-classic.css defines Light & Dark UniFi Classic tokens");
+  assert.ok(unifiCss.includes("grid-template-columns: 48px 264px;") && unifiCss.includes("--u-radius-panel:    4px;"), "unifi-classic.css enforces 48px pure-icon rail + 264px gateway column + 4px hairline panels");
+  assert.equal(unifiCss.includes("@keyframes"), false, "unifi-classic.css has zero decorative @keyframes loops");
+  assert.equal(unifiJs.includes("innerHTML") || unifiJs.includes(".style."), false, "portal-unifi-classic.js strictly obeys CSP (zero innerHTML, zero .style.*)");
+  assert.ok(installSh.includes('"html/css/unifi-classic.css"') && installSh.includes('"html/js/portal-unifi-classic.js"'), "install.sh registers UniFi Classic assets");
+  assert.ok(SW_JS.includes("/css/unifi-classic.css") && SW_JS.includes("/js/portal-unifi-classic.js"), "sw.js precaches UniFi Classic assets");
+  assert.equal(tvHtml.includes("unifi-classic") || tvHtml.includes("portal-unifi-classic"), false, "TV remains strictly isolated from Web UI skin assets");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

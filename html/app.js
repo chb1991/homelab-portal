@@ -96,19 +96,23 @@
   const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";
   const UI_SKIN_MIG_V310_KEY = "homelab_portal_ui_skin_mig_v310";
   const UI_SKIN_MIG_V312_KEY = "homelab_portal_ui_skin_mig_v312";
+  const UI_SKIN_MIG_V316_KEY = "homelab_portal_ui_skin_mig_v316";
   const UI_SKIN_LABELS = {
+    "unifi-classic": "UniFi 经典",
     "porcelain-os": "瓷白旗舰",
     "monochrome-precision": "精密单色",
     "liquid-glass": "液态玻璃",
     classic: "经典原版"
   };
   const UI_SKIN_DESCS = {
+    "unifi-classic": "经典 UniFi Network Controller 风格 · 极窄纯图标栏、264px 网关摘要、4px 细框高密面板与统一蓝绿灰数据配色（浅色 / 深色双色精调）",
     "porcelain-os": "UniFi 瓷白纯画布 · 极细丝线无框分区、蓝上绿下双向吞吐与硬件英雄侧栏（浅色瓷白 / 深色石墨，按终端保存）",
     "monochrome-precision": "极净全单色 · 全站 4 页统一黑白灰阶深浅层次（零杂色干扰，浅色/深色均已精调，按终端保存）",
     "liquid-glass": "苹果液态毛玻璃 · 柔光氛围与高透磨砂质感（浅色/深色均已精调，按终端保存）",
     classic: "经典原版界面 · 保留原始精密布局样式（按终端保存）"
   };
   const UI_SKIN_THEME_COLORS = {
+    "unifi-classic": { light: "#F6F7F9", dark: "#111317" },
     "porcelain-os": { light: "#F4F5F7", dark: "#0D0E11" },
     "monochrome-precision": { light: "#FFFFFF", dark: "#0B0C0F" },
     "liquid-glass": { light: "#EAF0FA", dark: "#090E1A" },
@@ -132,7 +136,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.23";
+  const CLIENT_APP_VERSION = "3.16.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -797,6 +801,7 @@
         { els: [document.getElementById("homeTopSummaryStrip")], ord: -2 },
         { els: [document.getElementById("homeAnomBar")], ord: -1.5 },
         { els: [document.getElementById("mobHeroTelemetry")], ord: -1 },
+        { els: [document.getElementById("unifiDashGrid")], ord: tpOrd - 0.05 },
         { els: [modNodes.throughputHero, document.getElementById("mobIspHealthCard")], ord: tpOrd },
         { els: [modNodes.activeStrip], ord: actStripOrd },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
@@ -2374,7 +2379,14 @@
         localStorage.setItem(UI_SKIN_KEY, v);
       }
     }
-    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "porcelain-os";
+    if (!localStorage.getItem(UI_SKIN_MIG_V316_KEY)) {
+      localStorage.setItem(UI_SKIN_MIG_V316_KEY, "1");
+      if (!v || v === "porcelain-os" || v === "monochrome-precision") {
+        v = "unifi-classic";
+        localStorage.setItem(UI_SKIN_KEY, v);
+      }
+    }
+    return (v && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, v)) ? v : "unifi-classic";
   }
 
   function syncThemeColorMeta(mode, resolved) {
@@ -2412,10 +2424,11 @@
   }
 
   function applyUiSkin(skin, announce) {
-    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "porcelain-os";
+    const resolved = (skin && Object.prototype.hasOwnProperty.call(UI_SKIN_LABELS, skin)) ? skin : "unifi-classic";
     localStorage.setItem(UI_SKIN_KEY, resolved);
     localStorage.setItem(UI_SKIN_MIG_V310_KEY, "1");
     localStorage.setItem(UI_SKIN_MIG_V312_KEY, "1");
+    localStorage.setItem(UI_SKIN_MIG_V316_KEY, "1");
     const root = document.documentElement;
     const prevSkin = root.getAttribute("data-skin");
     const isSwitch = Boolean(prevSkin && prevSkin !== resolved);
@@ -2437,7 +2450,7 @@
       b.setAttribute("aria-pressed", hit ? "true" : "false");
     });
     const descEl = document.getElementById("uiSkinDesc");
-    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["porcelain-os"];
+    if (descEl) descEl.textContent = UI_SKIN_DESCS[resolved] || UI_SKIN_DESCS["unifi-classic"];
     const curMode = getThemeMode();
     const curTheme = root.getAttribute("data-theme") || (curMode === "auto" ? (mediaDark && mediaDark.matches ? "dark" : "light") : curMode);
     syncThemeColorMeta(curMode, curTheme);
@@ -2448,6 +2461,12 @@
       }
       if (isSwitch && typeof renderPresenceSection === "function") {
         renderPresenceSection();
+      }
+    }
+    if (window.HomelabModules && window.HomelabModules.unifiClassic) {
+      window.HomelabModules.unifiClassic.syncSubbarClock();
+      if (isSwitch && typeof syncPorcelainModules === "function") {
+        syncPorcelainModules();
       }
     }
     if (announce && typeof showToast === "function") {
@@ -14371,6 +14390,36 @@
         presence: presencePayload
       });
     }
+    const unifiMod = window.HomelabModules && window.HomelabModules.unifiClassic;
+    if (unifiMod && typeof unifiMod.renderDashboard === "function") {
+      unifiMod.renderDashboard({
+        devices,
+        probes,
+        healthCounts,
+        tailscale: ts,
+        internet: internetPayload,
+        presence: presencePayload,
+        selectedSite: (curSite && curSite.name) || (ts && ts.localSite) || "",
+        gatewayIp: effGateway,
+        resolveDeviceImage: (d) => getDeviceThumbSrc(d),
+        openDeviceDrawer,
+        switchTab,
+        cycleSite: () => {
+          const allSites = getInternetSites();
+          if (allSites.length <= 1) {
+            showToast(`当前站点：${(curSite && curSite.name) || "本地站点"}`);
+            return;
+          }
+          const idx = allSites.findIndex((s) => s.name === (curSite && curSite.name));
+          const next = allSites[(idx + 1) % allSites.length];
+          if (next) {
+            inetSelectedSite = next.name;
+            renderInternetSidebar();
+            showToast(`已切换站点：${next.name}`);
+          }
+        }
+      });
+    }
   }
 
   function scheduleSpeedtestPoll(delayMs = 1200) {
@@ -17386,9 +17435,12 @@
 
     if (refBtn) refBtn.classList.toggle("spinning", isRefreshing);
     if (!_inFlushDirtyViews && typeof syncPorcelainModules === "function") syncPorcelainModules();
-    // Skip hidden legacy #presenceSection DOM reconciliation when unified #porcActiveStrip is active in Porcelain OS
+    // Skip hidden legacy #presenceSection DOM reconciliation when unified #porcActiveStrip is active in Porcelain OS or UniFi Classic
     const porcStripEl = document.getElementById("porcActiveStrip");
     if (document.documentElement.dataset.skin === "porcelain-os" && porcStripEl && !porcStripEl.hidden) {
+      return;
+    }
+    if (document.documentElement.dataset.skin === "unifi-classic") {
       return;
     }
 

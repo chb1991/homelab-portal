@@ -1,27 +1,28 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-skin="porcelain-os">
+<html lang="zh-CN" data-skin="unifi-classic">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F5F7" id="themeColorMeta" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0D0E11" id="themeColorDarkMeta" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F7F9" id="themeColorMeta" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111317" id="themeColorDarkMeta" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" id="iosStatusBarMeta" />
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.15.23" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.15.23" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.15.23" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.15.23" />
-  <link rel="stylesheet" href="app.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/ui-skins.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/porcelain-os.css?v=3.15.23" />
-  <link rel="stylesheet" href="css/clients-view.css?v=3.15.23" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.16.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.16.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.16.0" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.16.0" />
+  <link rel="stylesheet" href="app.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/ui-skins.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/clients-view.css?v=3.16.0" />
+  <link rel="stylesheet" href="css/unifi-classic.css?v=3.16.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -29,7 +30,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.15.23" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.16.0" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -41,6 +42,11 @@
     </div>
 
     <div class="topbar-right">
+      <button type="button" class="unifi-console-pill" id="unifiSiteConsoleBtn" title="点击切换站点控制台视图">
+        <span class="uc-console-glyph" aria-hidden="true"></span>
+        <span id="unifiConsoleName">Portal</span>
+        <span class="uc-console-sub mono" id="unifiConsoleSub"></span>
+      </button>
       <button type="button" class="update-badge" id="updateBadgeBtn" title="发现新版本，点击查看并升级" hidden>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
         <span id="updateBadgeText">新版本</span>
@@ -330,6 +336,23 @@
         </div>
       </div>
 
+      <!-- Classic UniFi Slim 36px Telemetry Subbar (visible in unifi-classic skin) -->
+      <div class="unifi-subbar" id="unifiSubbar" aria-label="控制台状态与时间窗口">
+        <div class="uc-sub-left">
+          <span class="tabular" id="ucLiveClock">—</span>
+          <span class="uc-sub-stat tabular" id="ucSubDevStat">—</span>
+          <span class="uc-sub-stat tabular" id="ucSubCliStat">—</span>
+          <span class="uc-sub-stat" id="ucSubTsStat">—</span>
+        </div>
+        <div class="uc-sub-right">
+          <div class="uc-pill-seg" id="ucRangeSeg" role="group" aria-label="时间跨度">
+            <button type="button" class="uc-seg-btn active" data-uc-range="1D">1D</button>
+            <button type="button" class="uc-seg-btn" data-uc-range="1W">1W</button>
+            <button type="button" class="uc-seg-btn" data-uc-range="1M">1M</button>
+          </div>
+        </div>
+      </div>
+
       <!-- ==================== TAB 1: HOME (DEVICES + TERMINALS + NETWORK OVERVIEW BENTO) ==================== -->
       <section class="view-pane active" id="view-devices" aria-label="首页">
         <!-- Mobile Compact Network & Device Summary Card (74–94px, fused connection + live node telemetry) -->
@@ -459,6 +482,126 @@
             <span class="mob-isp-speed-live mono" id="mobIspSpeedLive">测速中...</span>
           </div>
         </section>
+
+        <!-- Classic UniFi 3-Row High-Density Homepage Dashboard Matrix (visible in unifi-classic skin) -->
+        <div class="unifi-dash-grid" id="unifiDashGrid" aria-label="UniFi 经典仪表盘">
+          <div class="uc-row-2">
+            <section class="uc-panel" aria-label="流量分布">
+              <div class="uc-panel-head">
+                <h2 class="uc-panel-title">Top Traffic Clients</h2>
+                <div class="uc-panel-meta tabular">
+                  <span class="uc-val-green" id="ucTrafficDownTot">↓ —</span>
+                  <span class="uc-val-blue" id="ucTrafficUpTot">↑ —</span>
+                  <span id="ucTrafficCnt">—</span>
+                  <button type="button" class="uc-link" data-uc-jump="clients">View all Clients</button>
+                </div>
+              </div>
+              <div class="uc-donut-split">
+                <div class="uc-donut-box">
+                  <svg width="122" height="122" viewBox="0 0 122 122" id="ucTrafficDonut" aria-hidden="true"></svg>
+                  <div class="uc-donut-center">
+                    <span class="uc-donut-val tabular" id="ucTrafficVal">—</span>
+                    <span class="uc-donut-lbl">Active Traffic</span>
+                  </div>
+                </div>
+                <table class="uc-table">
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th class="r">Down</th>
+                      <th class="r">Up</th>
+                      <th class="r">Traffic</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ucTrafficTbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="uc-panel" aria-label="终端设备类型">
+              <div class="uc-panel-head">
+                <h2 class="uc-panel-title">Client Device Types</h2>
+                <div class="uc-panel-meta">
+                  <div class="uc-pill-seg" id="ucBandSeg" role="group" aria-label="频段筛选">
+                    <button type="button" class="uc-seg-btn active" data-uc-band="all">All</button>
+                    <button type="button" class="uc-seg-btn" data-uc-band="wired">Wired</button>
+                    <button type="button" class="uc-seg-btn" data-uc-band="5g">5G</button>
+                    <button type="button" class="uc-seg-btn" data-uc-band="24g">2.4G</button>
+                  </div>
+                  <button type="button" class="uc-link" data-uc-jump="clients">View all Clients</button>
+                </div>
+              </div>
+              <div class="uc-donut-split">
+                <div class="uc-donut-box">
+                  <svg width="122" height="122" viewBox="0 0 122 122" id="ucTypesDonut" aria-hidden="true"></svg>
+                  <div class="uc-donut-center">
+                    <span class="uc-donut-val tabular" id="ucTypesVal">—</span>
+                    <span class="uc-donut-lbl">Total Clients</span>
+                  </div>
+                </div>
+                <table class="uc-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Activity</th>
+                      <th class="r">Online</th>
+                      <th class="r">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ucTypesTbody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <div class="uc-row-2">
+            <section class="uc-panel" aria-label="核心设备">
+              <div class="uc-panel-head">
+                <h2 class="uc-panel-title">Core Devices</h2>
+                <button type="button" class="uc-link" data-uc-jump="devices">View all Devices</button>
+              </div>
+              <div class="uc-hw-strip" id="ucCoreDevStrip"></div>
+            </section>
+
+            <section class="uc-panel" aria-label="高流量终端">
+              <div class="uc-panel-head">
+                <h2 class="uc-panel-title">Most Active Clients</h2>
+                <button type="button" class="uc-link" data-uc-jump="clients">View all Clients</button>
+              </div>
+              <div class="uc-hw-strip" id="ucActiveCliStrip"></div>
+            </section>
+          </div>
+
+          <section class="uc-panel" aria-label="宽带吞吐与连通体验">
+            <div class="uc-chart-head">
+              <div class="uc-chart-metric">
+                <span class="uc-panel-title">Network Throughput</span>
+                <span class="uc-chart-sub tabular">
+                  <span class="uc-val-blue" id="ucChartNowDown">— Down</span> /
+                  <span class="uc-val-muted" id="ucChartPeakVal">— Peak</span>
+                </span>
+              </div>
+              <div class="uc-chart-center">
+                <div class="uc-chart-metric">
+                  <span class="uc-panel-title" id="ucChartScopeSite">All Uplinks</span>
+                  <span class="uc-chart-sub tabular" id="ucChartDevCnt">—</span>
+                </div>
+                <div class="uc-pill-seg" id="ucChartSeriesSeg" role="group" aria-label="速率方向">
+                  <button type="button" class="uc-seg-btn active" data-uc-series="all">All</button>
+                  <button type="button" class="uc-seg-btn" data-uc-series="down">Download</button>
+                  <button type="button" class="uc-seg-btn" data-uc-series="up">Upload</button>
+                </div>
+              </div>
+              <div class="uc-chart-metric right">
+                <span class="uc-panel-title">Internet Health</span>
+                <span class="uc-chart-sub uc-val-green tabular" id="ucChartHealthNow">采集中</span>
+              </div>
+            </div>
+            <div class="uc-chart-stage">
+              <svg class="uc-dual-svg" id="ucDualChartSvg" viewBox="0 0 920 172" preserveAspectRatio="none"></svg>
+            </div>
+          </section>
+        </div>
 
         <!-- 0B. Unified Active & All Terminals Gallery -->
         <section class="porc-active-strip" id="porcActiveStrip" data-module="activeStrip" aria-label="在线终端" hidden>
@@ -873,7 +1016,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.15.23" data-lazy-intel="js/portal-links-intel.js?v=3.15.23">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.16.0" data-lazy-intel="js/portal-links-intel.js?v=3.16.0">
         <div class="view-head view-head-tight net-view-head">
           <div class="net-head-left">
             <h1 class="view-title">链路</h1>
@@ -1314,6 +1457,7 @@
                   </div>
                 </div>
                 <div class="seg-group" id="uiSkinSeg" role="group" aria-label="视觉风格">
+                  <button type="button" data-skin-val="unifi-classic">UniFi 经典</button>
                   <button type="button" data-skin-val="porcelain-os">瓷白旗舰</button>
                   <button type="button" data-skin-val="monochrome-precision">精密单色</button>
                   <button type="button" data-skin-val="liquid-glass">液态玻璃</button>
@@ -1930,7 +2074,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.15.23">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.16.0">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -1944,7 +2088,7 @@
   <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-box update-modal-box">
       <div class="upd-hero">
-        <img class="upd-hero-icon" src="icon-192.png?v=3.15.23" alt="" width="48" height="48" />
+        <img class="upd-hero-icon" src="icon-192.png?v=3.16.0" alt="" width="48" height="48" />
         <h3 class="upd-hero-title" id="updateModalTitle">软件更新</h3>
         <div class="upd-hero-ver mono" id="updateHeroVer"></div>
         <p class="upd-hero-sub" id="updateHeroSub"></p>
@@ -2187,12 +2331,13 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.15.23" defer></script>
-  <script src="js/portal-infra.js?v=3.15.23" defer></script>
-  <script src="js/portal-rack.js?v=3.15.23" defer></script>
-  <script src="js/portal-clients.js?v=3.15.23" defer></script>
-  <script src="js/portal-porcelain.js?v=3.15.23" defer></script>
-  <script src="app.js?v=3.15.23" defer></script>
-  <script src="js/portal-motion.js?v=3.15.23" defer></script>
+  <script src="js/portal-drawer.js?v=3.16.0" defer></script>
+  <script src="js/portal-infra.js?v=3.16.0" defer></script>
+  <script src="js/portal-rack.js?v=3.16.0" defer></script>
+  <script src="js/portal-clients.js?v=3.16.0" defer></script>
+  <script src="js/portal-porcelain.js?v=3.16.0" defer></script>
+  <script src="js/portal-unifi-classic.js?v=3.16.0" defer></script>
+  <script src="app.js?v=3.16.0" defer></script>
+  <script src="js/portal-motion.js?v=3.16.0" defer></script>
 </body>
 </html>

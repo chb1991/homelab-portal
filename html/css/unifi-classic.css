@@ -1,0 +1,1453 @@
+/* ============================================================================
+   AI Homelab — Classic Ubiquiti UniFi Network Controller Design System (v3.16.0)
+   - Standalone, strictly scoped under :root[data-skin="unifi-classic"]
+   - Strict CSP (zero external fonts/CDNs, zero continuous keyframe loops)
+   - Faithful Classic UniFi aesthetic:
+       * 48px pure-icon left rail + #006FFF top brand square
+       * 48px compact topbar + 36px slim telemetry subbar
+       * 264px fixed Gateway/WAN summary column on desktop
+       * #F6F7F9 light canvas / #FFFFFF hairline-bordered panels (4px radius)
+       * #111317 dark canvas / #1C1E23 hairline-bordered panels (4px radius)
+       * Unified Blue (#006FFF) / Green (#00A859) / Neutral Gray data palette
+       * Zero large-radius cards, zero gradients, zero glassmorphism, zero bloat
+   ============================================================================ */
+
+/* ==================== 1. Design Tokens & CSS Variables ==================== */
+:root[data-skin="unifi-classic"] {
+  /* UniFi Classic Core Tokens */
+  --u-canvas:          #F6F7F9;
+  --u-surface:         #FFFFFF;
+  --u-surface-sub:     #F9FAFB;
+  --u-surface-hover:   #F2F4F7;
+  --u-surface-active:  #EBF3FF;
+  --u-border:          #E6E8ED;
+  --u-border-subtle:   #EDEEF2;
+  --u-border-strong:   #CFD4DC;
+
+  --u-text:            #212327;
+  --u-text-secondary:  #50565E;
+  --u-text-muted:      #838691;
+  --u-text-faint:      #A4A9B4;
+
+  --u-blue:            #006FFF;
+  --u-blue-hover:      #005CE0;
+  --u-blue-mid:        #4A9EFF;
+  --u-blue-light:      #8CC4FF;
+  --u-blue-soft:       #EBF3FF;
+  --u-blue-bar:        rgba(96, 165, 250, 0.56);
+
+  --u-green:           #00A859;
+  --u-green-mid:       #34C77B;
+  --u-green-light:     #8CE0A8;
+  --u-green-area-top:  rgba(68, 194, 118, 0.40);
+  --u-green-area-bot:  rgba(68, 194, 118, 0.06);
+  --u-green-soft:      rgba(0, 168, 89, 0.10);
+
+  --u-gray-1:          #646B76;
+  --u-gray-2:          #9AA0AC;
+  --u-gray-3:          #CFD4DC;
+  --u-gray-track:      #EDF0F4;
+
+  --u-warn:            #D97706;
+  --u-warn-soft:       rgba(217, 119, 6, 0.11);
+  --u-err:             #DC2626;
+  --u-err-soft:        rgba(220, 38, 38, 0.10);
+
+  --u-radius-panel:    4px;
+  --u-radius-ctrl:     3px;
+  --u-radius-tile:     6px;
+  --u-shadow-panel:    0 1px 2px rgba(15, 23, 42, 0.03);
+  --u-shadow-drawer:   -4px 0 18px rgba(15, 23, 42, 0.08);
+
+  --u-rail-w:          48px;
+  --u-gw-col-w:        264px;
+  --u-topbar-h:        48px;
+  --u-subbar-h:        36px;
+
+  /* Map onto Global App Tokens (propagates uniformly to ALL 8 views) */
+  --bg:                var(--u-canvas);
+  --bg-subtle:         var(--u-surface-sub);
+  --bg-elevated:       var(--u-surface);
+  --rail-bg:           var(--u-surface);
+  --panel:             var(--u-surface);
+  --panel-elevated:    var(--u-surface);
+  --panel-translucent: var(--u-surface);
+  --surface:           var(--u-surface);
+  --surface-2:         var(--u-surface-sub);
+  --surface-3:         var(--u-surface-hover);
+  --hover:             var(--u-surface-hover);
+  --hover-neutral:     var(--u-surface-hover);
+  --border:            var(--u-border);
+  --border-subtle:     var(--u-border-subtle);
+  --border-strong:     var(--u-border-strong);
+
+  --text:              var(--u-text);
+  --text-secondary:    var(--u-text-secondary);
+  --text-sub:          var(--u-text-secondary);
+  --text-muted:        var(--u-text-muted);
+
+  --brand:             var(--u-blue);
+  --brand-hover:       var(--u-blue-hover);
+  --brand-soft:        var(--u-blue-soft);
+  --brand-ring:        rgba(0, 111, 255, 0.22);
+  --accent:            var(--u-blue);
+  --accent-soft:       var(--u-blue-soft);
+
+  --st-ok:             var(--u-green);
+  --st-ok-soft:        var(--u-green-soft);
+  --st-minor:          var(--u-green-mid);
+  --st-ts:             var(--u-blue);
+  --st-socks:          var(--u-gray-1);
+  --st-relay:          var(--u-warn);
+  --st-relay-soft:     var(--u-warn-soft);
+  --st-peer:           var(--u-blue);
+  --st-peer-soft:      var(--u-blue-soft);
+  --st-err:            var(--u-err);
+  --st-err-soft:       var(--u-err-soft);
+  --st-unk:            var(--u-gray-2);
+  --st-unknown-bg:     var(--u-gray-track);
+
+  --data-tcp:          var(--u-blue);
+  --data-http:         var(--u-green);
+  --inet-up:           var(--u-blue);
+  --inet-down:         var(--u-green);
+  --halo-blue:         var(--u-blue);
+  --halo-purple:       var(--u-blue-mid);
+  --halo-cyan:         var(--u-blue-mid);
+  --halo-green:        var(--u-green);
+  --halo-mint:         var(--u-green-mid);
+
+  --infra-cpu:         var(--u-blue);
+  --infra-cpu-soft:    var(--u-blue-soft);
+  --infra-mem:         var(--u-green);
+  --infra-mem-soft:    var(--u-green-soft);
+  --infra-disk:        var(--u-gray-1);
+  --infra-disk-soft:   var(--u-gray-track);
+  --infra-up:          var(--u-blue);
+  --infra-down:        var(--u-green);
+  --infra-warn:        var(--u-warn);
+  --infra-warn-soft:   var(--u-warn-soft);
+  --infra-crit:        var(--u-err);
+  --infra-crit-soft:   var(--u-err-soft);
+  --infra-track:       var(--u-gray-track);
+  --infra-card-bg:     var(--u-surface);
+  --infra-card-hover-shadow: var(--u-shadow-panel);
+
+  --r-card-lg:         4px;
+  --r-card-sm:         3px;
+  --r-panel:           4px;
+  --r-btn:             3px;
+  --radius-lg:         4px;
+  --radius-md:         3px;
+  --shadow-xs:         var(--u-shadow-panel);
+  --shadow-panel:      var(--u-shadow-panel);
+  --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.06);
+  --topbar-h:          48px;
+
+  --topo-bg:           #FAFBFD;
+  --topo-dot:          rgba(33, 35, 39, 0.12);
+  --topo-group-bg:     #F3F5F8;
+  --topo-group-border: #E6E8ED;
+
+  --rk-card-bg:        var(--u-surface);
+  --rk-card-border:    var(--u-border);
+  --rk-card-shadow:    var(--u-shadow-panel);
+  --rk-head-bg:        var(--u-surface-sub);
+  --rk-head-border:    var(--u-border-subtle);
+  --rk-foot-bg:        var(--u-surface-sub);
+  --rk-rail-fill:      var(--u-canvas);
+  --rk-rail-stroke:    var(--u-border);
+  --rk-unit-fill:      var(--u-surface);
+  --rk-unit-stroke:    var(--u-border);
+  --rk-bay-fill:       var(--u-surface-sub);
+  --rk-bay-stroke:     var(--u-border);
+  --rk-c-cyan:         var(--u-blue);
+  --rk-c-cyan-soft:    var(--u-blue-soft);
+  --rk-c-green:        var(--u-green);
+  --rk-c-green-soft:   var(--u-green-soft);
+  --rk-c-blue:         var(--u-blue-mid);
+  --rk-c-blue-soft:    var(--u-blue-soft);
+  --rk-c-purple:       var(--u-gray-1);
+  --rk-c-purple-soft:  var(--u-gray-track);
+  --rk-c-orange:       var(--u-warn);
+  --rk-c-orange-soft:  var(--u-warn-soft);
+  --rk-c-slate:        var(--u-gray-2);
+  --rk-c-slate-soft:   var(--u-gray-track);
+
+  background: var(--u-canvas);
+}
+
+:root[data-skin="unifi-classic"][data-theme="dark"] {
+  --u-canvas:          #111317;
+  --u-surface:         #1C1E23;
+  --u-surface-sub:     #16181D;
+  --u-surface-hover:   #24272E;
+  --u-surface-active:  rgba(46, 133, 255, 0.16);
+  --u-border:          #2A2E37;
+  --u-border-subtle:   #23262F;
+  --u-border-strong:   #3C424F;
+
+  --u-text:            #ECEEF2;
+  --u-text-secondary:  #B0B6C2;
+  --u-text-muted:      #7C8392;
+  --u-text-faint:      #59606E;
+
+  --u-blue:            #2E85FF;
+  --u-blue-hover:      #529BFF;
+  --u-blue-mid:        #5CA4FF;
+  --u-blue-light:      #93C5FD;
+  --u-blue-soft:       rgba(46, 133, 255, 0.16);
+  --u-blue-bar:        rgba(74, 158, 255, 0.48);
+
+  --u-green:           #28C76F;
+  --u-green-mid:       #4ADE80;
+  --u-green-light:     #86EFAC;
+  --u-green-area-top:  rgba(40, 199, 111, 0.30);
+  --u-green-area-bot:  rgba(40, 199, 111, 0.04);
+  --u-green-soft:      rgba(40, 199, 111, 0.14);
+
+  --u-gray-1:          #9CA3AF;
+  --u-gray-2:          #6B7280;
+  --u-gray-3:          #3F4552;
+  --u-gray-track:      #262A33;
+
+  --u-shadow-panel:    none;
+  --u-shadow-drawer:   -6px 0 24px rgba(0, 0, 0, 0.45);
+  --shadow-card-hover: none;
+
+  --topo-bg:           #14161B;
+  --topo-dot:          rgba(236, 238, 242, 0.09);
+  --topo-group-bg:     #1A1D24;
+  --topo-group-border: #2A2E37;
+}
+
+/* Hide UniFi Classic-exclusive DOM widgets when user switches to other skins */
+.unifi-subbar,
+.unifi-dash-grid,
+.unifi-console-pill {
+  display: none;
+}
+
+:root[data-skin="unifi-classic"] .unifi-subbar {
+  display: flex;
+}
+
+:root[data-skin="unifi-classic"] .unifi-dash-grid {
+  display: flex;
+}
+
+:root[data-skin="unifi-classic"] .unifi-console-pill {
+  display: inline-flex;
+}
+
+/* Deduplicate Porcelain-only hero widgets when UniFi Classic skin is active */
+:root[data-skin="unifi-classic"] #porcThroughputHero,
+:root[data-skin="unifi-classic"] #porcActiveStrip,
+:root[data-skin="unifi-classic"] #mobHeroTelemetry,
+:root[data-skin="unifi-classic"] #mobIspHealthCard,
+:root[data-skin="unifi-classic"] #homeTopSummaryStrip,
+:root[data-skin="unifi-classic"] #devBriefBar,
+:root[data-skin="unifi-classic"] #presenceSection {
+  display: none !important;
+}
+
+/* ==================== 2. Global Compact Topbar (48px) ==================== */
+:root[data-skin="unifi-classic"] body {
+  background: var(--u-canvas);
+  color: var(--u-text);
+  font-size: 12.5px;
+}
+
+:root[data-skin="unifi-classic"] .topbar {
+  height: var(--u-topbar-h);
+  padding: 0 16px 0 0;
+  background: var(--u-surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid var(--u-border);
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-classic"] .topbar-left {
+  gap: 12px;
+  height: 100%;
+}
+
+:root[data-skin="unifi-classic"] .brand-group {
+  gap: 12px;
+  height: 100%;
+}
+
+/* 48x48 Solid UniFi Blue Brand Square anchored flush with 48px icon rail */
+:root[data-skin="unifi-classic"] .brand-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+  background: #006FFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+  border: 0;
+  flex-shrink: 0;
+}
+
+:root[data-skin="unifi-classic"] .brand-logo-img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+:root[data-skin="unifi-classic"] .brand-title {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--u-text);
+}
+
+:root[data-skin="unifi-classic"] .brand-product {
+  display: none;
+}
+
+:root[data-skin="unifi-classic"] .topbar-site {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--u-surface-sub);
+  border: 1px solid var(--u-border);
+  font-size: 11px;
+  color: var(--u-text-secondary);
+}
+
+/* Console Hardware Dual-Site Switcher Pill (UniFi UCK style) */
+:root[data-skin="unifi-classic"] .unifi-console-pill {
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 3px;
+  background: var(--u-surface-sub);
+  border: 1px solid var(--u-border);
+  color: var(--u-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+:root[data-skin="unifi-classic"] .unifi-console-pill:hover {
+  background: var(--u-surface-hover);
+  border-color: var(--u-border-strong);
+}
+
+:root[data-skin="unifi-classic"] .uc-console-glyph {
+  width: 16px;
+  height: 9px;
+  border-radius: 2px;
+  background: #2C3038;
+  border: 1px solid #4B5260;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+:root[data-skin="unifi-classic"] .uc-console-glyph::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  top: 2.5px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--u-green);
+}
+
+:root[data-skin="unifi-classic"] .uc-console-sub {
+  color: var(--u-text-muted);
+  font-weight: 400;
+}
+
+:root[data-skin="unifi-classic"] .topbar-right {
+  gap: 6px;
+}
+
+:root[data-skin="unifi-classic"] .topbar-icon-tool,
+:root[data-skin="unifi-classic"] .topbar .icon-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 3px;
+  border: 1px solid var(--u-border);
+  background: var(--u-surface);
+  color: var(--u-text-secondary);
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-classic"] .topbar-icon-tool:hover,
+:root[data-skin="unifi-classic"] .topbar .icon-btn:hover {
+  background: var(--u-surface-hover);
+  border-color: var(--u-border-strong);
+  color: var(--u-text);
+}
+
+:root[data-skin="unifi-classic"] #topAddBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--u-blue);
+  border: 1px solid var(--u-blue);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-classic"] #topAddBtn:hover {
+  background: var(--u-blue-hover);
+}
+
+/* ==================== 3. Desktop 2-Column Left Rail (48px Icons + 264px Gateway) ==================== */
+@media (min-width: 960px) {
+  :root[data-skin="unifi-classic"] .workspace-shell {
+    padding-top: var(--u-topbar-h);
+  }
+
+  :root[data-skin="unifi-classic"] .nav-rail {
+    top: var(--u-topbar-h);
+    width: 312px;
+    padding: 0;
+    background: var(--u-surface);
+    border-right: 1px solid var(--u-border);
+    display: grid;
+    grid-template-columns: 48px 264px;
+    grid-template-rows: 1fr auto;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  :root[data-skin="unifi-classic"] .rail-items {
+    grid-column: 1;
+    grid-row: 1;
+    width: 48px;
+    padding: 6px 0;
+    gap: 2px;
+    border-right: 1px solid var(--u-border);
+    align-items: center;
+    background: var(--u-surface);
+  }
+
+  :root[data-skin="unifi-classic"] .rail-divider {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn {
+    width: 48px;
+    height: 42px;
+    padding: 0;
+    border-radius: 0;
+    justify-content: center;
+    color: var(--u-text-muted);
+    position: relative;
+    background: transparent;
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn .rail-label {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn:hover {
+    background: var(--u-surface-hover);
+    color: var(--u-text);
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn.active {
+    background: var(--u-surface-active);
+    color: var(--u-blue);
+  }
+
+  :root[data-skin="unifi-classic"] .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2px;
+    background: var(--u-blue);
+  }
+
+  :root[data-skin="unifi-classic"] .rail-collapse-btn {
+    grid-column: 1;
+    grid-row: 2;
+    width: 48px;
+    height: 40px;
+    border-right: 1px solid var(--u-border);
+    border-top: 1px solid var(--u-border-subtle);
+    border-radius: 0;
+    margin: 0;
+    justify-content: center;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-desktop-slot {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    width: 264px;
+    height: 100%;
+    overflow-y: auto;
+    padding: 0;
+    border-top: 0;
+    background: var(--u-surface);
+  }
+
+  :root[data-skin="unifi-classic"] .rail-inet-mini {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .main-content {
+    margin-left: 312px;
+    padding: 0 16px 24px;
+    background: var(--u-canvas);
+  }
+
+  /* Collapsed State: collapses Gateway Column cleanly to pure 48px Icon Rail */
+  :root[data-skin="unifi-classic"] body.rail-collapsed .nav-rail,
+  :root[data-skin="unifi-classic"] body.inet-desk-collapsed .nav-rail {
+    width: 48px;
+    grid-template-columns: 48px;
+  }
+
+  :root[data-skin="unifi-classic"] body.rail-collapsed .inet-desktop-slot,
+  :root[data-skin="unifi-classic"] body.inet-desk-collapsed .inet-desktop-slot {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] body.rail-collapsed .main-content,
+  :root[data-skin="unifi-classic"] body.inet-desk-collapsed .main-content {
+    margin-left: 48px;
+  }
+
+  /* Wide sidebar toggle widens Gateway column cleanly */
+  :root[data-skin="unifi-classic"] body.inet-desk-wide .nav-rail {
+    width: 344px;
+    grid-template-columns: 48px 296px;
+  }
+
+  :root[data-skin="unifi-classic"] body.inet-desk-wide .inet-desktop-slot {
+    width: 296px;
+  }
+
+  :root[data-skin="unifi-classic"] body.inet-desk-wide .main-content {
+    margin-left: 344px;
+  }
+
+  /* Classic UniFi Gateway Column Styling (inside .inet-desktop-slot) */
+  :root[data-skin="unifi-classic"] .inet-sidebar {
+    background: var(--u-surface);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-head {
+    height: 36px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--u-border);
+    background: var(--u-surface-sub);
+  }
+
+  :root[data-skin="unifi-classic"] .inet-body {
+    gap: 0;
+    padding: 0;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-hero-card {
+    display: flex;
+    padding: 14px 16px 12px;
+    margin: 0;
+    border-bottom: 1px solid var(--u-border-subtle);
+    border-radius: 0;
+    background: var(--u-surface);
+    gap: 8px;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-hero-media {
+    width: 148px;
+    height: 68px;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-hero-img {
+    max-width: 140px;
+    max-height: 64px;
+    filter: none;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-hero-stats {
+    border-radius: 3px;
+    background: var(--u-surface-sub);
+    border: 1px solid var(--u-border-subtle);
+    padding: 5px 4px;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-rail-seg {
+    width: calc(100% - 32px);
+    margin: 10px 16px 6px;
+    padding: 2px;
+    border-radius: 3px;
+    background: var(--u-surface-sub);
+    border: 1px solid var(--u-border);
+  }
+
+  :root[data-skin="unifi-classic"] .porc-rail-seg-btn {
+    height: 24px;
+    border-radius: 2px;
+    font-size: 11.5px;
+  }
+
+  :root[data-skin="unifi-classic"] .porc-rail-seg-btn.active {
+    background: var(--u-blue);
+    color: #FFFFFF;
+    box-shadow: none;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-sec {
+    background: var(--u-surface);
+    border: 0;
+    border-bottom: 1px solid var(--u-border-subtle);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 12px 16px;
+    margin: 0;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-sec.inet-sec-last {
+    border-bottom: 0;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-target-chip {
+    border-radius: 3px;
+    padding: 5px 4px;
+    background: var(--u-surface-sub);
+    border: 1px solid var(--u-border-subtle);
+  }
+
+  :root[data-skin="unifi-classic"] .inet-health-bar {
+    height: 7px;
+    gap: 1.5px;
+  }
+
+  :root[data-skin="unifi-classic"] .health-slot {
+    border-radius: 1px;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-speed-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 3px;
+    background: transparent;
+    border: 0;
+    color: var(--u-blue);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="unifi-classic"] .inet-speed-btn:hover:not(:disabled) {
+    background: var(--u-blue-soft);
+  }
+}
+
+/* ==================== 4. Slim 36px Subbar (Clock + Time Range + Quick Links) ==================== */
+:root[data-skin="unifi-classic"] .unifi-subbar {
+  height: var(--u-subbar-h);
+  margin: 0 -16px 12px;
+  padding: 0 16px;
+  background: var(--u-surface-sub);
+  border-bottom: 1px solid var(--u-border);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+:root[data-skin="unifi-classic"] .uc-sub-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--u-text-muted);
+}
+
+:root[data-skin="unifi-classic"] .uc-sub-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--u-text-secondary);
+  white-space: nowrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-sub-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+:root[data-skin="unifi-classic"] .uc-pill-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+:root[data-skin="unifi-classic"] .uc-seg-btn {
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--u-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+:root[data-skin="unifi-classic"] .uc-seg-btn:hover {
+  background: var(--u-surface-hover);
+  color: var(--u-text);
+}
+
+:root[data-skin="unifi-classic"] .uc-seg-btn.active {
+  background: var(--u-blue);
+  color: #FFFFFF;
+}
+
+/* ==================== 5. Classic UniFi Homepage 3-Row Dashboard Grid ==================== */
+:root[data-skin="unifi-classic"] .unifi-dash-grid {
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+:root[data-skin="unifi-classic"] .uc-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+:root[data-skin="unifi-classic"] .uc-panel {
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  border-radius: var(--u-radius-panel);
+  box-shadow: var(--u-shadow-panel);
+  padding: 14px 16px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:root[data-skin="unifi-classic"] .uc-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--u-text);
+  margin: 0;
+}
+
+:root[data-skin="unifi-classic"] .uc-panel-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--u-text-muted);
+  flex-wrap: wrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--u-blue);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+:root[data-skin="unifi-classic"] .uc-link:hover {
+  text-decoration: underline;
+}
+
+:root[data-skin="unifi-classic"] .uc-val-blue { color: var(--u-blue); font-weight: 500; }
+:root[data-skin="unifi-classic"] .uc-val-blue-mid { color: var(--u-blue-mid); font-weight: 500; }
+:root[data-skin="unifi-classic"] .uc-val-green { color: var(--u-green); font-weight: 500; }
+:root[data-skin="unifi-classic"] .uc-val-muted { color: var(--u-text-muted); }
+
+/* Donut + Dense 4-Column Table */
+:root[data-skin="unifi-classic"] .uc-donut-split {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+
+:root[data-skin="unifi-classic"] .uc-donut-box {
+  width: 122px;
+  height: 122px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+:root[data-skin="unifi-classic"] .uc-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+:root[data-skin="unifi-classic"] .uc-donut-val {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--u-text);
+  line-height: 1.15;
+}
+
+:root[data-skin="unifi-classic"] .uc-donut-lbl {
+  font-size: 10.5px;
+  color: var(--u-text-muted);
+  margin-top: 2px;
+}
+
+:root[data-skin="unifi-classic"] .uc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+:root[data-skin="unifi-classic"] .uc-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--u-text-muted);
+  padding: 0 6px 6px 0;
+  font-size: 11px;
+  border-bottom: 1px solid var(--u-border-subtle);
+  white-space: nowrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-table th.r,
+:root[data-skin="unifi-classic"] .uc-table td.r {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 6px;
+}
+
+:root[data-skin="unifi-classic"] .uc-table td {
+  padding: 4px 6px 4px 0;
+  height: 27px;
+  color: var(--u-text);
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-skin="unifi-classic"] .uc-table tbody tr {
+  cursor: pointer;
+}
+
+:root[data-skin="unifi-classic"] .uc-table tbody tr:hover {
+  background: var(--u-surface-hover);
+}
+
+:root[data-skin="unifi-classic"] .uc-dot-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-skin="unifi-classic"] .uc-dot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+:root[data-skin="unifi-classic"] .uc-dot-0 { background: var(--u-blue); }
+:root[data-skin="unifi-classic"] .uc-dot-1 { background: var(--u-blue-mid); }
+:root[data-skin="unifi-classic"] .uc-dot-2 { background: var(--u-green); }
+:root[data-skin="unifi-classic"] .uc-dot-3 { background: var(--u-green-mid); }
+:root[data-skin="unifi-classic"] .uc-dot-4 { background: var(--u-gray-2); }
+
+:root[data-skin="unifi-classic"] .uc-ring-seg-0 { stroke: var(--u-blue); }
+:root[data-skin="unifi-classic"] .uc-ring-seg-1 { stroke: var(--u-blue-mid); }
+:root[data-skin="unifi-classic"] .uc-ring-seg-2 { stroke: var(--u-green); }
+:root[data-skin="unifi-classic"] .uc-ring-seg-3 { stroke: var(--u-green-mid); }
+:root[data-skin="unifi-classic"] .uc-ring-seg-4 { stroke: var(--u-gray-2); }
+:root[data-skin="unifi-classic"] .uc-ring-track { stroke: var(--u-gray-track); }
+
+/* Strict-CSP native <progress> mini activity bar */
+:root[data-skin="unifi-classic"] .uc-mini-prog {
+  width: 64px;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  vertical-align: middle;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+}
+
+:root[data-skin="unifi-classic"] .uc-mini-prog::-webkit-progress-bar {
+  background: var(--u-gray-track);
+  border-radius: 2px;
+}
+
+:root[data-skin="unifi-classic"] .uc-mini-prog::-webkit-progress-value {
+  background: var(--u-blue);
+  border-radius: 2px;
+}
+
+:root[data-skin="unifi-classic"] .uc-mini-prog::-moz-progress-bar {
+  background: var(--u-blue);
+  border-radius: 2px;
+}
+
+/* Row 2: Framed Real Hardware Cutouts & Active Clients Strip */
+:root[data-skin="unifi-classic"] .uc-hw-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-tile:hover {
+  background: var(--u-surface-hover);
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-frame {
+  width: 58px;
+  height: 58px;
+  border-radius: var(--u-radius-tile);
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 6px;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-frame.is-busy {
+  border-color: var(--u-blue-mid);
+  box-shadow: inset 0 2px 0 var(--u-blue);
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-frame img {
+  max-width: 44px;
+  max-height: 44px;
+  object-fit: contain;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-frame svg {
+  width: 30px;
+  height: 30px;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-dot {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--u-green);
+  box-shadow: 0 0 0 1.5px var(--u-surface);
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-dot.is-err { background: var(--u-err); }
+:root[data-skin="unifi-classic"] .uc-hw-dot.is-warn { background: var(--u-warn); }
+:root[data-skin="unifi-classic"] .uc-hw-dot.is-off { background: var(--u-gray-2); }
+
+:root[data-skin="unifi-classic"] .uc-hw-name {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--u-text);
+  max-width: 82px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-hw-sub {
+  font-size: 10px;
+  color: var(--u-text-muted);
+  margin-top: -4px;
+}
+
+:root[data-skin="unifi-classic"] .uc-empty-cell {
+  text-align: center;
+  padding: 16px 8px;
+  font-size: 11.5px;
+  color: var(--u-text-muted);
+}
+
+/* Row 3: Dual-Axis Network Throughput + Health Experience Chart */
+:root[data-skin="unifi-classic"] .uc-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-chart-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+:root[data-skin="unifi-classic"] .uc-chart-metric.right {
+  text-align: right;
+}
+
+:root[data-skin="unifi-classic"] .uc-chart-sub {
+  font-size: 11px;
+  color: var(--u-text-muted);
+}
+
+:root[data-skin="unifi-classic"] .uc-chart-center {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+:root[data-skin="unifi-classic"] .uc-chart-stage {
+  position: relative;
+  width: 100%;
+  min-height: 172px;
+}
+
+:root[data-skin="unifi-classic"] .uc-dual-svg {
+  width: 100%;
+  height: 172px;
+  display: block;
+  cursor: crosshair;
+}
+
+:root[data-skin="unifi-classic"] .uc-svg-grid { stroke: var(--u-border-subtle); stroke-width: 1; }
+:root[data-skin="unifi-classic"] .uc-svg-ax-l { fill: var(--u-blue-mid); font-size: 9.5px; }
+:root[data-skin="unifi-classic"] .uc-svg-ax-r { fill: var(--u-green); font-size: 9.5px; }
+:root[data-skin="unifi-classic"] .uc-svg-ax-x { fill: var(--u-text-muted); font-size: 10px; }
+:root[data-skin="unifi-classic"] .uc-svg-area { fill: var(--u-green-area-top); fill-opacity: 0.55; }
+:root[data-skin="unifi-classic"] .uc-svg-line { fill: none; stroke: var(--u-green-mid); stroke-width: 1.25; }
+:root[data-skin="unifi-classic"] .uc-svg-bar { fill: var(--u-blue-bar); }
+:root[data-skin="unifi-classic"] .uc-svg-scrub-line { stroke: var(--u-blue); stroke-width: 1; stroke-dasharray: 2.5 2.5; }
+:root[data-skin="unifi-classic"] .uc-svg-scrub-bg { fill: #212327; opacity: 0.94; }
+:root[data-skin="unifi-classic"] .uc-svg-scrub-txt { fill: #FFFFFF; font-size: 10px; font-weight: 500; text-anchor: middle; }
+
+/* ==================== 6. Unified Styling Across All 8 Production Views ==================== */
+
+/* Global Flat Panel & Control Normalization (4px panels, 3px controls, hairline borders, zero glass) */
+:root[data-skin="unifi-classic"] .panel,
+:root[data-skin="unifi-classic"] .kpi-box,
+:root[data-skin="unifi-classic"] .infra-section,
+:root[data-skin="unifi-classic"] .infra-card,
+:root[data-skin="unifi-classic"] .rack-section,
+:root[data-skin="unifi-classic"] .u-card,
+:root[data-skin="unifi-classic"] .net-diag-hero,
+:root[data-skin="unifi-classic"] .clients-card,
+:root[data-skin="unifi-classic"] .clients-table-card,
+:root[data-skin="unifi-classic"] .settings-section,
+:root[data-skin="unifi-classic"] .ios-group,
+:root[data-skin="unifi-classic"] .modal-box {
+  background: var(--u-surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--u-border);
+  border-radius: var(--u-radius-panel);
+  box-shadow: var(--u-shadow-panel);
+}
+
+:root[data-skin="unifi-classic"] .u-card {
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-skin="unifi-classic"] .u-card:hover {
+    transform: none;
+    border-color: var(--u-blue-mid);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  }
+}
+
+:root[data-skin="unifi-classic"] .u-card.selected {
+  background: var(--u-surface-active);
+  border-color: var(--u-blue);
+}
+
+:root[data-skin="unifi-classic"] .u-card-thumb::before {
+  display: none;
+}
+
+/* Buttons, Segmented Controls, Inputs (Compact 28-30px, 3px radius) */
+:root[data-skin="unifi-classic"] .btn,
+:root[data-skin="unifi-classic"] .seg-group,
+:root[data-skin="unifi-classic"] .ov-mini-seg,
+:root[data-skin="unifi-classic"] .site-tab,
+:root[data-skin="unifi-classic"] .clients-filter-bar,
+:root[data-skin="unifi-classic"] .clients-search-input,
+:root[data-skin="unifi-classic"] .clients-sort-select,
+:root[data-skin="unifi-classic"] input[type="text"],
+:root[data-skin="unifi-classic"] input[type="url"],
+:root[data-skin="unifi-classic"] input[type="password"],
+:root[data-skin="unifi-classic"] input[type="number"],
+:root[data-skin="unifi-classic"] select,
+:root[data-skin="unifi-classic"] textarea {
+  border-radius: var(--u-radius-ctrl);
+}
+
+:root[data-skin="unifi-classic"] .btn-primary {
+  background: var(--u-blue);
+  border-color: var(--u-blue);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-classic"] .btn-primary:hover:not(:disabled) {
+  background: var(--u-blue-hover);
+}
+
+:root[data-skin="unifi-classic"] .btn-secondary {
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  color: var(--u-text-secondary);
+  box-shadow: none;
+}
+
+:root[data-skin="unifi-classic"] .btn-secondary:hover:not(:disabled) {
+  background: var(--u-surface-hover);
+  border-color: var(--u-border-strong);
+  color: var(--u-text);
+}
+
+:root[data-skin="unifi-classic"] .seg-group,
+:root[data-skin="unifi-classic"] .ov-mini-seg {
+  background: var(--u-surface-sub);
+  border: 1px solid var(--u-border);
+  padding: 2px;
+}
+
+:root[data-skin="unifi-classic"] .seg-group button.active,
+:root[data-skin="unifi-classic"] .ov-mini-seg button.active,
+:root[data-skin="unifi-classic"] .site-tab.active,
+:root[data-skin="unifi-classic"] .clients-filter-pill.active {
+  background: var(--u-blue);
+  color: #FFFFFF;
+  border-color: var(--u-blue);
+  box-shadow: none;
+}
+
+/* Native <progress> latency bars transparent track contract */
+:root[data-skin="unifi-classic"] .bar-fill-tcp,
+:root[data-skin="unifi-classic"] .bar-fill-http {
+  background: transparent;
+}
+:root[data-skin="unifi-classic"] .bar-fill-tcp::-webkit-progress-bar,
+:root[data-skin="unifi-classic"] .bar-fill-http::-webkit-progress-bar {
+  background: var(--u-gray-track);
+}
+:root[data-skin="unifi-classic"] .bar-fill-tcp::-webkit-progress-value,
+:root[data-skin="unifi-classic"] .bar-fill-tcp::-moz-progress-bar {
+  background: var(--u-blue);
+}
+:root[data-skin="unifi-classic"] .bar-fill-http::-webkit-progress-value,
+:root[data-skin="unifi-classic"] .bar-fill-http::-moz-progress-bar {
+  background: var(--u-green);
+}
+
+/* Right Slide-Over Device Detail Drawer (Classic UniFi 380px Drawer) */
+:root[data-skin="unifi-classic"] .drawer-backdrop {
+  background: rgba(15, 23, 42, 0.16);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-skin="unifi-classic"] .drawer-panel {
+  background: var(--u-surface);
+  border-left: 1px solid var(--u-border);
+  border-radius: 0;
+  box-shadow: var(--u-shadow-drawer);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-skin="unifi-classic"] .drawer-head {
+  border-bottom: 1px solid var(--u-border);
+  padding: 12px 16px;
+}
+
+:root[data-skin="unifi-classic"] .drawer-kv,
+:root[data-skin="unifi-classic"] .drawer-card {
+  border-radius: 4px;
+  border: 1px solid var(--u-border);
+  background: var(--u-surface-sub);
+}
+
+/* Clients View Density Alignment */
+:root[data-skin="unifi-classic"] .clients-toolbar {
+  gap: 8px;
+}
+
+:root[data-skin="unifi-classic"] .clients-filter-seg {
+  border-radius: 3px;
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  padding: 2px;
+}
+
+:root[data-skin="unifi-classic"] .clients-filter-pill {
+  border-radius: 2px;
+  font-size: 11.5px;
+  height: 24px;
+}
+
+:root[data-skin="unifi-classic"] .clients-row {
+  border-bottom: 1px solid var(--u-border-subtle);
+}
+
+:root[data-skin="unifi-classic"] .clients-row:hover {
+  background: var(--u-surface-hover);
+}
+
+/* Settings & OTA Update View Alignment */
+:root[data-skin="unifi-classic"] .settings-cat-nav {
+  background: var(--u-surface);
+  border: 1px solid var(--u-border);
+  border-radius: 4px;
+  padding: 6px;
+}
+
+:root[data-skin="unifi-classic"] .settings-cat-btn {
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+:root[data-skin="unifi-classic"] .settings-cat-btn.active {
+  background: var(--u-surface-active);
+  color: var(--u-blue);
+  font-weight: 600;
+}
+
+:root[data-skin="unifi-classic"] .ios-row-ico {
+  border-radius: 4px;
+  background: var(--u-blue-soft) !important;
+  color: var(--u-blue) !important;
+}
+
+/* ==================== 7. Tablet & Mobile Adaptation (< 960px, Flat UniFi — NO Glass) ==================== */
+@media (max-width: 1180px) {
+  :root[data-skin="unifi-classic"] .uc-row-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 959px) {
+  :root[data-skin="unifi-classic"] {
+    --mobile-header-height: 46px;
+    --topbar-h: 46px;
+    --bg: var(--u-canvas);
+  }
+
+  /* Compact Flat 46px Topbar (Zero floating pills, zero glassmorphism) */
+  :root[data-skin="unifi-classic"] .topbar {
+    height: calc(46px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 10px 0 0;
+    background: var(--u-surface);
+    border-bottom: 1px solid var(--u-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  :root[data-skin="unifi-classic"] .topbar::before {
+    background: var(--u-surface);
+  }
+
+  :root[data-skin="unifi-classic"] .brand-logo {
+    width: 46px;
+    height: 46px;
+  }
+
+  :root[data-skin="unifi-classic"] .topbar-site {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .unifi-console-pill {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  :root[data-skin="unifi-classic"] .uc-console-sub {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .topbar-right .mob-top-act {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    border: 1px solid var(--u-border);
+    border-radius: 3px;
+    background: var(--u-surface);
+    color: var(--u-text-secondary);
+  }
+
+  :root[data-skin="unifi-classic"] .unifi-subbar {
+    margin: 0 -12px 10px;
+    padding: 0 12px;
+    height: 34px;
+  }
+
+  :root[data-skin="unifi-classic"] .uc-sub-stat {
+    display: none;
+  }
+
+  :root[data-skin="unifi-classic"] .main-content {
+    padding: 0 12px calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root[data-skin="unifi-classic"] .uc-donut-split {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  :root[data-skin="unifi-classic"] .uc-hw-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  :root[data-skin="unifi-classic"] .net-mob-inet-slot .inet-sec {
+    background: var(--u-surface);
+    border: 1px solid var(--u-border);
+    border-radius: 4px;
+    box-shadow: var(--u-shadow-panel);
+  }
+
+  :root[data-skin="unifi-classic"] .net-mob-inet-slot .porc-rail-seg {
+    padding: 2px;
+    margin: 0;
+    border-radius: 3px;
+    background: var(--u-surface-sub);
+    border: 1px solid var(--u-border);
+  }
+
+  :root[data-skin="unifi-classic"] .net-mob-inet-slot .porc-rail-seg-btn.active {
+    background: var(--u-blue);
+    color: #FFFFFF;
+    border-radius: 2px;
+    box-shadow: none;
+  }
+
+  /* Flat Classic UniFi Bottom Tabbar (Strictly NO glassmorphism, NO floating capsule) */
+  :root[data-skin="unifi-classic"] .mobile-tabbar,
+  :root[data-skin="unifi-classic"][data-theme="dark"] .mobile-tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    min-height: 50px;
+    padding: 2px 6px env(safe-area-inset-bottom, 0px);
+    border-radius: 0;
+    background: var(--u-surface);
+    background-image: none;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 0;
+    border-top: 1px solid var(--u-border);
+    box-shadow: none;
+    gap: 0;
+  }
+
+  :root[data-skin="unifi-classic"] .mobile-tabbar::before,
+  :root[data-skin="unifi-classic"] .mobile-tabbar::after {
+    display: none !important;
+  }
+
+  :root[data-skin="unifi-classic"] .mobile-tabbar .mob-tab {
+    height: 44px;
+    min-height: 44px;
+    border-radius: 3px;
+    color: var(--u-text-muted);
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  :root[data-skin="unifi-classic"] .mobile-tabbar .mob-tab.active,
+  :root[data-skin="unifi-classic"][data-theme="dark"] .mobile-tabbar .mob-tab.active {
+    background: transparent !important;
+    color: var(--u-blue) !important;
+    box-shadow: none !important;
+  }
+
+  :root[data-skin="unifi-classic"] .mobile-tabbar .mob-tab.active svg {
+    fill: none;
+  }
+
+  :root[data-skin="unifi-classic"] .mobile-tabbar .hl-nav-pill-ghost {
+    display: none !important;
+  }
+}
+
+/* Honor reduced-motion / low-motion cleanly */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin="unifi-classic"] * {
+    transition: none !important;
+  }
+}

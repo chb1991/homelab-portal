@@ -92,15 +92,15 @@ body.tv-idle-chrome .tv-top-actions {
   opacity: 0.36;
 }
 
-/* ==================== Semantic Palette (Deep Obsidian Dark Default) ==================== */
-.tv-c-down  { color: #38BDF8; }
-.tv-c-up    { color: #A78BFA; }
-.tv-c-ok    { color: #2DD4BF; }
+/* ==================== Semantic Palette (UniFi Classic Unified Blue / Green / Slate Dark) ==================== */
+.tv-c-down  { color: #28C76F; }
+.tv-c-up    { color: #2E85FF; }
+.tv-c-ok    { color: #28C76F; }
 .tv-c-warn  { color: #FBBF24; }
 .tv-c-err   { color: #F87171; }
-.tv-c-text  { color: #F8FAFC; }
-.tv-c-muted { color: #9FB0C4; }
-.tv-c-dim   { color: #6E8096; }
+.tv-c-text  { color: #ECEEF2; }
+.tv-c-muted { color: #9CA3AF; }
+.tv-c-dim   { color: #6B7280; }
 
 .tv-dot {
   display: inline-block;
@@ -111,11 +111,11 @@ body.tv-idle-chrome .tv-top-actions {
   vertical-align: middle;
 }
 
-.tv-dot-ok   { background-color: #2DD4BF; }
+.tv-dot-ok   { background-color: #28C76F; }
 .tv-dot-warn { background-color: #FBBF24; }
-.tv-dot-peer { background-color: #22D3EE; }
+.tv-dot-peer { background-color: #2E85FF; }
 .tv-dot-err  { background-color: #F87171; }
-.tv-dot-unk  { background-color: #6B7C8F; }
+.tv-dot-unk  { background-color: #6B7280; }
 
 .tv-sw-dot {
   display: inline-block;
@@ -125,19 +125,19 @@ body.tv-idle-chrome .tv-top-actions {
   margin-right: 5px;
   vertical-align: middle;
 }
-.tv-sw-rx { background-color: #38BDF8; }
-.tv-sw-tx { background-color: #A78BFA; }
+.tv-sw-rx { background-color: #28C76F; }
+.tv-sw-tx { background-color: #2E85FF; }
 
 /* Static SVG chart theme classes (instant flip on theme toggle, zero JS redraw) */
-.tv-svg-grid { stroke: #182332; }
-.tv-svg-axis { fill: #7B8EA4; }
-.tv-svg-zero { fill: #4F6075; }
-.tv-svg-dn   { stroke: #38BDF8; }
-.tv-svg-up   { stroke: #A78BFA; }
-.tv-svg-dot-dn { fill: #38BDF8; }
-.tv-svg-dot-up { fill: #A78BFA; }
-.tv-svg-halo-dn { fill: #38BDF8; opacity: 0.28; }
-.tv-svg-halo-up { fill: #A78BFA; opacity: 0.28; }
+.tv-svg-grid { stroke: #23262F; }
+.tv-svg-axis { fill: #7C8392; }
+.tv-svg-zero { fill: #59606E; }
+.tv-svg-dn   { stroke: #28C76F; }
+.tv-svg-up   { stroke: #2E85FF; }
+.tv-svg-dot-dn { fill: #28C76F; }
+.tv-svg-dot-up { fill: #2E85FF; }
+.tv-svg-halo-dn { fill: #28C76F; opacity: 0.26; }
+.tv-svg-halo-up { fill: #2E85FF; opacity: 0.26; }
 
 /* ==================== v3.6.1: GPU-Safe Broadcast Live Keyframes (opacity & transform ONLY) ==================== */
 @-webkit-keyframes tvLiveRing {
@@ -2020,28 +2020,28 @@ body.tv-theme-dark .tv-dev-photo.tv-hw-white {
    ========================================================================== */
 body.tv-theme-light,
 body.tv-theme-light .tv-app {
-  background-color: #F0F3F7;
-  color: #17212B;
+  background-color: #F6F7F9;
+  color: #212327;
 }
 
-body.tv-theme-light ::-webkit-scrollbar-thumb { background: #CBD5E1; }
+body.tv-theme-light ::-webkit-scrollbar-thumb { background: #CFD4DC; }
 
-body.tv-theme-light .tv-c-down  { color: #0284C7; }
-body.tv-theme-light .tv-c-up    { color: #7C3AED; }
-body.tv-theme-light .tv-c-ok    { color: #059669; }
+body.tv-theme-light .tv-c-down  { color: #00A859; }
+body.tv-theme-light .tv-c-up    { color: #006FFF; }
+body.tv-theme-light .tv-c-ok    { color: #00A859; }
 body.tv-theme-light .tv-c-warn  { color: #B45309; }
 body.tv-theme-light .tv-c-err   { color: #DC2626; }
-body.tv-theme-light .tv-c-text  { color: #17212B; }
-body.tv-theme-light .tv-c-muted { color: #526174; }
-body.tv-theme-light .tv-c-dim   { color: #64748B; }
+body.tv-theme-light .tv-c-text  { color: #212327; }
+body.tv-theme-light .tv-c-muted { color: #50565E; }
+body.tv-theme-light .tv-c-dim   { color: #838691; }
 
-body.tv-theme-light .tv-dot-ok   { background-color: #059669; }
+body.tv-theme-light .tv-dot-ok   { background-color: #00A859; }
 body.tv-theme-light .tv-dot-warn { background-color: #D97706; }
-body.tv-theme-light .tv-dot-peer { background-color: #0891B2; }
+body.tv-theme-light .tv-dot-peer { background-color: #006FFF; }
 body.tv-theme-light .tv-dot-err  { background-color: #DC2626; }
-body.tv-theme-light .tv-dot-unk  { background-color: #94A3B8; }
-body.tv-theme-light .tv-sw-rx    { background-color: #0284C7; }
-body.tv-theme-light .tv-sw-tx    { background-color: #7C3AED; }
+body.tv-theme-light .tv-dot-unk  { background-color: #9AA0AC; }
+body.tv-theme-light .tv-sw-rx    { background-color: #00A859; }
+body.tv-theme-light .tv-sw-tx    { background-color: #006FFF; }
 
 body.tv-theme-light .tv-svg-grid   { stroke: #E2E8F0; }
 body.tv-theme-light .tv-svg-axis   { fill: #526174; }
