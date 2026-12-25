@@ -136,7 +136,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.16.0";
+  const CLIENT_APP_VERSION = "3.16.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -3957,8 +3957,10 @@
         renderTopbarVersionBtn(false);
         checkServerVersionDrift(publicConfig.version);
         if (publicConfig.readOnly) {
-          document.getElementById("topAddBtn").hidden = true;
-          document.getElementById("sortModeBtn").hidden = true;
+          const topAdd = document.getElementById("topAddBtn");
+          if (topAdd) topAdd.hidden = true;
+          const sortBtn = document.getElementById("sortModeBtn");
+          if (sortBtn) sortBtn.hidden = true;
         }
         if (publicConfig.configCorrupted) {
           setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false, "warn");
@@ -10458,7 +10460,8 @@
         syncDiagRedactBtn();
       });
     }
-    document.getElementById("topAddBtn").addEventListener("click", () => openDeviceModal(null));
+    const topAddEl = document.getElementById("topAddBtn");
+    if (topAddEl) topAddEl.addEventListener("click", () => openDeviceModal(null));
     document.getElementById("quickThemeBtn").addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       applyThemeMode(cur === "dark" ? "light" : "dark");

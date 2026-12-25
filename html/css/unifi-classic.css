@@ -371,6 +371,7 @@
 
 :root[data-skin="unifi-classic"] .topbar-right {
   gap: 6px;
+  margin-left: auto;
 }
 
 :root[data-skin="unifi-classic"] .topbar-icon-tool,
@@ -391,22 +392,6 @@
   background: var(--u-surface-hover);
   border-color: var(--u-border-strong);
   color: var(--u-text);
-}
-
-:root[data-skin="unifi-classic"] #topAddBtn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 3px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--u-blue);
-  border: 1px solid var(--u-blue);
-  color: #FFFFFF;
-  box-shadow: none;
-}
-
-:root[data-skin="unifi-classic"] #topAddBtn:hover {
-  background: var(--u-blue-hover);
 }
 
 /* ==================== 3. Desktop 2-Column Left Rail (48px Icons + 264px Gateway) ==================== */

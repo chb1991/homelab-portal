@@ -5834,43 +5834,17 @@ input[type="checkbox"] {
    UniFi Flagship Visual Polish Layer (12-Item Commercial Design System)
    ========================================================================== */
 
-/* Item 09: True 3-Zone Centered Desktop Topbar & Reduced Border Clutter */
-@media (min-width: 960px) and (max-width: 1199px) {
-  .topbar-center {
-    max-width: 260px;
-  }
-}
-
-@media (min-width: 1200px) and (max-width: 1359px) {
+/* Desktop 2-Zone Topbar (left brand + flush-right utility tools) */
+@media (min-width: 960px) {
   .topbar {
-    display: grid;
-    grid-template-columns: 1fr minmax(220px, 290px) 1fr;
+    display: flex;
     align-items: center;
-    gap: var(--space-2);
-  }
-  .topbar-left { justify-self: start; }
-  .topbar-center {
-    justify-self: center;
-    width: 100%;
-    max-width: 290px;
-  }
-  .topbar-right { justify-self: end; }
-}
-
-@media (min-width: 1360px) {
-  .topbar {
-    display: grid;
-    grid-template-columns: 1fr minmax(260px, 380px) 1fr;
-    align-items: center;
+    justify-content: space-between;
     gap: var(--space-3);
   }
-  .topbar-left { justify-self: start; }
-  .topbar-center {
-    justify-self: center;
-    width: 100%;
-    max-width: 380px;
+  .topbar-right {
+    margin-left: auto;
   }
-  .topbar-right { justify-self: end; }
 }
 
 .topbar-site {
