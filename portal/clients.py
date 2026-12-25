@@ -1,0 +1,310 @@
+"""
+Homelab Portal Network Clients Collector (Python 3 stdlib only):
+- Strictly on-demand SWR (TTL 4s) + Single-Flight deduplication; zero background threads
+- Aggregates live LAN clients from Xiaomi MiWiFi (via InternetMonitor public API)
+- Enriches clients with Homelab Portal registered device images/links, static DHCP flag,
+  band/uplink info, cumulative bytes, and bounded in-memory per-MAC rate sparkline history
+"""
+
+import collections
+import re
+import threading
+import time
+from datetime import datetime, timezone
+
+CLIENT_CACHE_TTL_SEC = 4.0
+HISTORY_MAX_POINTS = 24
+MAX_TRACKED_MACS = 256
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _safe_int(val, default=0):
+    try:
+        return max(0, int(float(val or 0)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _infer_device_kind(name, oname, portal_type=""):
+    pt = str(portal_type or "").strip().lower()
+    if pt in ("router", "server", "nas", "printer", "camera", "switch", "ap"):
+        return pt
+    text = f"{name} {oname}".lower()
+    if any(k in text for k in ("macbook", "thinkbook", "thinkpad", "laptop", "notebook", "matebook", "surface")):
+        return "laptop"
+    if any(k in text for k in ("mac-studio", "mac studio", "mac-mini", "mac mini", "imac", "desktop", "pc-", "workstation", "windows")):
+        return "desktop"
+    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "yeelight", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "sensor", "iot", "zhimi", "roborock", "dreame")):
+        return "iot"
+    if any(k in text for k in ("iphone", "pixel", "redmi", "xiaomi-", "huawei", "honor", "oppo", "vivo", "oneplus", "galaxy", "phone")):
+        return "phone"
+    if any(k in text for k in ("ipad", "tablet", "pad")):
+        return "tablet"
+    if any(k in text for k in ("apple-tv", "apple tv", "mitv", "tv", "projector", "投影")):
+        return "tv"
+    if any(k in text for k in ("ps5", "playstation", "xbox", "switch", "nintendo", "steamdeck")):
+        return "console"
+    if any(k in text for k in ("printer", "打印", "brother", "epson", "canon", "hp-laser", "onecloud")):
+        return "printer"
+    if any(k in text for k in ("nas", "synology", "ds220", "fnos", "oect", "pve", "esxi", "server", "ubuntu", "debian")):
+        return "server"
+    if any(k in text for k in ("router", "openwrt", "ax1800", "ax3000", "be6500", "ap-", "mesh", "miwifi", "ubnt", "unifi")):
+        return "router"
+    if any(k in text for k in ("cam", "camera", "监控", "摄像", "ipc", "chuangmi", "ezviz", "hikvision")):
+        return "camera"
+    if any(k in text for k in ("homepod", "speaker", "音箱", "xiaoai", "小爱", "sonos")):
+        return "speaker"
+    if any(k in text for k in ("lumi", "aqara", "mijia", "miio", "yeelight", "tuya", "esp", "curtain", "窗帘", "acpartner", "空调", "plug", "插座", "sensor", "switch", "iot", "zhimi", "roborock", "dreame")):
+        return "iot"
+    return "generic"
+
+
+def _normalize_band(raw_type, band_map):
+    try:
+        t = int(raw_type)
+    except (TypeError, ValueError):
+        t = -1
+    if t == 0:
+        return "wired", "有线"
+    info = (band_map or {}).get(t) if isinstance(band_map, dict) else None
+    if isinstance(info, dict):
+        b = str(info.get("band") or "")
+        ssid = str(info.get("ssid") or "").strip()
+        if b == "5g":
+            return "5g", (f"{ssid} (5G)" if ssid else "5G Wi-Fi")
+        if b == "2.4g":
+            return "2.4g", (f"{ssid} (2.4G)" if ssid else "2.4G Wi-Fi")
+        if b == "guest":
+            return "2.4g", (f"{ssid} (访客)" if ssid else "访客 Wi-Fi")
+    # Default Qualcomm/BE6500 fallback: 1=5G, 2=2.4G, 3=5G-2/Guest
+    if t == 1:
+        return "5g", "5G Wi-Fi"
+    if t == 2:
+        return "2.4g", "2.4G Wi-Fi"
+    if t == 3:
+        return "5g", "5G Wi-Fi"
+    return "unknown", "无线"
+
+
+_IP_RE = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})")
+
+
+def _extract_ip_from_url(url):
+    m = _IP_RE.search(str(url or ""))
+    return m.group(1) if m else ""
+
+
+class NetworkClientsCollector:
+    """On-demand LAN clients aggregator with SWR cache, single-flight lock, and bounded rate history."""
+
+    def __init__(self, internet_monitor, device_store):
+        self._internet = internet_monitor
+        self._store = device_store
+        self._lock = threading.Lock()
+        self._inflight = False
+        self._cond = threading.Condition(self._lock)
+        self._cache = None
+        self._cache_at = 0.0
+        self._history = collections.OrderedDict()  # MAC -> deque([(up_bps, down_bps), ...])
+
+    def _build_portal_device_index(self):
+        by_ip = {}
+        try:
+            devices = self._store.list_devices() if self._store else []
+        except Exception:
+            devices = []
+        for dev in devices:
+            if not isinstance(dev, dict):
+                continue
+            ips = set()
+            for field in ("localUrl", "url", "tailscaleUrl", "probeHost"):
+                ip = _extract_ip_from_url(dev.get(field))
+                if ip:
+                    ips.add(ip)
+            for ip in ips:
+                by_ip[ip] = {
+                    "id": str(dev.get("id") or ""),
+                    "name": str(dev.get("name") or ""),
+                    "image": str(dev.get("image") or dev.get("customImage") or ""),
+                    "type": str(dev.get("type") or ""),
+                }
+        return by_ip
+
+    def _record_rate_sample(self, mac, up_bps, down_bps):
+        if not mac:
+            return []
+        with self._lock:
+            dq = self._history.get(mac)
+            if dq is None:
+                dq = collections.deque(maxlen=HISTORY_MAX_POINTS)
+                self._history[mac] = dq
+                while len(self._history) > MAX_TRACKED_MACS:
+                    self._history.popitem(last=False)
+            else:
+                self._history.move_to_end(mac)
+            dq.append([up_bps, down_bps])
+            return list(dq)
+
+    def _collect_fresh(self):
+        mi = self._internet.fetch_miwifi_clients() if self._internet else {"ok": False, "enabled": False, "error": "no_monitor"}
+        portal_by_ip = self._build_portal_device_index()
+        clients = []
+        sources = []
+        total_up_bps = 0
+        total_down_bps = 0
+
+        if mi and mi.get("ok"):
+            router_label = str(mi.get("routerLabel") or "小米路由器").strip()
+            band_map = mi.get("bandMap") or {}
+            static_macs = set(mi.get("staticMacs") or [])
+            cum_by_mac = mi.get("cumByMac") or {}
+            raw_list = mi.get("rawList") or []
+            sources.append({"id": "miwifi", "label": router_label, "ok": True, "count": len(raw_list)})
+
+            for row in raw_list:
+                if not isinstance(row, dict):
+                    continue
+                mac = str(row.get("mac") or "").strip().upper()
+                if not mac:
+                    continue
+                ip_entries = row.get("ip") if isinstance(row.get("ip"), list) else []
+                first_ip = ip_entries[0] if ip_entries and isinstance(ip_entries[0], dict) else {}
+                ip_addr = str(first_ip.get("ip") or "").strip()
+                stats = row.get("statistics") if isinstance(row.get("statistics"), dict) else {}
+
+                online = bool(int(row.get("online") or 0))
+                up_bps = _safe_int(stats.get("upspeed") or first_ip.get("upspeed"))
+                down_bps = _safe_int(stats.get("downspeed") or first_ip.get("downspeed"))
+                online_sec = _safe_int(stats.get("online") or first_ip.get("online"))
+
+                cum = cum_by_mac.get(mac) or {}
+                total_up_bytes = _safe_int(cum.get("upload"))
+                total_down_bytes = _safe_int(cum.get("download"))
+                if up_bps == 0 and cum.get("upspeed"):
+                    up_bps = _safe_int(cum.get("upspeed"))
+                if down_bps == 0 and cum.get("downspeed"):
+                    down_bps = _safe_int(cum.get("downspeed"))
+
+                auth = row.get("authority") if isinstance(row.get("authority"), dict) else {}
+                wan_allowed = int(auth.get("wan", 1)) != 0
+                pctl = _safe_int(row.get("pctlv2"))
+                controlled = (not wan_allowed) or (pctl > 0)
+
+                band, medium_label = _normalize_band(row.get("type"), band_map)
+                name = str(row.get("name") or row.get("oname") or ip_addr or mac).strip()
+                oname = str(row.get("oname") or "").strip()
+                subtitle = oname if (oname and oname.lower() != name.lower()) else mac
+
+                portal_match = portal_by_ip.get(ip_addr) if ip_addr else None
+                portal_type = portal_match["type"] if portal_match else ""
+                kind = _infer_device_kind(name, oname, portal_type)
+
+                # Signal: stock MiWiFi devicelist may include rssi/signal on some builds; never fabricate
+                rssi = None
+                for sig_key in ("rssi", "signal"):
+                    if row.get(sig_key) is not None and str(row.get(sig_key)).strip() != "":
+                        try:
+                            val = int(float(row[sig_key]))
+                            if -110 <= val <= -10:
+                                rssi = val
+                                break
+                        except (TypeError, ValueError):
+                            pass
+
+                history = self._record_rate_sample(mac, up_bps, down_bps) if online else self._record_rate_sample(mac, 0, 0)
+                uplink_name = f"{router_label} · 有线" if band == "wired" else router_label
+
+                clients.append({
+                    "mac": mac,
+                    "name": name,
+                    "subtitle": subtitle,
+                    "oname": oname,
+                    "ip": ip_addr,
+                    "staticIp": mac in static_macs,
+                    "online": online,
+                    "band": band,
+                    "uplinkName": uplink_name,
+                    "uplinkMedium": medium_label,
+                    "rssi": rssi,
+                    "egressMode": "已阻断" if not wan_allowed else ("已管控" if pctl > 0 else "主路由直连"),
+                    "controlled": controlled,
+                    "upBps": up_bps,
+                    "downBps": down_bps,
+                    "totalUpBytes": total_up_bytes,
+                    "totalDownBytes": total_down_bytes,
+                    "onlineSec": online_sec,
+                    "history": history,
+                    "kind": kind,
+                    "portalDeviceId": portal_match["id"] if portal_match else "",
+                    "portalImage": portal_match["image"] if portal_match else "",
+                    "source": "miwifi",
+                })
+
+            total_up_bps = _safe_int(mi.get("wanUpBps")) or sum(c["upBps"] for c in clients)
+            total_down_bps = _safe_int(mi.get("wanDownBps")) or sum(c["downBps"] for c in clients)
+        else:
+            sources.append({
+                "id": "miwifi",
+                "label": "小米主路由",
+                "ok": False,
+                "enabled": bool((mi or {}).get("enabled")),
+                "error": str((mi or {}).get("error") or "unavailable"),
+                "count": 0,
+            })
+
+        summary = {
+            "total": len(clients),
+            "online": sum(1 for c in clients if c["online"]),
+            "band5g": sum(1 for c in clients if c["band"] == "5g"),
+            "band24g": sum(1 for c in clients if c["band"] == "2.4g"),
+            "wired": sum(1 for c in clients if c["band"] == "wired"),
+            "controlled": sum(1 for c in clients if c["controlled"]),
+            "totalUpBps": total_up_bps,
+            "totalDownBps": total_down_bps,
+        }
+
+        any_ok = any(s.get("ok") for s in sources)
+        return {
+            "ok": any_ok,
+            "stale": False,
+            "collectedAt": _now_iso(),
+            "sources": sources,
+            "summary": summary,
+            "clients": clients,
+            "error": "" if any_ok else (sources[0].get("error") if sources else "no_source"),
+        }
+
+    def get_snapshot(self, force=False):
+        now_m = time.monotonic()
+        with self._lock:
+            if not force and self._cache is not None and (now_m - self._cache_at) < CLIENT_CACHE_TTL_SEC:
+                return dict(self._cache)
+            if self._inflight:
+                if self._cache is not None:
+                    snap = dict(self._cache)
+                    snap["stale"] = True
+                    return snap
+                self._cond.wait(timeout=3.5)
+                if self._cache is not None:
+                    return dict(self._cache)
+            self._inflight = True
+
+        try:
+            fresh = self._collect_fresh()
+            with self._lock:
+                if fresh.get("ok") or self._cache is None:
+                    self._cache = fresh
+                    self._cache_at = time.monotonic()
+                    return dict(fresh)
+                # Preserve last good cache on transient failure, marked stale
+                stale_snap = dict(self._cache)
+                stale_snap["stale"] = True
+                stale_snap["error"] = fresh.get("error") or "refresh_failed"
+                return stale_snap
+        finally:
+            with self._lock:
+                self._inflight = False
+                self._cond.notify_all()

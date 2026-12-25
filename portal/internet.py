@@ -116,6 +116,10 @@ class MiWiFiTrafficClient:
         self._backoff_until = 0.0
         self._fail_streak = 0
         self._last_err = ""
+        self._wifi_band_map = {}
+        self._wifi_band_at = 0.0
+        self._static_macs = set()
+        self._static_macs_at = 0.0
 
     def configure(self, url="", password="", label="小米主路由"):
         clean_url = str(url or "").strip().rstrip("/")
@@ -270,6 +274,170 @@ class MiWiFiTrafficClient:
                 self._backoff_until = time.monotonic() + delay
                 self._last_err = type(exc).__name__
             return None
+
+    def _ensure_stok(self):
+        with self._lock:
+            base_url = self._base_url
+            password = self._password
+            stok = self._stok
+            label = self._label
+        if not (base_url and password):
+            return "", "", ""
+        if not stok:
+            stok, key, dev_id, new_enc = self._login(base_url, password)
+            with self._lock:
+                self._stok = stok
+                self._key = key
+                self._device_id = dev_id
+                self._new_encrypt = new_enc
+        return base_url, stok, label
+
+    def _fetch_json_authed(self, api_path):
+        base_url, stok, _ = self._ensure_stok()
+        if not base_url or not stok:
+            return None
+        url = f"{base_url}/cgi-bin/luci/;stok={stok}{api_path}"
+        raw = self._http_request(url)
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and obj.get("code") == 401:
+            with self._lock:
+                self._stok = ""
+                password = self._password
+            stok, key, dev_id, new_enc = self._login(base_url, password)
+            with self._lock:
+                self._stok = stok
+                self._key = key
+                self._device_id = dev_id
+                self._new_encrypt = new_enc
+            url = f"{base_url}/cgi-bin/luci/;stok={stok}{api_path}"
+            raw = self._http_request(url)
+            obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
+
+    def _refresh_wifi_band_map(self, now_m):
+        with self._lock:
+            if self._wifi_band_map and (now_m - self._wifi_band_at) < 600.0:
+                return dict(self._wifi_band_map)
+        band_map = {}
+        try:
+            obj = self._fetch_json_authed("/api/xqnetwork/wifi_detail_all")
+            infos = (obj or {}).get("info") if isinstance(obj, dict) else None
+            if isinstance(infos, list):
+                for idx, item in enumerate(infos):
+                    if not isinstance(item, dict):
+                        continue
+                    # MiWiFi devicelist type: 0=wired, 1=wl0 (info[0]), 2=wl1 (info[1]), 3=guest/wl2
+                    t_idx = idx + 1
+                    ssid = str(item.get("ssid") or "").strip()
+                    ch_raw = item.get("channel")
+                    ch_num = 0
+                    try:
+                        ch_num = int(str(ch_raw or "0").split()[0])
+                    except (TypeError, ValueError):
+                        ch_num = 0
+                    ifname = str(item.get("ifname") or "").lower()
+                    b_raw = str(item.get("band") or item.get("bandwidth") or "").lower()
+                    if "5g" in b_raw or ch_num > 14 or "5g" in ssid.lower():
+                        band = "5g"
+                    elif "2g" in b_raw or "2.4" in b_raw or (1 <= ch_num <= 14):
+                        band = "2.4g"
+                    elif "guest" in ifname:
+                        band = "guest"
+                    else:
+                        band = "5g" if t_idx == 1 else "2.4g"
+                    band_map[t_idx] = {"band": band, "ssid": ssid}
+        except Exception:
+            pass
+        if band_map:
+            with self._lock:
+                self._wifi_band_map = dict(band_map)
+                self._wifi_band_at = now_m
+        return band_map
+
+    def _refresh_static_macs(self, now_m):
+        with self._lock:
+            if self._static_macs_at > 0.0 and (now_m - self._static_macs_at) < 300.0:
+                return set(self._static_macs)
+        macs = set()
+        try:
+            obj = self._fetch_json_authed("/api/xqnetwork/mac_bind_info")
+            rows = (obj or {}).get("list") if isinstance(obj, dict) else None
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict) and row.get("mac"):
+                        macs.add(str(row["mac"]).strip().upper())
+        except Exception:
+            pass
+        with self._lock:
+            self._static_macs = set(macs)
+            self._static_macs_at = now_m
+        return macs
+
+    def fetch_clients_snapshot(self):
+        """On-demand fetch of Xiaomi MiWiFi connected clients, speeds, cumulative traffic, and DHCP bindings."""
+        now_m = time.monotonic()
+        with self._lock:
+            if not (self._base_url and self._password):
+                return {"ok": False, "enabled": False, "error": "miwifi_not_configured", "clients": []}
+            if now_m < self._backoff_until:
+                return {"ok": False, "enabled": True, "error": self._last_err or "miwifi_backoff", "clients": []}
+            label = self._label
+        try:
+            dl = self._fetch_json_authed("/api/misystem/devicelist")
+            if not isinstance(dl, dict) or dl.get("code") not in (0, None):
+                raise RuntimeError(f"miwifi_devicelist_code_{(dl or {}).get('code')}")
+            st = self._fetch_json_authed("/api/misystem/status") or {}
+            band_map = self._refresh_wifi_band_map(now_m)
+            static_macs = self._refresh_static_macs(now_m)
+
+            # Map MAC -> cumulative download/upload bytes from /api/misystem/status dev[]
+            cum_by_mac = {}
+            for d in (st.get("dev") or []):
+                if not isinstance(d, dict) or not d.get("mac"):
+                    continue
+                m = str(d["mac"]).strip().upper()
+                try:
+                    cum_by_mac[m] = {
+                        "download": max(0, int(float(d.get("download") or 0))),
+                        "upload": max(0, int(float(d.get("upload") or 0))),
+                        "downspeed": max(0, int(float(d.get("downspeed") or 0))),
+                        "upspeed": max(0, int(float(d.get("upspeed") or 0))),
+                    }
+                except (TypeError, ValueError):
+                    pass
+
+            wan = st.get("wan") if isinstance(st.get("wan"), dict) else {}
+            try:
+                wan_up_bps = max(0, int(float(wan.get("upspeed") or 0)))
+                wan_down_bps = max(0, int(float(wan.get("downspeed") or 0)))
+            except (TypeError, ValueError):
+                wan_up_bps, wan_down_bps = 0, 0
+
+            with self._lock:
+                self._fail_streak = 0
+                self._backoff_until = 0.0
+                self._last_err = ""
+
+            return {
+                "ok": True,
+                "enabled": True,
+                "routerLabel": label,
+                "wanUpBps": wan_up_bps,
+                "wanDownBps": wan_down_bps,
+                "bandMap": band_map,
+                "staticMacs": list(static_macs),
+                "cumByMac": cum_by_mac,
+                "rawList": dl.get("list") if isinstance(dl.get("list"), list) else [],
+            }
+        except Exception as exc:
+            with self._lock:
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403):
+                    self._stok = ""
+                self._fail_streak += 1
+                delay = min(60.0, 15.0 * (2 ** min(self._fail_streak - 1, 2)))
+                self._backoff_until = time.monotonic() + delay
+                self._last_err = type(exc).__name__
+            return {"ok": False, "enabled": True, "error": type(exc).__name__, "clients": []}
 
 
 def _read_linux_default_gateway():
@@ -1487,6 +1655,10 @@ class InternetMonitor:
             slot.pop("_curConsecDown", None)
             out.append(slot)
         return out
+
+    def fetch_miwifi_clients(self):
+        """Public on-demand accessor for NetworkClientsCollector (never exposes private client)."""
+        return self._miwifi_client.fetch_clients_snapshot()
 
     def get_cached_public_ipv4(self, max_age_sec=1080.0):
         """Zero-side-effect read of fresh cached public IPv4 (never triggers probes, traffic sampling, or threads)."""

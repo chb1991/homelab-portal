@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .clients import NetworkClientsCollector
 from .infrastructure import InfrastructureMonitor
 from .internet import InternetMonitor
 from .activity_history import ActivityHistoryStore, ActivitySampler
@@ -140,6 +141,13 @@ class PortalApp:
             self.degraded_modules["internet"] = type(exc).__name__
             _sec_log("module_init_degraded", f"internet={type(exc).__name__}")
             self.internet = InternetMonitor({}, data_dir=data_dir)
+
+        try:
+            self.clients = NetworkClientsCollector(self.internet, self.store)
+        except Exception as exc:
+            self.degraded_modules["clients"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"clients={type(exc).__name__}")
+            self.clients = NetworkClientsCollector(None, self.store)
 
         try:
             self.proxy_egress = ProxyEgressMonitor(self.config)
@@ -912,6 +920,15 @@ def make_handler(app: PortalApp):
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
                 force = want_force and app.allow_force_refresh("internet")
                 self.send_json(200, {"ok": True, "forceApplied": force, **app.internet.get_snapshot(force=force)})
+                return
+
+            if path == "/api/clients":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true")
+                force = want_force and app.allow_force_refresh("clients")
+                snap = app.clients.get_snapshot(force=force)
+                snap["forceApplied"] = force
+                self.send_json(200, snap)
                 return
 
             if path == "/api/proxy-egress":

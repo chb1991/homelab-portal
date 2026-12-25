@@ -1,0 +1,574 @@
+/**
+ * Homelab Portal — Network Clients View (终端)
+ * Zero third-party dependencies, strict CSP (no inline styles, no untrusted innerHTML),
+ * on-demand polling strictly while the Clients tab is active and page is visible.
+ */
+(function () {
+  "use strict";
+
+  const POLL_INTERVAL_MS = 5000;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  let activeFilter = "all";
+  let searchQuery = "";
+  let sortBy = "traffic";
+  let lastPayload = null;
+  let pollTimer = null;
+  let inflightCtrl = null;
+  let isActiveView = false;
+  let wired = false;
+
+  function formatRate(bps) {
+    const v = Number(bps) || 0;
+    if (v <= 0) return "0";
+    if (v >= 1024 * 1024 * 1024) return `${(v / (1024 * 1024 * 1024)).toFixed(1)}G`;
+    if (v >= 1024 * 1024) {
+      const m = v / (1024 * 1024);
+      return `${m >= 100 ? Math.round(m) : m.toFixed(1)}M`;
+    }
+    if (v >= 1024) return `${Math.round(v / 1024)}K`;
+    return `${Math.round(v)}B`;
+  }
+
+  function formatBytes(bytes) {
+    const v = Number(bytes) || 0;
+    if (v <= 0) return "0 B";
+    if (v >= 1024 * 1024 * 1024 * 1024) return `${(v / (1024 ** 4)).toFixed(2)} TB`;
+    if (v >= 1024 * 1024 * 1024) {
+      const g = v / (1024 ** 3);
+      return `${g >= 100 ? Math.round(g) : g.toFixed(1)} GB`;
+    }
+    if (v >= 1024 * 1024) {
+      const m = v / (1024 ** 2);
+      return `${m >= 100 ? Math.round(m) : m.toFixed(1)} MB`;
+    }
+    if (v >= 1024) return `${Math.round(v / 1024)} KB`;
+    return `${Math.round(v)} B`;
+  }
+
+  function ipToInt(ip) {
+    const parts = String(ip || "").split(".");
+    if (parts.length !== 4) return 0;
+    return ((+parts[0] || 0) << 24) + ((+parts[1] || 0) << 16) + ((+parts[2] || 0) << 8) + (+parts[3] || 0);
+  }
+
+  function createSvgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach((k) => el.setAttribute(k, String(attrs[k])));
+    }
+    return el;
+  }
+
+  function buildDeviceSvgIcon(kind) {
+    const svg = createSvgEl("svg", {
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.75",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    });
+    const add = (t, a) => svg.appendChild(createSvgEl(t, a));
+    switch (kind) {
+      case "laptop":
+        add("rect", { x: 4, y: 5, width: 16, height: 11, rx: 1.8 });
+        add("path", { d: "M2 19h20" });
+        break;
+      case "desktop":
+        add("rect", { x: 3, y: 4, width: 18, height: 12, rx: 2 });
+        add("line", { x1: 8, y1: 20, x2: 16, y2: 20 });
+        add("line", { x1: 12, y1: 16, x2: 12, y2: 20 });
+        break;
+      case "phone":
+        add("rect", { x: 7, y: 2.5, width: 10, height: 19, rx: 2.2 });
+        add("line", { x1: 10.5, y1: 18, x2: 13.5, y2: 18 });
+        break;
+      case "tablet":
+        add("rect", { x: 5, y: 3, width: 14, height: 18, rx: 2 });
+        add("circle", { cx: 12, cy: 17.5, r: 0.7, fill: "currentColor" });
+        break;
+      case "tv":
+        add("rect", { x: 3, y: 5, width: 18, height: 12, rx: 2 });
+        add("path", { d: "M8 20h8" });
+        break;
+      case "console":
+        add("rect", { x: 3, y: 7, width: 18, height: 10, rx: 4 });
+        add("line", { x1: 7.5, y1: 10.5, x2: 7.5, y2: 13.5 });
+        add("line", { x1: 6, y1: 12, x2: 9, y2: 12 });
+        add("circle", { cx: 15.5, cy: 11, r: 0.8, fill: "currentColor" });
+        add("circle", { cx: 17.5, cy: 13, r: 0.8, fill: "currentColor" });
+        break;
+      case "printer":
+        add("path", { d: "M6 9V4h12v5" });
+        add("rect", { x: 4, y: 9, width: 16, height: 8, rx: 1.8 });
+        add("path", { d: "M7 14h10v6H7z" });
+        break;
+      case "server":
+      case "nas":
+        add("rect", { x: 4, y: 4, width: 16, height: 6.5, rx: 1.5 });
+        add("rect", { x: 4, y: 13.5, width: 16, height: 6.5, rx: 1.5 });
+        add("circle", { cx: 7.5, cy: 7.25, r: 0.8, fill: "currentColor" });
+        add("circle", { cx: 7.5, cy: 16.75, r: 0.8, fill: "currentColor" });
+        break;
+      case "router":
+        add("rect", { x: 3, y: 13, width: 18, height: 6.5, rx: 1.8 });
+        add("line", { x1: 7, y1: 13, x2: 7, y2: 6 });
+        add("line", { x1: 17, y1: 13, x2: 17, y2: 6 });
+        add("circle", { cx: 7.5, cy: 16.2, r: 0.7, fill: "currentColor" });
+        add("circle", { cx: 11, cy: 16.2, r: 0.7, fill: "currentColor" });
+        break;
+      case "camera":
+        add("circle", { cx: 12, cy: 11, r: 6.5 });
+        add("circle", { cx: 12, cy: 11, r: 2.3 });
+        add("path", { d: "M8 20h8" });
+        break;
+      case "speaker":
+        add("rect", { x: 6, y: 3, width: 12, height: 18, rx: 3 });
+        add("circle", { cx: 12, cy: 14, r: 3 });
+        add("circle", { cx: 12, cy: 7.5, r: 1, fill: "currentColor" });
+        break;
+      case "iot":
+        add("circle", { cx: 12, cy: 12, r: 3.5 });
+        add("path", { d: "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" });
+        break;
+      default:
+        add("rect", { x: 4, y: 5, width: 16, height: 14, rx: 2.2 });
+        add("circle", { cx: 12, cy: 12, r: 2.5 });
+        break;
+    }
+    return svg;
+  }
+
+  function buildSignalSvg(level) {
+    const svg = createSvgEl("svg", {
+      class: "clients-sig-ico",
+      viewBox: "0 0 16 16",
+      fill: "none",
+      "aria-hidden": "true",
+    });
+    const heights = [4, 7, 10, 13];
+    for (let i = 0; i < 4; i++) {
+      svg.appendChild(createSvgEl("rect", {
+        x: 2 + i * 3.4,
+        y: 14.5 - heights[i],
+        width: 2.2,
+        height: heights[i],
+        rx: 0.9,
+        fill: "currentColor",
+        opacity: i < level ? "1" : "0.22",
+      }));
+    }
+    return svg;
+  }
+
+  function buildRateSparkline(history, upBps, downBps) {
+    const w = 82;
+    const h = 26;
+    const mid = 13;
+    const slots = 20;
+    const svg = createSvgEl("svg", {
+      class: "clients-spark",
+      viewBox: `0 0 ${w} ${h}`,
+      "aria-hidden": "true",
+    });
+
+    const pts = Array.isArray(history) && history.length ? history.slice(-slots) : [[upBps || 0, downBps || 0]];
+    let maxRate = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const u = Number(pts[i][0]) || 0;
+      const d = Number(pts[i][1]) || 0;
+      if (u > maxRate) maxRate = u;
+      if (d > maxRate) maxRate = d;
+    }
+
+    if (maxRate <= 0) {
+      svg.appendChild(createSvgEl("line", {
+        x1: 2, y1: mid, x2: w - 2, y2: mid,
+        stroke: "currentColor",
+        "stroke-opacity": "0.14",
+        "stroke-width": "1",
+      }));
+      return svg;
+    }
+
+    const scale = Math.max(maxRate, 16 * 1024);
+    const barW = 2.4;
+    const step = (w - 4) / slots;
+    const offset = slots - pts.length;
+
+    for (let i = 0; i < slots; i++) {
+      const x = +(2 + i * step).toFixed(1);
+      if (i < offset) {
+        svg.appendChild(createSvgEl("rect", {
+          x, y: mid - 0.6, width: barW, height: 1.2, rx: 0.5,
+          fill: "currentColor", opacity: "0.12",
+        }));
+        continue;
+      }
+      const pair = pts[i - offset] || [0, 0];
+      const u = Number(pair[0]) || 0;
+      const d = Number(pair[1]) || 0;
+      const uH = u > 0 ? Math.max(1.8, Math.pow(Math.min(1, u / scale), 0.6) * 10.5) : 1.0;
+      const dH = d > 0 ? Math.max(1.8, Math.pow(Math.min(1, d / scale), 0.6) * 10.5) : 1.0;
+      svg.appendChild(createSvgEl("rect", {
+        x, y: +(mid - 0.8 - uH).toFixed(1), width: barW, height: +uH.toFixed(1), rx: 0.7,
+        fill: "#2563eb", opacity: u > 0 ? "0.9" : "0.22",
+      }));
+      svg.appendChild(createSvgEl("rect", {
+        x, y: +(mid + 0.8).toFixed(1), width: barW, height: +dH.toFixed(1), rx: 0.7,
+        fill: "#16a34a", opacity: d > 0 ? "0.9" : "0.22",
+      }));
+    }
+    return svg;
+  }
+
+  function filterAndSort(clients) {
+    const q = searchQuery.trim().toLowerCase();
+    const out = clients.filter((c) => {
+      if (activeFilter === "online" && !c.online) return false;
+      if (activeFilter === "5g" && c.band !== "5g") return false;
+      if (activeFilter === "2.4g" && c.band !== "2.4g") return false;
+      if (activeFilter === "wired" && c.band !== "wired") return false;
+      if (activeFilter === "controlled" && !c.controlled) return false;
+      if (q) {
+        const hay = `${c.name || ""} ${c.oname || ""} ${c.ip || ""} ${c.mac || ""} ${c.uplinkName || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    out.sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      if (sortBy === "rate") {
+        const ra = (a.upBps || 0) + (a.downBps || 0);
+        const rb = (b.upBps || 0) + (b.downBps || 0);
+        if (rb !== ra) return rb - ra;
+      } else if (sortBy === "ip") {
+        const ia = ipToInt(a.ip);
+        const ib = ipToInt(b.ip);
+        if (ia !== ib) return ia - ib;
+      } else if (sortBy === "name") {
+        return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+      } else if (sortBy === "online") {
+        if ((b.onlineSec || 0) !== (a.onlineSec || 0)) return (b.onlineSec || 0) - (a.onlineSec || 0);
+      } else {
+        const ta = (a.totalUpBytes || 0) + (a.totalDownBytes || 0);
+        const tb = (b.totalUpBytes || 0) + (b.totalDownBytes || 0);
+        if (tb !== ta) return tb - ta;
+        const ra = (a.upBps || 0) + (a.downBps || 0);
+        const rb = (b.upBps || 0) + (b.downBps || 0);
+        if (rb !== ra) return rb - ra;
+      }
+      return ipToInt(a.ip) - ipToInt(b.ip);
+    });
+    return out;
+  }
+
+  function render() {
+    const listEl = document.getElementById("clientsList");
+    const bannerEl = document.getElementById("clientsStatusBanner");
+    if (!listEl) return;
+
+    const payload = lastPayload;
+    const summary = (payload && payload.summary) || {};
+    const countMap = {
+      all: summary.total || 0,
+      online: summary.online || 0,
+      "5g": summary.band5g || 0,
+      "2.4g": summary.band24g || 0,
+      wired: summary.wired || 0,
+      controlled: summary.controlled || 0,
+    };
+
+    document.querySelectorAll("#clientsFilterSeg .clients-filter-pill").forEach((btn) => {
+      const f = btn.dataset.cfilter || "all";
+      btn.classList.toggle("active", f === activeFilter);
+      btn.setAttribute("aria-selected", f === activeFilter ? "true" : "false");
+      const cntEl = btn.querySelector(".clients-pill-cnt");
+      if (cntEl) cntEl.textContent = String(countMap[f] ?? 0);
+    });
+
+    const totUpEl = document.getElementById("clientsTotalUp");
+    const totDownEl = document.getElementById("clientsTotalDown");
+    if (totUpEl) totUpEl.textContent = formatRate(summary.totalUpBps || 0);
+    if (totDownEl) totDownEl.textContent = formatRate(summary.totalDownBps || 0);
+
+    if (bannerEl) {
+      if (payload && !payload.ok) {
+        bannerEl.hidden = false;
+        const errCode = payload.error || "unavailable";
+        bannerEl.textContent = errCode === "miwifi_not_configured"
+          ? "尚未在 /etc/homelab-portal/portal.env 中配置路由器数据源（PORTAL_MIWIFI_URL / PORTAL_MIWIFI_PASSWORD）。"
+          : `暂时无法拉取路由器终端列表（${errCode}），稍后将自动重试。`;
+      } else if (payload && payload.stale) {
+        bannerEl.hidden = false;
+        bannerEl.textContent = "路由器刷新超时，当前展示的是最近一次缓存的终端快照。";
+      } else {
+        bannerEl.hidden = true;
+      }
+    }
+
+    listEl.textContent = "";
+    if (!payload) {
+      const empty = document.createElement("div");
+      empty.className = "clients-empty";
+      empty.textContent = "正在读取路由器终端列表...";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const rows = filterAndSort(Array.isArray(payload.clients) ? payload.clients : []);
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "clients-empty";
+      empty.textContent = searchQuery.trim() ? "没有匹配的终端设备" : "当前筛选条件下暂无终端设备";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    rows.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "clients-row" + (c.online ? "" : " is-offline") + (c.portalDeviceId ? " is-clickable" : "");
+      if (c.portalDeviceId) {
+        row.title = "点击查看 Portal 中的设备详情";
+        row.addEventListener("click", () => {
+          if (typeof window.openDeviceDrawerById === "function") {
+            window.openDeviceDrawerById(c.portalDeviceId);
+          }
+        });
+      }
+
+      // Col 1: Device
+      const devCell = document.createElement("div");
+      devCell.className = "clients-dev-cell";
+      const icoWrap = document.createElement("div");
+      icoWrap.className = "clients-dev-ico";
+      if (c.portalImage) {
+        const img = document.createElement("img");
+        img.src = c.portalImage;
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("error", () => {
+          icoWrap.textContent = "";
+          icoWrap.appendChild(buildDeviceSvgIcon(c.kind));
+        }, { once: true });
+        icoWrap.appendChild(img);
+      } else {
+        icoWrap.appendChild(buildDeviceSvgIcon(c.kind));
+      }
+      const meta = document.createElement("div");
+      meta.className = "clients-dev-meta";
+      const nameLine = document.createElement("div");
+      nameLine.className = "clients-dev-name-line";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "clients-dev-name";
+      nameSpan.textContent = c.name || c.ip || c.mac;
+      const dot = document.createElement("span");
+      dot.className = "clients-dot" + (c.online ? "" : " offline");
+      nameLine.appendChild(nameSpan);
+      nameLine.appendChild(dot);
+      const sub = document.createElement("div");
+      sub.className = "clients-dev-sub";
+      sub.textContent = c.subtitle || c.mac || "";
+      meta.appendChild(nameLine);
+      meta.appendChild(sub);
+      devCell.appendChild(icoWrap);
+      devCell.appendChild(meta);
+
+      // Col 2: IP
+      const ipCell = document.createElement("div");
+      ipCell.className = "clients-ip-cell";
+      const ipVal = document.createElement("span");
+      ipVal.className = "clients-ip-val mono";
+      ipVal.textContent = c.ip || "—";
+      ipCell.appendChild(ipVal);
+      if (c.staticIp) {
+        const fix = document.createElement("span");
+        fix.className = "clients-sub-tag";
+        fix.textContent = "固定 IP";
+        ipCell.appendChild(fix);
+      }
+
+      // Col 3: Uplink
+      const upCell = document.createElement("div");
+      upCell.className = "clients-uplink-cell";
+      const upMain = document.createElement("span");
+      upMain.className = "clients-uplink-main";
+      upMain.textContent = c.uplinkName || "主路由";
+      const upSub = document.createElement("span");
+      upSub.className = "clients-uplink-sub";
+      upSub.textContent = c.uplinkMedium || "—";
+      upCell.appendChild(upMain);
+      upCell.appendChild(upSub);
+
+      // Col 4: Signal / Experience
+      const sigCell = document.createElement("div");
+      sigCell.className = "clients-sig-cell";
+      if (c.band === "wired") {
+        sigCell.textContent = "100% 有线";
+      } else if (typeof c.rssi === "number") {
+        const lvl = c.rssi >= -55 ? 4 : c.rssi >= -65 ? 3 : c.rssi >= -75 ? 2 : 1;
+        sigCell.classList.add(lvl >= 3 ? "sig-good" : lvl === 2 ? "sig-mid" : "sig-weak");
+        sigCell.appendChild(buildSignalSvg(lvl));
+        const txt = document.createElement("span");
+        txt.textContent = `${c.rssi} dBm`;
+        sigCell.appendChild(txt);
+      } else {
+        sigCell.classList.add("sig-good");
+        sigCell.appendChild(buildSignalSvg(c.online ? 4 : 1));
+        const txt = document.createElement("span");
+        txt.textContent = c.band === "5g" ? "5G Wi-Fi" : c.band === "2.4g" ? "2.4G Wi-Fi" : "无线连接";
+        sigCell.appendChild(txt);
+      }
+
+      // Col 5: Egress
+      const egCell = document.createElement("div");
+      egCell.className = "clients-egress-cell" + (c.controlled ? " is-controlled" : "");
+      egCell.textContent = c.egressMode || "主路由直连";
+
+      // Col 6: Live Rate
+      const rateCell = document.createElement("div");
+      rateCell.className = "clients-rate-cell";
+      rateCell.appendChild(buildRateSparkline(c.history, c.upBps, c.downBps));
+      const rateNums = document.createElement("div");
+      rateNums.className = "clients-rate-nums mono";
+      const rUp = document.createElement("span");
+      rUp.className = "clients-rate-up";
+      rUp.textContent = `↑ ${formatRate(c.upBps)}`;
+      const rDown = document.createElement("span");
+      rDown.className = "clients-rate-down";
+      rDown.textContent = `↓ ${formatRate(c.downBps)}`;
+      rateNums.appendChild(rUp);
+      rateNums.appendChild(rDown);
+      rateCell.appendChild(rateNums);
+
+      // Col 7: Cumulative Traffic
+      const cumCell = document.createElement("div");
+      cumCell.className = "clients-cum-cell mono";
+      const cUp = document.createElement("span");
+      cUp.className = "clients-cum-up";
+      cUp.textContent = `↑ ${formatBytes(c.totalUpBytes)}`;
+      const cDown = document.createElement("span");
+      cDown.className = "clients-cum-down";
+      cDown.textContent = `↓ ${formatBytes(c.totalDownBytes)}`;
+      cumCell.appendChild(cUp);
+      cumCell.appendChild(cDown);
+
+      row.appendChild(devCell);
+      row.appendChild(ipCell);
+      row.appendChild(upCell);
+      row.appendChild(sigCell);
+      row.appendChild(egCell);
+      row.appendChild(rateCell);
+      row.appendChild(cumCell);
+      frag.appendChild(row);
+    });
+    listEl.appendChild(frag);
+  }
+
+  async function fetchClients(force) {
+    if (inflightCtrl) {
+      try { inflightCtrl.abort(); } catch {}
+    }
+    inflightCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    try {
+      const url = force ? "/api/clients?force=1" : "/api/clients";
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: inflightCtrl ? inflightCtrl.signal : undefined,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      lastPayload = await res.json();
+      render();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (!lastPayload) {
+        lastPayload = { ok: false, error: "network_error", summary: {}, clients: [] };
+      } else {
+        lastPayload = Object.assign({}, lastPayload, { stale: true });
+      }
+      render();
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (inflightCtrl) {
+      try { inflightCtrl.abort(); } catch {}
+      inflightCtrl = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    if (!isActiveView || document.hidden) return;
+    pollTimer = setInterval(() => {
+      if (!isActiveView || document.hidden || !navigator.onLine) return;
+      fetchClients(false);
+    }, POLL_INTERVAL_MS);
+  }
+
+  function wireControls() {
+    if (wired) return;
+    wired = true;
+
+    const seg = document.getElementById("clientsFilterSeg");
+    if (seg) {
+      seg.addEventListener("click", (e) => {
+        const btn = e.target.closest(".clients-filter-pill");
+        if (!btn) return;
+        activeFilter = btn.dataset.cfilter || "all";
+        render();
+      });
+    }
+
+    const search = document.getElementById("clientsSearchInput");
+    if (search) {
+      search.addEventListener("input", () => {
+        searchQuery = search.value || "";
+        render();
+      });
+    }
+
+    const sortSel = document.getElementById("clientsSortSelect");
+    if (sortSel) {
+      sortSel.addEventListener("change", () => {
+        sortBy = sortSel.value || "traffic";
+        render();
+      });
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopPolling();
+      } else if (isActiveView) {
+        fetchClients(false);
+        startPolling();
+      }
+    });
+  }
+
+  window.HomelabClients = {
+    activate(force) {
+      wireControls();
+      isActiveView = true;
+      render();
+      fetchClients(Boolean(force));
+      startPolling();
+    },
+    deactivate() {
+      isActiveView = false;
+      stopPolling();
+    },
+    refresh(force) {
+      wireControls();
+      return fetchClients(Boolean(force));
+    },
+  };
+})();

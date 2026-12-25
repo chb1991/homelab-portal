@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.11";
+  const CLIENT_APP_VERSION = "3.15.12";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -484,7 +484,7 @@
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
   const ovInView = { kpi: false, donut: false, trend: false, bar: false };
   const countRafMap = new WeakMap();
-  const TAB_ORDER = { devices: 0, nav: 1, links: 2, settings: 3 };
+  const TAB_ORDER = { devices: 0, clients: 1, nav: 2, links: 3, settings: 4 };
   let clientProbesRunning = false;
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
   const MOTION_LEVEL_DESCS = {
@@ -2782,6 +2782,9 @@
     if (t === "home" || t === "devices" || t === "services") {
       return { tab: "devices", subtab: null, focus: opts.focus || "" };
     }
+    if (t === "clients" || t === "terminals" || t === "lan-clients") {
+      return { tab: "clients", subtab: null, focus: opts.focus || "" };
+    }
     if (t === "nav" || t === "bookmarks" || t === "navigation") {
       return { tab: "nav", subtab: null, focus: opts.focus || "" };
     }
@@ -2819,6 +2822,9 @@
     tabScrollY[scrollKeyForCurrentView()] = window.scrollY || 0;
     const prevTab = activeTab;
     if (prevTab === "devices" && tab !== "devices") devicesLeftAt = Date.now();
+    if (prevTab === "clients" && tab !== "clients" && window.HomelabClients && typeof window.HomelabClients.deactivate === "function") {
+      window.HomelabClients.deactivate();
+    }
     if (prevTab === "links" && tab !== "links" && topologyModule) {
       if (typeof topologyModule.closeTargetPicker === "function") topologyModule.closeTargetPicker(false);
       if (typeof topologyModule.exitFullscreen === "function") topologyModule.exitFullscreen();
@@ -2864,6 +2870,12 @@
           reconcileInternetPolling();
           return;
         }
+      }
+    } else if (tab === "clients") {
+      abortReadChannels(["rackWiring", "backups"]);
+      syncUrlHash("clients");
+      if (window.HomelabClients && typeof window.HomelabClients.activate === "function") {
+        window.HomelabClients.activate(false);
       }
     } else if (tab === "nav") {
       abortReadChannels(["rackWiring", "backups"]);
@@ -4406,6 +4418,10 @@
         if (isInternetVisible() || !isRemoteLowPowerMode()) {
           tasks.push(fetchInternetSnapshot(true, false));
           if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
+        }
+      } else if (activeTab === "clients") {
+        if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+          tasks.push(window.HomelabClients.refresh(true));
         }
       } else if (activeTab === "nav") {
         if (typeof loadBookmarksFromServer === "function") tasks.push(loadBookmarksFromServer(true));
@@ -12942,10 +12958,12 @@
       } else if (e.key === "1") {
         switchTab("devices");
       } else if (e.key === "2") {
-        switchTab("nav");
+        switchTab("clients");
       } else if (e.key === "3") {
-        switchTab("links");
+        switchTab("nav");
       } else if (e.key === "4") {
+        switchTab("links");
+      } else if (e.key === "5") {
         switchTab("settings");
       }
     });
