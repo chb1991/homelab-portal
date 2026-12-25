@@ -132,7 +132,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.22";
+  const CLIENT_APP_VERSION = "3.15.23";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -793,9 +793,11 @@
       const canPairMid = Boolean(midBento && infraEl && presEl && Math.abs(iIdx - pIdx) === 1);
 
       const topBlocks = [
-        { els: [document.getElementById("devBriefBar")], ord: -2 },
-        { els: [document.getElementById("homeTopSummaryStrip")], ord: -1 },
-        { els: [modNodes.throughputHero], ord: tpOrd },
+        { els: [document.getElementById("devBriefBar")], ord: -3 },
+        { els: [document.getElementById("homeTopSummaryStrip")], ord: -2 },
+        { els: [document.getElementById("homeAnomBar")], ord: -1.5 },
+        { els: [document.getElementById("mobHeroTelemetry")], ord: -1 },
+        { els: [modNodes.throughputHero, document.getElementById("mobIspHealthCard")], ord: tpOrd },
         { els: [modNodes.activeStrip], ord: actStripOrd },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },

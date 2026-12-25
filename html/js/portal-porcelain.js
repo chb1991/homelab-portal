@@ -1213,7 +1213,6 @@
     var sec = document.getElementById("porcActiveStrip");
     var row = document.getElementById("porcActiveRow");
     var cntEl = document.getElementById("porcActiveCount");
-    var filtersEl = document.getElementById("porcActiveFilters");
     var allBtn = document.getElementById("porcActiveAllBtn");
     var manageBtn = document.getElementById("porcActiveManageBtn");
     if (!sec || !row) return;
@@ -1250,7 +1249,7 @@
       allBtn.hidden = !hasOverflow;
       allBtn.textContent = activeTermShowAll
         ? (isMobView ? "收起" : "仅看高流量")
-        : ((isMobView ? "展开全部 (" : "查看全部 (") + items.length + ")");
+        : (isMobView ? "查看全部" : ("查看全部 (" + items.length + ")"));
     }
     row.classList.toggle("is-expanded", activeTermShowAll);
     if (manageBtn && !manageBtn.dataset.bound) {
@@ -1263,53 +1262,10 @@
 
     var basePool = activeTermShowAll ? items : onlineItems;
     var sitesCfg = (ctx && Array.isArray(ctx.sites)) ? ctx.sites : [];
-    // Dynamic filter pills derived from real configured site CIDRs & observed subnets (zero hardcoded LAN assumptions)
-    var groupOrder = [];
-    var groupLabels = {};
-    var hasSmart = false;
-    for (var fi = 0; fi < items.length; fi++) {
-      var fc = classifyTerminalGroup(items[fi], sitesCfg);
-      if (fc.subnet && fc.subnet !== "other" && !groupLabels[fc.subnet]) {
-        groupOrder.push(fc.subnet);
-        groupLabels[fc.subnet] = fc.pillLabel || fc.netLabel;
-      }
-      if (fc.smart) hasSmart = true;
-    }
-    var filterDefs = [{ k: "all", l: "全部" }];
-    for (var gi = 0; gi < groupOrder.length; gi++) {
-      var gk = groupOrder[gi];
-      filterDefs.push({ k: gk, l: groupLabels[gk] });
-    }
-    if (hasSmart) filterDefs.push({ k: "smart", l: "智能家居" });
-    if (!filterDefs.some(function (f) { return f.k === activeTermFilter; })) activeTermFilter = "all";
-
-    if (filtersEl) {
-      var fSig = filterDefs.map(function (f) { return f.k; }).join(",") + "|" + activeTermFilter;
-      if (filtersEl.dataset.sig !== fSig) {
-        filtersEl.dataset.sig = fSig;
-        filtersEl.textContent = "";
-        filterDefs.forEach(function (fd) {
-          var fb = document.createElement("button");
-          fb.type = "button";
-          fb.className = "porc-active-filter-btn" + (activeTermFilter === fd.k ? " active" : "");
-          fb.textContent = fd.l;
-          fb.addEventListener("click", function () {
-            if (activeTermFilter === fd.k) return;
-            activeTermFilter = fd.k;
-            row.dataset.sig = "";
-            if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
-          });
-          filtersEl.appendChild(fb);
-        });
-      }
-    }
+    activeTermFilter = "all";
 
     var shown = basePool.filter(function (it) {
-      if (!it) return false;
-      if (activeTermFilter === "all") return true;
-      var gc = classifyTerminalGroup(it, sitesCfg);
-      if (activeTermFilter === "smart") return gc.smart;
-      return gc.subnet === activeTermFilter;
+      return Boolean(it);
     });
 
     // Sort high -> low by real client traffic usage (total bytes, tie-break live speed), online first

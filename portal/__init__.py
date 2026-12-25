@@ -1,3 +1,3 @@
 """Homelab Portal package (zero external dependencies, Python 3 stdlib only)."""
 
-__version__ = "3.15.22"
+__version__ = "3.15.23"

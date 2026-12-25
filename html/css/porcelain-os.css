@@ -379,75 +379,49 @@
 
 /* ---- 1C. Active Online Terminals Horizontal Quick Strip ---- */
 .porc-active-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 14px);
+  padding: 14px 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 0;
+  gap: 10px;
 }
 
 .porc-active-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
 }
 
 .porc-active-title-wrap {
   display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  align-items: baseline;
+  gap: 8px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .porc-active-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: -0.015em;
 }
 
 .porc-active-count {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.porc-active-filters {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  margin-left: auto;
-  flex-shrink: 0;
 }
 
 .porc-active-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.porc-active-filter-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.porc-active-filter-btn.active {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .porc-active-all-btn,
@@ -455,15 +429,16 @@
   border: 0;
   background: transparent;
   color: var(--accent, #006FFF);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 550;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 2px 4px;
   border-radius: 6px;
 }
 
 .porc-active-manage-btn {
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .porc-active-all-btn:hover,
@@ -598,48 +573,10 @@
 
 @media (max-width: 719px) {
   .porc-active-head {
-    flex-wrap: wrap;
-    align-items: center;
+    flex-wrap: nowrap;
+    align-items: baseline;
     justify-content: space-between;
-    row-gap: 7px;
-    column-gap: 8px;
-  }
-
-  .porc-active-title-wrap {
-    order: 1;
-    gap: 6px;
-  }
-
-  .porc-active-actions {
-    order: 2;
-    margin-left: auto;
-    gap: 2px;
-  }
-
-  .porc-active-filters {
-    order: 3;
-    flex: 1 0 100%;
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .porc-active-filters::-webkit-scrollbar {
-    display: none;
-  }
-
-  .porc-active-filter-btn {
-    white-space: nowrap;
-    flex-shrink: 0;
-    padding: 3px 9px;
-  }
-
-  .porc-active-all-btn,
-  .porc-active-manage-btn {
-    font-size: 11.5px;
-    padding: 2px 5px;
+    gap: 8px;
   }
 
   .porc-daily-summary {
@@ -1951,8 +1888,40 @@
   }
 
   :root[data-skin="porcelain-os"] .porc-active-strip {
-    padding: 15px 16px 12px;
+    padding: 18px 18px 16px;
+    gap: 12px;
     margin-bottom: 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-count {
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-actions {
+    gap: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-all-btn {
+    font-size: 14px;
+    font-weight: 500;
+    padding: 0;
+    color: var(--accent, #006FFF);
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-manage-btn {
+    font-size: 13.5px;
+    font-weight: 450;
+    padding: 0;
+    color: var(--text-muted);
   }
 
   /* ==========================================================================
