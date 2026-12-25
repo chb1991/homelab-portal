@@ -21142,18 +21142,12 @@ body[data-motion="light"] .act-cell:hover {
   }
 }
 
-/* ==================== OPT-10: Dark Mode Hardware Photo Subtle Pad (Porcelain / Liquid Glass) ==================== */
-:root[data-theme="dark"][data-skin="porcelain-os"] .u-card .u-card-thumb,
-:root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-thumb {
+/* ==================== OPT-10: Dark Mode Hardware Photo Subtle Pad (unifi主题) ==================== */
+:root[data-theme="dark"][data-skin="porcelain-os"] .u-card .u-card-thumb {
   background: radial-gradient(ellipse 66% 62% at 50% 54%, rgba(255, 255, 255, 0.068) 0%, rgba(255, 255, 255, 0.018) 54%, transparent 78%);
   border-radius: 12px;
 }
 
-:root[data-theme="dark"][data-skin="porcelain-os"] .pin-chip-thumb,
-:root[data-theme="dark"][data-skin="liquid-glass"] .pin-chip-thumb {
+:root[data-theme="dark"][data-skin="porcelain-os"] .pin-chip-thumb {
   background: rgba(255, 255, 255, 0.06);
-}
-
-:root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-meta {
-  color: rgba(226, 232, 240, 0.78);
 }

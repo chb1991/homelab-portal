@@ -113,21 +113,6 @@
   --rk-led-passive: #475569;
 }
 
-/* Liquid Glass Skin Harmony (Lightweight — zero backdrop-filter) */
-:root[data-skin="liquid-glass"] {
-  --rk-card-bg: #F3F5F9;
-  --rk-card-border: rgba(15, 23, 42, 0.08);
-  --rk-unit-fill: #FFFFFF;
-  --rk-unit-stroke: rgba(15, 23, 42, 0.08);
-}
-
-:root[data-skin="liquid-glass"][data-theme="dark"] {
-  --rk-card-bg: #0F172A;
-  --rk-card-border: rgba(255, 255, 255, 0.10);
-  --rk-unit-fill: #1E293B;
-  --rk-unit-stroke: rgba(255, 255, 255, 0.09);
-}
-
 .rack-section {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -864,21 +849,6 @@ body[data-motion="off"] .rk-cable-line {
   background: var(--panel);
   color: var(--text);
   font-size: 12px;
-}
-
-/* Outer Section Liquid Glass Harmony */
-:root[data-skin="liquid-glass"] .rack-section {
-  background: rgba(255, 255, 255, 0.64);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  border-radius: 22px;
-  box-shadow: var(--shadow-panel);
-}
-
-:root[data-skin="liquid-glass"][data-theme="dark"] .rack-section {
-  background: rgba(20, 29, 48, 0.62);
-  border-color: rgba(255, 255, 255, 0.12);
 }
 
 @media (max-width: 959px) {

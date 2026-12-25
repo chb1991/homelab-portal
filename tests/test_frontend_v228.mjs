@@ -3269,25 +3269,17 @@ await test("v3.6.3: Brand app icons (512px & 192px) updated across HTML, manifes
   assert.ok(SW_JS.includes('url.searchParams.has("v")'), "SW media cache keys versioned icon URLs independently");
 });
 
-await test("v3.7.0: Standalone Liquid Glass & Classic UI skin system, Settings & Ctrl+K switcher, strict CSP & TV isolation", () => {
-  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
+await test("v3.7.0 / v3.16.2: Streamlined 2-theme UI skin system (unifi主题 & 经典原版), strict CSP & TV isolation", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
-  assert.ok(skinCss.includes('data-skin="liquid-glass"') && skinCss.includes('[data-skin="liquid-glass"][data-theme="dark"]'), "ui-skins.css defines liquid-glass light & dark");
-  assert.equal(skinCss.includes("obsidian-studio") || skinCss.includes("unifi-gallery"), false, "Deprecated skins removed cleanly");
-  assert.equal(skinCss.includes('data-skin="classic"'), false, "classic skin applies zero CSS overrides");
-  assert.equal(skinCss.includes("@keyframes"), false, "ui-skins.css has zero continuous @keyframes animations");
-  assert.ok(skinCss.includes('data-motion="off"') && skinCss.includes('data-motion="light"') && skinCss.includes("prefers-reduced-motion"), "ui-skins.css honors 4-tier motion & reduced-motion");
-  assert.ok(HTML.includes(`<link rel="stylesheet" href="css/ui-skins.css?v=${CURRENT_VERSION}" />`), "index.html loads versioned ui-skins.css");
-  assert.ok(HTML.includes('id="uiSkinSeg"') && HTML.includes('data-skin-val="liquid-glass"') && HTML.includes('data-skin-val="classic"'), "Settings exposes Liquid Glass & Classic choices");
-  assert.equal(HTML.includes("obsidian-studio") || HTML.includes("unifi-gallery"), false, "Settings does not expose removed skins");
+  assert.ok(porcCss.includes('data-skin="porcelain-os"') && porcCss.includes('[data-skin="porcelain-os"][data-theme="dark"]'), "porcelain-os.css defines unifi主题 light & dark");
+  assert.equal(porcCss.includes('data-skin="classic"'), false, "classic skin applies zero CSS overrides");
+  assert.ok(HTML.includes('id="uiSkinSeg"') && HTML.includes('data-skin-val="porcelain-os">unifi主题</button>') && HTML.includes('data-skin-val="classic">经典原版</button>'), "Settings exposes ONLY unifi主题 & 经典原版");
+  assert.equal(HTML.includes("obsidian-studio") || HTML.includes("unifi-gallery") || HTML.includes("liquid-glass") || HTML.includes("monochrome-precision") || HTML.includes("unifi-classic"), false, "Settings does not expose removed skins");
   assert.ok(APP_JS.includes("UI_SKIN_KEY") && APP_JS.includes("function applyUiSkin(") && APP_JS.includes("syncThemeColorMeta("), "app.js persists skin selection & syncs theme-color");
-  assert.ok(installSh.includes('"html/css/ui-skins.css"') && SW_JS.includes("/css/ui-skins.css"), "OTA installer and SW precache register ui-skins.css");
-  assert.equal(tvHtml.includes("ui-skins"), false, "TV page remains completely isolated from Web UI skins");
-  // v3.7.1: Touch hover/tap white-ring guard + Apple HIG compact centered floating dock
-  assert.ok(skinCss.includes("@media (hover: hover) and (pointer: fine)"), "Card hover elevation scoped strictly to fine-pointer desktop");
-  assert.ok(skinCss.includes("@media (hover: none), (pointer: coarse)") && skinCss.includes("backdrop-filter: none"), "Touch devices disable card backdrop-filter & sticky hover white-ring");
-  assert.ok(skinCss.includes("width: min(396px, calc(100vw - 36px))") && skinCss.includes("height: 60px"), "Mobile floating Dock uses iOS 26 Liquid Glass capsule geometry");
+  assert.equal(installSh.includes("ui-skins.css") || SW_JS.includes("ui-skins.css"), false, "Removed ui-skins.css is gone from OTA installer and SW precache");
+  assert.equal(tvHtml.includes("porcelain-os") || tvHtml.includes("ui-skins"), false, "TV page remains completely isolated from Web UI skins");
   assert.equal(CSS.includes("animation: haloAngleSpin"), false, "Legacy spinning rainbow conic-gradient hover removed from device cards");
 });
 
@@ -3332,29 +3324,22 @@ await test("v3.9.0: Crafted Motion & Glass Surface System (7 effects) — strict
   assert.equal(tvHtml.includes("crafted-motion") || tvHtml.includes("portal-motion"), false, "TV remains completely isolated from Web crafted-motion layer");
 });
 
-await test("v3.10.0: Monochrome Precision skin + 5 precision-instrument motion upgrades (strict CSP, zero idle loops)", () => {
-  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
+await test("v3.10.0: Precision-instrument motion upgrades (strict CSP, zero idle loops)", () => {
   const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
-  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
   const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
-  assert.ok(HTML.includes('data-skin-val="monochrome-precision"'), "index.html exposes monochrome-precision in Settings");
-  assert.ok(skinCss.includes(':root[data-skin="monochrome-precision"]') && skinCss.includes(':root[data-skin="monochrome-precision"][data-theme="dark"]') && skinCss.includes(".infra-ring-ticks"), "ui-skins.css defines monochrome-precision light/dark tokens and segmented gauge tick overlay");
-  assert.ok(APP_JS.includes("UI_SKIN_MIG_V310_KEY") && APP_JS.includes('"monochrome-precision": "精密单色"'), "app.js registers monochrome-precision with one-time migration");
   assert.ok(APP_JS.includes('data-role", "scrub-group"') && APP_JS.includes("inet-scrub-line"), "Real-time traffic SVG includes zero-inline-style interactive chart scrubbing");
   assert.ok(motionJs.includes("renderOdometerDiff") && motionJs.includes("initHealthBarSweep"), "portal-motion.js implements per-digit odometer diffing & 24h health segmented sweep");
-  assert.ok(infraJs.includes("infra-ring-ticks"), "portal-infra.js renders segmented gauge tick overlay");
   assert.ok(rackJs.includes("rk-cable-pulse"), "portal-rack.js triggers single-shot cable signal pulse on click");
-  assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--data-/.test(skinCss), false, "ui-skins.css never paints native <progress> latency bar track solid (preserves proportional value length)");
   assert.equal(motionJs.includes("innerHTML") || motionJs.includes(".style."), false, "portal-motion.js remains strict CSP / zero innerHTML / zero inline style");
 });
 
-await test("v3.12.0: Porcelain OS flagship skin + mirrored throughput, hero rail, 5-icon latency, Timeline, speed history & active strip", () => {
+await test("v3.12.0: unifi主题 (porcelain-os) default skin + mirrored throughput, hero rail, 5-icon latency, Timeline, speed history & active strip", () => {
   const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
   const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
   const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html/asset-map.json"), "utf8"));
-  assert.ok(HTML.includes('data-skin="unifi-classic"') && HTML.includes('data-skin-val="porcelain-os"'), "index.html defaults to unifi-classic skin and keeps porcelain-os rollback option in Settings");
+  assert.ok(HTML.includes('data-skin="porcelain-os"') && HTML.includes('data-skin-val="porcelain-os">unifi主题</button>'), "index.html defaults to porcelain-os (unifi主题) and exposes it in Settings");
   assert.ok(HTML.includes('id="porcHeroCard"') && HTML.includes('id="porcRailSeg"') && HTML.includes('id="porcThroughputHero"') && HTML.includes('id="porcActiveStrip"') && HTML.includes('id="modTimeline"'), "index.html mounts Hero Rail, WAN/TS switcher, Mirrored Throughput Hero, Active Strip & Timeline");
   assert.ok(porcCss.includes(':root[data-skin="porcelain-os"]') && porcCss.includes(':root[data-skin="porcelain-os"][data-theme="dark"]'), "porcelain-os.css defines light porcelain & dark graphite palettes");
   assert.equal(/\.bar-fill-(tcp|http)\s*\{[^}]*background\s*:\s*var\(--/.test(porcCss), false, "porcelain-os.css preserves transparent <progress> element background");
@@ -3407,7 +3392,7 @@ await test("P0-02: SW Cache-First for all versioned modular CSS/JS (including po
   for (const modPath of [
     `/css/porcelain-os.css?v=${CURRENT_VERSION}`,
     `/js/portal-porcelain.js?v=${CURRENT_VERSION}`,
-    `/css/ui-skins.css?v=${CURRENT_VERSION}`,
+    `/css/crafted-motion.css?v=${CURRENT_VERSION}`,
     `/js/portal-rack.js?v=${CURRENT_VERSION}`
   ]) {
     const res = await sw.fireFetch(`http://192.168.10.10:5005${modPath}`);
@@ -3478,13 +3463,10 @@ await test("P1-09: Boot parallelizes /api/devices + /api/status, defers rack-wir
   assert.ok(rackJs.includes('ctx.fetchJsonWithTimeout("/api/rack-wiring"'), "portal-rack.js routes read fetch through unified fetchJsonWithTimeout");
 });
 
-await test("P2-04 & P2-06: TV defaults legacy Chromium <=65 to calm mode without overriding saved prefs, and liquid-glass removes nested .inet-sec/.bm-card blur", () => {
+await test("P2-04: TV defaults legacy Chromium <=65 to calm mode without overriding saved prefs", () => {
   const tvJs = fs.readFileSync(path.join(REPO, "html/tv/tv.js"), "utf8");
-  const skinCss = fs.readFileSync(path.join(REPO, "html/css/ui-skins.css"), "utf8");
   assert.ok(tvJs.includes('cmVer > 0 && cmVer <= 65 ? "calm" : "live"') || tvJs.includes('(cmVer > 0 && cmVer <= 65) ? "calm" : "live"'), "TV defaults Chromium <=65 to calm while preserving saved user preference");
   assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js stays strictly ES5");
-  const inetSecBlock = skinCss.match(/:root\[data-skin="liquid-glass"\] \.inet-sec \{[^}]*\}/);
-  assert.ok(inetSecBlock && !inetSecBlock[0].includes("backdrop-filter"), "liquid-glass .inet-sec avoids nested backdrop-filter inside blurred .nav-rail");
 });
 
 await test("Phase 3 Batch 1: Rack IPTV bus avoids uplink bays, strict LAN IP extraction & unified on_demand offline label", () => {
@@ -3538,7 +3520,7 @@ await test("Product Batch 3 (OPT-07/08/10/11): TV fallback SVG + site badge, ove
   assert.ok(tvJs.includes("var isFallbackOnly = !srcs.slug;") && tvCss.includes(".tv-dev-photo.tv-photo-fallback { width: 48px; height: 48px;"), "OPT-07: TV renders explicit-sized static fallback SVG icons and stays ES5");
   assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "OPT-07: tv.js stays 100% pure ES5");
   assert.ok(CSS.includes("body.drawer-open .main-content {\n    margin-right: 0;") && CSS.includes("width: 32px;\n  height: 32px;"), "OPT-08: Overlay detail drawer avoids 4->3 col reflow and enlarges desktop/mobile hit area");
-  assert.ok(CSS.includes(':root[data-theme="dark"][data-skin="liquid-glass"] .u-card .u-card-thumb'), "OPT-10: Scoped dark-mode hardware backdrop pad without backdrop-filter");
+  assert.ok(CSS.includes(':root[data-theme="dark"][data-skin="porcelain-os"] .u-card .u-card-thumb'), "OPT-10: Scoped dark-mode hardware backdrop pad without backdrop-filter");
   assert.ok(topoJs.includes("const padX = compact ? 10 : (fs ? 28 : 16);"), "OPT-11: Adaptive topology fit transform tightens wasted margins without overriding user zoom");
 });
 
@@ -3576,20 +3558,42 @@ await test("v3.16.1: iOS 26 mobile Home layout (floating pills, telemetry strip,
   assert.ok(porcCss.includes("--dock-glass-bg:") && porcCss.includes(".mobile-tabbar::before") && porcCss.includes("blur(20px) saturate(210%)"), "Apple iOS 26 Liquid Glass Dock styles present with specular sheen and refraction");
 });
 
-await test("v3.16.1: Classic UniFi Network Controller Design System (tokens, 48px rail, 264px gateway, 3-row dashboard, flat mobile, TV isolation & strict CSP)", () => {
-  const unifiCss = fs.readFileSync(path.join(REPO, "html/css/unifi-classic.css"), "utf8");
-  const unifiJs = fs.readFileSync(path.join(REPO, "html/js/portal-unifi-classic.js"), "utf8");
-  const tvHtml = fs.readFileSync(path.join(REPO, "html/tv/index.html"), "utf8");
+await test("v3.16.2: Only unifi主题 (porcelain-os) & 经典原版 (classic) retained; all other themes and assets cleanly removed", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const motionCss = fs.readFileSync(path.join(REPO, "html/css/crafted-motion.css"), "utf8");
+  const rackCss = fs.readFileSync(path.join(REPO, "html/css/rack-wiring.css"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
-  assert.ok(HTML.includes('data-skin="unifi-classic"') && HTML.includes('data-skin-val="unifi-classic"'), "index.html defaults to unifi-classic and exposes it in Settings");
-  assert.ok(HTML.includes('id="unifiSubbar"') && HTML.includes('id="unifiDashGrid"') && HTML.includes('id="unifiSiteConsoleBtn"'), "index.html mounts UniFi Classic subbar, 3-row dashboard grid, and Dual-Site console switcher");
-  assert.ok(unifiCss.includes(':root[data-skin="unifi-classic"]') && unifiCss.includes(':root[data-skin="unifi-classic"][data-theme="dark"]'), "unifi-classic.css defines Light & Dark UniFi Classic tokens");
-  assert.ok(unifiCss.includes("grid-template-columns: 48px 264px;") && unifiCss.includes("--u-radius-panel:    4px;"), "unifi-classic.css enforces 48px pure-icon rail + 264px gateway column + 4px hairline panels");
-  assert.equal(unifiCss.includes("@keyframes"), false, "unifi-classic.css has zero decorative @keyframes loops");
-  assert.equal(unifiJs.includes("innerHTML") || unifiJs.includes(".style."), false, "portal-unifi-classic.js strictly obeys CSP (zero innerHTML, zero .style.*)");
-  assert.ok(installSh.includes('"html/css/unifi-classic.css"') && installSh.includes('"html/js/portal-unifi-classic.js"'), "install.sh registers UniFi Classic assets");
-  assert.ok(SW_JS.includes("/css/unifi-classic.css") && SW_JS.includes("/js/portal-unifi-classic.js"), "sw.js precaches UniFi Classic assets");
-  assert.equal(tvHtml.includes("unifi-classic") || tvHtml.includes("portal-unifi-classic"), false, "TV remains strictly isolated from Web UI skin assets");
+  const skinSegMatch = HTML.match(/id="uiSkinSeg"[\s\S]*?<\/div>/);
+  assert.ok(skinSegMatch, "#uiSkinSeg exists in Settings");
+  const skinBtns = skinSegMatch[0].match(/data-skin-val="[^"]+"/g) || [];
+  assert.deepEqual(skinBtns, ['data-skin-val="porcelain-os"', 'data-skin-val="classic"'], "Settings exposes strictly 2 themes: porcelain-os (unifi主题) and classic (经典原版)");
+  assert.ok(APP_JS.includes('"porcelain-os": "unifi主题"') && APP_JS.includes('classic: "经典原版"'), "UI_SKIN_LABELS renames porcelain-os to unifi主题 and keeps classic");
+  assert.equal(fs.existsSync(path.join(REPO, "html/css/ui-skins.css")), false, "html/css/ui-skins.css deleted");
+  assert.equal(fs.existsSync(path.join(REPO, "html/css/unifi-classic.css")), false, "html/css/unifi-classic.css deleted");
+  assert.equal(fs.existsSync(path.join(REPO, "html/js/portal-unifi-classic.js")), false, "html/js/portal-unifi-classic.js deleted");
+  assert.equal(HTML.includes("unifiSubbar") || HTML.includes("unifiDashGrid") || HTML.includes("unifiSiteConsoleBtn"), false, "UniFi Classic DOM containers removed from index.html");
+  assert.equal(infraJs.includes("infra-ring-ticks") || infraJs.includes("infra-ring-notch"), false, "Monochrome-only gauge tick elements removed from portal-infra.js");
+  assert.equal(motionCss.includes("liquid-glass") || motionCss.includes("monochrome-precision"), false, "Removed skin overrides cleaned from crafted-motion.css");
+  assert.equal(rackCss.includes("liquid-glass"), false, "Removed liquid-glass overrides cleaned from rack-wiring.css");
+  assert.equal(installSh.includes("unifi-classic") || installSh.includes("ui-skins"), false, "install.sh drops all deleted theme files");
+  assert.equal(SW_JS.includes("unifi-classic") || SW_JS.includes("ui-skins"), false, "sw.js drops all deleted theme files");
+  // Verify getUiSkin() safely migrates removed skins to porcelain-os while preserving classic
+  const skinFnSrc = [
+    'const UI_SKIN_KEY = "homelab_portal_ui_skin_v1";',
+    'const UI_SKIN_LABELS = { "porcelain-os": "unifi主题", classic: "经典原版" };',
+    extractFn(APP_JS, "getUiSkin"),
+    "({ getUiSkin })"
+  ].join("\n");
+  const store = new Map();
+  const ls = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  const { getUiSkin } = vm.runInNewContext(skinFnSrc, { localStorage: ls, Object });
+  for (const removed of ["unifi-classic", "monochrome-precision", "liquid-glass", ""]) {
+    store.set("homelab_portal_ui_skin_v1", removed);
+    assert.equal(getUiSkin(), "porcelain-os", `removed skin ${removed || "<empty>"} migrates cleanly to porcelain-os`);
+    assert.equal(store.get("homelab_portal_ui_skin_v1"), "porcelain-os");
+  }
+  store.set("homelab_portal_ui_skin_v1", "classic");
+  assert.equal(getUiSkin(), "classic", "saved classic skin is preserved");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
