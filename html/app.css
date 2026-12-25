@@ -512,7 +512,7 @@ body[data-motion="light"] .inet-series-slide {
   color: var(--text);
 }
 
-.topbar-right .topbar-icon-tool svg {
+.topbar-right .topbar-icon-tool svg:not(.ver-ico) {
   width: 16px;
   height: 16px;
   display: block;
@@ -527,6 +527,7 @@ body[data-motion="light"] .inet-series-slide {
   display: none;
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
 }
 
 .sync-indicator[data-ver-state="checking"] {
@@ -10781,7 +10782,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
     transform: none;
   }
 
-  .topbar-right .mob-top-act svg {
+  .topbar-right .mob-top-act svg:not(.ver-ico) {
     width: 16px;
     height: 16px;
     display: block;
@@ -10792,6 +10793,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
     display: none;
     width: 16px;
     height: 16px;
+    flex-shrink: 0;
   }
 
   #mobileUpgradeBtn[data-ver-state="checking"] {
