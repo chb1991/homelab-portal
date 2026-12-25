@@ -1933,7 +1933,7 @@ await test("v2.33.0 Stage 3 (B03-B06, B08-B10, C01): Safe-area cascade, tablet 3
 
   // B05: Mobile presence buttons >=36px physical box + 3-col mobile Network Quality grid
   assert.ok(CSS.includes(".presence-ico-btn {\n    width: 36px;\n    height: 36px;\n  }"), "Mobile presence buttons expanded to 36x36px physical box (B05)");
-  assert.ok(CSS.includes("grid-template-columns: repeat(3, minmax(0, 1fr));\n    gap: 6px 8px;"), "Mobile Network Quality targets use 3-column grid (B05)");
+  assert.ok(CSS.includes("grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));\n    gap: 6px 8px;"), "Mobile Network Quality targets use adaptive auto-fit grid (B05/v3.15.19)");
 
   // B06: Redundant ovRefreshBtn removed, obsolete motion copy cleaned, mobile settings single button right-aligned
   assert.ok(!HTML.includes('id="ovRefreshBtn"'), "Redundant overview refresh button removed (B06)");
@@ -2859,9 +2859,11 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   assert.ok(infraJs.includes("Math.min(4, nodes.length || 1)") && CSS.includes(".infra-grid.infra-cols-4"), "4-column infra grid ready for 4 monitored hosts");
 
   // P1-04: Internet sidebar independent folds, default-collapsed speedtest, persisted tsRoutes & width toggle
-  for (const mod of ["traffic", "targets", "health", "ipEgress", "serverIp", "clientIp", "tailscale", "speedtest"]) {
+  // (Redundant sidebar ISP/traffic card removed in v3.15.19 in favor of #porcThroughputHero)
+  for (const mod of ["targets", "health", "ipEgress", "serverIp", "clientIp", "tailscale", "speedtest"]) {
     assert.ok(HTML.includes(`data-inet-mod="${mod}"`), `Internet fold module missing: ${mod}`);
   }
+  assert.ok(!HTML.includes('id="inetIspHead"') && !HTML.includes('data-inet-mod="traffic"'), "Redundant sidebar ISP & traffic block removed on desktop/mobile (v3.15.19)");
   assert.ok(HTML.includes('id="inetWidthToggleBtn"') && APP_JS.includes("homelab_inet_width_v1") && APP_JS.includes("homelab_inet_folds_v1"), "Internet width toggle & persisted fold store wired");
   assert.ok(APP_JS.includes('window.__inetFoldsStore.save("tsRoutes"'), "Tailscale subnet routes fold state survives refresh");
   assert.ok(HTML.includes('<details class="inet-fold" id="inetSpeedtestDetails" data-inet-mod="speedtest">'), "Speed Test starts collapsed by default");

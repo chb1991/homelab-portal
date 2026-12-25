@@ -89,7 +89,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "3.15.18")
+                self.assertTrue(app.public_config()["version"] == "3.15.19")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -379,9 +379,7 @@ class TestV211Stability(unittest.TestCase):
             self.assertIn(hook, app_js, f"Missing display hook in app.js: {hook}")
         self.assertIn('id="devBriefBar"', index_html)
         self.assertIn('id="homeNetBento"', index_html)
-        self.assertIn('id="inetDownVal"', index_html)
-        self.assertIn("inet-rate-val down", index_html)
-        self.assertIn("inet-rate-val up", index_html)
+        self.assertIn('id="porcThroughputHero"', index_html)
         self.assertIn('id="cardSizeSeg"', index_html)
         self.assertIn("applyCardSizeMode", app_js)
         self.assertIn("getDevicePhotoScaleClass", app_js)

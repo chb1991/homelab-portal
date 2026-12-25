@@ -5062,9 +5062,9 @@ input[type="checkbox"] {
 @media (max-width: 959px) {
   .inet-targets {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 6px 8px;
-    justify-items: start;
+    justify-items: center;
   }
 }
 
@@ -10530,7 +10530,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
   .net-mob-inet-slot .inet-targets {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     gap: 6px;
   }
   .net-mob-inet-slot .inet-target-chip {

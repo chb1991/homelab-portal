@@ -142,7 +142,7 @@
   const NAV_COLLAPSED_GROUPS_KEY = "homelab_nav_collapsed_groups_v1";
   const DEFAULT_BM_GROUPS = ["自建服务", "常用工具", "影音娱乐", "技术文档"];
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.15.18";
+  const CLIENT_APP_VERSION = "3.15.19";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -9800,16 +9800,11 @@
     const inet = site.internet || {};
     const row2 = document.createElement("div");
     row2.className = "field-grid";
-    const fIsp = document.createElement("div"); fIsp.className = "field";
-    const lIsp = document.createElement("label"); lIsp.textContent = "运营商关键词 / 带宽（自动匹配 Logo）";
-    const iIsp = document.createElement("input"); iIsp.type = "text"; iIsp.className = "se-isp"; iIsp.value = inet.isp ? `${inet.isp}${inet.plan ? " " + inet.plan : ""}` : ""; iIsp.placeholder = "例如：移动 600M / 联通 300M / 电信 1000M";
-    fIsp.append(lIsp, iIsp);
-
     const fGw = document.createElement("div"); fGw.className = "field";
     const lGw = document.createElement("label"); lGw.textContent = "主路由型号 / 网关（可选，留空自动关联）";
     const iGw = document.createElement("input"); iGw.type = "text"; iGw.className = "se-gw"; iGw.value = inet.gateway ? `${inet.routerModel ? inet.routerModel + " " : ""}${inet.gateway}` : (inet.routerModel || ""); iGw.placeholder = "例如：主路由器 192.168.31.1";
     fGw.append(lGw, iGw);
-    row2.append(fIsp, fGw);
+    row2.append(fGw);
 
     const row3 = document.createElement("div");
     row3.className = "field-grid";
@@ -9887,12 +9882,13 @@
       const cidrs = r.querySelector(".se-cidrs").value.split(",").map((x) => x.trim()).filter(Boolean);
       const router = r.querySelector(".se-router").value.trim();
       const color = (r.querySelector(".se-color") ? r.querySelector(".se-color").value : "").trim().toLowerCase();
-      const ispRaw = (r.querySelector(".se-isp").value || "").trim();
+      const ispInput = r.querySelector(".se-isp");
+      const ispRaw = ispInput ? (ispInput.value || "").trim() : "";
       const gwRaw = (r.querySelector(".se-gw").value || "").trim();
       const ispParts = ispRaw.split(/\s+/).filter(Boolean);
       const isp = ispParts[0] || "";
       const plan = ispParts.slice(1).join(" ");
-      const ispCode = detectIspBrand(isp).code;
+      const ispCode = isp ? detectIspBrand(isp).code : "";
       const gwMatch = gwRaw.match(/(\d+\.\d+\.\d+\.\d+)/);
       const gateway = gwMatch ? gwMatch[1] : "";
       const routerModel = gwRaw.replace(gateway, "").trim();
@@ -12692,7 +12688,14 @@
     });
     document.querySelectorAll("#inetPresetBtns button").forEach((b) => {
       b.addEventListener("click", () => {
-        const presets = b.dataset.preset === "porcelain5"
+        const presets = b.dataset.preset === "porcelain4"
+          ? [
+              { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
+              { id: "apple", name: "Apple", brand: "apple", host: "www.apple.com", port: 443, protocol: "tcp", critical: false },
+              { id: "cloudflare", name: "Cloudflare", brand: "cloudflare", host: "1.1.1.1", port: 443, protocol: "tcp", critical: false },
+              { id: "google", name: "Google", brand: "google", host: "www.google.com", port: 443, protocol: "tcp", critical: false }
+            ]
+          : b.dataset.preset === "porcelain5"
           ? [
               { id: "alidns", name: "阿里 DNS", brand: "alidns", host: "223.5.5.5", port: 443, protocol: "tcp", critical: true },
               { id: "apple", name: "Apple", brand: "apple", host: "www.apple.com", port: 443, protocol: "tcp", critical: true },
@@ -13858,6 +13861,15 @@
     const upEl = document.getElementById("inetUpVal");
     const srcEl = document.getElementById("inetTrafficSource");
     const chartHost = document.getElementById("inetTrafficChart");
+    const porc = window.HomelabModules && window.HomelabModules.porcelain;
+
+    if (!downEl || !upEl || !chartHost) {
+      renderHomeNetworkSummary();
+      if (isLocalSelected && traffic && porc && typeof porc.renderThroughputHero === "function") {
+        porc.renderThroughputHero({ traffic });
+      }
+      return;
+    }
 
     if (!isLocalSelected) {
       cancelRateAnim(downEl);
@@ -13921,7 +13933,6 @@
     }
     renderHomeNetworkSummary();
 
-    const porc = window.HomelabModules && window.HomelabModules.porcelain;
     if (porc && typeof porc.renderThroughputHero === "function") {
       porc.renderThroughputHero({ traffic });
     }
@@ -13949,24 +13960,7 @@
   function renderInternetHeader(curSite, ts, isLocal, targets, remoteData) {
     const inetCfg = curSite.internet || {};
     const ispHead = document.getElementById("inetIspHead");
-    ispHead.textContent = "";
     const ispBrand = detectIspBrand(inetCfg.isp, inetCfg.ispCode);
-    const brandWrap = document.createElement("div");
-    brandWrap.className = "inet-isp-brand";
-    const badge = document.createElement("div");
-    badge.className = `isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
-    badge.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
-    const txts = document.createElement("div");
-    const t1 = document.createElement("div");
-    t1.className = "inet-isp-name";
-    t1.textContent = inetCfg.isp || ispBrand.title || "家庭宽带";
-    txts.appendChild(t1);
-    const t2 = document.createElement("div");
-    t2.className = "inet-isp-plan tabular";
-    t2.textContent = inetCfg.plan ? `${curSite.name} · ${inetCfg.plan}` : curSite.name;
-    txts.appendChild(t2);
-    brandWrap.append(badge, txts);
-
     const siteLink = (ts.siteLinks && ts.siteLinks[curSite.name]) || null;
     let connTone = "unk";
     let connLbl = "未知";
@@ -13993,10 +13987,29 @@
       connTone = fl.tone;
       connLbl = fl.label;
     }
-    document.getElementById("inetGlobalDot").className = `dot dot-${connTone}`;
+    const gDot = document.getElementById("inetGlobalDot");
+    if (gDot) gDot.className = `dot dot-${connTone}`;
     const miniDot = document.getElementById("inetMiniDot");
     if (miniDot) miniDot.className = `dot dot-${connTone} rail-mini-dot`;
-    ispHead.append(brandWrap, makeStatusInline(connTone, connLbl));
+    if (ispHead) {
+      ispHead.textContent = "";
+      const brandWrap = document.createElement("div");
+      brandWrap.className = "inet-isp-brand";
+      const badge = document.createElement("div");
+      badge.className = `isp-badge ${ispBrand.code ? "isp-" + ispBrand.code : ""}`;
+      badge.appendChild(makeIspLogoNode(ispBrand.code, inetCfg.isp || ispBrand.title));
+      const txts = document.createElement("div");
+      const t1 = document.createElement("div");
+      t1.className = "inet-isp-name";
+      t1.textContent = inetCfg.isp || ispBrand.title || "家庭宽带";
+      txts.appendChild(t1);
+      const t2 = document.createElement("div");
+      t2.className = "inet-isp-plan tabular";
+      t2.textContent = inetCfg.plan ? `${curSite.name} · ${inetCfg.plan}` : curSite.name;
+      txts.appendChild(t2);
+      brandWrap.append(badge, txts);
+      ispHead.append(brandWrap, makeStatusInline(connTone, connLbl));
+    }
     return ispBrand;
   }
 

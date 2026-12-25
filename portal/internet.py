@@ -44,10 +44,9 @@ from .security import (
 
 DEFAULT_INTERNET_TARGETS = [
     {"id": "alidns", "name": "阿里 DNS", "brand": "alidns", "host": "223.5.5.5", "port": 443, "protocol": "tcp", "critical": True},
-    {"id": "apple", "name": "Apple", "brand": "apple", "host": "www.apple.com", "port": 443, "protocol": "tcp", "critical": True},
+    {"id": "apple", "name": "Apple", "brand": "apple", "host": "www.apple.com", "port": 443, "protocol": "tcp", "critical": False},
     {"id": "cloudflare", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
     {"id": "google", "name": "Google", "brand": "google", "host": "www.google.com", "port": 443, "protocol": "tcp", "critical": False},
-    {"id": "github", "name": "GitHub", "brand": "github", "host": "github.com", "port": 443, "protocol": "tcp", "critical": False},
 ]
 
 ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "apple", "github", "microsoft", "google", "cloudflare", "custom"}
@@ -845,7 +844,18 @@ def sanitize_internet_targets(raw_list):
             "protocol": proto,
             "critical": bool(item.get("critical", True)),
         })
-    return cleaned or list(DEFAULT_INTERNET_TARGETS)
+    if not cleaned:
+        return list(DEFAULT_INTERNET_TARGETS)
+    # Upgrade legacy 2-target [alidns, google] configs to include Apple & Cloudflare cleanly
+    brands_or_ids = {(c.get("brand") or c.get("id") or "").lower() for c in cleaned}
+    if len(cleaned) == 2 and brands_or_ids == {"alidns", "google"}:
+        return [
+            cleaned[0],
+            {"id": "apple", "name": "Apple", "brand": "apple", "host": "www.apple.com", "port": 443, "protocol": "tcp", "critical": False},
+            {"id": "cloudflare", "name": "Cloudflare", "brand": "cloudflare", "host": "1.1.1.1", "port": 443, "protocol": "tcp", "critical": False},
+            cleaned[1],
+        ]
+    return cleaned
 
 
 class InternetMonitor:

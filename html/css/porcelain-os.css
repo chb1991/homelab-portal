@@ -1248,7 +1248,7 @@
 /* 5-Target Icon-Above-Ms Grid (Porcelain Signature Single-Row Layout) */
 :root[data-skin="porcelain-os"] .inet-targets {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
   gap: 2px;
 }
 
