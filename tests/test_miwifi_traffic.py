@@ -33,12 +33,12 @@ class TestMiWiFiTrafficCollector(unittest.TestCase):
                 return json.dumps({"code": 401})
             if ";stok=tok_2/" in url:
                 # 12_500_000 B/s = 100.0 Mbps down, 1_250_000 B/s = 10.0 Mbps up
-                return json.dumps({"code": 0, "wan": {"downspeed": "12500000", "upspeed": "1250000"}})
+                return json.dumps({"code": 0, "upTime": "86400.5", "wan": {"downspeed": "12500000", "upspeed": "1250000"}})
             raise AssertionError(f"unexpected url: {url}")
 
         with patch.object(client, "_http_request", side_effect=fake_http):
             res = client.sample_wan_mbps()
-            self.assertEqual(res, (100.0, 10.0, "小米 BE6500 Pro"))
+            self.assertEqual(res, (100.0, 10.0, "小米 BE6500 Pro", 86400))
 
     def test_public_url_rejected_and_env_secret_never_leaked(self):
         client = MiWiFiTrafficClient(timeout_sec=1.0)

@@ -126,18 +126,19 @@
     var localSite = String((ts && ts.localSite) || (ctx && ctx.localSite) || "");
     var resolveImg = (ctx && typeof ctx.resolveDeviceImage === "function") ? ctx.resolveDeviceImage : null;
 
-    // Pick flagship local hardware device (prefer server -> router -> first device)
+    // Pick flagship local gateway device (prefer primary router -> server -> first device)
     var localDevs = localSite ? devices.filter(function (d) { return d && d.site === localSite; }) : devices;
     var pool = localDevs.length ? localDevs : devices;
-    var heroDev = pool.find(function (d) { return d && d.icon === "server"; })
-      || pool.find(function (d) { return d && d.icon === "router"; })
+    var heroDev = pool.find(function (d) { return d && d.icon === "router"; })
+      || pool.find(function (d) { return d && d.icon === "server"; })
       || pool[0]
       || null;
 
-    var imgSrc = (heroDev && resolveImg) ? resolveImg(heroDev) : "fallback/server.svg";
-    if (!imgSrc) imgSrc = "fallback/server.svg";
+    var imgSrc = (heroDev && resolveImg) ? resolveImg(heroDev) : "fallback/router.svg";
+    if (!imgSrc) imgSrc = "fallback/router.svg";
     var heroName = (heroDev && heroDev.name) ? heroDev.name : "Homelab Gateway";
-    var uptimeTxt = fmtUptime(inet && inet.hostUptimeSec);
+    var routerUp = inet && inet.traffic && typeof inet.traffic.routerUptimeSec === "number" ? inet.traffic.routerUptimeSec : null;
+    var uptimeTxt = fmtUptime(heroDev && heroDev.icon === "router" && routerUp !== null ? routerUp : (inet && inet.hostUptimeSec));
 
     // 4-cell concise stats: Online Devices / Sites / Active Terminals / Tailscale
     var isStale = Boolean(ctx && ctx.isStale);

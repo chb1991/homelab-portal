@@ -212,7 +212,18 @@ class MiWiFiTrafficClient:
             raise RuntimeError("miwifi_negative_speed")
         down_mbps = round((down_bps * 8.0) / 1_000_000.0, 2)
         up_mbps = round((up_bps * 8.0) / 1_000_000.0, 2)
-        return (down_mbps, up_mbps), False
+        uptime_sec = None
+        raw_up = obj.get("upTime")
+        if raw_up is None and isinstance(obj.get("hardware"), dict):
+            raw_up = obj["hardware"].get("upTime")
+        if raw_up is not None:
+            try:
+                u_val = int(float(raw_up))
+                if u_val >= 0:
+                    uptime_sec = u_val
+            except (TypeError, ValueError):
+                pass
+        return (down_mbps, up_mbps, uptime_sec), False
 
     def sample_wan_mbps(self):
         now = time.monotonic()
@@ -249,7 +260,7 @@ class MiWiFiTrafficClient:
                 self._fail_streak = 0
                 self._backoff_until = 0.0
                 self._last_err = ""
-            return rates[0], rates[1], label
+            return rates[0], rates[1], label, rates[2]
         except Exception as exc:
             with self._lock:
                 if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403):
@@ -946,7 +957,8 @@ class InternetMonitor:
         if self._miwifi_client.is_enabled():
             mi_sample = self._miwifi_client.sample_wan_mbps()
             if mi_sample is not None:
-                down_mbps, up_mbps, mi_label = mi_sample
+                down_mbps, up_mbps, mi_label = mi_sample[0], mi_sample[1], mi_sample[2]
+                router_uptime = mi_sample[3] if len(mi_sample) > 3 else None
                 now_mi = time.monotonic()
                 with self._lock:
                     if self._traffic_source_mode != "miwifi":
@@ -967,6 +979,7 @@ class InternetMonitor:
                         "sourceLabel": f"{mi_label} (WAN)",
                         "downMbps": self._current_rx_mbps,
                         "upMbps": self._current_tx_mbps,
+                        "routerUptimeSec": router_uptime,
                         "calibrating": False,
                         "samplingState": "ok",
                         "series": list(self._traffic_series),
