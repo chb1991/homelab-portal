@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.16.5";
+  const CLIENT_APP_VERSION = "3.16.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -589,6 +589,9 @@
     });
     const desc = document.getElementById("motionLevelDesc");
     if (desc) desc.textContent = MOTION_LEVEL_DESCS[valid] || "";
+    if (typeof topologyModule !== "undefined" && topologyModule && typeof topologyModule.syncTraffic === "function") {
+      topologyModule.syncTraffic();
+    }
   }
 
   if (mediaReduceMotion && mediaReduceMotion.addEventListener) {
@@ -2558,6 +2561,7 @@
     if (prevTab === "links" && tab !== "links" && topologyModule) {
       if (typeof topologyModule.closeTargetPicker === "function") topologyModule.closeTargetPicker(false);
       if (typeof topologyModule.exitFullscreen === "function") topologyModule.exitFullscreen();
+      if (typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(false);
     }
     activeTab = tab;
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
@@ -2626,6 +2630,7 @@
           if (activeTab === "links") {
             renderTopology();
             renderDiagnostics();
+            if (topologyModule && typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(true);
             requestAnimationFrame(() => {
               if (topologyModule && typeof topologyModule.scheduleResize === "function") topologyModule.scheduleResize();
             });
@@ -2634,6 +2639,7 @@
       }
       renderTopology();
       renderDiagnostics();
+      if (topologyModule && typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(true);
       requestAnimationFrame(() => {
         if (topologyModule && typeof topologyModule.scheduleResize === "function") topologyModule.scheduleResize();
       });
@@ -8330,6 +8336,7 @@
         getDevices: () => devices,
         getStatusPayload: () => statusPayload,
         getPublicConfig: () => publicConfig,
+        getInternetPayload: () => internetPayload,
         getOrderedSites,
         getMotionLevel: () => motionLevel,
         getLastProbedClock: () => lastProbedClock,
@@ -8447,6 +8454,7 @@
     if (_linksModulesPromise) return _linksModulesPromise;
     const pane = typeof document !== "undefined" ? document.getElementById("view-links") : null;
     const topoSrc = (pane && pane.dataset && pane.dataset.lazyTopo) || `js/portal-topology.js?v=${CLIENT_APP_VERSION}`;
+    const particlesSrc = (pane && pane.dataset && pane.dataset.lazyParticles) || `js/portal-topo-particles.js?v=${CLIENT_APP_VERSION}`;
     const intelSrc = (pane && pane.dataset && pane.dataset.lazyIntel) || `js/portal-links-intel.js?v=${CLIENT_APP_VERSION}`;
     const wrap = typeof document !== "undefined" ? document.getElementById("topoCanvasWrap") : null;
     let hint = null;
@@ -8457,7 +8465,8 @@
       hint.textContent = "正在按需加载拓扑与链路诊断模块...";
       wrap.appendChild(hint);
     }
-    _linksModulesPromise = loadScriptOnce(topoSrc)
+    _linksModulesPromise = loadScriptOnce(particlesSrc)
+      .then(() => loadScriptOnce(topoSrc))
       .then(() => loadScriptOnce(intelSrc))
       .then(() => {
         initLinksModulesIfReady();
@@ -13136,6 +13145,9 @@
     const chartHost = document.getElementById("inetTrafficChart");
     const porc = window.HomelabModules && window.HomelabModules.porcelain;
 
+    if (topologyModule && activeTab === "links" && typeof topologyModule.syncTraffic === "function") {
+      topologyModule.syncTraffic();
+    }
     if (!downEl || !upEl || !chartHost) {
       renderHomeNetworkSummary();
       if (isLocalSelected && traffic && porc && typeof porc.renderThroughputHero === "function") {

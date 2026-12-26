@@ -16162,11 +16162,24 @@ body.topo-fs-active .detail-drawer {
 }
 
 #view-links .topo-svg {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: auto;
   min-height: 0;
   flex: none;
+}
+
+#view-links .topo-particle-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  display: block;
 }
 
 #view-links .topo-stage.topo-fullscreen {

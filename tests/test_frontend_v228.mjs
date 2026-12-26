@@ -3683,5 +3683,79 @@ await test("v3.16.5: PC & mobile device cards compacted ~25% with unified icon d
   assert.ok(porcCss.includes("border-radius: var(--dev-card-radius, 10px);"), "unifi主题 device cards follow compact --dev-card-radius token");
 });
 
+await test("v3.16.6: Canvas 2D topology micro-square packet particle flow (10-24px channels, 1-3px squares, 35-85% alpha, zero fake traffic, strict CSP)", () => {
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+
+  // Strict CSP, zero glow/trails/intervals, lazy-loaded cleanly
+  new vm.Script(partJs, { filename: "html/js/portal-topo-particles.js" });
+  assert.equal(partJs.includes("innerHTML") || partJs.includes(".style."), false, "portal-topo-particles.js obeys strict CSP (zero innerHTML, zero .style.*)");
+  assert.equal(partJs.includes("shadowBlur") || partJs.includes("setInterval"), false, "Zero neon shadowBlur and zero setInterval loops");
+  assert.ok(HTML.includes('id="topoParticleCanvas"') && HTML.includes(`data-lazy-particles="js/portal-topo-particles.js?v=${CURRENT_VERSION}"`), "index.html mounts Canvas 2D overlay and lazy script URL");
+  assert.ok(installSh.includes('"html/js/portal-topo-particles.js"') && SW_JS.includes("/js/portal-topo-particles.js"), "install.sh and SW lazy cache register portal-topo-particles.js");
+  assert.ok(topoJs.includes("createTopoParticleFlow") && topoJs.includes("syncParticleData"), "portal-topology.js integrates Canvas 2D particle engine");
+
+  // Run pure math & real-traffic gating assertions inside sandboxed VM
+  const sandbox = { window: {}, Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  const U = sandbox.window.HomelabModules.TopoParticleUtils;
+
+  // 1. Particle size (1-3px) & alpha (35%-85%) strictly within specification
+  assert.ok(U.PARTICLE_MIN_PX >= 1 && U.PARTICLE_MAX_PX <= 3, "Particle size strictly within 1-3px");
+  assert.ok(U.ALPHA_LEVELS.every((a) => a >= 0.35 && a <= 0.85), "Particle opacity buckets strictly within 35%-85%");
+
+  // 2. Channel width strictly 10-24px when valid traffic > 0, and strictly 0 when no valid traffic
+  assert.equal(U.computeChannelWidthPx(0, 1.0, true), 0, "Zero traffic produces 0px channel (no simulated flow)");
+  assert.equal(U.computeChannelWidthPx(null, 1.0, true), 0, "Null traffic produces 0px channel");
+  for (const mbps of [0.05, 1, 15, 120, 600]) {
+    for (const sc of [0.65, 1.0, 1.5]) {
+      const wTrunk = U.computeChannelWidthPx(mbps, sc, true);
+      const wBranch = U.computeChannelWidthPx(mbps, sc, false);
+      assert.ok(wTrunk >= 10 && wTrunk <= 24, `Trunk channel width ${wTrunk} stays within 10-24px`);
+      assert.ok(wBranch >= 10 && wBranch <= 24, `Branch channel width ${wBranch} stays within 10-24px`);
+    }
+  }
+
+  // 3. Bezier/Q/L path LUT precomputation produces unit normals
+  const lut = U.sampleSvgPathToLut("M 200 60 C 200 100, 100 90, 100 140", 4);
+  assert.ok(lut && lut.count >= 12 && lut.totalLen > 80, "Cubic Bezier path sampled to arc-length LUT");
+  const pt = { x: 0, y: 0, nx: 0, ny: 0 };
+  U.lookupLut(lut, lut.totalLen * 0.5, pt);
+  assert.ok(Math.abs(Math.hypot(pt.nx, pt.ny) - 1) < 0.05, "LUT normal vector is unit-length");
+
+  // 4. Honest real-traffic gating: ZERO simulated edges when unavailable/stale/zero
+  const mockModel = {
+    netModel: { accessContexts: { localSiteName: "嘉森小区", localSiteKey: "site_a" } },
+    nodeById: new Map([
+      ["site_a", { id: "site_a", kind: "site", siteName: "嘉森小区", siteKey: "site_a", meta: { siteEntity: { isLocal: true } } }],
+      ["site_b", { id: "site_b", kind: "site", siteName: "金叶小区", siteKey: "site_b", meta: { siteEntity: { isLocal: false } } }],
+      ["dev_1", { id: "dev_1", kind: "device", dotTone: "ok", meta: { devNode: { device: { icon: "router" } } } }],
+      ["dev_2", { id: "dev_2", kind: "device", dotTone: "err", meta: { devNode: { device: { icon: "server" } } } }]
+    ]),
+    edges: [
+      { id: "e_a", fromId: "portal", toId: "site_a", tone: "ok" },
+      { id: "e_b", fromId: "portal", toId: "site_b", tone: "ts" },
+      { id: "e_d1", fromId: "site_a", toId: "dev_1", tone: "ok" },
+      { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" }
+    ],
+    childEdges: new Map([
+      ["site_a", [
+        { id: "e_d1", fromId: "site_a", toId: "dev_1", tone: "ok" },
+        { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" }
+      ]]
+    ])
+  };
+  assert.equal(U.resolveEdgeTraffic(mockModel, null, false).size, 0, "Null internetPayload generates zero active flow edges");
+  assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: false, upMbps: 5, downMbps: 10 } }, false).size, 0, "Unavailable traffic generates zero edges");
+  assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 0, downMbps: 0 } }, false).size, 0, "Zero up/down Mbps generates zero simulated particles");
+  assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 5, downMbps: 10 } }, true).size, 0, "Stale data generates zero simulated particles");
+  const liveMap = U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 2.5, downMbps: 18.0 }, remoteSites: {} }, false);
+  assert.ok(liveMap.has("e_a") && liveMap.has("e_d1"), "Active local trunk and healthy device carry real traffic");
+  assert.equal(liveMap.has("e_b"), false, "Remote site without real agent traffic gets zero simulated flow");
+  assert.equal(liveMap.has("e_d2"), false, "Offline device gets zero simulated flow");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

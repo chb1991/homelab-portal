@@ -2655,6 +2655,34 @@
     let edgesLayerEl = null;
     let nodesLayerEl = null;
     let labelsLayerEl = null;
+    let particleFlow = null;
+    let lastDimState = { useDim: false, hEdges: null };
+
+    function getParticleCanvas() { return document.getElementById("topoParticleCanvas"); }
+
+    function ensureParticleFlow() {
+      if (particleFlow || destroyed) return particleFlow;
+      if (typeof root.createTopoParticleFlow !== "function") return null;
+      particleFlow = root.createTopoParticleFlow({
+        getCanvas: getParticleCanvas,
+        isReducedMotion,
+        isCoarsePointer
+      });
+      const canvas = getParticleCanvas();
+      if (canvas) particleFlow.observeCanvas(canvas);
+      return particleFlow;
+    }
+
+    function syncParticleData() {
+      const pf = ensureParticleFlow();
+      if (!pf) return;
+      const inet = typeof ctx.getInternetPayload === "function" ? ctx.getInternetPayload() : null;
+      const stale = typeof ctx.getIsStale === "function" ? ctx.getIsStale() : false;
+      pf.syncData(lastModel, inet, stale, lastDimState);
+      if (lastCanvasW > 0 && lastCanvasH > 0) {
+        pf.syncViewport(lastCanvasW, lastCanvasH, topoScale, topoPanX, topoPanY);
+      }
+    }
 
     let topoMode = (function () {
       try {
@@ -2908,6 +2936,7 @@
       lastCanvasH = ch;
       setAttrIfChanged(svg, "viewBox", `0 0 ${cw} ${ch}`);
       setAttrIfChanged(svg, "height", ch);
+      if (particleFlow) particleFlow.syncViewport(cw, ch, topoScale, topoPanX, topoPanY);
       return changed;
     }
 
@@ -2918,6 +2947,7 @@
       g.classList.toggle("topo-vp-smooth", useSmooth);
       setAttrIfChanged(g, "transform", `translate(${topoPanX.toFixed(1)}, ${topoPanY.toFixed(1)}) scale(${topoScale.toFixed(3)})`);
       syncZoomReadout();
+      if (particleFlow) particleFlow.syncViewport(lastCanvasW, lastCanvasH, topoScale, topoPanX, topoPanY);
       const stage = getStage();
       if (stage) {
         const unlocked = ctx.isTopoTouchPanAllowed({
@@ -3294,10 +3324,15 @@
               eDashed = !p.healthy || Boolean(own.secondaryCidr);
             }
 
+            const cy = dy + devH / 2;
+            const cr = Math.min(10, Math.abs(dx - busStartX) * 0.65, Math.abs(cy - busStartY) * 0.5);
+            const branchPath = cr >= 2
+              ? `M ${busStartX} ${busStartY} L ${busStartX} ${cy - cr} Q ${busStartX} ${cy} ${busStartX + cr} ${cy} L ${dx} ${cy}`
+              : `M ${busStartX} ${busStartY} L ${busStartX} ${cy} L ${dx} ${cy}`;
             pushEdge({
               id: dRelId, fromId: parentId, toId: devId,
               relationType: dRel ? dRel.relationType : RELATION_TYPES.MEMBERSHIP,
-              dPath: `M ${busStartX} ${busStartY} L ${busStartX} ${dy + devH / 2} L ${dx} ${dy + devH / 2}`,
+              dPath: branchPath,
               tone: eTone, dashed: eDashed, flowKind: "none",
               groupId, relation: dRel
             });
@@ -3351,10 +3386,15 @@
               const subId = `sub_${siteKey}_${subCidr}`;
               const sNode = netModel.nodes.get(subId);
               const subRel = netModel.relationById.get(`e_log_site_${siteId}_${subId}`);
+              const subCy = iy + subH / 2;
+              const subCr = Math.min(10, Math.abs(devX - busX) * 0.65, Math.abs(subCy - (sy + siteH)) * 0.5);
+              const subPath = subCr >= 2
+                ? `M ${busX} ${sy + siteH} L ${busX} ${subCy - subCr} Q ${busX} ${subCy} ${busX + subCr} ${subCy} L ${devX} ${subCy}`
+                : `M ${busX} ${sy + siteH} L ${busX} ${subCy} L ${devX} ${subCy}`;
               pushEdge({
                 id: `e_log_site_${siteId}_${subId}`, fromId: siteId, toId: subId,
                 relationType: RELATION_TYPES.SUBNET_MEMBERSHIP,
-                dPath: `M ${busX} ${sy + siteH} L ${busX} ${iy + subH / 2} L ${devX} ${iy + subH / 2}`,
+                dPath: subPath,
                 tone: "ts", dashed: true, flowKind: "none",
                 groupId, relation: subRel
               });
@@ -3631,6 +3671,8 @@
         rect.classList.toggle("topo-dimmed", active && !isRelGrp && !isSelGrp);
       }
       syncRouteTableSelection();
+      lastDimState = { useDim, hEdges };
+      if (particleFlow) particleFlow.syncDimState(useDim, hEdges);
     }
 
     function syncTargetLabelUi() {
@@ -3993,6 +4035,8 @@
         mobList.appendChild(mFrag);
       }
       syncRouteTableSelection();
+      lastDimState = { useDim, hEdges };
+      if (particleFlow) particleFlow.syncDimState(useDim, hEdges);
     }
 
     function buildDimGrid(peer, linkObj, svc, tsModel) {
@@ -5548,6 +5592,10 @@
         return false;
       }
       svg.textContent = "";
+      if (particleFlow) {
+        try { particleFlow.destroy(); } catch {}
+        particleFlow = null;
+      }
       nodeRefs.clear();
       edgeRefs.clear();
       groupRefs.clear();
@@ -5908,6 +5956,7 @@
           if (ref) patchEdgeElement(ref, e);
         }
         reconcileSelection(model);
+        syncParticleData();
         if (isTargetPickerOpen()) {
           renderTargetPickerList(document.getElementById("topoTargetSearch")?.value || "");
         }
@@ -6011,6 +6060,7 @@
       }
 
       reconcileSelection(model);
+      syncParticleData();
       if (isTargetPickerOpen()) {
         renderTargetPickerList(document.getElementById("topoTargetSearch")?.value || "");
       }
@@ -6403,6 +6453,7 @@
       });
       on(document, "visibilitychange", () => {
         if (document.hidden) stopDiagPollers();
+        if (particleFlow) particleFlow.reconcileLoop();
       });
       on(document.getElementById("topoStripDetailBtn"), "click", () => {
         if (isFullscreen()) openSelectedDrawer();
@@ -6546,6 +6597,10 @@
         const fn = cleanupFns.pop();
         try { fn(); } catch {}
       }
+      if (particleFlow) {
+        try { particleFlow.destroy(); } catch {}
+        particleFlow = null;
+      }
       nodeRefs.clear();
       edgeRefs.clear();
       groupRefs.clear();
@@ -6581,6 +6636,15 @@
       resetTopo100,
       locateNode,
       renderTopology,
+      syncTraffic: () => { if (!destroyed && lastModel) syncParticleData(); },
+      setTabActive: (val) => {
+        if (destroyed) return;
+        const pf = ensureParticleFlow();
+        if (pf) {
+          pf.setTabActive(Boolean(val));
+          if (val && lastModel) syncParticleData();
+        }
+      },
       focusTopologyNode,
       selectTargetDevice,
       clearSelection,
