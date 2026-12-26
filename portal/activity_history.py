@@ -930,6 +930,13 @@ class ActivitySampler:
                 except Exception:
                     pass
 
+        # 3. Low-power local WAN/NIC byte counter tick (zero remote/Tailscale traffic) to keep rolling 24H volume accurate 24/7
+        try:
+            if hasattr(app, "internet") and hasattr(app.internet, "sample_traffic"):
+                app.internet.sample_traffic(record_series=False)
+        except Exception:
+            pass
+
         return app.activity_history.record_scheduled_sample(devices, probes, presence_items)
 
     def _loop(self):

@@ -235,6 +235,32 @@ class MiWiFiTrafficClient:
             self._last_status_at = time.monotonic()
         return (down_mbps, up_mbps, uptime_sec), False
 
+    def get_last_wan_bytes(self):
+        """Return (wan_download_bytes, wan_upload_bytes) from the most recent status payload, or (None, None)."""
+        with self._lock:
+            obj = self._last_status_obj
+        if not isinstance(obj, dict):
+            return None, None
+        wan = obj.get("wan")
+        if not isinstance(wan, dict):
+            return None, None
+        raw_dl = wan.get("download")
+        if raw_dl is None:
+            raw_dl = wan.get("rx_bytes")
+        raw_ul = wan.get("upload")
+        if raw_ul is None:
+            raw_ul = wan.get("tx_bytes")
+        if raw_dl is None or raw_ul is None:
+            return None, None
+        try:
+            dl_b = int(float(raw_dl))
+            ul_b = int(float(raw_ul))
+            if dl_b >= 0 and ul_b >= 0:
+                return dl_b, ul_b
+        except (TypeError, ValueError):
+            pass
+        return None, None
+
     def sample_wan_mbps(self):
         now = time.monotonic()
         with self._lock:
@@ -902,6 +928,16 @@ class InternetMonitor:
         self._traffic_source_mode = "local"
         self._last_miwifi_ts = 0.0
 
+        # Rolling 24h traffic volume buckets (5-min aligned, persisted to traffic_24h.json)
+        self._traffic_24h_buckets = {}
+        self._traffic_24h_source = ""
+        self._traffic_24h_last_rx = None
+        self._traffic_24h_last_tx = None
+        self._traffic_24h_last_wall = 0.0
+        self._traffic_24h_started_at = 0.0
+        self._traffic_24h_dirty = False
+        self._last_traffic_24h_save = 0.0
+
         # Isolated module caches (preserve last good value on error)
         self._public_v4 = ""
         self._public_v4_err = ""
@@ -942,12 +978,237 @@ class InternetMonitor:
         self.update_config(config)
         self._load_persisted_health()
         self._load_persisted_speedtest()
+        self._load_persisted_traffic_24h()
 
     def _health_file(self):
         return os.path.join(self._data_dir, "internet_health.json") if self._data_dir else ""
 
     def _speedtest_file(self):
         return os.path.join(self._data_dir, "speedtest_history.json") if self._data_dir else ""
+
+    def _traffic_24h_file(self):
+        return os.path.join(self._data_dir, "traffic_24h.json") if self._data_dir else ""
+
+    def _prune_traffic_24h_locked(self, now_wall):
+        cutoff_b = int((now_wall - 86400.0) // 300) * 300
+        for bk in [k for k in self._traffic_24h_buckets.keys() if k < cutoff_b]:
+            del self._traffic_24h_buckets[bk]
+
+    def _load_persisted_traffic_24h(self):
+        fpath = self._traffic_24h_file()
+        if not fpath or not os.path.isfile(fpath):
+            return
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                return
+            now_wall = time.time()
+            cutoff_b = int((now_wall - 86400.0) // 300) * 300
+            src = str(raw.get("source") or "").strip()[:64]
+            buckets = {}
+            for k, v in (raw.get("buckets") or {}).items():
+                try:
+                    bk = int(k)
+                    if bk < cutoff_b or bk > int(now_wall) + 600:
+                        continue
+                    if isinstance(v, (list, tuple)) and len(v) >= 2:
+                        rx_b = max(0, int(v[0]))
+                        tx_b = max(0, int(v[1]))
+                        if rx_b > 0 or tx_b > 0:
+                            buckets[bk] = [rx_b, tx_b]
+                except (TypeError, ValueError):
+                    continue
+            last_rx = raw.get("lastCounterRx")
+            last_tx = raw.get("lastCounterTx")
+            last_wall = float(raw.get("lastCounterWall") or 0.0)
+            started_at = float(raw.get("startedAt") or 0.0)
+            if isinstance(last_rx, (int, float)) and isinstance(last_tx, (int, float)) and last_rx >= 0 and last_tx >= 0:
+                last_rx, last_tx = int(last_rx), int(last_tx)
+            else:
+                last_rx, last_tx = None, None
+            # Restore recent (<30 min) series samples so restarts/OTA keep crisp multi-minute X-axis without stale gaps
+            series_cutoff = now_wall - 1800.0
+            restored_series = []
+            for pt in (raw.get("series") or [])[-200:]:
+                if not isinstance(pt, dict):
+                    continue
+                ts_s = str(pt.get("ts") or "").strip()
+                ep = _parse_iso_epoch(ts_s)
+                if ep is None or ep < series_cutoff or ep > now_wall + 120.0:
+                    continue
+                dm = pt.get("downMbps")
+                um = pt.get("upMbps")
+                if not isinstance(dm, (int, float)) or not isinstance(um, (int, float)):
+                    continue
+                restored_series.append({
+                    "ts": ts_s,
+                    "downMbps": round(max(0.0, float(dm)), 2),
+                    "upMbps": round(max(0.0, float(um)), 2),
+                })
+            with self._lock:
+                self._traffic_24h_source = src
+                self._traffic_24h_buckets = buckets
+                self._traffic_24h_last_rx = last_rx
+                self._traffic_24h_last_tx = last_tx
+                self._traffic_24h_last_wall = last_wall if 0.0 < last_wall <= now_wall + 600.0 else 0.0
+                self._traffic_24h_started_at = started_at if 0.0 < started_at <= now_wall + 600.0 else 0.0
+                if restored_series and not self._traffic_series:
+                    want_mode = "miwifi" if self._miwifi_client.is_enabled() else "local"
+                    if (want_mode == "miwifi" and src == "miwifi") or (want_mode == "local" and src.startswith("local:")):
+                        self._traffic_source_mode = want_mode
+                        self._traffic_series.extend(restored_series[-200:])
+        except Exception:
+            pass
+
+    def _snapshot_traffic_24h_locked(self):
+        return {
+            "version": 1,
+            "savedAt": _now_iso(),
+            "source": self._traffic_24h_source,
+            "startedAt": self._traffic_24h_started_at,
+            "lastCounterRx": self._traffic_24h_last_rx,
+            "lastCounterTx": self._traffic_24h_last_tx,
+            "lastCounterWall": self._traffic_24h_last_wall,
+            "buckets": {str(k): [int(v[0]), int(v[1])] for k, v in sorted(self._traffic_24h_buckets.items())},
+            "series": list(self._traffic_series)[-200:],
+        }
+
+    def _write_traffic_24h_file(self, payload, force=False):
+        fpath = self._traffic_24h_file()
+        if not fpath or not isinstance(payload, dict):
+            return
+        with self._io_lock:
+            now = time.monotonic()
+            if not force and self._last_traffic_24h_save > 0 and (now - self._last_traffic_24h_save) < 300.0:
+                return
+            tmp_path = None
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(fpath)), exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".tmp_t24h_", suffix=".json", dir=os.path.dirname(os.path.abspath(fpath)))
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, fpath)
+                tmp_path = None
+                self._last_traffic_24h_save = time.monotonic()
+                with self._lock:
+                    self._traffic_24h_dirty = False
+            except Exception as exc:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                if (now - self._last_io_warn) >= 300.0:
+                    self._last_io_warn = now
+                    print(f"[WARN] Failed to persist traffic_24h.json: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+    def _record_traffic_bytes_locked(self, source_key, wall_now, rx_counter, tx_counter, down_mbps, up_mbps, router_uptime_sec=None):
+        """Accumulate real rolling 24h WAN/NIC bytes; returns (summary_dict, persist_payload_or_None, force_save)."""
+        self._prune_traffic_24h_locked(wall_now)
+        source_switched = bool(source_key and self._traffic_24h_source and source_key != self._traffic_24h_source)
+        if source_switched or not self._traffic_24h_source:
+            if source_switched:
+                self._traffic_24h_buckets.clear()
+                self._traffic_24h_last_rx = None
+                self._traffic_24h_last_tx = None
+                self._traffic_24h_last_wall = 0.0
+            self._traffic_24h_source = source_key
+            if self._traffic_24h_started_at <= 0.0 or source_switched:
+                self._traffic_24h_started_at = wall_now
+
+        prev_wall = self._traffic_24h_last_wall
+        dt_wall = (wall_now - prev_wall) if prev_wall > 0.0 else 0.0
+        drx = 0
+        dtx = 0
+        first_baseline = False
+
+        if rx_counter is not None and tx_counter is not None:
+            if self._traffic_24h_last_rx is not None and self._traffic_24h_last_tx is not None and 0.0 <= dt_wall <= 86400.0:
+                if rx_counter >= self._traffic_24h_last_rx and tx_counter >= self._traffic_24h_last_tx:
+                    cand_rx = rx_counter - self._traffic_24h_last_rx
+                    cand_tx = tx_counter - self._traffic_24h_last_tx
+                    # Guard against implausible >10 Gbps counter corruption spikes
+                    max_plausible = int(max(dt_wall, 5.0) * 1_250_000_000)
+                    if cand_rx <= max_plausible and cand_tx <= max_plausible:
+                        drx, dtx = cand_rx, cand_tx
+                elif dt_wall <= 3600.0 and rx_counter <= 500 * (1024 ** 3) and tx_counter <= 500 * (1024 ** 3):
+                    # Router/NIC counter reset (e.g. reboot within interval): credit post-reboot bytes safely
+                    drx, dtx = rx_counter, tx_counter
+            else:
+                first_baseline = True
+                # If router itself has been up <= 24h, its cumulative WAN counter IS exact <= 24h traffic
+                if (
+                    not self._traffic_24h_buckets
+                    and router_uptime_sec is not None
+                    and 0 < router_uptime_sec <= 86400
+                    and (rx_counter + tx_counter) > 0
+                ):
+                    drx, dtx = rx_counter, tx_counter
+                    self._traffic_24h_started_at = max(wall_now - float(router_uptime_sec), wall_now - 86400.0)
+            self._traffic_24h_last_rx = int(rx_counter)
+            self._traffic_24h_last_tx = int(tx_counter)
+            self._traffic_24h_last_wall = wall_now
+        else:
+            # Fallback when router firmware omits cumulative byte counters: integrate instantaneous speed
+            if prev_wall > 0.0 and 0.5 <= dt_wall <= 60.0:
+                drx = int(max(0.0, float(down_mbps or 0.0)) * 125_000.0 * dt_wall)
+                dtx = int(max(0.0, float(up_mbps or 0.0)) * 125_000.0 * dt_wall)
+                self._traffic_24h_last_wall = wall_now
+            elif prev_wall <= 0.0 or dt_wall > 60.0 or dt_wall < 0.0:
+                if prev_wall <= 0.0:
+                    first_baseline = True
+                self._traffic_24h_last_wall = wall_now
+
+        if drx > 0 or dtx > 0:
+            if dt_wall > 300.0 and prev_wall > 0.0 and not first_baseline:
+                # Smoothly spread multi-minute deltas (e.g. 15-min idle intervals or restart gap) across 5-min buckets
+                span_start = max(prev_wall, wall_now - 86400.0)
+                b_start = int(span_start // 300) * 300
+                b_end = int(wall_now // 300) * 300
+                slots = list(range(b_start, b_end + 1, 300)) or [b_end]
+                n_slots = len(slots)
+                per_rx, rem_rx = divmod(drx, n_slots)
+                per_tx, rem_tx = divmod(dtx, n_slots)
+                for idx_s, bk in enumerate(slots):
+                    add_rx = per_rx + (rem_rx if idx_s == n_slots - 1 else 0)
+                    add_tx = per_tx + (rem_tx if idx_s == n_slots - 1 else 0)
+                    cur = self._traffic_24h_buckets.get(bk)
+                    if cur is None:
+                        self._traffic_24h_buckets[bk] = [add_rx, add_tx]
+                    else:
+                        cur[0] += add_rx
+                        cur[1] += add_tx
+            else:
+                bk = int(wall_now // 300) * 300
+                cur = self._traffic_24h_buckets.get(bk)
+                if cur is None:
+                    self._traffic_24h_buckets[bk] = [drx, dtx]
+                else:
+                    cur[0] += drx
+                    cur[1] += dtx
+            self._traffic_24h_dirty = True
+        elif first_baseline:
+            self._traffic_24h_dirty = True
+
+        sum_rx = sum(int(v[0]) for v in self._traffic_24h_buckets.values())
+        sum_tx = sum(int(v[1]) for v in self._traffic_24h_buckets.values())
+        tracked_sec = int(min(86400.0, max(0.0, wall_now - self._traffic_24h_started_at))) if self._traffic_24h_started_at > 0 else 0
+        summary = {
+            "traffic24hDownBytes": sum_rx,
+            "traffic24hUpBytes": sum_tx,
+            "traffic24hTotalBytes": sum_rx + sum_tx,
+            "traffic24hTrackedSec": tracked_sec,
+        }
+        now_m = time.monotonic()
+        need_save = bool(
+            self._data_dir
+            and (first_baseline or (self._traffic_24h_dirty and (self._last_traffic_24h_save <= 0.0 or (now_m - self._last_traffic_24h_save) >= 300.0)))
+        )
+        payload = self._snapshot_traffic_24h_locked() if need_save else None
+        return summary, payload, first_baseline
 
     def _load_persisted_speedtest(self):
         fpath = self._speedtest_file()
@@ -1086,13 +1347,20 @@ class InternetMonitor:
         self._write_health_file(snapshot, self._health_seq, force=force)
 
     def flush(self):
+        health_snap = None
+        health_seq = 0
+        traffic_snap = None
         with self._lock:
-            if not self._health_buckets:
-                return
-            snapshot = list(self._health_buckets)
-            self._health_seq += 1
-            seq = self._health_seq
-        self._write_health_file(snapshot, seq, force=True)
+            if self._health_buckets:
+                health_snap = list(self._health_buckets)
+                self._health_seq += 1
+                health_seq = self._health_seq
+            if self._traffic_24h_source or self._traffic_24h_buckets or self._traffic_series:
+                traffic_snap = self._snapshot_traffic_24h_locked()
+        if health_snap is not None:
+            self._write_health_file(health_snap, health_seq, force=True)
+        if traffic_snap is not None:
+            self._write_traffic_24h_file(traffic_snap, force=True)
 
     def update_config(self, config):
         im = (config or {}).get("internet_monitor") or {}
@@ -1165,19 +1433,23 @@ class InternetMonitor:
                 "miwifiConfigured": self._miwifi_client.is_enabled(),
             }
 
-    def sample_traffic(self):
+    def sample_traffic(self, record_series=True):
         # Optional Xiaomi MiWiFi WAN throughput source (lock-free HTTP I/O, auto-fallback to local NIC)
         if self._miwifi_client.is_enabled():
             mi_sample = self._miwifi_client.sample_wan_mbps()
             if mi_sample is not None:
                 down_mbps, up_mbps, mi_label = mi_sample[0], mi_sample[1], mi_sample[2]
                 router_uptime = mi_sample[3] if len(mi_sample) > 3 else None
+                wan_rx_b, wan_tx_b = self._miwifi_client.get_last_wan_bytes()
                 now_mi = time.monotonic()
+                wall_mi = time.time()
+                persist_payload = None
+                persist_force = False
                 with self._lock:
                     if self._traffic_source_mode != "miwifi":
                         self._traffic_series.clear()
                         self._traffic_source_mode = "miwifi"
-                    if self._last_miwifi_ts <= 0 or (now_mi - self._last_miwifi_ts) >= 0.8:
+                    if record_series and (self._last_miwifi_ts <= 0 or (now_mi - self._last_miwifi_ts) >= 0.8):
                         self._current_rx_mbps = down_mbps
                         self._current_tx_mbps = up_mbps
                         self._traffic_series.append({
@@ -1186,7 +1458,10 @@ class InternetMonitor:
                             "upMbps": up_mbps,
                         })
                         self._last_miwifi_ts = now_mi
-                    return {
+                    t24h, persist_payload, persist_force = self._record_traffic_bytes_locked(
+                        "miwifi", wall_mi, wan_rx_b, wan_tx_b, down_mbps, up_mbps, router_uptime_sec=router_uptime
+                    )
+                    res = {
                         "available": True,
                         "iface": "WAN",
                         "sourceLabel": f"{mi_label} (WAN)",
@@ -1196,12 +1471,18 @@ class InternetMonitor:
                         "calibrating": False,
                         "samplingState": "ok",
                         "series": list(self._traffic_series),
+                        **t24h,
                     }
+                if persist_payload is not None:
+                    self._write_traffic_24h_file(persist_payload, force=persist_force)
+                return res
 
         iface, gw = _read_linux_default_gateway()
         nic, rx, tx = _read_linux_nic_bytes(iface)
         now = time.monotonic()
         wall_now = time.time()
+        persist_payload = None
+        persist_force = False
         with self._lock:
             if self._traffic_source_mode != "local":
                 self._traffic_series.clear()
@@ -1263,11 +1544,12 @@ class InternetMonitor:
                     else:
                         self._current_rx_mbps = down_mbps
                         self._current_tx_mbps = up_mbps
-                        self._traffic_series.append({
-                            "ts": _now_iso(),
-                            "downMbps": down_mbps,
-                            "upMbps": up_mbps,
-                        })
+                        if record_series:
+                            self._traffic_series.append({
+                                "ts": _now_iso(),
+                                "downMbps": down_mbps,
+                                "upMbps": up_mbps,
+                            })
                     self._last_rx = rx
                     self._last_tx = tx
                     self._last_nic_ts = now
@@ -1275,8 +1557,11 @@ class InternetMonitor:
                     self._last_iface = nic
                 # else 0 < dt < 0.8: retain prior baseline & cached rate to prevent sub-second noise spikes
 
+            t24h, persist_payload, persist_force = self._record_traffic_bytes_locked(
+                f"local:{self._iface}", wall_now, rx, tx, self._current_rx_mbps, self._current_tx_mbps
+            )
             calibrating = self._current_rx_mbps is None
-            return {
+            res = {
                 "available": True,
                 "iface": self._iface,
                 "sourceLabel": f"节点流量 ({self._iface})",
@@ -1285,7 +1570,11 @@ class InternetMonitor:
                 "calibrating": calibrating,
                 "samplingState": "calibrating" if calibrating else "ok",
                 "series": list(self._traffic_series),
+                **t24h,
             }
+        if persist_payload is not None:
+            self._write_traffic_24h_file(persist_payload, force=persist_force)
+        return res
 
     def _trigger_targets_async(self, force=False):
         now = time.monotonic()

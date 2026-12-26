@@ -3650,5 +3650,27 @@ await test("v3.16.3: summarizeTailscaleCrossSite never treats Home DERP (relay) 
   assert.equal(intelJs.includes("sl && (sl.derpRegion || sl.relay)"), false, "portal-links-intel.js never exports home DERP as active derpRegion");
 });
 
+await test("v3.16.4: Mobile Network Activity shows 24H GB/TB volume and clean 4x HH:MM + 现在 X-axis ticks", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const fmtSrc = [
+    extractFn(porcJs, "fmtTraffic24hBytes"),
+    "({ fmtTraffic24hBytes })"
+  ].join("\n");
+  const { fmtTraffic24hBytes } = vm.runInNewContext(fmtSrc, { Number, Math });
+  assert.equal(fmtTraffic24hBytes(null), "—");
+  assert.equal(fmtTraffic24hBytes(0), "0 MB");
+  assert.equal(fmtTraffic24hBytes(256 * 1048576), "256 MB");
+  assert.equal(fmtTraffic24hBytes(3.45 * 1073741824), "3.45 GB");
+  assert.equal(fmtTraffic24hBytes(42.6 * 1073741824), "42.6 GB");
+  assert.equal(fmtTraffic24hBytes(384 * 1073741824), "384 GB");
+  assert.equal(fmtTraffic24hBytes(1024 * 1073741824), "1.00 TB");
+  assert.equal(fmtTraffic24hBytes(1.28 * 1099511627776), "1.28 TB");
+  assert.equal(fmtTraffic24hBytes(12.4 * 1099511627776), "12.4 TB");
+  assert.ok(porcJs.includes('peakEl.textContent = "24H " + fmtTraffic24hBytes(t24Total);'), "Mobile hero displays 24H volume with auto GB->TB formatting");
+  assert.ok(porcJs.includes("var rawLbl = fmtHM(bars[idx] && bars[idx].ts);"), "Mirrored chart X-axis always uses clean HH:MM (never colliding HH:MM:SS)");
+  assert.ok(porcJs.includes("vw >= 260 ? 5 : 3") && porcJs.includes("var leftCenterX = leftEdgeX + 16;"), "Mobile mirrored chart spaces 4 HH:MM ticks + 现在 optically evenly");
+  assert.equal(porcJs.includes("innerHTML") || porcJs.includes(".style."), false, "portal-porcelain.js stays strictly CSP compliant");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -54,6 +54,29 @@
     return Math.round(mbps * 1000) + "K";
   }
 
+  function fmtTraffic24hBytes(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "—";
+    var TB = 1099511627776;
+    var GB = 1073741824;
+    var MB = 1048576;
+    if (bytes >= TB) {
+      var tb = bytes / TB;
+      return (tb >= 10 ? tb.toFixed(1) : tb.toFixed(2)) + " TB";
+    }
+    if (bytes >= GB) {
+      var gb = bytes / GB;
+      if (gb >= 100) return Math.round(gb) + " GB";
+      if (gb >= 10) return gb.toFixed(1) + " GB";
+      return gb.toFixed(2) + " GB";
+    }
+    if (bytes >= MB) {
+      var mb = bytes / MB;
+      return (mb >= 100 ? Math.round(mb) : mb.toFixed(1)) + " MB";
+    }
+    if (bytes > 0) return Math.max(1, Math.round(bytes / 1024)) + " KB";
+    return "0 MB";
+  }
+
   function fmtUptime(sec) {
     if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return "运行状态正常";
     var totalMin = Math.floor(sec / 60);
@@ -297,10 +320,39 @@
         : Math.min(110, Math.max(72, Math.floor(spanX / 4.0))));
 
     var bars = [];
-    if (list.length >= targetBars) {
-      bars = list.slice(list.length - targetBars);
+    if (list.length > targetBars) {
+      // Peak-preserving full-window downsample (never drops older history on narrower mobile viewports)
+      var step = list.length / targetBars;
+      for (var k = 0; k < targetBars; k++) {
+        if (k === 0) {
+          bars.push(list[0]);
+          continue;
+        }
+        if (k === targetBars - 1) {
+          bars.push(list[list.length - 1]);
+          continue;
+        }
+        var sIdx = Math.floor(k * step);
+        var eIdx = Math.max(sIdx + 1, Math.min(list.length - 1, Math.floor((k + 1) * step)));
+        var uPeak = 0;
+        var dPeak = 0;
+        for (var m = sIdx; m < eIdx; m++) {
+          var mu = Number(list[m].upMbps || 0);
+          var md = Number(list[m].downMbps || 0);
+          if (mu > uPeak) uPeak = mu;
+          if (md > dPeak) dPeak = md;
+        }
+        var midIdx = Math.min(list.length - 1, Math.floor((sIdx + eIdx) / 2));
+        bars.push({
+          ts: list[midIdx].ts,
+          upMbps: Number(uPeak.toFixed(2)),
+          downMbps: Number(dPeak.toFixed(2))
+        });
+      }
+    } else if (list.length === targetBars) {
+      bars = list.slice();
     } else {
-      // Smoothly interpolate real samples onto the dense bar grid (zero fabricated peaks, preserves exact endpoints & timestamps)
+      // Smoothly interpolate real samples onto the dense bar grid (zero fabricated peaks, preserves exact endpoints & proportional timestamps)
       var srcMax = list.length - 1;
       for (var k = 0; k < targetBars; k++) {
         var pos = (k / Math.max(1, targetBars - 1)) * srcMax;
@@ -311,8 +363,16 @@
         var b = list[i1];
         var uInterp = Number(a.upMbps || 0) * (1 - frac) + Number(b.upMbps || 0) * frac;
         var dInterp = Number(a.downMbps || 0) * (1 - frac) + Number(b.downMbps || 0) * frac;
+        var tsVal = frac < 0.5 ? a.ts : b.ts;
+        if (i0 !== i1 && a.ts && b.ts) {
+          var ta = Date.parse(a.ts);
+          var tb = Date.parse(b.ts);
+          if (Number.isFinite(ta) && Number.isFinite(tb) && tb >= ta) {
+            tsVal = new Date(Math.round(ta + (tb - ta) * frac)).toISOString();
+          }
+        }
         bars.push({
-          ts: frac < 0.5 ? a.ts : b.ts,
+          ts: tsVal,
           upMbps: Number(uInterp.toFixed(2)),
           downMbps: Number(dInterp.toFixed(2))
         });
@@ -429,7 +489,7 @@
       tickPool = [];
       svg._tickPool = tickPool;
     }
-    var desiredTicks = (!compact && n >= 4) ? (vw >= 310 ? 5 : 3) : 0;
+    var desiredTicks = (!compact && n >= 4) ? (vw >= 260 ? 5 : 3) : 0;
     while (tickPool.length < desiredTicks) {
       var tn = makeSvgEl("text", { "class": "porc-tp-tick-txt" });
       tickPool.push(tn);
@@ -442,26 +502,34 @@
     var firstHM = fmtHM(bars[0] && bars[0].ts);
     var lastHM = fmtHM(bars[n - 1] && bars[n - 1].ts);
     var useSec = Boolean(firstHM && lastHM && firstHM === lastHM);
-    var fmtTick = useSec ? fmtHMS : fmtHM;
-    var lastTok = fmtTick(bars[n - 1] && bars[n - 1].ts);
+    var lastTok = lastHM;
     var seenTicks = {};
     if (lastTok) seenTicks[lastTok] = true;
+    // Always render clean HH:MM (xx:xx) + 现在 with optically even spacing (4 timestamps + 现在)
+    var leftEdgeX = padL + 2;
+    var rightEdgeX = vw - padR - 2;
+    var leftCenterX = leftEdgeX + 16;
+    var rightCenterX = rightEdgeX - 13;
     for (var t = 0; t < desiredTicks; t++) {
       var idx = Math.round((t / (desiredTicks - 1)) * (n - 1));
       var lbl = "";
       if (t === desiredTicks - 1) {
         lbl = "现在";
       } else {
-        var rawLbl = fmtTick(bars[idx] && bars[idx].ts);
-        if (rawLbl && !seenTicks[rawLbl]) {
+        var rawLbl = fmtHM(bars[idx] && bars[idx].ts);
+        if (rawLbl && (!seenTicks[rawLbl] || (t === 0 && useSec))) {
           lbl = rawLbl;
           seenTicks[rawLbl] = true;
         }
       }
-      var tx = padL + (idx + 0.5) * slotW;
+      var tx = t === 0
+        ? leftEdgeX
+        : (t === desiredTicks - 1
+          ? rightEdgeX
+          : (leftCenterX + (t / (desiredTicks - 1)) * (rightCenterX - leftCenterX)));
       var anchor = t === 0 ? "start" : (t === desiredTicks - 1 ? "end" : "middle");
       var txtNode = tickPool[t];
-      txtNode.setAttribute("x", (t === 0 ? padL + 2 : (t === desiredTicks - 1 ? vw - padR - 2 : tx)).toFixed(1));
+      txtNode.setAttribute("x", tx.toFixed(1));
       txtNode.setAttribute("y", String(vh - 2));
       txtNode.setAttribute("text-anchor", anchor);
       if (txtNode.textContent !== lbl) txtNode.textContent = lbl;
@@ -566,14 +634,28 @@
       if (d > peakDn) peakDn = d;
     }
     if (peakEl) {
-      if (series.length >= 2) {
-        if (global.innerWidth < 960) {
-          peakEl.textContent = "峰值 " + fmtShortRate(Math.max(peakDn, peakUp));
+      if (global.innerWidth < 960) {
+        var t24Total = (traffic && typeof traffic.traffic24hTotalBytes === "number" && Number.isFinite(traffic.traffic24hTotalBytes))
+          ? traffic.traffic24hTotalBytes
+          : null;
+        peakEl.textContent = "24H " + fmtTraffic24hBytes(t24Total);
+        if (t24Total !== null) {
+          var t24Dn = typeof traffic.traffic24hDownBytes === "number" ? fmtTraffic24hBytes(traffic.traffic24hDownBytes) : "—";
+          var t24Up = typeof traffic.traffic24hUpBytes === "number" ? fmtTraffic24hBytes(traffic.traffic24hUpBytes) : "—";
+          var trSec = typeof traffic.traffic24hTrackedSec === "number" ? Math.max(0, Math.round(traffic.traffic24hTrackedSec)) : 0;
+          var trDesc = trSec >= 3600
+            ? (Math.floor(trSec / 3600) + "h " + Math.floor((trSec % 3600) / 60) + "m")
+            : (Math.max(1, Math.floor(trSec / 60)) + " 分钟");
+          peakEl.title = "近 24 小时总流量 " + fmtTraffic24hBytes(t24Total) + "（↓ " + t24Dn + " / ↑ " + t24Up + " · 已统计 " + trDesc + "）";
         } else {
-          peakEl.textContent = "峰值 ↑ " + fmtShortRate(peakUp) + " / ↓ " + fmtShortRate(peakDn);
+          peakEl.removeAttribute("title");
         }
+      } else if (series.length >= 2) {
+        peakEl.textContent = "峰值 ↑ " + fmtShortRate(peakUp) + " / ↓ " + fmtShortRate(peakDn);
+        peakEl.removeAttribute("title");
       } else {
         peakEl.textContent = (traffic && traffic.sourceLabel) ? traffic.sourceLabel : "采集中";
+        peakEl.removeAttribute("title");
       }
     }
 

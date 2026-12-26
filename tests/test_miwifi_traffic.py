@@ -70,6 +70,38 @@ class TestMiWiFiTrafficCollector(unittest.TestCase):
                 tf2 = mon.sample_traffic()
                 self.assertIn("available", tf2)
 
+    def test_rolling_24h_wan_bytes_counter_and_persistence(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            with patch.dict(os.environ, {
+                "PORTAL_MIWIFI_PASSWORD": "test-password",
+                "PORTAL_MIWIFI_URL": "http://192.168.31.1",
+                "PORTAL_MIWIFI_LABEL": "小米路由器",
+            }):
+                rt = apply_env_overrides({"title": "Test", "sites": [], "security": {"private_only": True}})
+                mon = InternetMonitor(rt, data_dir=td)
+                # 1st sample: router up > 24h -> baseline only (0 delta)
+                with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(12.0, 2.0, "小米路由器", 200000)), \
+                     patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(10_000_000_000, 1_000_000_000)):
+                    t1 = mon.sample_traffic()
+                    self.assertEqual(t1["traffic24hTotalBytes"], 0)
+                # 2nd sample: +2.5 GB down, +0.5 GB up = +3.0 GB total
+                with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(80.0, 15.0, "小米路由器", 200300)), \
+                     patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(12_500_000_000, 1_500_000_000)):
+                    t2 = mon.sample_traffic()
+                    self.assertEqual(t2["traffic24hDownBytes"], 2_500_000_000)
+                    self.assertEqual(t2["traffic24hUpBytes"], 500_000_000)
+                    self.assertEqual(t2["traffic24hTotalBytes"], 3_000_000_000)
+                # Flush and reload into a fresh InternetMonitor (simulating restart/OTA upgrade)
+                mon.flush()
+                mon2 = InternetMonitor(rt, data_dir=td)
+                # 3rd sample after restart: +1.0 GB down -> seamlessly sums to 4.0 GB total
+                with patch.object(mon2._miwifi_client, "sample_wan_mbps", return_value=(40.0, 5.0, "小米路由器", 200600)), \
+                     patch.object(mon2._miwifi_client, "get_last_wan_bytes", return_value=(13_500_000_000, 1_500_000_000)):
+                    t3 = mon2.sample_traffic()
+                    self.assertEqual(t3["traffic24hTotalBytes"], 4_000_000_000)
+                    self.assertGreaterEqual(len(t3["series"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
