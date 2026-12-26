@@ -1301,7 +1301,7 @@
 :root[data-skin="porcelain-os"] .u-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--dev-card-radius, 10px);
   box-shadow: none;
   transition: border-color 160ms ease, background 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }

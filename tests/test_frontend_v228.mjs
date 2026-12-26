@@ -1048,9 +1048,9 @@ await test("v2.29.14: Optical scale classes, 3-segment size switcher & zero DOM 
   assert.ok(HTML.includes('id="cardSizeSeg"'), "Missing 3-segment #cardSizeSeg switcher");
   assert.ok(!HTML.includes('id="cardSizePopover"'), "Legacy dropdown popover should be removed");
   assert.ok(CSS.includes("@container (min-width: 840px)"), "Small mode must hit 6 columns by 840px container width");
-  assert.ok(CSS.includes("--dev-thumb-w: 144px;") && CSS.includes("--dev-thumb-h: 112px;"), "lg mode 144x112 photo box");
-  assert.ok(CSS.includes("--dev-thumb-w: 112px;") && CSS.includes("--dev-thumb-h: 88px;"), "md mode 112x88 photo box");
-  assert.ok(CSS.includes("--dev-thumb-w: 76px;") && CSS.includes("--dev-thumb-h: 56px;"), "sm mode 76x56 photo box");
+  assert.ok(CSS.includes("--dev-thumb-w: 96px;") && CSS.includes("--dev-thumb-h: 82px;"), "lg mode 96x82 compact photo box");
+  assert.ok(CSS.includes("--dev-thumb-w: 76px;") && CSS.includes("--dev-thumb-h: 64px;"), "md mode 76x64 compact photo box");
+  assert.ok(CSS.includes("--dev-thumb-w: 56px;") && CSS.includes("--dev-thumb-h: 44px;"), "sm mode 56x44 compact photo box");
   assert.ok(CSS.includes("@keyframes haloRecoverPulse"), "One-time recovery pulse keyframe");
 
   // renderDevices signature must NOT include cardSizeMode so switching lg/md/sm never rebuilds DOM
@@ -2741,7 +2741,7 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html after P1 upgrades");
 
   // P1-02 & P1-11: Bounded ultrawide container & device card width tiers + 4-col infra grid
-  assert.ok(CSS.includes("max-width: var(--content-max-w, 1640px)") && CSS.includes("minmax(0, 410px)") && CSS.includes("minmax(0, 336px)") && CSS.includes("minmax(0, 252px)"), "Ultrawide content cap & lg/md/sm card width ceilings present");
+  assert.ok(CSS.includes("max-width: var(--content-max-w, 1640px)") && CSS.includes("minmax(0, 308px)") && CSS.includes("minmax(0, 248px)") && CSS.includes("minmax(0, 192px)"), "Ultrawide content cap & compact lg/md/sm card width ceilings present");
   assert.ok(infraJs.includes("Math.min(4, nodes.length || 1)") && CSS.includes(".infra-grid.infra-cols-4"), "4-column infra grid ready for 4 monitored hosts");
 
   // P1-04: Internet sidebar independent folds, default-collapsed speedtest, persisted tsRoutes & width toggle
@@ -3063,7 +3063,7 @@ await test("v3.4.3: Server egress uses 'Portal · <host>' label and displays Geo
 
 await test("v3.4.4: Desktop card-grid breakpoints and stacked Links layout stay flush with container right edge", () => {
   assert.ok(CSS.includes("#view-links .net-diag-layout {\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 14px;\n}"), "Stacked #view-links .net-diag-layout resets align-items: stretch so topo and side columns fill width at >=1100px / <940px container");
-  assert.ok(CSS.includes("@container (min-width: 836px)") && CSS.includes("@container (min-width: 1262px)") && CSS.includes("@container (max-width: 684px)"), "lg/md card-grid breakpoints match cols*max + (cols-1)*gap to eliminate right-edge dead zones");
+  assert.ok(CSS.includes("@container (min-width: 636px)") && CSS.includes("@container (min-width: 956px)") && CSS.includes("@container (max-width: 520px)"), "lg/md card-grid breakpoints match cols*max + (cols-1)*gap to eliminate right-edge dead zones");
 });
 
 await test("v3.4.5: Redundant stretched sm card footer site dot removed", () => {
@@ -3118,8 +3118,8 @@ await test("v3.4.7: Home layout customizer matches real Home hierarchy & PC/mobi
 
 await test("v3.4.8: Fullscreen 2K widescreen expands view-pane up to 2480px with aligned lg/md/sm & nav/links grids", () => {
   assert.ok(CSS.includes("max-width: min(100%, 2480px);"), "Desktop view-pane expands fluidly up to 2480px");
-  assert.ok(CSS.includes("@container (min-width: 2114px)") && CSS.includes("repeat(6, minmax(0, 410px))"), "lg cards scale cleanly to 5-6 columns on 2K");
-  assert.ok(CSS.includes("repeat(6, minmax(0, 396px))") && CSS.includes("@container (min-width: 2426px)"), "md 6-card row fills 2560px fullscreen without right-edge gap");
+  assert.ok(CSS.includes("@container (min-width: 1916px)") && CSS.includes("repeat(7, minmax(0, 308px))"), "lg cards scale cleanly to 6-7 compact columns on 2K");
+  assert.ok(CSS.includes("repeat(7, minmax(0, 248px))") && CSS.includes("@container (min-width: 2040px)"), "md compact cards scale seamlessly up to 9 columns without right-edge gap");
 });
 
 await test("v3.4.9: Tailscale distributed routes show 已发布/已批准 & desktop sidebar expands server (+2) & client (+3) egress rows", () => {
@@ -3167,10 +3167,10 @@ await test("v3.5.1: Internet sidebar hides site switcher when remote sites have 
   assert.ok(APP_JS.includes("const monitorable = getMonitorableInternetSites(sites, ts);") && APP_JS.includes("if (!Array.isArray(monitorable) || monitorable.length < 2)"), "Site switcher stays hidden when only local site has internet monitoring");
 });
 
-await test("v3.5.2: Mobile device-studio --studio-unit scales cleanly across lg/md/sm without overlapping status pill", () => {
+await test("v3.5.2 / v3.16.5: Mobile device-studio --studio-unit scales cleanly across lg/md/sm without overlapping status pill", () => {
   const studioCss = fs.readFileSync(path.join(REPO, "html/css/device-studio.css"), "utf8");
-  assert.ok(studioCss.includes('body[data-card-size="sm"] {\n    --studio-unit: 44px;'), "Mobile sm card caps refined product image to 44px inside 46px thumb stage");
-  assert.ok(studioCss.includes('body[data-card-size="lg"] {\n    --studio-unit: 80px;'), "Mobile lg card scales refined product image to 80px inside 88px thumb stage");
+  assert.ok(studioCss.includes('body[data-card-size="sm"] {\n    --studio-unit: 36px;'), "Mobile sm card caps unified device icon to 36px inside 38px thumb stage");
+  assert.ok(studioCss.includes('body[data-card-size="lg"] {\n    --studio-unit: 62px;'), "Mobile lg card scales unified device icon to 62px inside 66px thumb stage");
 });
 
 await test("v3.6.0: TV Dashboard 20-item overhaul — pure ES5, Chromium 56 CSS, strict CSP, watchdog, config, 3x3, infra strip, activity & D-Pad detail", () => {
@@ -3670,6 +3670,17 @@ await test("v3.16.4: Mobile Network Activity shows 24H GB/TB volume and clean 4x
   assert.ok(porcJs.includes("var rawLbl = fmtHM(bars[idx] && bars[idx].ts);"), "Mirrored chart X-axis always uses clean HH:MM (never colliding HH:MM:SS)");
   assert.ok(porcJs.includes("vw >= 260 ? 5 : 3") && porcJs.includes("var leftCenterX = leftEdgeX + 16;"), "Mobile mirrored chart spaces 4 HH:MM ticks + 现在 optically evenly");
   assert.equal(porcJs.includes("innerHTML") || porcJs.includes(".style."), false, "portal-porcelain.js stays strictly CSP compliant");
+});
+
+await test("v3.16.5: PC & mobile device cards compacted ~25% with unified icon dimensions, shadows & visual style", () => {
+  const studioCss = fs.readFileSync(path.join(REPO, "html/css/device-studio.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.ok(CSS.includes("--dev-card-min-h: 126px;") && CSS.includes("--dev-thumb-h: 64px;") && CSS.includes("minmax(0, 248px)"), "PC md device card shrunk ~25% in height, thumb stage & column width");
+  assert.ok(CSS.includes("--mobile-device-image-height: 52px;") && CSS.includes("min-height: 108px;"), "Mobile md device card shrunk ~25% with compact spacing");
+  assert.ok(studioCss.includes("--studio-img-shadow-light:") && studioCss.includes("--studio-img-shadow-dark:"), "device-studio.css defines unified light & dark studio drop-shadow tokens");
+  assert.ok(studioCss.includes("width: calc(var(--studio-unit) * 0.72);"), "Fallback SVG icons scale proportionally with --studio-unit and share unified badge styling");
+  assert.equal(studioCss.includes("--device-scale: 1.18"), false, "No oversized 1.18x outlier scaling on hardware photos");
+  assert.ok(porcCss.includes("border-radius: var(--dev-card-radius, 10px);"), "unifi主题 device cards follow compact --dev-card-radius token");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
