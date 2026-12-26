@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.16.6";
+  const CLIENT_APP_VERSION = "3.17.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2558,10 +2558,15 @@
     if (prevTab === "clients" && tab !== "clients" && window.HomelabClients && typeof window.HomelabClients.deactivate === "function") {
       window.HomelabClients.deactivate();
     }
-    if (prevTab === "links" && tab !== "links" && topologyModule) {
-      if (typeof topologyModule.closeTargetPicker === "function") topologyModule.closeTargetPicker(false);
-      if (typeof topologyModule.exitFullscreen === "function") topologyModule.exitFullscreen();
-      if (typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(false);
+    if (prevTab === "links" && tab !== "links") {
+      if (window.HomelabClients && typeof window.HomelabClients.stopHomeSync === "function") {
+        window.HomelabClients.stopHomeSync();
+      }
+      if (topologyModule) {
+        if (typeof topologyModule.closeTargetPicker === "function") topologyModule.closeTargetPicker(false);
+        if (typeof topologyModule.exitFullscreen === "function") topologyModule.exitFullscreen();
+        if (typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(false);
+      }
     }
     activeTab = tab;
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
@@ -2640,6 +2645,10 @@
       renderTopology();
       renderDiagnostics();
       if (topologyModule && typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(true);
+      if (!isRemoteLowPowerMode() && window.HomelabClients) {
+        if (typeof window.HomelabClients.prefetch === "function") window.HomelabClients.prefetch();
+        if (typeof window.HomelabClients.startHomeSync === "function") window.HomelabClients.startHomeSync();
+      }
       requestAnimationFrame(() => {
         if (topologyModule && typeof topologyModule.scheduleResize === "function") topologyModule.scheduleResize();
       });
@@ -8328,6 +8337,7 @@
   let topologyModule = null;
   let linksIntelModule = null;
   let linksModulesBound = false;
+  let linksClientsListenerBound = false;
   let _linksModulesPromise = null;
 
   function initLinksModulesIfReady() {
@@ -8337,8 +8347,11 @@
         getStatusPayload: () => statusPayload,
         getPublicConfig: () => publicConfig,
         getInternetPayload: () => internetPayload,
+        getClientsPayload: () => (window.HomelabClients && typeof window.HomelabClients.getCachedPayload === "function" ? window.HomelabClients.getCachedPayload() : null),
+        getInfraPayload: () => (typeof infraModule !== "undefined" && infraModule && typeof infraModule.getPayload === "function" ? infraModule.getPayload() : null),
         getOrderedSites,
         getMotionLevel: () => motionLevel,
+        isLowPowerMode: () => isRemoteLowPowerMode(),
         getLastProbedClock: () => lastProbedClock,
         getIsStale: () => Boolean(isStale || !navigator.onLine),
         isTopoTouchPanAllowed,
@@ -8384,6 +8397,14 @@
         },
         onSelectionChange: (targetDevId) => syncDiagSingleBtn(targetDevId)
       });
+      if (!linksClientsListenerBound) {
+        linksClientsListenerBound = true;
+        window.addEventListener("homelab:clients-updated", () => {
+          if (topologyModule && activeTab === "links" && typeof topologyModule.syncTraffic === "function") {
+            topologyModule.syncTraffic();
+          }
+        });
+      }
     }
     if (!linksIntelModule && typeof window !== "undefined" && window.HomelabModules && window.HomelabModules.LinksIntel && typeof window.HomelabModules.LinksIntel.createController === "function") {
       linksIntelModule = window.HomelabModules.LinksIntel.createController({

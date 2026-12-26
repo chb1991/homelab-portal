@@ -2902,14 +2902,14 @@ await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site gr
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html must keep zero inline styles");
   assert.ok(HTML.includes('id="topoHeader"') && HTML.includes('id="topoLogicalNote"') && HTML.includes('id="topoCenterBtn"') && HTML.includes('id="topoCanvasWrap"'), "Unified non-overlay topology header, logical note, center button & canvas wrapper present");
   assert.ok(topoJs.includes("computeCanvasHeight") && topoJs.includes("computeFitTransform") && topoJs.includes("centerTopoView") && topoJs.includes("syncZoomReadout"), "Fit-to-view, dynamic height, one-click center & zoom readout implemented");
-  assert.ok(topoJs.includes("topo-site-group") && topoJs.includes("站点视觉分组"), "Lightweight visual site grouping frame rendered with non-physical-topology tooltip (L05)");
+  assert.ok(topoJs.includes("layoutHorizontalTree") && topoJs.includes("buildHorizontalBezier") && topoJs.includes("topo-hnode"), "Horizontal flow tree layout with frameless HTML/CSS nodes replaces legacy site group boxes");
   assert.ok(topoJs.includes("structSig") && topoJs.includes("patchNodeElement") && topoJs.includes("patchEdgeElement"), "In-place SVG patching keyed by structural signature avoids full rebuild on refresh");
   assert.ok(topoJs.includes("if (!e.ctrlKey && !e.metaKey) return;"), "Plain wheel preserves native page scroll; Ctrl/Cmd+wheel zooms canvas (L07)");
   assert.ok(topoJs.includes("DRAG_THRESHOLD_PX") && topoJs.includes("enterFullscreen") && topoJs.includes("exitFullscreen") && topoJs.includes("destroy"), "Drag threshold, fullscreen save/restore & teardown cleanup implemented");
   assert.ok(topoJs.includes("ResizeObserver") && topoJs.includes("requestAnimationFrame"), "Coalesced ResizeObserver wired on canvas container");
   assert.ok(APP_JS.includes("topologyModule.isFullscreen()") && APP_JS.includes("topologyModule.exitFullscreen()") && APP_JS.includes("topologyModule.destroy()"), "app.js wires ESC fullscreen exit, tab-leave exit & pagehide teardown");
   assert.ok(CSS.includes("container-name: links-view;") && CSS.includes("@container links-view (min-width: 940px)") && CSS.includes("body.topo-fs-active .detail-drawer"), "Container-query responsive grid and fullscreen drawer layering present");
-  assert.ok(CSS.includes("backdrop-filter: none;") && CSS.includes(".topo-site-group") && CSS.includes("--topo-group-bg"), "Topology header drops glass blur and defines light/dark site group tokens");
+  assert.ok(CSS.includes("backdrop-filter: none;") && CSS.includes(".topo-hnode") && CSS.includes("--topo-bg:"), "Topology header drops glass blur and uses pure dot-free canvas tokens");
   // v3.3.1: Desktop Internet sidebar wrapper spans all .nav-rail grid rows flush to viewport bottom; header icon buttons stay centered via inline-grid
   assert.ok(/\.inet-desktop-slot\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1\s*\/\s*-1;/s.test(CSS), ".inet-desktop-slot spans full .nav-rail height (grid-row: 1 / -1)");
   assert.ok(/\.inet-desk-width-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS) && /\.inet-desk-collapse-btn\s*\{[^}]*display:\s*inline-grid;/s.test(CSS), "Internet desktop header icon buttons use inline-grid centering");
@@ -3725,36 +3725,255 @@ await test("v3.16.6: Canvas 2D topology micro-square packet particle flow (10-24
   U.lookupLut(lut, lut.totalLen * 0.5, pt);
   assert.ok(Math.abs(Math.hypot(pt.nx, pt.ny) - 1) < 0.05, "LUT normal vector is unit-length");
 
-  // 4. Honest real-traffic gating: ZERO simulated edges when unavailable/stale/zero
+  // 4. Honest real-traffic gating: ZERO simulated edges when unavailable/stale/zero or unmeasured
   const mockModel = {
-    netModel: { accessContexts: { localSiteName: "嘉森小区", localSiteKey: "site_a" } },
-    nodeById: new Map([
-      ["site_a", { id: "site_a", kind: "site", siteName: "嘉森小区", siteKey: "site_a", meta: { siteEntity: { isLocal: true } } }],
-      ["site_b", { id: "site_b", kind: "site", siteName: "金叶小区", siteKey: "site_b", meta: { siteEntity: { isLocal: false } } }],
-      ["dev_1", { id: "dev_1", kind: "device", dotTone: "ok", meta: { devNode: { device: { icon: "router" } } } }],
-      ["dev_2", { id: "dev_2", kind: "device", dotTone: "err", meta: { devNode: { device: { icon: "server" } } } }]
-    ]),
+    perspective: "server",
+    netModel: {
+      accessContexts: { localSiteName: "嘉森小区", localSiteKey: "site_a" },
+      siteByKey: new Map([
+        ["site_a", { isLocal: true, gatewayIp: "192.168.31.1" }],
+        ["site_b", { isLocal: false, gatewayIp: "" }]
+      ])
+    },
+    nodes: [
+      { id: "portal", kind: "portal" },
+      { id: "site_a", kind: "site", siteName: "嘉森小区", siteKey: "site_a", meta: { siteEntity: { isLocal: true } } },
+      { id: "site_b", kind: "site", siteName: "金叶小区", siteKey: "site_b", meta: { siteEntity: { isLocal: false } } },
+      { id: "dev_1", kind: "device", deviceId: "d1", siteKey: "site_a", dotTone: "ok", meta: { devNode: { deviceId: "d1", roles: ["configured_gateway"], ownership: { primaryHost: "192.168.31.1" }, device: { icon: "router" } } } },
+      { id: "dev_2", kind: "device", deviceId: "d2", siteKey: "site_a", dotTone: "err", meta: { devNode: { deviceId: "d2", roles: [], ownership: { primaryHost: "192.168.31.99" }, device: { icon: "server" } } } },
+      { id: "dev_3", kind: "device", deviceId: "d3", siteKey: "site_a", dotTone: "ok", meta: { devNode: { deviceId: "d3", roles: [], ownership: { primaryHost: "192.168.31.45" }, device: { icon: "printer" } } } }
+    ],
+    nodeById: new Map(),
     edges: [
       { id: "e_a", fromId: "portal", toId: "site_a", tone: "ok" },
       { id: "e_b", fromId: "portal", toId: "site_b", tone: "ts" },
       { id: "e_d1", fromId: "site_a", toId: "dev_1", tone: "ok" },
-      { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" }
+      { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" },
+      { id: "e_d3", fromId: "site_a", toId: "dev_3", tone: "ok" }
     ],
     childEdges: new Map([
       ["site_a", [
         { id: "e_d1", fromId: "site_a", toId: "dev_1", tone: "ok" },
-        { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" }
+        { id: "e_d2", fromId: "site_a", toId: "dev_2", tone: "err" },
+        { id: "e_d3", fromId: "site_a", toId: "dev_3", tone: "ok" }
       ]]
     ])
   };
+  for (const n of mockModel.nodes) mockModel.nodeById.set(n.id, n);
   assert.equal(U.resolveEdgeTraffic(mockModel, null, false).size, 0, "Null internetPayload generates zero active flow edges");
   assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: false, upMbps: 5, downMbps: 10 } }, false).size, 0, "Unavailable traffic generates zero edges");
   assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 0, downMbps: 0 } }, false).size, 0, "Zero up/down Mbps generates zero simulated particles");
   assert.equal(U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 5, downMbps: 10 } }, true).size, 0, "Stale data generates zero simulated particles");
   const liveMap = U.resolveEdgeTraffic(mockModel, { traffic: { available: true, upMbps: 2.5, downMbps: 18.0 }, remoteSites: {} }, false);
-  assert.ok(liveMap.has("e_a") && liveMap.has("e_d1"), "Active local trunk and healthy device carry real traffic");
+  assert.ok(liveMap.has("e_a") && liveMap.has("e_d1"), "Active local trunk and local WAN gateway carry real measured WAN traffic");
   assert.equal(liveMap.has("e_b"), false, "Remote site without real agent traffic gets zero simulated flow");
   assert.equal(liveMap.has("e_d2"), false, "Offline device gets zero simulated flow");
+  assert.equal(liveMap.has("e_d3"), false, "Online device without per-device telemetry stays static (zero fabricated split)");
+});
+
+await test("v3.17.0: Horizontal flow tree topology refactor — layout geometry, anti-double-counting, EMA smoothing, 3-layer CSP & 300-frame benchmark", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+
+  // 1. Architecture & Pure Canvas checks (SVG curves + Canvas 2D particles + HTML/CSS <foreignObject> nodes, zero dot-grid, zero site boxes)
+  assert.equal(topoJs.includes(".style.") || /innerHTML/.test(topoJs), false, "portal-topology.js strictly obeys CSP (zero .style.*, zero innerHTML)");
+  assert.equal(partJs.includes(".style.") || /innerHTML/.test(partJs), false, "portal-topo-particles.js strictly obeys CSP");
+  assert.equal(topoJs.includes('class: "topo-site-group"'), false, "Legacy large .topo-site-group container boxes completely removed");
+  assert.ok(topoJs.includes('elSvg("foreignObject"') && topoJs.includes("topo-hnode") && topoJs.includes("topo-hpill"), "HTML/CSS device & branch pill nodes rendered via CSP-safe <foreignObject>");
+  assert.ok(HTML.includes('id="topoAnimToggleBtn"'), "Topology toolbar includes 1-click animation pause/resume control");
+  assert.equal(/\.topo-canvas-wrap\s*\{[^}]*radial-gradient/s.test(CSS), false, "Pure canvas background: radial dot-grid removed from .topo-canvas-wrap");
+  assert.equal(/#view-links\s+\.topo-stage\s*\{[^}]*radial-gradient/s.test(CSS), false, "Pure canvas background: radial dot-grid removed from #view-links .topo-stage");
+  assert.ok(/#view-links\s+\.topo-particle-canvas\s*\{[^}]*z-index:\s*1;/s.test(CSS) && /#view-links\s+\.topo-svg\s*\{[^}]*z-index:\s*2;/s.test(CSS), "Canvas 2D particle layer (z-index: 1) cleanly sits beneath SVG/HTML layer (z-index: 2)");
+  assert.ok(APP_JS.includes("getClientsPayload:") && APP_JS.includes("getInfraPayload:") && APP_JS.includes('window.addEventListener("homelab:clients-updated"'), "app.js wires decoupled /api/clients and /api/infrastructure traffic sources into topology");
+
+  // 2. Load pure helpers in VM sandbox
+  let rafScheduled = 0;
+  let rafCancelled = 0;
+  const sandbox = {
+    window: {
+      requestAnimationFrame: () => { rafScheduled += 1; return rafScheduled; },
+      cancelAnimationFrame: () => { rafCancelled += 1; }
+    },
+    Math, Number, String, Array, Map, Set, Object, Boolean, Date, JSON,
+    Float32Array, Uint8Array, Int8Array, Int16Array, BigInt,
+    performance: { now: () => Number(process.hrtime.bigint()) / 1e6 }
+  };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  vm.runInNewContext(topoJs, sandbox);
+  const TM = sandbox.window.HomelabModules.TopologyModel;
+  const PU = sandbox.window.HomelabModules.TopoParticleUtils;
+  const createFlow = sandbox.window.HomelabModules.createTopoParticleFlow;
+
+  // 3. Left-to-right horizontal tree geometry & zero sibling overlaps
+  const sampleTree = {
+    id: "portal", w: 148, h: 98, anchorOffsetY: 26, anchorLeftInset: 48, anchorRightInset: 48,
+    children: [
+      {
+        id: "site_local", w: 192, h: 78, anchorOffsetY: 20, anchorLeftInset: 4, anchorRightInset: 4,
+        children: [
+          { id: "dev_gw", w: 148, h: 98, anchorOffsetY: 26, anchorLeftInset: 48, anchorRightInset: 48, children: [] },
+          { id: "dev_oect", w: 148, h: 98, anchorOffsetY: 26, anchorLeftInset: 48, anchorRightInset: 48, children: [] },
+          {
+            id: "cg_local", w: 192, h: 78, anchorOffsetY: 20, anchorLeftInset: 4, anchorRightInset: 4,
+            children: [
+              { id: "term_1", w: 138, h: 88, anchorOffsetY: 23, anchorLeftInset: 47, anchorRightInset: 47, children: [] },
+              { id: "term_2", w: 138, h: 88, anchorOffsetY: 23, anchorLeftInset: 47, anchorRightInset: 47, children: [] }
+            ]
+          }
+        ]
+      },
+      {
+        id: "site_remote", w: 192, h: 78, anchorOffsetY: 20, anchorLeftInset: 4, anchorRightInset: 4,
+        children: [
+          { id: "dev_nas", w: 148, h: 98, anchorOffsetY: 26, anchorLeftInset: 48, anchorRightInset: 48, children: [] }
+        ]
+      }
+    ]
+  };
+  const laid = TM.layoutHorizontalTree(sampleTree, { colGap: 112, siblingGap: 14, branchGap: 28 });
+  const byId = new Map(laid.flatNodes.map((n) => [n.id, n]));
+  assert.ok(byId.get("portal").x < byId.get("site_local").x, "Root sits strictly to the left of Sites");
+  assert.ok(byId.get("site_local").x < byId.get("dev_gw").x, "Sites sit strictly to the left of Devices/Groups");
+  assert.ok(byId.get("cg_local").x < byId.get("term_1").x, "Client group sits strictly to the left of Terminals");
+  // Check zero vertical overlap within every depth column
+  const byDepth = new Map();
+  for (const n of laid.flatNodes) {
+    if (!byDepth.has(n.depth)) byDepth.set(n.depth, []);
+    byDepth.get(n.depth).push(n);
+  }
+  for (const [d, list] of byDepth.entries()) {
+    list.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < list.length; i++) {
+      assert.ok(list[i].y >= list[i - 1].y + list[i - 1].h, `Zero vertical overlap at depth ${d} between ${list[i - 1].id} and ${list[i].id}`);
+    }
+  }
+  const bez = TM.buildHorizontalBezier(byId.get("portal").anchorRightX, byId.get("portal").anchorY, byId.get("site_local").anchorLeftX, byId.get("site_local").anchorY);
+  assert.ok(bez.dPath.startsWith("M ") && bez.dPath.includes(" C "), "Edges use smooth horizontal cubic Bezier curves");
+
+  // 4. Anti-double-counting & multi-source real traffic verification
+  const richModel = {
+    perspective: "server",
+    structSig: "v317_test_1",
+    netModel: {
+      accessContexts: { localSiteName: "嘉森小区", localSiteKey: "s_local" },
+      siteByKey: new Map([
+        ["s_local", { isLocal: true, gatewayIp: "192.168.31.1" }],
+        ["s_rem_agent", { isLocal: false, gatewayIp: "" }],
+        ["s_rem_plain", { isLocal: false, gatewayIp: "" }]
+      ])
+    },
+    nodes: [
+      { id: "portal", kind: "portal" },
+      { id: "site_s_local", kind: "site", siteName: "嘉森小区", siteKey: "s_local", meta: { siteEntity: { isLocal: true } } },
+      { id: "site_s_rem_agent", kind: "site", siteName: "金叶小区", siteKey: "s_rem_agent", meta: { siteEntity: { isLocal: false } } },
+      { id: "site_s_rem_plain", kind: "site", siteName: "5G-WiFi", siteKey: "s_rem_plain", meta: { siteEntity: { isLocal: false } } },
+      { id: "dev_gw", kind: "device", deviceId: "gw", siteKey: "s_local", dotTone: "ok", meta: { devNode: { deviceId: "gw", roles: ["configured_gateway"], ownership: { primaryHost: "192.168.31.1" } } } },
+      { id: "dev_oect", kind: "device", deviceId: "oect", siteKey: "s_local", dotTone: "ok", meta: { devNode: { deviceId: "oect", roles: ["portal_host"], ownership: { primaryHost: "192.168.31.20" } } } },
+      { id: "dev_router2", kind: "device", deviceId: "r2", siteKey: "s_local", dotTone: "ok", meta: { devNode: { deviceId: "r2", roles: [], ownership: { primaryHost: "192.168.10.1" } } } },
+      { id: "dev_unmeasured", kind: "device", deviceId: "prt", siteKey: "s_local", dotTone: "ok", meta: { devNode: { deviceId: "prt", roles: [], ownership: { primaryHost: "192.168.31.45" } } } },
+      { id: "sub_s_local_10", kind: "subnet", siteKey: "s_local", meta: { deviceNodeIds: ["dev_router2", "dev_router2"] } },
+      { id: "cg_local", kind: "client_group", siteKey: "s_local", meta: { members: [{ mac: "AA:BB:CC:00:00:01" }, { mac: "AA:BB:CC:00:00:01" }, { mac: "AA:BB:CC:00:00:02" }] } },
+      { id: "term_1", kind: "terminal", siteKey: "s_local", meta: { mac: "AA:BB:CC:00:00:01" } },
+      { id: "term_2", kind: "terminal", siteKey: "s_local", meta: { mac: "AA:BB:CC:00:00:02" } }
+    ],
+    nodeById: new Map(),
+    edges: [
+      { id: "e_loc", fromId: "portal", toId: "site_s_local", tone: "ok", dPath: "M 100 100 C 160 100, 180 80, 260 80" },
+      { id: "e_rem_a", fromId: "portal", toId: "site_s_rem_agent", tone: "ts", dPath: "M 100 100 C 160 100, 180 200, 260 200" },
+      { id: "e_rem_p", fromId: "portal", toId: "site_s_rem_plain", tone: "unk", dPath: "M 100 100 C 160 100, 180 300, 260 300" },
+      { id: "e_gw", fromId: "site_s_local", toId: "dev_gw", tone: "ok", dPath: "M 450 80 C 510 80, 530 40, 610 40" },
+      { id: "e_oect", fromId: "site_s_local", toId: "dev_oect", tone: "ok", dPath: "M 450 80 C 510 80, 530 100, 610 100" },
+      { id: "e_sub", fromId: "site_s_local", toId: "sub_s_local_10", tone: "ts", dPath: "M 450 80 C 510 80, 530 160, 610 160" },
+      { id: "e_r2", fromId: "sub_s_local_10", toId: "dev_router2", tone: "ok", dPath: "M 800 160 C 860 160, 880 160, 960 160" },
+      { id: "e_unm", fromId: "site_s_local", toId: "dev_unmeasured", tone: "ok", dPath: "M 450 80 C 510 80, 530 220, 610 220" },
+      { id: "e_cg", fromId: "site_s_local", toId: "cg_local", tone: "ok", dPath: "M 450 80 C 510 80, 530 280, 610 280" },
+      { id: "e_t1", fromId: "cg_local", toId: "term_1", tone: "ok", dPath: "M 800 280 C 860 280, 880 250, 960 250" },
+      { id: "e_t2", fromId: "cg_local", toId: "term_2", tone: "ok", dPath: "M 800 280 C 860 280, 880 310, 960 310" }
+    ]
+  };
+  for (const n of richModel.nodes) richModel.nodeById.set(n.id, n);
+
+  const inetSnap = {
+    traffic: { available: true, upMbps: 4.0, downMbps: 40.0, source: "miwifi" },
+    remoteSites: {
+      "金叶小区": { ok: true, stale: false, traffic: { available: true, upMbps: 1.0, downMbps: 6.0 } }
+    }
+  };
+  const clientsSnap = {
+    ok: true, stale: false,
+    clients: [
+      { mac: "00:11:22:33:44:55", portalDeviceId: "oect", ip: "192.168.31.20", online: true, upBps: 50000, downBps: 150000 }, // 0.4 / 1.2 Mbps
+      { mac: "AA:BB:CC:00:00:01", portalDeviceId: "", ip: "192.168.31.88", online: true, upBps: 200000, downBps: 2500000 }, // 1.6 / 20.0 Mbps
+      { mac: "AA:BB:CC:00:00:02", portalDeviceId: "", ip: "192.168.31.89", online: true, upBps: 0, downBps: 0 } // idle 0/0
+    ]
+  };
+  const infraSnap = {
+    stale: false,
+    nodes: [
+      { deviceId: "r2", source: "ssh", status: "ok", metrics: { netTxKbps: 300, netRxKbps: 900 } } // 0.3 / 0.9 Mbps
+    ]
+  };
+
+  const res = PU.resolveTopologyTraffic(richModel, inetSnap, false, clientsSnap, infraSnap);
+  // Anti-double-counting assertions
+  assert.ok(Math.abs(res.nodeTraffic.get("site_s_local").downMbps - 40.0) < 1e-6, "Local site stays strictly at authoritative WAN (40 Mbps), NEVER adds children/gateway!");
+  assert.ok(Math.abs(res.nodeTraffic.get("portal").downMbps - 46.0) < 1e-6, "Root sums ONLY top-level site trunks (40 + 6 = 46 Mbps), zero parent/child double counting!");
+  assert.ok(Math.abs(res.nodeTraffic.get("dev_gw").downMbps - 40.0) < 1e-6, "Gateway node mirrors WAN (40 Mbps) without inflating site total");
+  assert.ok(Math.abs(res.nodeTraffic.get("dev_oect").downMbps - 1.2) < 1e-6 && Math.abs(res.nodeTraffic.get("dev_oect").upMbps - 0.4) < 1e-6, "OECT uses real /api/clients per-device speed");
+  assert.ok(Math.abs(res.nodeTraffic.get("dev_router2").downMbps - 0.9) < 1e-6, "Secondary router uses real /api/infrastructure NIC speed");
+  assert.ok(Math.abs(res.nodeTraffic.get("sub_s_local_10").downMbps - 0.9) < 1e-6, "Subnet deduplicates device IDs cleanly (0.9 Mbps, never 1.8)");
+  assert.ok(Math.abs(res.nodeTraffic.get("cg_local").downMbps - 20.0) < 1e-6, "Client group deduplicates MACs cleanly (20 Mbps, never 40)");
+  assert.equal(res.edgeTraffic.has("e_unm"), false, "Unmeasured device carries ZERO particles (static line only)");
+  assert.equal(res.edgeTraffic.has("e_rem_p"), false, "Remote site without agent carries ZERO particles (static line only)");
+  assert.equal(res.edgeTraffic.has("e_t2"), false, "Zero-throughput idle terminal halts particles cleanly");
+
+  // Client perspective MUST stay strictly static (0 particle edges)
+  const clientRes = PU.resolveTopologyTraffic({ ...richModel, perspective: "client" }, inetSnap, false, clientsSnap, infraSnap);
+  assert.equal(clientRes.edgeTraffic.size, 0, "Client perspective carries ZERO fabricated WAN particles");
+
+  // 5. Burst EMA smoothing & clean zero stop
+  const spiked = PU.smoothRateStep(1.0, 100.0, 0.033);
+  assert.ok(spiked > 1.0 && spiked < 15.0, `Burst spike smooths gently per frame (got ${spiked.toFixed(2)} Mbps instead of jumping to 100)`);
+  let decay = 50.0;
+  for (let i = 0; i < 400; i++) decay = PU.smoothRateStep(decay, 0, 0.033);
+  assert.equal(decay, 0, "Decaying traffic snaps cleanly to exact 0 so idle particles halt");
+
+  // 6. Hardware performance profile & 300-frame live simulation micro-benchmark
+  const profHi = PU.resolvePerformanceProfile({ coarse: false, lowPower: false, cores: 8, memoryGb: 16 });
+  const profLo = PU.resolvePerformanceProfile({ coarse: true, lowPower: false, cores: 4, memoryGb: 4 });
+  const profLp = PU.resolvePerformanceProfile({ coarse: false, lowPower: true, cores: 8, memoryGb: 16 });
+  assert.ok(profHi.maxPool === 560 && profHi.targetFps <= 30, "High desktop tier capped at 560 particles & <=30 FPS");
+  assert.ok(profLo.maxPool === 180 && profLo.targetFps <= 24, "Mobile/low tier capped at 180 particles & <=24 FPS");
+  assert.ok(profLp.maxPool === 96 && profLp.targetFps <= 18, "Low-power tier capped at 96 particles & <=18 FPS");
+
+  let fillRectCalls = 0;
+  const mockCtx = {
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    fillRect() { fillRectCalls += 1; },
+    lineCap: "", lineJoin: "", strokeStyle: "", lineWidth: 0, fillStyle: "", globalAlpha: 1
+  };
+  const mockCanvas = { width: 1200, height: 640, getContext: () => mockCtx };
+  const flow = createFlow({
+    getCanvas: () => mockCanvas,
+    isReducedMotion: () => false,
+    isCoarsePointer: () => false,
+    isLowPowerMode: () => false,
+    isUserPaused: () => false
+  });
+  flow.syncViewport(1200, 640, 1, 0, 0);
+  flow.syncData(richModel, inetSnap, false, { useDim: false, hEdges: null }, clientsSnap, infraSnap);
+
+  const tStart = sandbox.performance.now();
+  for (let f = 0; f < 300; f++) {
+    flow.stepSimulation(0.033);
+  }
+  const simMs = sandbox.performance.now() - tStart;
+  const diag = flow.getDiagnostics();
+  assert.ok(simMs < 150, `300 simulation frames completed in ${simMs.toFixed(2)}ms (<150ms budget; ${(simMs / 300).toFixed(3)}ms/frame)`);
+  assert.ok(diag.activeParticleCount <= diag.effectivePoolCap, `Active particles (${diag.activeParticleCount}) strictly <= pool cap (${diag.effectivePoolCap})`);
+  assert.ok(fillRectCalls > 0, `Canvas 2D batched micro-square rendering executed (${fillRectCalls} rects)`);
+  flow.destroy();
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
