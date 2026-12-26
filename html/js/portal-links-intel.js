@@ -1804,7 +1804,7 @@
       return true;
     }
 
-    // L55 / L56 / L62: Render upgraded «当前访问环境» card
+    // L55 / L56 / L62: Render concise «当前访问环境» card (verbose engineering details collapsed cleanly)
     function renderClientEnvCard() {
       const cKv = document.getElementById("diagClientKv");
       if (!cKv || !ctx.makeKvRow || !ctx.makeStatusInline) return;
@@ -1814,19 +1814,13 @@
 
       cKv.textContent = "";
       cKv.append(
-        ctx.makeKvRow("当前入口", ctx.makeStatusInline(env.tone, `${env.entryBadge} · ${env.envLabel}`)),
-        ctx.makeKvRow("客户端来源", env.clientIp, { mono: true }),
-        ctx.makeKvRow("识别站点", env.identifiedSite),
-        ctx.makeKvRow("Portal 所属站点", env.portalSite),
-        ctx.makeKvRow("识别依据", env.basis),
-        ctx.makeKvRow("数据来源", env.dataSource),
-        ctx.makeKvRow("确定程度", pill(env.certainty, env.certaintyTone)),
-        ctx.makeKvRow("地址策略", addrSummary),
-        ctx.makeKvRow("无法确认项", env.unconfirmable.join(" · ")),
-        ctx.makeKvRow("最近检测时间", sp && sp.probedAt ? formatShortTime(sp.probedAt) : "—")
+        ctx.makeKvRow("入口", ctx.makeStatusInline(env.tone, env.entryBadge)),
+        ctx.makeKvRow("来源", env.clientIp, { mono: true }),
+        ctx.makeKvRow("策略", addrSummary),
+        ctx.makeKvRow("更新", sp && sp.probedAt ? formatShortTime(sp.probedAt) : "—")
       );
 
-      // Collapsible browser probe capability readout (L62)
+      // Collapsible technical details & browser probe capabilities (L62)
       const parent = cKv.parentElement;
       if (!parent) return;
       let capDet = document.getElementById("diagBrowserCapsDetails");
@@ -1836,8 +1830,20 @@
       capDet.id = "diagBrowserCapsDetails";
       capDet.open = wasOpen;
       const sum = el("summary", "li-caps-summary");
-      sum.append(el("span", "", "当前浏览器检测能力说明"), el("span", "diag-tech-chev", "▾"));
+      sum.append(el("span", "", "详细说明与浏览器能力"), el("span", "diag-tech-chev", "▾"));
       capDet.appendChild(sum);
+
+      const metaKv = el("div", "kv-table li-caps-meta");
+      metaKv.append(
+        ctx.makeKvRow("识别站点", env.identifiedSite),
+        ctx.makeKvRow("Portal 站点", env.portalSite),
+        ctx.makeKvRow("确定程度", pill(env.certainty, env.certaintyTone)),
+        ctx.makeKvRow("识别依据", env.basis),
+        ctx.makeKvRow("数据来源", env.dataSource),
+        ctx.makeKvRow("无法确认项", env.unconfirmable.join(" · "))
+      );
+      capDet.appendChild(metaKv);
+
       const list = el("div", "li-caps-list");
       for (const cap of detectBrowserCapabilities()) {
         const row = el("div", "li-caps-row");

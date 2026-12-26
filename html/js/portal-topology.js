@@ -2893,16 +2893,16 @@
       btn.classList.toggle("is-paused", paused);
       btn.classList.toggle("is-low-power", lp);
       if (offByGlobal) {
-        setTextIfChanged(btn, "动效: 已关");
+        setTextIfChanged(btn, "动效: 关");
         btn.title = "系统或全局设置已关闭动态效果";
       } else if (topoAnimPaused) {
         setTextIfChanged(btn, "动效: 关");
         btn.title = "点击开启实时流量粒子流";
       } else if (lp) {
-        setTextIfChanged(btn, "动效: 节能");
+        setTextIfChanged(btn, "节能");
         btn.title = "低功耗模式已启用（降频限流），点击可关闭动画";
       } else {
-        setTextIfChanged(btn, "动效: 开");
+        setTextIfChanged(btn, "动效");
         btn.title = "点击暂停实时流量粒子流";
       }
     }
@@ -2937,10 +2937,6 @@
           setTextIfChanged(ref.dnRateEl, `↓ ${formatTopoRate(nt.downMbps)}`);
           ref.rateRowEl.classList.add("has-rate");
           ref.rateRowEl.classList.remove("is-idle");
-        } else if (nt && nt.available) {
-          setTextIfChanged(ref.upRateEl, "↑ 0");
-          setTextIfChanged(ref.dnRateEl, "↓ 0");
-          ref.rateRowEl.classList.add("has-rate", "is-idle");
         } else {
           if (ref.rateRowEl.classList.contains("has-rate")) {
             ref.rateRowEl.classList.remove("has-rate", "is-idle");
@@ -3139,11 +3135,11 @@
       }
     }
 
-    // L29: Independent entry relation strip (Client -> Portal)
+    // L29: Independent entry relation strip (shown in Client perspective where Client->Portal vs Client->Device differs)
     function syncEntryBarUi(netModel) {
       const bar = document.getElementById("topoEntryBar");
       if (!bar) return;
-      const show = topoMode === "access" && Boolean(netModel);
+      const show = topoMode === "access" && topoPerspective === "client" && Boolean(netModel);
       bar.hidden = !show;
       if (!show) return;
       const ac = netModel.accessContexts;
@@ -3151,7 +3147,7 @@
       const mainEl = document.getElementById("topoEntryMain");
       const badgeEl = document.getElementById("topoEntryBadge");
       const metaEl = document.getElementById("topoEntryMeta");
-      if (mainEl) setTextIfChanged(mainEl, `当前客户端 → Portal · ${ac.portalSelfHost}`);
+      if (mainEl) setTextIfChanged(mainEl, `入口 → Portal · ${ac.portalSelfHost}`);
       if (badgeEl) {
         setTextIfChanged(badgeEl, er.meta.label || ac.entry.badge || "待确认");
         badgeEl.className = `topo-entry-badge is-${er.meta.tone || "unk"}`;
@@ -3423,13 +3419,18 @@
 
       const siteList = netModel.siteOrder.slice();
 
-      // Match portal thumbnail from role-tagged device if any (no hardcoded personal name)
+      // Match portal thumbnail from role-tagged device or local host name match
       let portalThumb = "";
       for (const [did, roles] of netModel.deviceRoles.entries()) {
         if (roles.includes("portal_host")) {
           const d = devices.find((x) => x.id === did);
           if (d) { portalThumb = ctx.getDeviceThumbSrc(d); break; }
         }
+      }
+      if (!portalThumb && selfName && selfName.length >= 3) {
+        const lowerSelf = selfName.toLowerCase();
+        const hostMatch = devices.find((x) => x && x.name && String(x.name).toLowerCase().includes(lowerSelf));
+        if (hostMatch) portalThumb = ctx.getDeviceThumbSrc(hostMatch);
       }
       if (!portalThumb) {
         portalThumb = ctx.getDeviceThumbSrc({ name: selfName, icon: "server" });
@@ -3477,7 +3478,7 @@
           id: "portal", kind: "portal",
           w: hwW, h: hwH, anchorOffsetY: hwAnchorY, anchorLeftInset: hwInset, anchorRightInset: hwInset,
           title: `Portal · ${selfName}`,
-          sub: ac.localSiteName ? `入口 · ${ac.localSiteName}` : "服务端探测起点",
+          sub: ac.localSiteName || "",
           dotTone: ts.available ? "ts" : "unk",
           thumbSrc: portalThumb,
           children: [],
@@ -3526,12 +3527,16 @@
 
         let subTxt = "";
         if (isClient) {
-          subTxt = cliProbed ? dn.cliReach.label : `未检测 · ${dn.svc.label}`;
+          subTxt = cliProbed ? dn.cliReach.label : "未检测";
         } else if (isLogical) {
-          subTxt = own.bestCidr ? `${own.bestCidr} · ${dn.svc.label}` : dn.svc.label;
+          subTxt = own.bestCidr || dn.svc.label;
         } else {
           const lat = ctx.getLatencyText(dev);
-          subTxt = (lat && lat !== "—") ? `${dn.svc.label} · ${lat}` : dn.svc.label;
+          if (dn.svc.tone === "ok" && lat && lat !== "—") {
+            subTxt = lat;
+          } else {
+            subTxt = (lat && lat !== "—") ? `${dn.svc.label} · ${lat}` : dn.svc.label;
+          }
         }
         if (own.status === "conflict") subTxt += " · 冲突";
         else if (own.status === "mismatch") subTxt += " · 差异";
@@ -3583,15 +3588,15 @@
         const gwTxt = siteEntity.gatewayIp;
         let siteSub = "";
         if (isLogical) {
-          siteSub = [allCidrs[0] || "未配置网段", gwTxt ? `GW ${gwTxt}` : ((sl && sl.hostname) ? sl.hostname : "")].filter(Boolean).join(" · ");
+          siteSub = [allCidrs[0] || "", gwTxt ? `GW ${gwTxt}` : ((sl && sl.hostname) ? sl.hostname : "")].filter(Boolean).join(" · ");
         } else if (isClient) {
-          siteSub = allCidrs[0] || "站点分组";
+          siteSub = allCidrs[0] || "";
         } else {
           siteSub = sl && sl.hostname && !siteEntity.isLocal
-            ? `${sl.hostname} · ${allCidrs[0] || "站点"}`
-            : (allCidrs[0] || "站点网络");
+            ? `${sl.hostname}${allCidrs[0] ? ` · ${allCidrs[0]}` : ""}`
+            : (allCidrs[0] || "");
         }
-        if (siteEntity.overlaps.length) siteSub += " · 重叠";
+        if (siteEntity.overlaps.length) siteSub = siteSub ? `${siteSub} · 重叠` : "CIDR 重叠";
 
         const siteTreeNode = {
           id: siteId, kind: "site", siteKey, siteName,
@@ -3718,7 +3723,7 @@
                 id: cgId, kind: "client_group", siteKey, siteName,
                 w: pillW, h: pillH, anchorOffsetY: pillAnchorY, anchorLeftInset: pillInset, anchorRightInset: pillInset,
                 title: "在线终端",
-                sub: hiddenMore > 0 && cgExpanded ? `主路由观测 · 展示前 ${shownClients.length} 台` : "主路由观测终端",
+                sub: hiddenMore > 0 && cgExpanded ? `展示前 ${shownClients.length} 台` : "",
                 countText: String(extraClients.length),
                 collapsible: true,
                 collapsed: !cgExpanded,
@@ -4317,11 +4322,8 @@
 
       if (sumEl) {
         const warnCnt = overlaps.filter((o) => o.tone === "relay" || o.tone === "err").length;
-        const infoCnt = overlaps.length - warnCnt;
-        const parts = [`${rows.length} 条网段`];
-        if (warnCnt) parts.push(`${warnCnt} 处冲突/差异`);
-        else if (infoCnt) parts.push(`${infoCnt} 处多候选/覆盖`);
-        parts.push("只读 · 点击查看详情");
+        const parts = [`${rows.length} 条`];
+        if (warnCnt) parts.push(`${warnCnt} 处异常`);
         setTextIfChanged(sumEl, parts.join(" · "));
       }
       if (accEl) {
@@ -6812,6 +6814,8 @@
       });
       on(document, "click", (e) => {
         if (isTargetPickerOpen() && !e.target.closest("#topoTargetWrap")) closeTargetPicker(false);
+        const legPop = document.getElementById("topoLegendPop");
+        if (legPop && legPop.open && !e.target.closest("#topoLegendPop")) legPop.open = false;
       });
 
       // Detail card, route table & mobile selection strip (single delegated listeners -> 0 leak)

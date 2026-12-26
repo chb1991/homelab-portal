@@ -464,10 +464,19 @@
       const isLocalDev = Boolean(siteEntity && siteEntity.isLocal);
 
       // (a) Local WAN gateway router: its WAN throughput IS the local WAN counter (never summed back into site!)
+      const devIcon = String((dn && dn.device && dn.device.icon) || "").toLowerCase();
+      const isMiwifiPrimaryGw = Boolean(
+        localWan.source === "miwifi" &&
+        devIcon === "router" &&
+        primaryHost &&
+        primaryHost.endsWith(".1") &&
+        siteEntity && Array.isArray(siteEntity.cidrs) && siteEntity.cidrs[0] &&
+        primaryHost.startsWith(String(siteEntity.cidrs[0]).split(".").slice(0, 3).join(".") + ".")
+      );
       const isLocalGateway = Boolean(
         isLocalDev &&
         localWan.available &&
-        (roles.includes("configured_gateway") || (siteEntity && siteEntity.gatewayIp && primaryHost === siteEntity.gatewayIp))
+        (roles.includes("configured_gateway") || (siteEntity && siteEntity.gatewayIp && primaryHost === siteEntity.gatewayIp) || isMiwifiPrimaryGw)
       );
       if (isLocalGateway) {
         const gwRec = {

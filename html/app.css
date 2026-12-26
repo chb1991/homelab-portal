@@ -10512,19 +10512,36 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
 }
 
-/* 4. Unified Link Diagnostics (Deep Fusion of Topology + Diagnostics) */
+/* 4. Unified Link Diagnostics (Clean Single-Line Strip & Generous Topology Split) */
 .net-diag-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 12px;
   overflow: hidden;
+}
+
+.net-diag-hero .diag-summary-strip {
+  padding: 0;
+  border: none;
+  gap: 10px;
 }
 
 .net-diag-conn-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 9px 14px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-soft, transparent);
+  padding: 0;
+  border-top: none;
+  background: transparent;
 }
+
+.mb-10 { margin-bottom: 10px; }
+.mt-8 { margin-top: 8px; }
+.mt-10 { margin-top: 10px; }
 
 .net-conn-pill {
   display: inline-flex;
@@ -10563,8 +10580,8 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
 @media (min-width: 1100px) {
   .net-diag-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.62fr) minmax(300px, 1fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 12px;
     align-items: start;
   }
 }
@@ -10583,8 +10600,9 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
 .topo-toolbar-actions {
   margin-left: auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 4px 6px;
 }
 
 .topo-zoom-ctrls button {
@@ -10637,7 +10655,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 9px 14px;
   cursor: pointer;
   user-select: none;
 }
@@ -15951,23 +15969,23 @@ body.topo-fs-active .detail-drawer {
 @container links-view (min-width: 940px) {
   #view-links .net-diag-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.95fr) minmax(290px, 1fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 1fr) 276px;
+    gap: 12px;
     align-items: start;
   }
 }
 
 @container links-view (min-width: 1200px) {
   #view-links .net-diag-layout {
-    grid-template-columns: minmax(0, 2.15fr) minmax(340px, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 296px;
+    gap: 14px;
   }
 }
 
 @container links-view (min-width: 1480px) {
   #view-links .net-diag-layout {
-    grid-template-columns: minmax(0, 2.2fr) minmax(380px, 480px);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 316px;
+    gap: 14px;
   }
 }
 
@@ -16053,6 +16071,44 @@ body.topo-fs-active .detail-drawer {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+}
+
+.topo-legend-pop {
+  position: relative;
+  display: inline-block;
+}
+
+.topo-legend-toggle {
+  list-style: none;
+  cursor: pointer;
+}
+
+.topo-legend-toggle::-webkit-details-marker {
+  display: none;
+}
+
+#view-links .topo-legend-pop[open] .topo-legend {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 25;
+  min-width: 248px;
+  max-width: min(360px, 86vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg, 0 8px 24px rgba(15, 23, 42, 0.14));
+  display: flex;
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 6px 10px;
+}
+
+.li-caps-meta {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .topo-legend {
@@ -20104,10 +20160,10 @@ body[data-motion="light"] .mobile-tabbar {
     }
   }
 
-  /* Links Topology View: balanced 2K split */
+  /* Links Topology View: generous 2K split favoring the horizontal tree */
   @container links-view (min-width: 1920px) {
     #view-links .net-diag-layout {
-      grid-template-columns: minmax(0, 2.4fr) minmax(420px, 520px);
+      grid-template-columns: minmax(0, 1fr) 336px;
     }
   }
 }

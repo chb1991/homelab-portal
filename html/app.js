@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.0";
+  const CLIENT_APP_VERSION = "3.17.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -8662,40 +8662,38 @@
     const cliOk = devices.filter((d) => { const e = getClientProbeEntry(d); return e && e.state === "reachable"; }).length;
     const total = devices.length;
 
-    // Unified honest diagnostic summary strip (distinguishes unprobed client vs partial confirmation)
+    // Unified concise diagnostic summary strip (honest without text clutter)
     const sumStrip = document.getElementById("diagSummaryStrip");
     if (sumStrip) {
       sumStrip.textContent = "";
-      const metrics = document.createElement("div");
-      metrics.className = "diag-sum-metrics";
-      const srvSummaryTxt = staleNow
-        ? "服务端状态已过期"
-        : (srvDenom > 0
-          ? `服务端可达 ${srvOk}/${srvDenom}${hc.unknownCount ? ` · 待检 ${hc.unknownCount}` : ""}${hc.standbyCount ? ` · 按需/免检 ${hc.standbyCount}` : ""}`
-          : `服务端 ${formatHealthCountLabel(hc, { stale: false })}`);
-      const cliSummaryTxt = cliTested > 0 ? `客户端可达 ${cliOk}/${cliTested}` : "客户端未检测";
-      metrics.textContent = `${srvSummaryTxt} · ${cliSummaryTxt}${lastProbedClock !== "--:--" ? ` · ${lastProbedClock}` : ""}`;
       let vTone = "unk";
       let vText = "等待检测";
       if (isChecking || clientProbesRunning) {
         vTone = "ts";
-        vText = "检测进行中";
+        vText = "检测中";
       } else if (total > 0) {
-        if (staleNow) { vTone = "unk"; vText = "数据过期（服务端未连接）"; }
-        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested === 0) { vTone = "ok"; vText = "服务端全部正常（客户端未检测）"; }
-        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk === cliTested) { vTone = "ok"; vText = "双层检测全部正常"; }
-        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk < cliTested) { vTone = "relay"; vText = `检测完成 · 客户端部分可达 (${cliOk}/${cliTested})`; }
-        else if (hc.abnormalCount > 0 && srvOk > 0) { vTone = "relay"; vText = `部分服务异常 (${hc.abnormalCount} 台)`; }
-        else if (hc.abnormalCount > 0) { vTone = "err"; vText = "服务端全部不可达"; }
-        else if (hc.unknownCount > 0) { vTone = "unk"; vText = "等待首次服务端探测"; }
-        else { vTone = "ok"; vText = "全部按需/快捷设备就绪"; }
+        if (staleNow) { vTone = "unk"; vText = "数据过期"; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested === 0) { vTone = "ok"; vText = `${srvOk}/${srvDenom} 正常`; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk === cliTested) { vTone = "ok"; vText = `双层正常 ${srvOk}/${srvDenom}`; }
+        else if (hc.abnormalCount === 0 && srvDenom > 0 && srvOk === srvDenom && cliTested > 0 && cliOk < cliTested) { vTone = "relay"; vText = `客户端部分可达 (${cliOk}/${cliTested})`; }
+        else if (hc.abnormalCount > 0 && srvOk > 0) { vTone = "relay"; vText = `${hc.abnormalCount} 台异常`; }
+        else if (hc.abnormalCount > 0) { vTone = "err"; vText = "服务不可达"; }
+        else if (hc.unknownCount > 0) { vTone = "unk"; vText = "等待探测"; }
+        else { vTone = "ok"; vText = "就绪"; }
       }
-      sumStrip.append(metrics, makeStatusInline(vTone, vText));
+      const metrics = document.createElement("div");
+      metrics.className = "diag-sum-metrics";
+      const mParts = [];
+      if (cliTested > 0) mParts.push(`客户端 ${cliOk}/${cliTested}`);
+      if (lastProbedClock !== "--:--") mParts.push(lastProbedClock);
+      metrics.textContent = mParts.join(" · ");
+      sumStrip.append(makeStatusInline(vTone, vText));
+      if (metrics.textContent) sumStrip.append(metrics);
     }
 
     const entry = detectPortalEntry();
 
-    // Compact connection status pills right under summary strip
+    // Compact connection pills inline on the same top strip
     const connRow = document.getElementById("netDiagConnRow");
     if (connRow) {
       connRow.textContent = "";
@@ -8714,7 +8712,6 @@
       connRow.append(
         mkPill("入口", entry.badge, entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk")),
         mkPill("来源", ts.clientIp || "未知"),
-        mkPill("站点", ts.localSite || "未配置"),
         mkPill("Tailscale", ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入", ts.available ? "ok" : "unk")
       );
     }
@@ -8771,30 +8768,25 @@
     const renderHealthyCompact = () => {
       if (abCountEl) {
         if (!statusPayload) abCountEl.textContent = "等待同步";
-        else if (allClientOk && !hasIdleOrUnkLink) abCountEl.textContent = "双层无异常";
-        else abCountEl.textContent = "无服务端异常";
+        else if (allClientOk && !hasIdleOrUnkLink) abCountEl.textContent = "正常";
+        else abCountEl.textContent = "无异常";
       }
       if (!abCardList) return;
       abCardList.textContent = "";
       if (!statusPayload) {
-        abCardList.appendChild(makeStatusInline("unk", "等待首次状态同步..."));
+        abCardList.appendChild(makeStatusInline("unk", "等待同步..."));
       } else {
         const scopeWrap = document.createElement("div");
         scopeWrap.className = "diag-ab-scope";
         const srvScope = srvDenom > 0 ? `${srvOk}/${srvDenom} 可达` : formatHealthCountLabel(hc, { stale: false });
-        const cliScope = cliTested > 0 ? `${cliOk}/${cliTested} 可达` : "尚未检测";
+        const cliTag = cliTested > 0 ? `客户端 ${cliOk}/${cliTested}` : "客户端未检测";
         const headline = document.createElement("div");
         headline.className = "diag-ab-scope-line";
-        headline.appendChild(makeStatusInline("ok", `服务端检测：${srvScope} · 客户端：${cliScope}`));
-        const sub = document.createElement("div");
-        sub.className = "diag-ab-scope-note";
-        const notes = [];
-        if (cliTested === 0) notes.push("未发现服务端可达性异常（客户端尚未检测，未计入本结论）");
-        else if (cliOk < cliTested) notes.push("服务端未发现异常；客户端存在未确认或受限目标");
-        else notes.push("当前检测范围内未发现可达性异常");
-        if (hasIdleOrUnkLink) notes.push("跨站点链路含空闲或未确认项（非故障）");
-        sub.textContent = notes.join("；") + "。";
-        scopeWrap.append(headline, sub);
+        headline.appendChild(makeStatusInline("ok", `服务端 ${srvScope} · ${cliTag}`));
+        headline.title = cliTested === 0
+          ? "未发现服务端可达性异常（客户端尚未检测，未计入本结论）"
+          : "当前检测范围内未发现可达性异常";
+        scopeWrap.append(headline);
         abCardList.appendChild(scopeWrap);
       }
     };
@@ -8840,12 +8832,10 @@
       const cKv = document.getElementById("diagClientKv");
       cKv.textContent = "";
       cKv.append(
-        makeKvRow("当前入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
-        makeKvRow("客户端来源", ts.clientIp || "未知"),
-        makeKvRow("识别站点", ts.location && ts.location !== "unknown" ? ts.location : "未识别"),
-        makeKvRow("Portal 所属站点", ts.localSite || "未配置"),
-        makeKvRow("已有访问策略", getAddrModeSummary()),
-        makeKvRow("最近检测时间", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleString() : "—")
+        makeKvRow("入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+        makeKvRow("来源", ts.clientIp || "未知"),
+        makeKvRow("策略", getAddrModeSummary()),
+        makeKvRow("更新", statusPayload && statusPayload.probedAt ? new Date(statusPayload.probedAt).toLocaleTimeString() : "—")
       );
     }
 
@@ -8854,13 +8844,13 @@
     const links = ts.siteLinks || {};
     const keys = Object.keys(links);
     if (!keys.length) {
-      sKv.appendChild(makeKvRow("站点路由", "暂无已配置站点链路"));
+      sKv.appendChild(makeKvRow("站点路由", "暂无站点链路"));
     } else {
       for (const k of keys) {
         const l = links[k];
         const f = formatLink(l);
         const hostName = l && (l.hostname || l.peerHost);
-        const row = makeKvRow(`Portal → ${k}`, makeStatusInline(f.tone, `${f.label}${hostName ? ` · ${hostName}` : ""}`));
+        const row = makeKvRow(k, makeStatusInline(f.tone, `${f.label}${hostName ? ` · ${hostName}` : ""}`));
         row.dataset.siteName = k;
         row.dataset.isLocal = (l && l.isLocal) ? "1" : "0";
         sKv.appendChild(row);
