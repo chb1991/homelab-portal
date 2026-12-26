@@ -3976,5 +3976,43 @@ await test("v3.17.0: Horizontal flow tree topology refactor — layout geometry,
   flow.destroy();
 });
 
+await test("v3.17.2: PC Network Activity hydrates instantly from localStorage cache (zero refresh flicker & no raw public IP cached)", () => {
+  assert.ok(APP_JS.includes('const INET_CACHE_KEY = "homelab_internet_cache_v1"') && APP_JS.includes("let internetPayload = loadInternetCache();"), "internetPayload warm-hydrates synchronously on boot");
+  assert.ok(APP_JS.includes("saveInternetCache(data, true)") && APP_JS.includes("saveInternetCache(internetPayload, false)"), "Fresh internet snapshots & traffic ticks persist compact cache");
+  assert.ok(APP_JS.includes("if (typeof porc.renderThroughputHero === \"function\" && internetPayload && internetPayload.traffic)"), "syncPorcelainModules renders Network Activity immediately from hydrated cache");
+  assert.ok(APP_JS.includes("Boolean(internetPayload && !internetPayload._fromCache)"), "Cached hydration does not suppress first real publicIp follow-up");
+
+  // Execute loadInternetCache & saveInternetCache in VM to verify round-trip & privacy hygiene
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  const src = [
+    'const INET_CACHE_KEY = "homelab_internet_cache_v1";',
+    "const INET_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;",
+    "let lastInetCacheSaveAt = 0;",
+    extractFn(APP_JS, "loadInternetCache"),
+    extractFn(APP_JS, "saveInternetCache"),
+    "({ loadInternetCache, saveInternetCache })"
+  ].join("\n");
+  const { loadInternetCache, saveInternetCache } = vm.runInNewContext(src, {
+    localStorage: mockStorage, Date, JSON, Array, Number, Boolean
+  });
+
+  saveInternetCache({
+    ok: true,
+    publicIpv4: "183.198.49.159",
+    traffic: { available: true, upMbps: 1.5, downMbps: 24.8, series: [{ ts: 1, upMbps: 1, downMbps: 10 }, { ts: 2, upMbps: 1.5, downMbps: 24.8 }] },
+    targets: [{ id: "ali", ok: true, latencyMs: 16 }],
+    gatewayDetected: "192.168.31.1"
+  }, true);
+
+  const rawSaved = store.get("homelab_internet_cache_v1") || "";
+  assert.equal(rawSaved.includes("183.198.49.159"), false, "Cached internet snapshot never stores raw public IPv4 in localStorage");
+  const hydrated = loadInternetCache();
+  assert.ok(hydrated && hydrated._fromCache === true && hydrated.traffic.available === true && hydrated.traffic.series.length === 2, "Warm hydration restores Network Activity traffic series synchronously");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

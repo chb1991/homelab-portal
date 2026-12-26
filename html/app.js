@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.1";
+  const CLIENT_APP_VERSION = "3.17.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1189,8 +1189,70 @@
     menu.style.top = `${Math.min(e.clientY, vh - mh - 10)}px`;
   }
 
-  // Internet Panel & Left Rail state
-  let internetPayload = null;
+  // Internet Panel & Left Rail state (warm-hydrated from localStorage for zero-flicker refresh)
+  const INET_CACHE_KEY = "homelab_internet_cache_v1";
+  const INET_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  let lastInetCacheSaveAt = 0;
+
+  function loadInternetCache() {
+    try {
+      const raw = localStorage.getItem(INET_CACHE_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== "object" || !obj.traffic || typeof obj.traffic !== "object") return null;
+      const age = Date.now() - Number(obj.savedAt || 0);
+      if (!Number.isFinite(age) || age < 0 || age > INET_CACHE_MAX_AGE_MS) return null;
+      return {
+        ok: true,
+        _fromCache: true,
+        traffic: obj.traffic,
+        targets: Array.isArray(obj.targets) ? obj.targets : [],
+        health24h: obj.health24h || null,
+        speedtest: obj.speedtest || null,
+        speedtestHistory: Array.isArray(obj.speedtestHistory) ? obj.speedtestHistory : [],
+        gatewayDetected: obj.gatewayDetected || "",
+        refreshing: {}
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveInternetCache(payload, forceSave = false) {
+    if (!payload || !payload.traffic || !payload.traffic.available) return;
+    const now = Date.now();
+    if (!forceSave && (now - lastInetCacheSaveAt) < 10000) return;
+    lastInetCacheSaveAt = now;
+    try {
+      const tf = payload.traffic;
+      const series = Array.isArray(tf.series) ? tf.series.slice(-180) : [];
+      const compact = {
+        savedAt: now,
+        traffic: {
+          available: Boolean(tf.available),
+          calibrating: Boolean(tf.calibrating),
+          source: tf.source || "",
+          sourceLabel: tf.sourceLabel || "",
+          iface: tf.iface || tf.interface || "",
+          upMbps: tf.upMbps,
+          downMbps: tf.downMbps,
+          traffic24hTotalBytes: tf.traffic24hTotalBytes,
+          traffic24hUpBytes: tf.traffic24hUpBytes,
+          traffic24hDownBytes: tf.traffic24hDownBytes,
+          traffic24hTrackedSec: tf.traffic24hTrackedSec,
+          series
+        },
+        targets: Array.isArray(payload.targets) ? payload.targets : [],
+        health24h: payload.health24h || null,
+        speedtest: payload.speedtest || null,
+        speedtestHistory: Array.isArray(payload.speedtestHistory) ? payload.speedtestHistory.slice(-12) : [],
+        gatewayDetected: payload.gatewayDetected || ""
+      };
+      localStorage.setItem(INET_CACHE_KEY, JSON.stringify(compact));
+    } catch {}
+  }
+
+  let internetPayload = loadInternetCache();
   let inetSelectedSite = "";
   let inetManualSite = ""; // "" = auto-detected site; non-empty = user-selected monitoring site view
   let inetSiteSwitchSeq = 0;
@@ -12567,7 +12629,8 @@
     if (!force && !manual && !isFollowup && channel === "internet" && lastInternetAutoAt && (Date.now() - lastInternetAutoAt) < 3000) {
       return internetPayload;
     }
-    const hadPreviousData = Boolean(internetPayload);
+    const hadPreviousData = Boolean(internetPayload && !internetPayload._fromCache);
+    const prevTraffic = internetPayload && internetPayload.traffic;
     const seq = ++inetReqSeq;
     const btn = document.getElementById("inetRefreshBtn");
     if (btn && channel === "internet") btn.classList.add("spinning");
@@ -12584,7 +12647,17 @@
       if (seq !== inetReqSeq && channel === "internet") return null;
       if (data.ok) {
         lastInternetAutoAt = Date.now();
+        // Preserve prior valid traffic series if a refresh returns transient calibrating/empty traffic
+        if (prevTraffic && prevTraffic.available && Array.isArray(prevTraffic.series) && prevTraffic.series.length >= 2) {
+          const nextTf = data.traffic;
+          if (!nextTf || (!nextTf.available && (!Array.isArray(nextTf.series) || nextTf.series.length < 2))) {
+            data.traffic = prevTraffic;
+          } else if ((!Array.isArray(nextTf.series) || nextTf.series.length < 2) && nextTf.calibrating) {
+            data.traffic = { ...nextTf, series: prevTraffic.series };
+          }
+        }
         internetPayload = data;
+        saveInternetCache(data, true);
         renderInternetSidebar();
         probeClientGoogle(force);
         probeClientCloudflare(force);
@@ -12642,6 +12715,7 @@
       if (!res.ok) return false;
       if (data.ok && data.traffic && internetPayload) {
         internetPayload.traffic = data.traffic;
+        saveInternetCache(internetPayload, false);
         const sites = getInternetSites();
         const ts = (statusPayload && statusPayload.tailscale) || {};
         const curSite = resolveSelectedInternetSite(sites, ts);
@@ -14406,6 +14480,9 @@
         resolveDeviceImage: (d) => getDeviceThumbSrc(d),
         switchTab
       });
+    }
+    if (typeof porc.renderThroughputHero === "function" && internetPayload && internetPayload.traffic) {
+      porc.renderThroughputHero({ traffic: internetPayload.traffic, switchTab });
     }
     if (typeof porc.renderActiveTerminalsStrip === "function") {
       porc.renderActiveTerminalsStrip({
@@ -18112,6 +18189,8 @@
   isBooting = false;
   if (isInternetVisible()) {
     renderInternetSidebar();
+  } else if (internetPayload && internetPayload.traffic) {
+    renderInternetTrafficOnly();
   }
   Promise.allSettled([loadDevicesFromServer(), refreshStatus(false, false)]).finally(() => {
     // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
