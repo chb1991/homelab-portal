@@ -102,6 +102,44 @@ class TestMiWiFiTrafficCollector(unittest.TestCase):
                     self.assertEqual(t3["traffic24hTotalBytes"], 4_000_000_000)
                     self.assertGreaterEqual(len(t3["series"]), 1)
 
+    def test_v3173_prunes_stale_overnight_and_gap_traffic_series(self):
+        import time
+        from portal.internet import _iso_from_epoch
+        with patch.dict(os.environ, {
+            "PORTAL_MIWIFI_PASSWORD": "test-password",
+            "PORTAL_MIWIFI_URL": "http://192.168.31.1",
+            "PORTAL_MIWIFI_LABEL": "小米路由器",
+        }):
+            rt = apply_env_overrides({"title": "Test", "sites": [], "security": {"private_only": True}})
+            mon = InternetMonitor(rt, data_dir=None)
+            now_wall = 1_800_000_000.0
+            # Seed yesterday evening samples (~14h ago) + a disconnected 12-min-ago cluster
+            mon._traffic_source_mode = "miwifi"
+            mon._traffic_series.extend([
+                {"ts": _iso_from_epoch(now_wall - 14 * 3600), "downMbps": 5.0, "upMbps": 1.0},
+                {"ts": _iso_from_epoch(now_wall - 13.5 * 3600), "downMbps": 6.0, "upMbps": 1.2},
+                {"ts": _iso_from_epoch(now_wall - 720.0), "downMbps": 3.0, "upMbps": 0.5},
+                {"ts": _iso_from_epoch(now_wall - 660.0), "downMbps": 2.5, "upMbps": 0.4},
+            ])
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.2, 0.1, "小米路由器", 90000)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(5_000_000_000, 500_000_000)), \
+                 patch("portal.internet.time.time", return_value=now_wall), \
+                 patch("portal.internet.time.monotonic", return_value=100.0):
+                tf = mon.sample_traffic()
+            # All stale overnight & >5min gap points must be pruned; only the fresh live sample remains
+            self.assertEqual(len(tf["series"]), 1)
+            self.assertEqual(tf["series"][0]["ts"], _iso_from_epoch(now_wall))
+
+            # Continuous 10s sample preserves prior fresh point
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.4, 0.2, "小米路由器", 90010)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(5_000_500_000, 500_250_000)), \
+                 patch("portal.internet.time.time", return_value=now_wall + 10.0), \
+                 patch("portal.internet.time.monotonic", return_value=110.0):
+                tf2 = mon.sample_traffic()
+            self.assertEqual(len(tf2["series"]), 2)
+            self.assertEqual(tf2["series"][0]["ts"], _iso_from_epoch(now_wall))
+            self.assertEqual(tf2["series"][1]["ts"], _iso_from_epoch(now_wall + 10.0))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -264,14 +264,47 @@
   }
 
   /* ==================== 2. Bidirectional Mirrored Throughput Bar Chart ==================== */
+  var TRAFFIC_MAX_AGE_MS = 30 * 60 * 1000;
+  var TRAFFIC_MAX_GAP_MS = 5 * 60 * 1000;
+
+  function filterRecentContinuousSeries(series, nowMs) {
+    var raw = Array.isArray(series) ? series : [];
+    var refNow = (typeof nowMs === "number" && Number.isFinite(nowMs)) ? nowMs : Date.now();
+    var cutoff = refNow - TRAFFIC_MAX_AGE_MS;
+    var futureCap = refNow + 120 * 1000;
+    var parsed = [];
+    for (var i = 0; i < raw.length; i++) {
+      var p = raw[i];
+      if (!p || (typeof p.downMbps !== "number" && typeof p.upMbps !== "number")) continue;
+      var ms = typeof p.ts === "number" ? p.ts : Date.parse(p.ts);
+      if (!Number.isFinite(ms)) continue;
+      if (ms < cutoff || ms > futureCap) continue;
+      parsed.push({ ms: ms, pt: p });
+    }
+    if (!parsed.length) return [];
+    if ((refNow - parsed[parsed.length - 1].ms) > TRAFFIC_MAX_GAP_MS) return [];
+    var startIdx = 0;
+    for (var j = parsed.length - 1; j > 0; j--) {
+      var dt = parsed[j].ms - parsed[j - 1].ms;
+      if (dt > TRAFFIC_MAX_GAP_MS || dt < -30000) {
+        startIdx = j;
+        break;
+      }
+    }
+    var out = [];
+    for (var k = startIdx; k < parsed.length; k++) out.push(parsed[k].pt);
+    return out;
+  }
+
   function renderMirroredThroughput(hostEl, series, opts) {
     if (!hostEl || hostEl.offsetParent === null) return false;
     var compact = Boolean(opts && opts.compact);
-    var rawList = Array.isArray(series) ? series : [];
-    var list = rawList.filter(function (p) {
-      return p && (typeof p.downMbps === "number" || typeof p.upMbps === "number");
-    });
-    if (list.length < 2) {
+    var list = (opts && opts.alreadyFiltered)
+      ? (Array.isArray(series) ? series : []).filter(function (p) {
+        return p && (typeof p.downMbps === "number" || typeof p.upMbps === "number");
+      })
+      : filterRecentContinuousSeries(series);
+    if (list.length < 1) {
       if (!compact) {
         hostEl.textContent = "";
         var empty = document.createElement("div");
@@ -351,6 +384,13 @@
       }
     } else if (list.length === targetBars) {
       bars = list.slice();
+    } else if (list.length === 1) {
+      var onlyPt = list[0];
+      var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(2));
+      var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(2));
+      for (var k = 0; k < targetBars; k++) {
+        bars.push({ ts: onlyPt.ts, upMbps: onlyUp, downMbps: onlyDn });
+      }
     } else {
       // Smoothly interpolate real samples onto the dense bar grid (zero fabricated peaks, preserves exact endpoints & proportional timestamps)
       var srcMax = list.length - 1;
@@ -579,10 +619,11 @@
     return true;
   }
 
-  function fmtSeriesWindow(series) {
-    if (!Array.isArray(series) || series.length < 2) return "实时";
-    var t0 = Date.parse(series[0] && series[0].ts);
-    var t1 = Date.parse(series[series.length - 1] && series[series.length - 1].ts);
+  function fmtSeriesWindow(series, nowMs) {
+    var live = filterRecentContinuousSeries(series, nowMs);
+    if (live.length < 2) return "实时";
+    var t0 = Date.parse(live[0] && live[0].ts);
+    var t1 = Date.parse(live[live.length - 1] && live[live.length - 1].ts);
     if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return "实时";
     var mins = Math.round((t1 - t0) / 60000);
     if (mins < 1) return "实时";
@@ -614,9 +655,10 @@
     }
 
     var traffic = (ctx && ctx.traffic) || null;
-    var series = (traffic && Array.isArray(traffic.series)) ? traffic.series : [];
+    var rawSeries = (traffic && Array.isArray(traffic.series)) ? traffic.series : [];
+    var series = filterRecentContinuousSeries(rawSeries);
     var hasLive = Boolean(traffic && traffic.available);
-    sec.hidden = !hasLive && series.length < 2;
+    sec.hidden = !hasLive && series.length < 1;
     if (sec.hidden) return;
 
     var curUp = traffic ? traffic.upMbps : null;
@@ -632,6 +674,10 @@
       var d = Number((series[i] && series[i].downMbps) || 0);
       if (u > peakUp) peakUp = u;
       if (d > peakDn) peakDn = d;
+    }
+    if (series.length === 0) {
+      if (typeof curUp === "number" && Number.isFinite(curUp) && curUp > 0) peakUp = curUp;
+      if (typeof curDn === "number" && Number.isFinite(curDn) && curDn > 0) peakDn = curDn;
     }
     if (peakEl) {
       if (global.innerWidth < 960) {
@@ -659,7 +705,7 @@
       }
     }
 
-    renderMirroredThroughput(stage, series, { compact: false });
+    renderMirroredThroughput(stage, series, { compact: false, alreadyFiltered: true });
   }
 
   var lastMobTelemetryCtx = null;
@@ -1815,6 +1861,8 @@
   }
 
   root.porcelain = {
+    filterRecentContinuousSeries: filterRecentContinuousSeries,
+    fmtSeriesWindow: fmtSeriesWindow,
     renderHeroRail: renderHeroRail,
     renderMirroredThroughput: renderMirroredThroughput,
     renderThroughputHero: renderThroughputHero,

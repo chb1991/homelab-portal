@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.2";
+  const CLIENT_APP_VERSION = "3.17.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1200,12 +1200,45 @@
       if (!raw) return null;
       const obj = JSON.parse(raw);
       if (!obj || typeof obj !== "object" || !obj.traffic || typeof obj.traffic !== "object") return null;
-      const age = Date.now() - Number(obj.savedAt || 0);
+      const nowMs = Date.now();
+      const age = nowMs - Number(obj.savedAt || 0);
       if (!Number.isFinite(age) || age < 0 || age > INET_CACHE_MAX_AGE_MS) return null;
+      const seriesMaxAgeMs = 30 * 60 * 1000;
+      const seriesMaxGapMs = 5 * 60 * 1000;
+      const rawSeries = Array.isArray(obj.traffic.series) ? obj.traffic.series : [];
+      const cutoff = nowMs - seriesMaxAgeMs;
+      const futureCap = nowMs + 120 * 1000;
+      const parsed = [];
+      for (let i = 0; i < rawSeries.length; i++) {
+        const pt = rawSeries[i];
+        if (!pt || (typeof pt.downMbps !== "number" && typeof pt.upMbps !== "number")) continue;
+        const ms = typeof pt.ts === "number" ? pt.ts : Date.parse(pt.ts);
+        if (!Number.isFinite(ms) || ms < cutoff || ms > futureCap) continue;
+        parsed.push({ ms, pt });
+      }
+      let freshSeries = [];
+      if (parsed.length && (nowMs - parsed[parsed.length - 1].ms) <= seriesMaxGapMs) {
+        let startIdx = 0;
+        for (let j = parsed.length - 1; j > 0; j--) {
+          const dt = parsed[j].ms - parsed[j - 1].ms;
+          if (dt > seriesMaxGapMs || dt < -30000) {
+            startIdx = j;
+            break;
+          }
+        }
+        freshSeries = parsed.slice(startIdx).map((x) => x.pt);
+      }
+      const rateFresh = age <= seriesMaxGapMs;
+      const traffic = {
+        ...obj.traffic,
+        upMbps: rateFresh ? obj.traffic.upMbps : null,
+        downMbps: rateFresh ? obj.traffic.downMbps : null,
+        series: freshSeries
+      };
       return {
         ok: true,
         _fromCache: true,
-        traffic: obj.traffic,
+        traffic,
         targets: Array.isArray(obj.targets) ? obj.targets : [],
         health24h: obj.health24h || null,
         speedtest: obj.speedtest || null,
@@ -1261,6 +1294,7 @@
   let inetMobileOpen = false;
   let inetSpeedPollTimer = null;
   let inetFollowupTimer = null;
+  let inetTrafficWarmupTimer = null;
 
   // In-App Update state
   let updateInfo = null;
@@ -4228,7 +4262,9 @@
           tasks.push(infraModule.fetchInfra(true, false));
         }
         if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
-        if (isInternetVisible() || !isRemoteLowPowerMode()) {
+        const tpHeroRefEl = document.getElementById("porcThroughputHero");
+        const hasTopTpRef = Boolean(tpHeroRefEl && tpHeroRefEl.dataset.layoutHidden !== "1");
+        if (isInternetVisible() || !isRemoteLowPowerMode() || hasTopTpRef) {
           tasks.push(fetchInternetSnapshot(true, false));
           if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
         }
@@ -11196,9 +11232,16 @@
       }
 
       const mobInetSlot = document.getElementById("netMobInetSlot");
-      if (mobInetSlot) {
+      const tpHeroObsEl = document.getElementById("porcThroughputHero");
+      if (mobInetSlot || tpHeroObsEl) {
+        let mobSlotInView = false;
+        let tpHeroInView = false;
         const inetViewObs = new IntersectionObserver((entries) => {
-          const vis = Boolean(entries[0] && entries[0].isIntersecting);
+          for (const ent of entries) {
+            if (ent.target === mobInetSlot) mobSlotInView = Boolean(ent.isIntersecting);
+            else if (ent.target === tpHeroObsEl) tpHeroInView = Boolean(ent.isIntersecting);
+          }
+          const vis = mobSlotInView || tpHeroInView;
           if (vis === homeInternetInView) return;
           homeInternetInView = vis;
           if (vis && window.innerWidth < 960 && activeTab === "devices") {
@@ -11227,7 +11270,8 @@
           reconcileInternetPolling();
           startProxyEgressScheduler();
         }, { rootMargin: "0px", threshold: 0.05 });
-        inetViewObs.observe(mobInetSlot);
+        if (mobInetSlot) inetViewObs.observe(mobInetSlot);
+        if (tpHeroObsEl) inetViewObs.observe(tpHeroObsEl);
       }
 
       const homeOvEl = document.getElementById("homeOverviewSection");
@@ -12570,6 +12614,8 @@
     inetPollingMode = "off";
     refreshScheduler.stop("inetTraffic");
     refreshScheduler.stop("inetFull");
+    clearTimeout(inetTrafficWarmupTimer);
+    inetTrafficWarmupTimer = null;
     if (!keepPendingFollowup) clearInetFollowup(true);
   }
 
@@ -12647,18 +12693,32 @@
       if (seq !== inetReqSeq && channel === "internet") return null;
       if (data.ok) {
         lastInternetAutoAt = Date.now();
-        // Preserve prior valid traffic series if a refresh returns transient calibrating/empty traffic
+        // Preserve prior valid recent traffic series if a refresh returns transient calibrating/empty traffic
         if (prevTraffic && prevTraffic.available && Array.isArray(prevTraffic.series) && prevTraffic.series.length >= 2) {
+          const prevLast = prevTraffic.series[prevTraffic.series.length - 1];
+          const prevLastMs = prevLast ? (typeof prevLast.ts === "number" ? prevLast.ts : Date.parse(prevLast.ts)) : NaN;
+          const prevRecent = Number.isFinite(prevLastMs) && (Date.now() - prevLastMs) <= 5 * 60 * 1000;
           const nextTf = data.traffic;
-          if (!nextTf || (!nextTf.available && (!Array.isArray(nextTf.series) || nextTf.series.length < 2))) {
-            data.traffic = prevTraffic;
-          } else if ((!Array.isArray(nextTf.series) || nextTf.series.length < 2) && nextTf.calibrating) {
-            data.traffic = { ...nextTf, series: prevTraffic.series };
+          if (prevRecent) {
+            if (!nextTf || (!nextTf.available && (!Array.isArray(nextTf.series) || nextTf.series.length < 2))) {
+              data.traffic = prevTraffic;
+            } else if ((!Array.isArray(nextTf.series) || nextTf.series.length < 2) && nextTf.calibrating) {
+              data.traffic = { ...nextTf, series: prevTraffic.series };
+            }
           }
         }
         internetPayload = data;
         saveInternetCache(data, true);
         renderInternetSidebar();
+        if (data.traffic && data.traffic.available && (!Array.isArray(data.traffic.series) || data.traffic.series.length < 2)) {
+          clearTimeout(inetTrafficWarmupTimer);
+          inetTrafficWarmupTimer = setTimeout(() => {
+            inetTrafficWarmupTimer = null;
+            if (!document.hidden && navigator.onLine && isInternetVisible() && isSelectedInternetSiteLocal()) {
+              fetchInternetTraffic();
+            }
+          }, 1500);
+        }
         probeClientGoogle(force);
         probeClientCloudflare(force);
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "互联网状态已刷新");

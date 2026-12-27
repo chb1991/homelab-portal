@@ -69,8 +69,16 @@ def _select_health_targets(items):
     return crit_any if crit_any else valid
 
 
+TRAFFIC_SERIES_MAX_AGE_SEC = 1800.0
+TRAFFIC_SERIES_MAX_GAP_SEC = 300.0
+
+
 def _now_iso():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _iso_from_epoch(ep):
+    return datetime.fromtimestamp(float(ep), tz=timezone.utc).isoformat()
 
 
 def _parse_iso_epoch(ts_str):
@@ -994,6 +1002,36 @@ class InternetMonitor:
         for bk in [k for k in self._traffic_24h_buckets.keys() if k < cutoff_b]:
             del self._traffic_24h_buckets[bk]
 
+    def _prune_traffic_series_locked(self, now_wall):
+        if not self._traffic_series:
+            return
+        cutoff = now_wall - TRAFFIC_SERIES_MAX_AGE_SEC
+        future_cap = now_wall + 120.0
+        parsed = []
+        for pt in self._traffic_series:
+            if not isinstance(pt, dict):
+                continue
+            ep = _parse_iso_epoch(pt.get("ts"))
+            if ep is None or ep < cutoff or ep > future_cap:
+                continue
+            parsed.append((ep, pt))
+        if not parsed:
+            self._traffic_series.clear()
+            return
+        if (now_wall - parsed[-1][0]) > TRAFFIC_SERIES_MAX_GAP_SEC:
+            self._traffic_series.clear()
+            return
+        start_idx = 0
+        for idx in range(len(parsed) - 1, 0, -1):
+            dt = parsed[idx][0] - parsed[idx - 1][0]
+            if dt > TRAFFIC_SERIES_MAX_GAP_SEC or dt < -30.0:
+                start_idx = idx
+                break
+        kept = [pt for _, pt in parsed[start_idx:]]
+        if len(kept) != len(self._traffic_series):
+            self._traffic_series.clear()
+            self._traffic_series.extend(kept)
+
     def _load_persisted_traffic_24h(self):
         fpath = self._traffic_24h_file()
         if not fpath or not os.path.isfile(fpath):
@@ -1027,8 +1065,8 @@ class InternetMonitor:
                 last_rx, last_tx = int(last_rx), int(last_tx)
             else:
                 last_rx, last_tx = None, None
-            # Restore recent (<30 min) series samples so restarts/OTA keep crisp multi-minute X-axis without stale gaps
-            series_cutoff = now_wall - 1800.0
+            # Restore recent (<30 min) continuous series samples so restarts/OTA keep crisp multi-minute X-axis without stale gaps
+            series_cutoff = now_wall - TRAFFIC_SERIES_MAX_AGE_SEC
             restored_series = []
             for pt in (raw.get("series") or [])[-200:]:
                 if not isinstance(pt, dict):
@@ -1058,6 +1096,7 @@ class InternetMonitor:
                     if (want_mode == "miwifi" and src == "miwifi") or (want_mode == "local" and src.startswith("local:")):
                         self._traffic_source_mode = want_mode
                         self._traffic_series.extend(restored_series[-200:])
+                        self._prune_traffic_series_locked(now_wall)
         except Exception:
             pass
 
@@ -1449,11 +1488,12 @@ class InternetMonitor:
                     if self._traffic_source_mode != "miwifi":
                         self._traffic_series.clear()
                         self._traffic_source_mode = "miwifi"
+                    self._prune_traffic_series_locked(wall_mi)
                     if record_series and (self._last_miwifi_ts <= 0 or (now_mi - self._last_miwifi_ts) >= 0.8):
                         self._current_rx_mbps = down_mbps
                         self._current_tx_mbps = up_mbps
                         self._traffic_series.append({
-                            "ts": _now_iso(),
+                            "ts": _iso_from_epoch(wall_mi),
                             "downMbps": down_mbps,
                             "upMbps": up_mbps,
                         })
@@ -1490,6 +1530,7 @@ class InternetMonitor:
                 self._last_tx = None
                 self._last_nic_ts = 0.0
                 self._traffic_source_mode = "local"
+            self._prune_traffic_series_locked(wall_now)
             if gw:
                 self._gateway_ip = gw
             if nic:
@@ -1546,7 +1587,7 @@ class InternetMonitor:
                         self._current_tx_mbps = up_mbps
                         if record_series:
                             self._traffic_series.append({
-                                "ts": _now_iso(),
+                                "ts": _iso_from_epoch(wall_now),
                                 "downMbps": down_mbps,
                                 "upMbps": up_mbps,
                             })

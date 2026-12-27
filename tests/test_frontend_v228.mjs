@@ -4000,10 +4000,12 @@ await test("v3.17.2: PC Network Activity hydrates instantly from localStorage ca
     localStorage: mockStorage, Date, JSON, Array, Number, Boolean
   });
 
+  const nowIso1 = new Date(Date.now() - 10000).toISOString();
+  const nowIso2 = new Date().toISOString();
   saveInternetCache({
     ok: true,
     publicIpv4: "183.198.49.159",
-    traffic: { available: true, upMbps: 1.5, downMbps: 24.8, series: [{ ts: 1, upMbps: 1, downMbps: 10 }, { ts: 2, upMbps: 1.5, downMbps: 24.8 }] },
+    traffic: { available: true, upMbps: 1.5, downMbps: 24.8, traffic24hTotalBytes: 12000000000, series: [{ ts: nowIso1, upMbps: 1, downMbps: 10 }, { ts: nowIso2, upMbps: 1.5, downMbps: 24.8 }] },
     targets: [{ id: "ali", ok: true, latencyMs: 16 }],
     gatewayDetected: "192.168.31.1"
   }, true);
@@ -4011,7 +4013,77 @@ await test("v3.17.2: PC Network Activity hydrates instantly from localStorage ca
   const rawSaved = store.get("homelab_internet_cache_v1") || "";
   assert.equal(rawSaved.includes("183.198.49.159"), false, "Cached internet snapshot never stores raw public IPv4 in localStorage");
   const hydrated = loadInternetCache();
-  assert.ok(hydrated && hydrated._fromCache === true && hydrated.traffic.available === true && hydrated.traffic.series.length === 2, "Warm hydration restores Network Activity traffic series synchronously");
+  assert.ok(hydrated && hydrated._fromCache === true && hydrated.traffic.available === true && hydrated.traffic.series.length === 2, "Warm hydration restores fresh Network Activity traffic series synchronously");
+});
+
+await test("v3.17.3: Network Activity prunes overnight/gap stale timestamps and keeps mobile live polling active", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-porcelain.js"), "utf8");
+  const sandbox = { window: {}, document: {}, Date, Number, Array, Math, String, Boolean, Object };
+  sandbox.window = sandbox;
+  vm.runInNewContext(porcJs, sandbox);
+  const porc = sandbox.HomelabModules && sandbox.HomelabModules.porcelain;
+  assert.ok(porc && typeof porc.filterRecentContinuousSeries === "function" && typeof porc.fmtSeriesWindow === "function", "portal-porcelain exports filterRecentContinuousSeries & fmtSeriesWindow");
+
+  const nowMs = Date.parse("2026-12-27T00:00:00Z");
+  const overnightMixed = [
+    { ts: new Date(nowMs - 14.5 * 3600 * 1000).toISOString(), upMbps: 0.2, downMbps: 1.2 },
+    { ts: new Date(nowMs - 14.0 * 3600 * 1000).toISOString(), upMbps: 0.3, downMbps: 2.1 },
+    { ts: new Date(nowMs - 12 * 60 * 1000).toISOString(), upMbps: 0.1, downMbps: 0.4 },
+    { ts: new Date(nowMs - 5 * 1000).toISOString(), upMbps: 0.02, downMbps: 0.02 }
+  ];
+  const filtered = porc.filterRecentContinuousSeries(overnightMixed, nowMs);
+  assert.equal(filtered.length, 1, "Overnight 14h-old and >5min gap points are pruned to active live session");
+  assert.equal(porc.fmtSeriesWindow(overnightMixed, nowMs), "实时", "Window badge shows 实时 instead of stale 近 14h after overnight idle");
+
+  const continuous5m = [
+    { ts: new Date(nowMs - 4 * 60 * 1000).toISOString(), upMbps: 0.5, downMbps: 5.0 },
+    { ts: new Date(nowMs - 2 * 60 * 1000).toISOString(), upMbps: 0.7, downMbps: 8.0 },
+    { ts: new Date(nowMs - 10 * 1000).toISOString(), upMbps: 0.6, downMbps: 6.0 }
+  ];
+  assert.equal(porc.filterRecentContinuousSeries(continuous5m, nowMs).length, 3, "Continuous recent samples stay intact");
+  assert.equal(porc.fmtSeriesWindow(continuous5m, nowMs), "近 4 分钟", "Continuous 4m window reports 近 4 分钟");
+
+  // Stale overnight localStorage cache drops old series & rates while preserving 24h volume & targets
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  const cacheSrc = [
+    'const INET_CACHE_KEY = "homelab_internet_cache_v1";',
+    "const INET_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;",
+    "let lastInetCacheSaveAt = 0;",
+    extractFn(APP_JS, "loadInternetCache"),
+    "({ loadInternetCache })"
+  ].join("\n");
+  const { loadInternetCache } = vm.runInNewContext(cacheSrc, {
+    localStorage: mockStorage, Date, JSON, Array, Number, Boolean
+  });
+  const staleSavedAt = Date.now() - 10 * 3600 * 1000;
+  store.set("homelab_internet_cache_v1", JSON.stringify({
+    savedAt: staleSavedAt,
+    traffic: {
+      available: true,
+      upMbps: 9.9,
+      downMbps: 99.9,
+      traffic24hTotalBytes: 11300000000,
+      series: [
+        { ts: new Date(staleSavedAt - 60000).toISOString(), upMbps: 2, downMbps: 20 },
+        { ts: new Date(staleSavedAt).toISOString(), upMbps: 9.9, downMbps: 99.9 }
+      ]
+    },
+    targets: [{ id: "alidns", ok: true }],
+    gatewayDetected: "192.168.31.1"
+  }));
+  const staleHydrated = loadInternetCache();
+  assert.ok(staleHydrated && staleHydrated.traffic.available === true, "Stale cache keeps card layout hydrated");
+  assert.equal(staleHydrated.traffic.series.length, 0, "Stale 10h-old cached series is stripped so yesterday timestamps never flash");
+  assert.equal(staleHydrated.traffic.upMbps, null, "Stale 10h-old cached upMbps is cleared");
+  assert.equal(staleHydrated.traffic.traffic24hTotalBytes, 11300000000, "24H rolling total bytes stay preserved");
+
+  // Mobile Home viewport observer monitors both #netMobInetSlot and #porcThroughputHero for live traffic polling
+  assert.ok(APP_JS.includes('const tpHeroObsEl = document.getElementById("porcThroughputHero");') && APP_JS.includes("if (tpHeroObsEl) inetViewObs.observe(tpHeroObsEl);"), "Mobile IntersectionObserver watches #porcThroughputHero so live traffic polling runs on mobile first screen");
+  assert.ok(APP_JS.includes("inetTrafficWarmupTimer"), "Single-sample wake-up schedules fast 1.5s second-sample warmup tick");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
