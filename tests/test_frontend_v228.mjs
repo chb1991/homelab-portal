@@ -4226,6 +4226,8 @@ await test("v3.19.0: Proxy Routing & Global Flow page — strict CSP, native SVG
   assert.ok(installSh.includes('"portal/proxy_routing.py"') && installSh.includes('"html/css/proxy-routing.css"') && installSh.includes('"html/js/portal-proxy-routing.js"'), "install.sh registers all proxy-routing release files");
   assert.ok(prCss.includes('body[data-motion="off"] .pr-icon-btn.is-spinning svg') && prCss.includes("prefers-reduced-motion"), "proxy-routing.css respects data-motion=off and prefers-reduced-motion");
   assert.ok(prCss.includes("body.tab-proxy .nav-rail") && prCss.includes(".pr-mob-cards"), "proxy-routing.css provides full-bleed desktop layout and zero-overflow mobile card rows");
+  assert.ok(prCss.includes(".pr-share-bar {") && !/\.pr-reg-bar,\s*\.pr-rank-bar\s*\{/.test(prCss), "Mini SVG share bar uses distinct .pr-share-bar class and never clamps .pr-rank-bar toolbar height");
+  assert.ok(APP_JS.includes('if (payload.mode === "client") {') && APP_JS.includes("https://api.ip.sb/jsonip"), "Saving proxy config in client mode never clobbers client egress with empty server snapshot");
   assert.ok(APP_JS.includes("proxyRoutingModule.suspend()") && APP_JS.includes('document.body.classList.toggle("tab-proxy", tab === "proxy")'), "app.js wires tab-proxy layout toggle and background suspension");
   assert.equal(tvHtml.includes("proxy-routing"), false, "TV bundle stays completely isolated from proxy-routing assets");
 });

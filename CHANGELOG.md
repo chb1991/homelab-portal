@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.1 (2026-12-28)
+
+- **修复「代理分流」排行工具栏与表头重叠，以及保存控制器配置后「客户端出口」变空白的问题**（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`、`html/app.js`）：
+  - **消除 `.pr-rank-bar` 同名样式冲突**：将行内 `4px` SVG 占比条类名改为 `.pr-share-bar`，修复其意外覆盖顶部排行工具栏 `.pr-rank-bar` 高度导致「热门域名 / 筛选框」与下方「目标域名」表头重叠的问题，并补齐工具栏最小高度与下间距。
+  - **修复「客户端出口」保存配置后误清空**：`client` 模式下保存代理控制器配置（如填写 Nikki Secret）时不再用服务端空快照覆盖浏览器实测 `proxyEgressPayload`；新增 `api.ip.sb` 作为客户端出口第 3 路 CORS 回退源，并在未取到 IP 时诚实显示「等待实测 / 出口检测失败」且切回首页自动补测。
+
 ## v3.20.0 (2026-12-28)
 
 - **新增首页「qBittorrent 下载状态侦测」可排序独立卡片模块（零第三方依赖、严格 CSP、低功耗、TV 端完全隔离）**（`portal/qb_monitor.py`、`portal/server.py`、`html/css/qb-monitor.css`、`html/js/portal-qb-monitor.js`、`html/index.html`、`html/app.js`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_qb_monitor.py`）：

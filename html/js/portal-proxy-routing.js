@@ -239,7 +239,7 @@
 
   function buildSvgMiniShareBar(pct, isDirect) {
     var svg = svgEl("svg", {
-      class: "pr-svg-bar pr-rank-bar",
+      class: "pr-svg-bar pr-share-bar",
       viewBox: "0 0 100 4",
       preserveAspectRatio: "none",
       "aria-hidden": "true"

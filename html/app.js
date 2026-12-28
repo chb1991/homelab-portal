@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.0";
+  const CLIENT_APP_VERSION = "3.20.1";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2732,6 +2732,13 @@
         if (typeof qbMonitorModule !== "undefined" && qbMonitorModule) {
           const qSec = document.getElementById("qbMonitorSection");
           if (!qSec || qSec.dataset.layoutHidden !== "1") qbMonitorModule.load(false);
+        }
+        const peCfgNow = getProxyEgressConfig();
+        if (peCfgNow.enabled && (peCfgNow.mode || "client") === "client" && isInternetVisible() && navigator.onLine) {
+          const curEg = (proxyEgressPayload && proxyEgressPayload.egress) || {};
+          if (!curEg.ipv4 && !curEg.ipv6 && !clientEgressBusy) {
+            fetchProxyEgress(false, false);
+          }
         }
       }
       renderOverview();
@@ -11661,12 +11668,18 @@
           if (handleConfigSaveConflict(res, data, () => loadSettingsView())) return;
           if (res.ok && data.ok) {
             if (data.config) publicConfig = data.config;
-            if (data.proxyEgress) proxyEgressPayload = data.proxyEgress;
+            if (payload.mode === "client") {
+              proxyEgressPayload = payload.enabled
+                ? buildClientProxyPayload(loadClientEgressCache(), { refreshing: false })
+                : { ok: true, enabled: false };
+            } else if (data.proxyEgress) {
+              proxyEgressPayload = data.proxyEgress;
+            }
             loadSettingsView();
             renderInternetSidebar();
             renderProxyEgress();
             startProxyEgressScheduler();
-            if (isIpEgressExpandedAndVisible() || payload.mode !== "client") {
+            if (payload.enabled && (isIpEgressExpandedAndVisible() || payload.mode !== "client" || !loadClientEgressCache())) {
               fetchProxyEgress(false, false);
             }
             showToast(opts.clearSecret ? "已清除控制器密钥" : (opts.clearProxyAuth ? "已清除代理认证凭据（保留代理地址）" : "代理出口配置已保存"));
@@ -15910,7 +15923,8 @@
     let errMsg = "";
     const endpoints = [
       ["https://api64.ipify.org?format=json", "api64.ipify.org"],
-      ["https://api4.ipify.org?format=json", "api4.ipify.org"]
+      ["https://api4.ipify.org?format=json", "api4.ipify.org"],
+      ["https://api.ip.sb/jsonip", "api.ip.sb"]
     ];
 
     try {
@@ -16581,10 +16595,11 @@
     const ctrl = pe.controller || {};
     const eg = pe.egress || {};
     const geo = pe.geo || {};
-    const locZh = formatGeoLocationZh(geo);
-    const locText = locZh || (pe.refreshing ? "正在获取归属地..." : "归属地未知");
     const ipV4 = eg.ipv4 || "";
     const ipV6 = eg.ipv6 || "";
+    const primaryIpPre = eg.primaryIp || ipV4 || ipV6 || "";
+    const locZh = formatGeoLocationZh(geo);
+    const locText = locZh || (pe.refreshing ? "正在获取归属地..." : (primaryIpPre ? "归属地未知" : (pe.lastError ? "出口检测失败" : "等待实测")));
 
     // Mobile compact embedded strip: show when fixed node IP matches (client mode) or confirmed on OpenWrt (advanced mode)
     const showMobStrip = isClientMode ? Boolean(pe.ipMatched) : onOpenWrt;

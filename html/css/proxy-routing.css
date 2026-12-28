@@ -366,7 +366,7 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 }
 
 .pr-reg-bar,
-.pr-rank-bar {
+.pr-share-bar {
   height: 4px;
 }
 
@@ -933,6 +933,8 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 32px;
+  margin-bottom: 4px;
   flex-wrap: wrap;
 }
 
