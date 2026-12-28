@@ -228,9 +228,10 @@
         return;
       }
 
-      const W = 520;
-      const H = 128;
-      const padL = 34;
+      const hostW = Math.round((svgHost && svgHost.clientWidth) || (global.innerWidth && global.innerWidth < 640 ? 320 : 480));
+      const W = Math.max(280, Math.min(520, hostW));
+      const H = W < 380 ? 132 : 128;
+      const padL = 30;
       const padR = 12;
       const padT = 10;
       const padB = 22;
@@ -257,7 +258,7 @@
       const svg = makeSvgEl("svg", {
         class: "ha-svg",
         viewBox: `0 0 ${W} ${H}`,
-        preserveAspectRatio: "none",
+        preserveAspectRatio: "xMidYMid meet",
         role: "img",
         "aria-label": `${metric.label} 历史趋势`,
       });
@@ -357,7 +358,7 @@
       const bTxt = document.createElement("span");
       bTxt.textContent = isRunning
         ? "检测中…"
-        : (snap ? `${snap.overallScore} 分 · ${snap.overallLabel}` : "未检测");
+        : (snap ? `${snap.overallScore}分 · ${snap.overallLabel}` : "未检测");
       badge.appendChild(bTxt);
       left.appendChild(badge);
 

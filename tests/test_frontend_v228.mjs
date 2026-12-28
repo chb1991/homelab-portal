@@ -4251,5 +4251,31 @@ await test("v3.20.0: qBittorrent Download Status Home card — strict CSP, nativ
   assert.equal(tvHtml.includes("qb-monitor"), false, "TV bundle stays completely isolated from qb-monitor assets");
 });
 
+await test("v3.20.4: Mobile 5-tab dock grid, non-wrapping proxy subbar, and undistorted health-audit chart & history rows", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html", "css", "health-audit.css"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+
+  // 1. No .mobile-tabbar block may declare repeat(4, ...) anywhere in app.css or porcelain-os.css
+  const mobBlocks = CSS.match(/\.mobile-tabbar[^{]*\{[^}]*\}/g) || [];
+  assert.ok(mobBlocks.length >= 2, "Expected mobile-tabbar blocks in app.css");
+  for (const blk of mobBlocks) {
+    assert.equal(/repeat\(\s*4\b/.test(blk), false, "No .mobile-tabbar rule may clamp columns to repeat(4): " + blk.slice(0, 120));
+  }
+  assert.ok(porcCss.includes("grid-template-columns: repeat(5, minmax(0, 1fr));"), "porcelain-os.css explicitly locks floating mobile dock to 5 equal columns");
+
+  // 2. Proxy Routing mobile sub-tab bar enforces single-line nowrap & collapses live timestamp text on narrow phones
+  assert.ok(prCss.includes(".pr-subtab-btn {") && prCss.includes("white-space: nowrap;\n  flex-shrink: 0;"), "pr-subtab-btn enforces single-line nowrap");
+  assert.ok(prCss.includes(".pr-conn-pill.is-ok .pr-conn-txt") && prJs.includes("refs.statusPillTxt"), "Proxy status pill wraps text in .pr-conn-txt so narrow phones stay on one clean row");
+
+  // 3. Health Audit SVG uses xMidYMid meet (zero vertical oval stretching) & single-line history rows
+  assert.ok(haJs.includes('preserveAspectRatio: "xMidYMid meet"') && !haJs.includes('preserveAspectRatio: "none"'), "Health audit SVG preserves true 1:1 aspect ratio without stretching circles");
+  assert.ok(haCss.includes("height: auto;\n  max-height: 152px;") && haCss.includes(".ha-hist-left") && haCss.includes("text-overflow: ellipsis;"), "Health audit chart auto-heights cleanly and history rows never wrap into broken lines");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces must be balanced");
+  assert.equal(haCss.split("{").length, haCss.split("}").length, "health-audit.css braces must be balanced");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

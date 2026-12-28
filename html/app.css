@@ -11547,11 +11547,11 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
 }
 
-/* 8. Mobile Bottom 3-Tab Dock — Equal Width, Restrained Active Pill */
+/* 8. Mobile Bottom 5-Tab Dock — Equal Width, Restrained Active Pill */
 @media (max-width: 959px) {
   .mobile-tabbar {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -11563,7 +11563,7 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   }
 
   .mob-tab-ico {
-    width: 48px;
+    width: 44px;
     height: 28px;
     border-radius: 999px;
     transition: background-color 180ms var(--ease), color 180ms var(--ease);

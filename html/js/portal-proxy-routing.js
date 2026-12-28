@@ -426,7 +426,10 @@
       }
 
       var headMeta = el("div", "pr-subbar-meta");
-      refs.statusPill = el("span", "pr-conn-pill is-unk", "检测中");
+      refs.statusPill = el("span", "pr-conn-pill is-unk", "");
+      refs.statusPillTxt = el("span", "pr-conn-txt", "检测中");
+      refs.statusPill.appendChild(refs.statusPillTxt);
+      refs.statusPill.title = "检测中";
       refs.refreshBtn = el("button", "pr-icon-btn", "");
       refs.refreshBtn.type = "button";
       refs.refreshBtn.title = "立即刷新代理分流数据";
@@ -1568,19 +1571,22 @@
     /* ==================== Canvas Coordinator ==================== */
     function renderStatusPill(data) {
       if (!refs.statusPill) return;
+      var txt = "";
       if (!data) {
         refs.statusPill.className = "pr-conn-pill is-unk";
-        refs.statusPill.textContent = "加载中";
-        return;
-      }
-      if (data.connected) {
+        txt = "加载中";
+      } else if (data.connected) {
         refs.statusPill.className = "pr-conn-pill is-ok";
         var tm = fmtTimeHMS(data.updatedAt);
-        refs.statusPill.textContent = tm ? ("实时 · " + tm) : "已连接";
+        txt = tm ? ("实时 · " + tm) : "已连接";
       } else {
         refs.statusPill.className = "pr-conn-pill is-off";
-        refs.statusPill.textContent = data.error === "auth_required" ? "需密钥" : "未连接";
+        txt = data.error === "auth_required" ? "需密钥" : "未连接";
       }
+      if (refs.statusPillTxt) refs.statusPillTxt.textContent = txt;
+      else refs.statusPill.textContent = txt;
+      refs.statusPill.title = txt;
+      refs.statusPill.setAttribute("aria-label", txt);
     }
 
     function renderCanvas() {

@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.4", "手机端三处核心 UI 排版专项修复（`html/app.css`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：① 修复手机底部悬浮 Dock 因遗留 4 列规则导致第 5 项「设置」掉行溢出的问题，全主题锁定 5 列等宽单排悬浮胶囊；② 精修手机端「全链路体检」卡片与趋势抽屉，消除 SVG `preserveAspectRatio=none` 导致的圆点与刻度纵向拉扁失真，升级横向单排指标标签与防折行单排历史快照列表；③ 修复手机端「代理分流」顶部分栏（`全球流向 / 分流策略 / 实时连接` 及实时状态）全部折行的问题，窄屏自动收敛在线状态为清爽绿点，全条子导航栏严格单行对齐。"],
         ["v3.20.3", "精简「全链路体检」卡片并与主机卡（Dell 3681）左右并排停靠（`html/css/health-audit.css`、`html/js/portal-health-audit.js`）：① `#infraBody` 采用容器自适应网格，单主机（Dell 3681）时自动与「全链路体检」左右并排等高展示，双主机宽屏三卡同排；② 移除冗余图例条与重复的胶囊+大卡双重展示，收敛为清爽 `2×4` 状态清单 + 精简单行底栏，「详情」与「趋势曲线」默认折叠按需展开，点按任意单项即可轻看该项明细。"],
         ["v3.20.2", "彻底修复配置 Nikki/Mihomo 控制器后「客户端出口」一直显示「等待实测 / —」的问题（`portal/proxy_egress.py`、`html/app.js`）：补齐服务端快照缺失的 `mode` / `hasProxyUrl` 字段，并在仅配置控制器地址而未配置服务端 `proxyUrl` 代理端口时自动回退至浏览器端客户端出口实测，稳定显示真实出口 IP、归属地、服务商与 ASN。"],
         ["v3.20.1", "修复两处界面与数据回归（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`、`html/app.js`）：① 消除 `.pr-rank-bar` 同名样式冲突（将 4px 行内占比 SVG 改名为 `.pr-share-bar`），彻底解决「代理分流」底部排行标签栏与表头文字重叠；② 修复「客户端出口」在 `client` 模式下保存 Nikki 控制器密钥后被服务端空快照覆盖为「归属地未知 / —」的问题，新增 `api.ip.sb` 第三路回退并在切回首页时自动补测。"],

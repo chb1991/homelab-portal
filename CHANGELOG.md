@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.20.4 (2026-12-28)
+
+- **手机端底部 5 键悬浮 Dock、全链路体检卡片与代理分流顶栏专项排版修复**（`html/app.css`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：
+  - **修复手机端底部悬浮 Dock 第 5 个标签（设置）掉行溢出**：清除 `html/app.css` 移动端媒体查询中遗留的 `repeat(4, minmax(0, 1fr))` 覆写，并在 `porcelain-os.css` 显式锁定 `repeat(5, minmax(0, 1fr))` 与 `min(404px, calc(100vw - 24px))` 胶囊宽度，使 `首页 / 终端 / 链路 / 分流 / 设置` 5 键始终单排等宽居中显示。
+  - **精修手机端「全链路体检」卡片与历史趋势排版**：将趋势曲线 SVG 由 `preserveAspectRatio="none"` 升级为自适应宽度 + `xMidYMid meet` 等比缩放，彻底解决窄屏数据圆点与刻度文字被纵向拉扁的问题；指标切换标签升级为横向单排平滑滑动条，历史快照列表行严格锁定单行不折行（左侧时间与总分防换行、右侧核心指标单行省略对齐），并收紧移动端顶栏操作按钮间距与 `2×4` 状态行触控高度。
+  - **修复手机端「代理分流」顶部分栏（`.pr-subbar`）全行折行错位**：为 `全球流向 / 分流策略 / 实时连接` 与状态徽章强制增加 `white-space: nowrap; flex-shrink: 0;` 杜绝文字折成两行；窄屏（`≤560px`）在线态自动将 `实时 · HH:MM:SS` 折叠为清爽绿色实时圆点（完整时间保留在 tooltip，`需密钥 / 未连接` 异常态仍直观保留文案），整条子导航胶囊严格保持单排对齐与充裕留白。
+
 ## v3.20.3 (2026-12-28)
 
 - **精简「全链路体检」卡片并与主机卡（Dell 3681）左右并排停靠**（`html/css/health-audit.css`、`html/js/portal-health-audit.js`）：

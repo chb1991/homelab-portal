@@ -74,6 +74,8 @@
 .pr-subtabs {
   display: flex;
   align-items: stretch;
+  flex-wrap: nowrap;
+  min-width: 0;
   gap: 22px;
   height: 100%;
 }
@@ -89,6 +91,8 @@
   color: var(--pr-muted);
   background: transparent;
   border: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: color 150ms ease;
 }
@@ -117,6 +121,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .pr-conn-pill {
@@ -128,6 +133,8 @@
   font-size: 11.5px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: transparent;
 }
 
@@ -168,6 +175,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -1305,13 +1313,20 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   .pr-subbar {
     position: relative;
     top: 0;
-    height: 40px;
-    padding: 0 12px;
+    height: 44px;
+    padding: 0 8px 0 14px;
+    gap: 8px;
     margin: 2px 0 0;
-    border-radius: 13px;
+    border-radius: 14px;
     border: 1px solid var(--pr-border-soft);
     background: var(--pr-bg);
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.035);
+  }
+
+  .pr-subtab-btn.active::after {
+    bottom: 1px;
+    height: 2.5px;
+    border-radius: 999px;
   }
 
   .pr-banner-host {
@@ -1392,7 +1407,24 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   }
 
   .pr-subtabs {
-    gap: 14px;
+    gap: 16px;
+  }
+
+  .pr-subtab-btn {
+    font-size: 13px;
+    padding: 0 1px;
+  }
+
+  .pr-sec-head {
+    gap: 6px 10px;
+  }
+
+  .pr-range-seg {
+    flex-shrink: 0;
+  }
+
+  .pr-range-btn {
+    white-space: nowrap;
   }
 
   .pr-search-box {
@@ -1428,6 +1460,37 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 
   .pr-reg-share-cell {
     min-width: 66px;
+  }
+}
+
+@media (max-width: 560px) {
+  .pr-subtabs {
+    gap: 14px;
+  }
+
+  .pr-subbar-meta {
+    gap: 4px;
+  }
+
+  .pr-conn-pill.is-ok .pr-conn-txt,
+  .pr-conn-pill.is-unk .pr-conn-txt {
+    display: none;
+  }
+
+  .pr-conn-pill.is-ok,
+  .pr-conn-pill.is-unk {
+    padding: 4px;
+    gap: 0;
+  }
+
+  .pr-conn-pill.is-ok::before {
+    width: 7px;
+    height: 7px;
+  }
+
+  .pr-conn-pill.is-off {
+    font-size: 11px;
+    padding: 2px 7px;
   }
 }
 

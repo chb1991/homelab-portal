@@ -1972,16 +1972,18 @@
     right: auto;
     transform: translate3d(-50%, 0, 0);
     bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) - 8px));
-    width: min(392px, calc(100vw - 32px));
+    width: min(404px, calc(100vw - 24px));
     height: 60px;
     min-height: 60px;
-    padding: 5px 6px;
+    padding: 5px;
     padding-top: 5px;
     padding-bottom: 5px;
-    padding-left: 6px;
-    padding-right: 6px;
+    padding-left: 5px;
+    padding-right: 5px;
     border-radius: 9999px;
-    gap: 3px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
     align-items: center;
     background: var(--dock-glass-bg);
     backdrop-filter: blur(20px) saturate(210%) brightness(1.06);
@@ -2033,6 +2035,7 @@
   :root[data-skin] .mobile-tabbar .mob-tab {
     position: relative;
     z-index: 1;
+    min-width: 0;
     height: 48px;
     min-height: 48px;
     padding: 4px 2px;
@@ -2045,6 +2048,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    white-space: nowrap;
     transition: color 180ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -2054,16 +2058,16 @@
 
   :root[data-skin] .mobile-tabbar .mob-tab-ico,
   :root[data-skin] .mobile-tabbar .mob-tab.active .mob-tab-ico {
-    width: 22px;
-    height: 22px;
+    width: 21px;
+    height: 21px;
     background: transparent !important;
     box-shadow: none !important;
     border-radius: 9999px;
   }
 
   :root[data-skin] .mobile-tabbar .mob-tab svg {
-    width: 20px;
-    height: 20px;
+    width: 19px;
+    height: 19px;
   }
 
   :root[data-skin] .mobile-tabbar .mob-tab.active svg {
@@ -2075,6 +2079,7 @@
     font-size: 10px;
     font-weight: 500;
     line-height: 1.15;
+    white-space: nowrap;
   }
 
   :root[data-skin] .mobile-tabbar .mob-tab.active,
