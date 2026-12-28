@@ -149,6 +149,7 @@ class PortalUpdater:
         self._log_file = self.data_dir / "update.log"
         self._auth_status_file = self.state_dir / "update_status.json"
         self._auth_log_file = self.state_dir / "update.log"
+        self._host_agent_ready_file = self.state_dir / "host_updater.ready"
 
     def detect_deploy_info(self, admin_token_configured=None):
         in_docker = os.path.exists("/.dockerenv")
@@ -156,12 +157,14 @@ class PortalUpdater:
         sudoers_path = Path("/etc/sudoers.d/homelab-portal-update")
         is_posix = os.name == "posix"
         is_root = hasattr(os, "geteuid") and os.geteuid() == 0
-        unit_ready = (
+        host_agent_ready = is_posix and in_docker and self._host_agent_ready_file.is_file()
+        systemd_ready = (
             is_posix
             and not in_docker
             and unit_path.is_file()
             and (is_root or sudoers_path.exists())
         )
+        unit_ready = systemd_ready or host_agent_ready
         token_ok = True if admin_token_configured is None else bool(admin_token_configured)
         can_self_update = unit_ready and token_ok
         blocked_reason = ""
@@ -170,14 +173,40 @@ class PortalUpdater:
         elif not unit_ready:
             blocked_reason = "docker_mode" if in_docker else "systemd_update_unit_not_configured"
         mode = "docker" if in_docker else ("native" if is_posix else "local")
+        backend = "host_agent" if host_agent_ready else ("systemd" if systemd_ready else "none")
         return {
             "deployMode": mode,
+            "updaterBackend": backend,
             "canSelfUpdate": can_self_update,
             "unitReady": unit_ready,
             "adminTokenConfigured": token_ok,
             "webUpdateBlockedReason": blocked_reason,
-            "unitPath": str(unit_path),
+            "unitPath": str(self._host_agent_ready_file if host_agent_ready else unit_path),
         }
+
+    @staticmethod
+    def _parse_iso_age_sec(ts_str):
+        try:
+            dt = datetime.fromisoformat(str(ts_str).replace("Z", "+00:00"))
+            return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds())
+        except Exception:
+            return None
+
+    def _is_host_agent_busy(self):
+        auth_data = self._read_json_dict(self._auth_status_file)
+        if auth_data and str(auth_data.get("state") or "") == "running":
+            age = self._parse_iso_age_sec(auth_data.get("startedAt"))
+            if age is None or age < 300.0:
+                return True
+        pending_data = self._read_json_dict(self._pending_file)
+        if pending_data and str(pending_data.get("state") or "") == "running":
+            auth_tid = str((auth_data or {}).get("taskId") or "")
+            pend_tid = str(pending_data.get("taskId") or "")
+            if pend_tid and pend_tid != auth_tid:
+                age = self._parse_iso_age_sec(pending_data.get("startedAt"))
+                if age is None or age < 60.0:
+                    return True
+        return False
 
     def _query_systemd_unit_busy(self):
         """
@@ -481,13 +510,18 @@ class PortalUpdater:
             raise RuntimeError("self_update_not_enabled")
 
         with self._update_lock:
-            cur = self.get_status()
-            unit_busy = self._query_systemd_unit_busy()
-            if unit_busy is True:
-                raise RuntimeError("update_already_running")
-            if unit_busy is None and cur.get("state") in ("running", "unknown_pending"):
-                # Cannot verify unit is idle while state file reports active task -> fail safe
-                raise RuntimeError("update_already_running")
+            is_host_agent = info.get("updaterBackend") == "host_agent"
+            if is_host_agent:
+                if self._is_host_agent_busy():
+                    raise RuntimeError("update_already_running")
+            else:
+                cur = self.get_status()
+                unit_busy = self._query_systemd_unit_busy()
+                if unit_busy is True:
+                    raise RuntimeError("update_already_running")
+                if unit_busy is None and cur.get("state") in ("running", "unknown_pending"):
+                    # Cannot verify unit is idle while state file reports active task -> fail safe
+                    raise RuntimeError("update_already_running")
 
             task_id = uuid.uuid4().hex[:12]
             started_iso = _now_iso()
@@ -505,7 +539,11 @@ class PortalUpdater:
                 "state": "running",
                 "outcome": "",
                 "targetVersion": tag,
-                "step": "正在触发受控升级服务（将校验发布清单 SHA-256）...",
+                "step": (
+                    "已提交给宿主机受控升级守护进程（将校验发布清单 SHA-256）..."
+                    if is_host_agent
+                    else "正在触发受控升级服务（将校验发布清单 SHA-256）..."
+                ),
                 "startedAt": started_iso,
                 "finishedAt": "",
                 "error": "",
@@ -513,6 +551,9 @@ class PortalUpdater:
                 "authoritative": False,
             }
             self._write_local_pending(init_state)
+
+            if is_host_agent:
+                return init_state
 
             systemctl_bin = "/usr/bin/systemctl" if os.path.exists("/usr/bin/systemctl") else "/bin/systemctl"
             is_root = hasattr(os, "geteuid") and os.geteuid() == 0

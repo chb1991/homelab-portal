@@ -82,6 +82,50 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(info["latestTag"], "v3.6.2")
             self.assertFalse(any("jsdelivr.net" in c and c.endswith("/VERSION") for c in calls))
 
+    def test_v3175_docker_host_agent_one_click_update_and_busy_guard(self):
+        import json
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as td:
+            data_dir = Path(td) / "data"
+            state_dir = Path(td) / "update-state"
+            data_dir.mkdir()
+            state_dir.mkdir()
+            u = PortalUpdater(app_dir=Path(td), data_dir=data_dir, current_version="3.17.4", state_dir=state_dir)
+
+            with patch("portal.updater.os.name", "posix"), \
+                 patch("portal.updater.os.path.exists", side_effect=lambda p: p == "/.dockerenv"):
+                # Without host_updater.ready marker, Docker mode stays disabled
+                info_off = u.detect_deploy_info(admin_token_configured=True)
+                self.assertEqual(info_off["deployMode"], "docker")
+                self.assertFalse(info_off["canSelfUpdate"])
+                self.assertEqual(info_off["webUpdateBlockedReason"], "docker_mode")
+
+                # With read-only host_updater.ready marker, requires admin_token
+                (state_dir / "host_updater.ready").write_text("ready\n", encoding="utf-8")
+                info_notok = u.detect_deploy_info(admin_token_configured=False)
+                self.assertFalse(info_notok["canSelfUpdate"])
+                self.assertEqual(info_notok["webUpdateBlockedReason"], "admin_token_required_for_update")
+
+                info_on = u.detect_deploy_info(admin_token_configured=True)
+                self.assertTrue(info_on["canSelfUpdate"])
+                self.assertEqual(info_on["updaterBackend"], "host_agent")
+
+                # start_update writes update_request.json without invoking systemctl
+                with patch("portal.updater.subprocess.run", side_effect=AssertionError("must not invoke systemctl")):
+                    st = u.start_update("v3.17.5")
+                self.assertEqual(st["state"], "running")
+                self.assertEqual(st["targetVersion"], "v3.17.5")
+                req = json.loads((data_dir / "update_request.json").read_text(encoding="utf-8"))
+                self.assertEqual(req["taskId"], st["taskId"])
+                self.assertEqual(req["targetVersion"], "v3.17.5")
+                self.assertTrue(req["requireVerified"])
+
+                # Duplicate rapid click is rejected while pending/running
+                with self.assertRaises(RuntimeError) as ctx:
+                    u.start_update("v3.17.5")
+                self.assertEqual(str(ctx.exception), "update_already_running")
+
 
 if __name__ == "__main__":
     unittest.main()

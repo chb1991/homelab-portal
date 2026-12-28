@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.4";
+  const CLIENT_APP_VERSION = "3.17.5";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14812,7 +14812,9 @@
     kv.append(
       makeKvRow("当前版本", `v${curVer}`),
       makeKvRow("最新版本", latestDisp),
-      makeKvRow("运行模式", updateInfo.deployMode === "docker" ? "Docker 容器" : (updateInfo.canSelfUpdate ? "原生 systemd" : "原生模式"))
+      makeKvRow("运行模式", updateInfo.deployMode === "docker"
+        ? (updateInfo.canSelfUpdate ? "Docker 容器（受控自动升级）" : "Docker 容器")
+        : (updateInfo.canSelfUpdate ? "原生 systemd" : "原生模式"))
     );
 
     if (notesBox) {

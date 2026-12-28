@@ -4098,5 +4098,15 @@ await test("v3.17.4: Rack supports wireless Wi-Fi 5G links & Dell 3681 silhouett
   assert.ok(ipFn.includes("if (hasPubV6 || pubV6Refreshing)") && ipFn.includes("if (remoteData.publicIpv6)"), "Compact sidebar hides unassigned IPv6 row while preserving active/assigned IPv6 display");
 });
 
+await test("v3.17.5: Docker host-agent one-click web updater script & UI label contract", () => {
+  const hostUpd = fs.readFileSync(path.join(REPO, "scripts", "docker-host-updater.sh"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  assert.ok(hostUpd.startsWith("#!/bin/sh\n"), "docker-host-updater.sh uses pure POSIX /bin/sh for OpenWrt/ImmortalWrt");
+  assert.ok(hostUpd.includes("SHA256SUMS") && hostUpd.includes("verify_manifest_files") && hostUpd.includes("rolled_back"), "Host updater enforces SHA256SUMS verification and automatic rollback");
+  assert.ok(hostUpd.includes("host_updater.ready") && hostUpd.includes("docker compose up -d --force-recreate"), "Host updater publishes read-only readiness marker and recreates symlink-mounted container");
+  assert.ok(installSh.includes('"scripts/docker-host-updater.sh"'), "install.sh & SHA256SUMS include scripts/docker-host-updater.sh");
+  assert.ok(APP_JS.includes("Docker 容器（受控自动升级）"), "Update modal clearly displays managed Docker auto-upgrade mode");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

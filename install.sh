@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.17.4}"
+REF="${REF:-v3.17.5}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -490,6 +490,7 @@ FILES=(
   "portal/updater.py"
   "portal/server.py"
   "scripts/self-update.sh"
+  "scripts/docker-host-updater.sh"
   "scripts/remote-agent.py"
   "html/index.html"
   "html/app.css"

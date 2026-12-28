@@ -186,6 +186,7 @@ class PortalApp:
             app_dir=app_root,
             data_dir=data_dir,
             current_version=__version__,
+            state_dir=os.environ.get("UPDATE_STATE_DIR") or None,
         )
         self._config_lock = threading.Lock()
         self._force_lock = threading.Lock()
