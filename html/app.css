@@ -10284,6 +10284,84 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   display: none;
 }
 
+/* Compact Side-by-Side Site Group Pairing (e.g., 2-card site + 3-card site on wide desktop) */
+.site-group-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (min-width: 1180px) {
+  .site-group-pair {
+    display: grid;
+    gap: 14px 24px;
+    align-items: start;
+  }
+
+  .site-group-pair.sg-pair-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 472px; }
+  .site-group-pair.sg-pair-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); max-width: 696px; }
+  .site-group-pair.sg-pair-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); max-width: 696px; }
+  .site-group-pair.sg-pair-1-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); max-width: 920px; }
+  .site-group-pair.sg-pair-3-1 { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); max-width: 920px; }
+  .site-group-pair.sg-pair-2-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 920px; }
+  .site-group-pair.sg-pair-2-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); max-width: 1120px; }
+  .site-group-pair.sg-pair-3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); max-width: 1120px; }
+  .site-group-pair.sg-pair-3-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1344px; }
+
+  body[data-card-size="sm"] .site-group-pair.sg-pair-1-1 { max-width: 400px; }
+  body[data-card-size="sm"] .site-group-pair.sg-pair-1-2,
+  body[data-card-size="sm"] .site-group-pair.sg-pair-2-1 { max-width: 590px; }
+  body[data-card-size="sm"] .site-group-pair.sg-pair-1-3,
+  body[data-card-size="sm"] .site-group-pair.sg-pair-3-1,
+  body[data-card-size="sm"] .site-group-pair.sg-pair-2-2 { max-width: 780px; }
+  body[data-card-size="sm"] .site-group-pair.sg-pair-2-3,
+  body[data-card-size="sm"] .site-group-pair.sg-pair-3-2 { max-width: 968px; }
+  body[data-card-size="sm"] .site-group-pair.sg-pair-3-3 { max-width: 1156px; }
+
+  body[data-card-size="lg"] .site-group-pair {
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+  }
+
+  body:not([data-card-size="lg"]) #devicesHost .site-group-pair > .site-group-sec.sg-cols-1 .card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body:not([data-card-size="lg"]) #devicesHost .site-group-pair > .site-group-sec.sg-cols-2 .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body:not([data-card-size="lg"]) #devicesHost .site-group-pair > .site-group-sec.sg-cols-3 .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1560px) {
+  body[data-card-size="lg"] .site-group-pair {
+    display: grid;
+  }
+  body[data-card-size="lg"] .site-group-pair.sg-pair-1-1 { max-width: 632px; }
+  body[data-card-size="lg"] .site-group-pair.sg-pair-1-2,
+  body[data-card-size="lg"] .site-group-pair.sg-pair-2-1 { max-width: 944px; }
+  body[data-card-size="lg"] .site-group-pair.sg-pair-1-3,
+  body[data-card-size="lg"] .site-group-pair.sg-pair-3-1,
+  body[data-card-size="lg"] .site-group-pair.sg-pair-2-2 { max-width: 1256px; }
+  body[data-card-size="lg"] .site-group-pair.sg-pair-2-3,
+  body[data-card-size="lg"] .site-group-pair.sg-pair-3-2 { max-width: 1568px; }
+  body[data-card-size="lg"] .site-group-pair.sg-pair-3-3 { max-width: 1880px; }
+  body[data-card-size="lg"] #devicesHost .site-group-pair > .site-group-sec.sg-cols-1 .card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-card-size="lg"] #devicesHost .site-group-pair > .site-group-sec.sg-cols-2 .card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body[data-card-size="lg"] #devicesHost .site-group-pair > .site-group-sec.sg-cols-3 .card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 959px) {
   #devicesHost.is-site-grouped {
     gap: 10px;
@@ -21068,7 +21146,10 @@ body[data-motion="off"] .ico-check-path {
     flex-direction: column;
   }
 
-  #homeMidBento.is-bento-pair .infra-body,
+  #homeMidBento.is-bento-pair .infra-body {
+    flex: 1 1 auto;
+  }
+
   #homeMidBento.is-bento-pair .presence-body {
     flex: 1 1 auto;
     display: flex;

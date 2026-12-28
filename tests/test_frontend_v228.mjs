@@ -4290,5 +4290,26 @@ await test("v3.20.6: Proxy Routing renders local crisp SVG country flags for all
   assert.equal(prCss.split("{").length, prCss.split("}").length, "proxy-routing.css braces must be balanced");
 });
 
+await test("v3.20.7: Home PC layout — true full-width infra with side-by-side Health Audit, paired compact site groups & snake_case audit labels", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html", "css", "health-audit.css"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+
+  // 1. #homeMidBento never keeps half-width ghost bento column or overrides #infraBody grid with flex column
+  assert.ok(APP_JS.includes("window.getComputedStyle(presEl).display === \"none\""), "syncHomeMidBento detects CSS-hidden #presenceSection in Porcelain OS");
+  assert.ok(porcCss.includes("#homeMidBento.is-bento-pair {\n  display: flex;\n  flex-direction: column;"), "porcelain-os.css prevents half-width ghost bento column when #presenceSection is deduplicated");
+  assert.equal(/#homeMidBento\.is-bento-pair \.infra-body,\s*#homeMidBento\.is-bento-pair \.presence-body\s*\{\s*flex:\s*1 1 auto;\s*display:\s*flex;/.test(CSS), false, "app.css no longer forces display:flex column onto .infra-body over #infraBody CSS grid");
+
+  // 2. #infraBody side-by-side grid stays unshadowed in specificity & aligns with 5-card grid (~1120px)
+  assert.equal(haCss.includes("#homeMidBento #infraBody"), false, "health-audit.css avoids higher-specificity #homeMidBento #infraBody that would shadow @container rules");
+  assert.ok(haCss.includes("grid-template-columns: minmax(360px, 553px) minmax(380px, 553px);"), "Single-host infra + Health Audit pair aligns cleanly at ~1120px equal height");
+
+  // 3. Health Audit short names cover snake_case backend IDs (dns_nikki & qb_direct)
+  assert.ok(haJs.includes('dns_nikki: "DNS 分流"') && haJs.includes('qb_direct: "0 代理红线"'), "Health Audit SHORT_DIM_NAMES maps snake_case dns_nikki & qb_direct");
+
+  // 4. Compact consecutive site groups pair side-by-side on wide desktop (e.g. 2 + 3 = 5)
+  assert.ok(APP_JS.includes("site-group-pair sg-pair-") && CSS.includes(".site-group-pair.sg-pair-2-3"), "Compact site groups pair cleanly side-by-side on wide desktop");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

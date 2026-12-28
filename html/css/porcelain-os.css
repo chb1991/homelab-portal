@@ -468,6 +468,12 @@
   display: none;
 }
 
+/* Ensure #infraSection spans full width (never trapped in half-width ghost bento column) when #presenceSection is hidden */
+:root[data-skin="porcelain-os"] #view-devices:has(#porcActiveStrip:not([hidden])) #homeMidBento.is-bento-pair {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Deduplicate mobile #devBriefBar mini-traffic row when #porcThroughputHero is visible */
 @media (max-width: 719px) {
   #view-devices:has(#porcThroughputHero:not([hidden])) #homeSumMetrics {
@@ -1220,6 +1226,11 @@
     border-radius: 0;
     padding: 14px 0 6px;
     box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-card {
+    border-radius: 14px;
+    border-color: var(--border-subtle, rgba(15, 23, 42, 0.08));
   }
 
   :root[data-skin="porcelain-os"] .panel.net-metric-card,

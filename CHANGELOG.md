@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.20.7 (2026-12-28)
+
+- **首页桌面端 UI 排版重构与对齐优化（告别半屏留白、垂直堆叠与文字拥挤）**（`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`）：
+  - **彻底修复「基础设施」半屏截断与「全链路体检」被挤到 Dell 3681 下方的缺陷**：`syncHomeMidBento()` 同步识别 Porcelain OS 下以 `display: none` 隐藏的 `#presenceSection`（并补齐纯 CSS 兜底），移除 `app.css` 强覆写 `.infra-body` 为 `display: flex; flex-direction: column;` 的高权重冲突规则，让「基础设施」顶栏恢复全宽，并将 `Dell 3681` 与 `全链路体检` 真正以等高 `14px` 统一圆角双卡左右并排停靠（宽屏对齐上方 5 卡列宽 `~1120px`）。
+  - **小站点分组宽屏自动并排成行**：在桌面端按站点分组卡片视图下，相邻的两个小站点（各 `1–3` 台设备、合计 `≤6` 台，如 `金叶小区 (2)` 与 `5G-WiFi (3)`）自动按比例并排在同一行，消除大屏左侧阶梯式空白与无意义纵向滚动，窄屏与移动端保持原生纵向堆叠。
+  - **修复「全链路体检」第 3 行维度名未生效简称的问题**：补齐后端蛇形 ID `dns_nikki` → `DNS 分流`、`qb_direct` → `0 代理红线` 映射并加大 2×4 清单列距，8 项指标文字整齐舒展无拥挤。
+
 ## v3.20.6 (2026-12-28)
 
 - **「代理分流」新增公网 IP CIDR/按需 GeoIP 归因消除残留 `其他地区`，并为全部 55 个国家/地区匹配本地矢量国旗**（`portal/proxy_routing.py`、`html/app.js`、`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`）：

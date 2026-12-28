@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.6";
+  const CLIENT_APP_VERSION = "3.20.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4962,11 +4962,11 @@
 
     if (useGrouped) {
       const probes = (statusPayload && statusPayload.probes) || {};
-      for (const [sName, sDevs] of groups) {
+      const buildSiteGroupSection = (sName, sDevs, pairCols) => {
         const cKey = getSiteColorKey(sName);
         const isCollapsed = Boolean(collapsedSites[sName]);
         const sec = document.createElement("section");
-        sec.className = `site-group-sec site-c-${cKey}${isCollapsed ? " is-collapsed" : ""}`;
+        sec.className = `site-group-sec site-c-${cKey}${isCollapsed ? " is-collapsed" : ""}${pairCols ? ` sg-cols-${pairCols}` : ""}`;
         sec.dataset.siteGroup = sName;
 
         const headBtn = document.createElement("button");
@@ -5022,7 +5022,32 @@
         });
 
         sec.append(headBtn, body);
-        host.appendChild(sec);
+        return sec;
+      };
+
+      const canPairGroups = layoutMode === "card" && !isMobile && !sortMode;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const [sName, sDevs] = groups[gi];
+        if (
+          canPairGroups
+          && gi + 1 < groups.length
+          && sDevs.length >= 1 && sDevs.length <= 3
+          && !collapsedSites[sName]
+        ) {
+          const [nName, nDevs] = groups[gi + 1];
+          if (nDevs.length >= 1 && nDevs.length <= 3 && !collapsedSites[nName] && (sDevs.length + nDevs.length) <= 6) {
+            const pairWrap = document.createElement("div");
+            pairWrap.className = `site-group-pair sg-pair-${sDevs.length}-${nDevs.length}`;
+            pairWrap.append(
+              buildSiteGroupSection(sName, sDevs, sDevs.length),
+              buildSiteGroupSection(nName, nDevs, nDevs.length)
+            );
+            host.appendChild(pairWrap);
+            gi++;
+            continue;
+          }
+        }
+        host.appendChild(buildSiteGroupSection(sName, sDevs, 0));
       }
       if (!devicesEntrancePlayed && layoutMode === "card" && list.length && motionLevel !== "off" && motionLevel !== "light") {
         devicesEntrancePlayed = true;
@@ -6725,7 +6750,10 @@
       return;
     }
     const infraVis = !infraEl.hidden;
-    const presVis = !presEl.hidden;
+    const presHiddenByCss = (typeof window !== "undefined" && typeof window.getComputedStyle === "function")
+      ? window.getComputedStyle(presEl).display === "none"
+      : false;
+    const presVis = !presEl.hidden && !presHiddenByCss;
     mid.hidden = !infraVis && !presVis;
     const infraExpanded = infraVis && !infraEl.classList.contains("is-collapsed");
     const presExpanded = presVis && !presEl.classList.contains("is-collapsed");
