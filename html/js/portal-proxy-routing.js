@@ -198,18 +198,18 @@
   function buildSvgRegionBar(directPct, proxyPct) {
     var svg = svgEl("svg", {
       class: "pr-svg-bar pr-reg-bar",
-      viewBox: "0 0 100 5",
+      viewBox: "0 0 100 4",
       preserveAspectRatio: "none",
       "aria-hidden": "true"
     });
     var d = Math.max(0, Math.min(100, Number(directPct) || 0));
     var p = Math.max(0, Math.min(100 - d, Number(proxyPct) || 0));
-    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 5, rx: 2.5 }));
+    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 4, rx: 2 }));
     if (d > 0.2) {
-      svg.appendChild(svgEl("rect", { class: "pr-bar-direct", x: 0, y: 0, width: d.toFixed(2), height: 5, rx: 2.5 }));
+      svg.appendChild(svgEl("rect", { class: "pr-bar-direct", x: 0, y: 0, width: d.toFixed(2), height: 4, rx: 2 }));
     }
     if (p > 0.2) {
-      svg.appendChild(svgEl("rect", { class: "pr-bar-proxy", x: d.toFixed(2), y: 0, width: p.toFixed(2), height: 5, rx: 2.5 }));
+      svg.appendChild(svgEl("rect", { class: "pr-bar-proxy", x: d.toFixed(2), y: 0, width: p.toFixed(2), height: 4, rx: 2 }));
     }
     return svg;
   }
@@ -217,11 +217,11 @@
   function buildSvgMultiBar(segments) {
     var svg = svgEl("svg", {
       class: "pr-svg-bar pr-proto-bar",
-      viewBox: "0 0 100 6",
+      viewBox: "0 0 100 5",
       preserveAspectRatio: "none",
       "aria-hidden": "true"
     });
-    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 6, rx: 3 }));
+    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 5, rx: 2.5 }));
     var offset = 0;
     for (var i = 0; i < segments.length; i++) {
       var seg = segments[i];
@@ -229,7 +229,7 @@
       if (w > 0.2) {
         svg.appendChild(svgEl("rect", {
           class: "pr-proto-seg pr-proto-" + seg.id,
-          x: offset.toFixed(2), y: 0, width: w.toFixed(2), height: 6, rx: 1.5
+          x: offset.toFixed(2), y: 0, width: w.toFixed(2), height: 5, rx: 1.5
         }));
         offset += w;
       }
@@ -240,16 +240,16 @@
   function buildSvgMiniShareBar(pct, isDirect) {
     var svg = svgEl("svg", {
       class: "pr-svg-bar pr-rank-bar",
-      viewBox: "0 0 100 5",
+      viewBox: "0 0 100 4",
       preserveAspectRatio: "none",
       "aria-hidden": "true"
     });
-    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 5, rx: 2.5 }));
+    svg.appendChild(svgEl("rect", { class: "pr-bar-track", x: 0, y: 0, width: 100, height: 4, rx: 2 }));
     var w = Math.max(0, Math.min(100, Number(pct) || 0));
     if (w > 0) {
       svg.appendChild(svgEl("rect", {
         class: isDirect ? "pr-bar-direct" : "pr-bar-proxy",
-        x: 0, y: 0, width: Math.max(2.5, w).toFixed(2), height: 5, rx: 2.5
+        x: 0, y: 0, width: Math.max(2.5, w).toFixed(2), height: 4, rx: 2
       }));
     }
     return svg;
@@ -258,12 +258,12 @@
   function buildAppIcon(catId) {
     var svg = svgEl("svg", {
       class: "pr-app-ico",
-      width: 14,
-      height: 14,
+      width: 13,
+      height: 13,
       viewBox: "0 0 24 24",
       fill: "none",
       stroke: "currentColor",
-      "stroke-width": 1.8,
+      "stroke-width": 1.65,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true"
@@ -598,7 +598,7 @@
       var dPct = Number(cycle.directPct || 0);
       cycHead.appendChild(el("span", "pr-side-accent tabular", cycle.totalBytes > 0 ? (pPct.toFixed(1) + "% 代理") : "—"));
       secCycle.appendChild(cycHead);
-      secCycle.appendChild(buildSvgDualBar(pPct, dPct, "pr-cycle-bar", 6));
+      secCycle.appendChild(buildSvgDualBar(pPct, dPct, "pr-cycle-bar", 5));
 
       var cycList = el("div", "pr-cycle-rows");
       var pRow = el("div", "pr-cycle-row");
@@ -633,8 +633,13 @@
           var nd = nodes[ni];
           var nr = el("div", "pr-node-row");
           var nLeft = el("span", "pr-node-name-wrap");
-          if (nd.region) nLeft.appendChild(el("span", "pr-code-muted", nd.region));
-          nLeft.appendChild(el("span", "pr-node-name", nd.name));
+          var codeTxt = nd.region || "--";
+          nLeft.appendChild(el("span", "pr-code-muted", codeTxt));
+          var dispNode = String(nd.name || "");
+          if (nd.region && dispNode.toUpperCase().indexOf(nd.region.toUpperCase() + " ") === 0) {
+            dispNode = dispNode.slice(nd.region.length + 1).trim();
+          }
+          nLeft.appendChild(el("span", "pr-node-name", dispNode || nd.name));
           var msTxt = nd.delayMs ? (nd.delayMs + " ms") : "—";
           nr.append(nLeft, el("span", "pr-node-ms tabular " + delayToneClass(nd.delayMs), msTxt));
           nList.appendChild(nr);
@@ -746,7 +751,7 @@
       }
 
       var step = vbW / slotCount;
-      var barW = Math.max(2, step * 0.62);
+      var barW = Math.max(1.8, step * 0.56);
       var startSlot = slotCount - slice.length;
 
       for (var s = 0; s < slice.length; s++) {
@@ -798,7 +803,7 @@
     function buildWorldMapSvg(regions) {
       var svg = svgEl("svg", {
         class: "pr-map-svg",
-        viewBox: "0 0 960 440",
+        viewBox: "24 14 904 398",
         role: "img",
         "aria-label": "全球代理与直连流量归属地图"
       });
@@ -841,7 +846,7 @@
         var isProxyDom = reg.proxyBytes >= reg.directBytes;
         var isSel = state.selectedRegion === reg.code;
         var ratio = Math.log10(reg.totalBytes + 10) / Math.log10(maxBytes + 10);
-        var sw = (1.0 + ratio * 1.4).toFixed(2);
+        var sw = (0.95 + ratio * 0.85).toFixed(2);
 
         // Only draw curved arc if destination is visually distinct from origin
         var dx = dst.x - origin.x;
@@ -849,22 +854,22 @@
         var dist = Math.sqrt(dx * dx + dy * dy);
         if (dist > 14) {
           var mx = (origin.x + dst.x) * 0.5;
-          var lift = Math.min(125, Math.max(24, dist * 0.24));
+          var lift = Math.min(115, Math.max(22, dist * 0.23));
           var my = Math.min(origin.y, dst.y) - lift;
           var arcPath = "M" + origin.x.toFixed(1) + "," + origin.y.toFixed(1) +
-            " Q" + mx.toFixed(1) + "," + Math.max(10, my).toFixed(1) +
+            " Q" + mx.toFixed(1) + "," + Math.max(18, my).toFixed(1) +
             " " + dst.x.toFixed(1) + "," + dst.y.toFixed(1);
           var arcCls = "pr-map-arc " + (isProxyDom ? "is-proxy" : "is-direct") + (isSel ? " is-selected" : "");
           arcG.appendChild(svgEl("path", {
             class: arcCls,
             d: arcPath,
-            "stroke-width": isSel ? "2.6" : sw
+            "stroke-width": isSel ? "2.1" : sw
           }));
         }
 
         // Destination dot (clickable to filter)
         (function (regItem, ptDst, proxyDom, selNow) {
-          var rad = (3.0 + ratio * 3.0).toFixed(1);
+          var rad = (2.4 + ratio * 2.1).toFixed(1);
           var g = svgEl("g", {
             class: "pr-map-dot-hit" + (selNow ? " is-selected" : ""),
             tabindex: "0",
@@ -878,7 +883,7 @@
             class: "pr-map-dot-halo " + (proxyDom ? "is-proxy" : "is-direct"),
             cx: ptDst.x.toFixed(1),
             cy: ptDst.y.toFixed(1),
-            r: (Number(rad) + 3.5).toFixed(1)
+            r: (Number(rad) + 2.8).toFixed(1)
           }));
           g.appendChild(svgEl("circle", {
             class: "pr-map-dot " + (proxyDom ? "is-proxy" : "is-direct"),
@@ -902,8 +907,8 @@
 
       // 3. Home Origin Pin
       var pinG = svgEl("g", { class: "pr-map-origin" });
-      pinG.appendChild(svgEl("circle", { class: "pr-origin-ring", cx: origin.x.toFixed(1), cy: origin.y.toFixed(1), r: 7.5 }));
-      pinG.appendChild(svgEl("circle", { class: "pr-origin-core", cx: origin.x.toFixed(1), cy: origin.y.toFixed(1), r: 4.5 }));
+      pinG.appendChild(svgEl("circle", { class: "pr-origin-ring", cx: origin.x.toFixed(1), cy: origin.y.toFixed(1), r: 5.8 }));
+      pinG.appendChild(svgEl("circle", { class: "pr-origin-core", cx: origin.x.toFixed(1), cy: origin.y.toFixed(1), r: 3.1 }));
       svg.appendChild(pinG);
 
       return svg;

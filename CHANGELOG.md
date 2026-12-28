@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.19.1 (2026-12-28)
+
+- **「代理分流」页面字重层次与视觉排版精修（PC + 手机端）**（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：
+  - **全面收敛字重告别过粗突兀**：全页清零 `font-weight: 700`，确立三层克制字阶——正文、域名、节点名、上传下载与表格行统一为 `400` 常规体，关键延迟、占比与状态标签采用 `500` 中等体，仅区块标题、激活页签与最右侧 `24H 累计` 列使用 `600` 半粗体，并显式继承 `var(--font-sans)`。
+  - **桌面端对齐与布局比例精修**：顶部子导航栏左缘与左侧 `260px` 统计栏对齐并将状态徽章与刷新按钮轻量化；左侧栏升级 `position: sticky` 随滚动吸顶停靠告别底部留白；节点列表新增固定 `21px` 地区代码列并自动去除重复前缀（如 `HK HK 香港 02` → `HK 香港 02`）；世界地图裁剪空白南极边距并限定 `max-height: 286px` 与右侧紧凑地区表顶部齐平，柔化陆地底色、弧线粗细与双向吞吐细柱；手机端同步收敛字重与卡片间距。
+
 ## v3.19.0 (2026-12-28)
 
 - **新增全屏「代理分流（Proxy Routing）」监控与管控页面（PC 端 + 手机端，纯原生零依赖、严格 CSP、TV 端完全隔离）**（`portal/proxy_routing.py`、`portal/server.py`、`portal/clients.py`、`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`、`html/index.html`、`html/app.js`、`html/app.css`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_proxy_routing.py`）：
