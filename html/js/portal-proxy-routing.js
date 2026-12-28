@@ -744,7 +744,8 @@
       var winTxt = tp.windowMin > 0 ? ("近 " + tp.windowMin + " 分钟") : (series.length > 0 ? "采样中" : "待采集");
       hLeft.appendChild(el("span", "pr-sec-muted", winTxt));
       if (ov && ov.connected) {
-        hLeft.appendChild(el("span", "pr-tp-live tabular", "实时 " + fmtMbps(tp.totalMbps || 0)));
+        hLeft.appendChild(el("span", "pr-up-txt pr-tp-live tabular", "↑ " + fmtMbps(tp.upMbps || 0)));
+        hLeft.appendChild(el("span", "pr-down-txt pr-tp-live tabular", "↓ " + fmtMbps(tp.downMbps || 0)));
       }
 
       var hRight = el("div", "pr-tp-peaks tabular");
@@ -756,19 +757,32 @@
       head.append(hLeft, hRight);
       sec.appendChild(head);
 
-      // Mirrored bidirectional high-density vertical bar chart (pure SVG)
+      // Mirrored bidirectional high-density needle waveform (1:1 parity with Home Network Activity)
       var chartWrap = el("div", "pr-tp-chart-wrap");
       var isMob = window.innerWidth < 768;
-      var slotCount = isMob ? 64 : 150;
-      var vbW = 960;
-      var vbH = 88;
-      var midY = 44;
-      var maxBarH = 38;
+      var measuredW = (refs.canvasBody && refs.canvasBody.clientWidth > 120)
+        ? Math.round(refs.canvasBody.clientWidth)
+        : (isMob ? Math.max(300, window.innerWidth - 52) : Math.max(760, Math.min(1800, window.innerWidth - 368)));
+      var vw = Math.max(300, measuredW);
+      var vh = isMob ? 92 : 108;
+      var padL = 2;
+      var padR = 2;
+      var padT = 8;
+      var padB = 8;
+      var spanX = Math.max(40, vw - padL - padR);
+      var midY = padT + (vh - padT - padB) * 0.48;
+      var upMaxH = Math.max(12, midY - padT - 1);
+      var dnMaxH = Math.max(14, (vh - padB) - midY - 1);
+
+      var targetBars = vw >= 720
+        ? Math.min(380, Math.max(180, Math.floor(spanX / 3.8)))
+        : Math.min(110, Math.max(72, Math.floor(spanX / 4.0)));
 
       var svg = svgEl("svg", {
         class: "pr-tp-svg",
-        viewBox: "0 0 " + vbW + " " + vbH,
-        preserveAspectRatio: "none",
+        viewBox: "0 0 " + vw + " " + vh,
+        width: "100%",
+        height: String(vh),
         role: "img",
         "aria-label": "代理实时上传与下载双向吞吐柱状图"
       });
@@ -776,61 +790,126 @@
       // Center hairline
       svg.appendChild(svgEl("line", {
         class: "pr-tp-midline",
-        x1: 0, y1: midY, x2: vbW, y2: midY
+        x1: padL, y1: midY.toFixed(1), x2: vw - padR, y2: midY.toFixed(1)
       }));
 
-      var slice = series.slice(-slotCount);
-      var maxVal = 0.05;
-      for (var i = 0; i < slice.length; i++) {
-        var u = Number(slice[i].upMbps || 0);
-        var d = Number(slice[i].downMbps || 0);
-        if (u > maxVal) maxVal = u;
-        if (d > maxVal) maxVal = d;
+      var bars = [];
+      if (series.length > targetBars) {
+        // Peak-preserving full-window downsample
+        var dsStep = series.length / targetBars;
+        for (var dk = 0; dk < targetBars; dk++) {
+          if (dk === 0) { bars.push(series[0]); continue; }
+          if (dk === targetBars - 1) { bars.push(series[series.length - 1]); continue; }
+          var sIdx = Math.floor(dk * dsStep);
+          var eIdx = Math.max(sIdx + 1, Math.min(series.length - 1, Math.floor((dk + 1) * dsStep)));
+          var uPeak = 0;
+          var dPeak = 0;
+          for (var dm = sIdx; dm < eIdx; dm++) {
+            var mu = Number(series[dm].upMbps || 0);
+            var md = Number(series[dm].downMbps || 0);
+            if (mu > uPeak) uPeak = mu;
+            if (md > dPeak) dPeak = md;
+          }
+          var midIdx = Math.min(series.length - 1, Math.floor((sIdx + eIdx) / 2));
+          bars.push({ ts: series[midIdx].ts, upMbps: Number(uPeak.toFixed(3)), downMbps: Number(dPeak.toFixed(3)) });
+        }
+      } else if (series.length === targetBars) {
+        bars = series.slice();
+      } else if (series.length === 1) {
+        var onlyPt = series[0];
+        var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(3));
+        var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(3));
+        for (var sk = 0; sk < targetBars; sk++) {
+          bars.push({ ts: onlyPt.ts, upMbps: onlyUp, downMbps: onlyDn });
+        }
+      } else if (series.length >= 2) {
+        // Smooth linear interpolation of real samples onto the dense UniFi needle grid (zero fabricated peaks)
+        var srcMax = series.length - 1;
+        for (var ik = 0; ik < targetBars; ik++) {
+          var pos = (ik / Math.max(1, targetBars - 1)) * srcMax;
+          var i0 = Math.floor(pos);
+          var i1 = Math.min(srcMax, i0 + 1);
+          var frac = pos - i0;
+          var pa = series[i0];
+          var pb = series[i1];
+          var uInterp = Number(pa.upMbps || 0) * (1 - frac) + Number(pb.upMbps || 0) * frac;
+          var dInterp = Number(pa.downMbps || 0) * (1 - frac) + Number(pb.downMbps || 0) * frac;
+          var tsVal = frac < 0.5 ? pa.ts : pb.ts;
+          if (i0 !== i1 && pa.ts && pb.ts) {
+            var ta = Date.parse(pa.ts);
+            var tb = Date.parse(pb.ts);
+            if (Number.isFinite(ta) && Number.isFinite(tb) && tb >= ta) {
+              tsVal = new Date(Math.round(ta + (tb - ta) * frac)).toISOString();
+            }
+          }
+          bars.push({ ts: tsVal, upMbps: Number(uInterp.toFixed(3)), downMbps: Number(dInterp.toFixed(3)) });
+        }
       }
 
-      var step = vbW / slotCount;
-      var barW = Math.max(1.8, step * 0.56);
-      var startSlot = slotCount - slice.length;
+      if (bars.length > 0) {
+        var maxUp = 0.08;
+        var maxDn = 0.15;
+        for (var bi = 0; bi < bars.length; bi++) {
+          var bu = Number(bars[bi].upMbps || 0);
+          var bd = Number(bars[bi].downMbps || 0);
+          if (bu > maxUp) maxUp = bu;
+          if (bd > maxDn) maxDn = bd;
+        }
+        maxUp *= 1.06;
+        maxDn *= 1.06;
 
-      for (var s = 0; s < slice.length; s++) {
-        var pt = slice[s];
-        var x = (startSlot + s) * step + (step - barW) * 0.5;
-        var upV = Number(pt.upMbps || 0);
-        var dnV = Number(pt.downMbps || 0);
-        if (upV > 0) {
-          var uh = Math.max(1.5, Math.min(maxBarH, (upV / maxVal) * maxBarH));
-          svg.appendChild(svgEl("rect", {
+        var slotW = spanX / bars.length;
+        var barW = Math.max(1.5, Math.min(2.35, slotW * 0.62));
+        var barWStr = barW.toFixed(1);
+        var frag = document.createDocumentFragment();
+
+        for (var s = 0; s < bars.length; s++) {
+          var pt = bars[s];
+          var cx = padL + (s + 0.5) * slotW;
+          var xStr = (cx - barW / 2).toFixed(1);
+          var uVal = Math.max(0, Number(pt.upMbps || 0));
+          var dVal = Math.max(0, Number(pt.downMbps || 0));
+          var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.62) : 0;
+          var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.62) : 0;
+          var uh = Math.max(uVal > 0 ? 3.0 : 1.0, uRatio * upMaxH);
+          var dh = Math.max(dVal > 0 ? 3.0 : 1.0, dRatio * dnMaxH);
+          frag.appendChild(svgEl("rect", {
             class: "pr-tp-bar-up",
-            x: x.toFixed(1),
-            y: (midY - 0.8 - uh).toFixed(1),
-            width: barW.toFixed(1),
+            x: xStr,
+            y: (midY - uh - 0.6).toFixed(1),
+            width: barWStr,
             height: uh.toFixed(1),
-            rx: 0.8
+            rx: "1"
           }));
-        }
-        if (dnV > 0) {
-          var dh = Math.max(1.5, Math.min(maxBarH, (dnV / maxVal) * maxBarH));
-          svg.appendChild(svgEl("rect", {
+          frag.appendChild(svgEl("rect", {
             class: "pr-tp-bar-down",
-            x: x.toFixed(1),
+            x: xStr,
             y: (midY + 0.8).toFixed(1),
-            width: barW.toFixed(1),
+            width: barWStr,
             height: dh.toFixed(1),
-            rx: 0.8
+            rx: "1"
           }));
         }
+        svg.appendChild(frag);
       }
 
       chartWrap.appendChild(svg);
       sec.appendChild(chartWrap);
 
-      // Time Axis
+      // Deduplicated Time Axis
       var axis = el("div", "pr-tp-axis tabular");
-      var firstTs = slice.length > 0 ? fmtTimeHM(slice[0].ts) : "—";
+      var firstTs = series.length > 0 ? fmtTimeHM(series[0].ts) : "—";
       axis.appendChild(el("span", "", firstTs || "—"));
-      if (slice.length >= 6 && !isMob) {
-        axis.appendChild(el("span", "", fmtTimeHM(slice[Math.floor(slice.length * 0.33)].ts)));
-        axis.appendChild(el("span", "", fmtTimeHM(slice[Math.floor(slice.length * 0.66)].ts)));
+      if (bars.length >= 12) {
+        var tickFracs = isMob ? [0.33, 0.66] : [0.25, 0.5, 0.75];
+        var lastLbl = firstTs;
+        for (var ti = 0; ti < tickFracs.length; ti++) {
+          var tLbl = fmtTimeHM(bars[Math.floor((bars.length - 1) * tickFracs[ti])].ts);
+          if (tLbl && tLbl !== lastLbl) {
+            axis.appendChild(el("span", "", tLbl));
+            lastLbl = tLbl;
+          }
+        }
       }
       axis.appendChild(el("span", "", "现在"));
       sec.appendChild(axis);

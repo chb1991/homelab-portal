@@ -674,7 +674,7 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 /* ==================== Mirrored Throughput Chart ==================== */
 .pr-tp-chart-wrap {
   width: 100%;
-  height: 78px;
+  height: 108px;
   padding: 2px 0;
 }
 
@@ -686,17 +686,17 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 
 .pr-tp-midline {
   stroke: var(--pr-border-soft);
-  stroke-width: 0.7;
+  stroke-width: 0.8;
 }
 
 .pr-tp-bar-up {
   fill: var(--pr-blue);
-  opacity: 0.85;
+  opacity: 0.90;
 }
 
 .pr-tp-bar-down {
   fill: var(--pr-green);
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .pr-tp-axis {
@@ -1483,7 +1483,7 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   }
 
   .pr-tp-chart-wrap {
-    height: 70px;
+    height: 92px;
   }
 
   .pr-table th,

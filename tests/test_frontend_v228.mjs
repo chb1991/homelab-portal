@@ -4311,5 +4311,14 @@ await test("v3.20.7: Home PC layout — true full-width infra with side-by-side 
   assert.ok(APP_JS.includes("site-group-pair sg-pair-") && CSS.includes(".site-group-pair.sg-pair-2-3"), "Compact site groups pair cleanly side-by-side on wide desktop");
 });
 
+await test("v3.20.8: Proxy throughput waveform matches Home Network Activity 1:1 needle granularity & smooth resampling", () => {
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  assert.ok(prJs.includes("Math.min(380, Math.max(180, Math.floor(spanX / 3.8)))"), "Desktop needle bar density matches Home Network Activity (180..380 bars)");
+  assert.ok(prJs.includes("Math.max(1.5, Math.min(2.35, slotW * 0.62))"), "Needle bar width matches Home Network Activity (1.5..2.35px)");
+  assert.ok(prJs.includes("Math.pow(Math.min(1, uVal / maxUp), 0.62)") && prJs.includes("Math.pow(Math.min(1, dVal / maxDn), 0.62)"), "Separate up/down dynamic range & 0.62 power curve match Home Network Activity");
+  assert.ok(prCss.includes(".pr-tp-chart-wrap {\n  width: 100%;\n  height: 108px;"), "Proxy throughput chart height balanced with needle density");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
