@@ -84,6 +84,19 @@ class TestPhase4ApiContracts(unittest.TestCase):
                     self.assertIn(k, ha)
                 self.assertTrue(ha["ok"])
                 self.assertIsInstance(ha["history"], list)
+
+                # 8. /api/proxy-routing/* contracts (v3.19.0)
+                pr = get_json("/api/proxy-routing/overview?range=24h")
+                for k in ("ok", "connected", "range", "core", "cycle", "coreNodes", "protocols", "apps", "throughput", "regions", "rankings"):
+                    self.assertIn(k, pr)
+                self.assertTrue(pr["ok"])
+                self.assertEqual(pr["range"], "24h")
+                prs = get_json("/api/proxy-routing/strategies")
+                self.assertTrue(prs["ok"])
+                self.assertIn("groups", prs)
+                prc = get_json("/api/proxy-routing/connections")
+                self.assertTrue(prc["ok"])
+                self.assertIn("connections", prc)
             finally:
                 srv.shutdown()
                 srv.server_close()

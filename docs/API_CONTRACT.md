@@ -33,6 +33,9 @@
 | `/api/internet` | `GET` | `ok`, `internet`: `freshness{targets,publicIp,netcheck}`（每项含 `updatedAt`, `ageSec`, `ttlSec`, `stale`）, `publicIpv4`, `publicIpv6`, `traffic`, `targets[]`, `health{bins48,availabilityPct}`, `netcheck`, `remoteSites{}` | 流量与测速为十进制 `Mbps`；空 200 测速体报错 `empty_speedtest_body` |
 | `/api/internet/traffic` | `GET` | `ok`, `traffic`: `available`, `downMbps`, `upMbps`, `nic`, `series[]`（上限 200 点） | 零子进程读取 `/proc/net/dev` |
 | `/api/proxy-egress` | `GET` | `ok`, `status`（`active`/`direct`/`stale`/`stopped`/`unconfigured`/`unknown`）, `stale`, `ageSec`, `controller`, `egress`, `geo` | 内部读取 `internet.get_cached_public_ipv4()`，**零副作用** |
+| `/api/proxy-routing/overview` | `GET` | 查询参数 `?range=24h\|7d\|30d\|90d&force=0\|1`；返回 `ok`, `connected`, `error`, `controllerUrl`（已脱敏）, `range`, `core`, `cycle`, `coreNodes[]`, `protocols[]`, `apps[]`, `throughput`, `regions[]`, `rankings{domains,rules,nodes,clients}` | 按需 SWR + 单飞防并发，90 天原子落盘 `proxy_routing_history.json`（损坏 `.corrupt.<ts>` 隔离）；永不泄露 `controllerSecret`；严禁虚构演示流量 |
+| `/api/proxy-routing/strategies` & `/api/proxy-routing/connections` | `GET` | 策略组 `groups[]` / `ruleCount` / `rules[]`；实时连接 `totalCount` / `memoryBytes` / `connections[]`（自动关联局域网客户端名称） | 仅允许私有/Tailscale/回环控制器地址（`private` 策略防 SSRF） |
+| `/api/proxy-routing/mode` & `select` & `delay` & `close-connection` | `POST` | 走 `_guard_write()`（同源 CSRF + 非只读 + 若配置则校验管理口令）；支持切换 `rule`/`global`/`direct` 模式、策略组切节点、并发节点测速（3s 冷却）与断开连接 | `close-connection` 校验 ID 防止路径穿越；外部控制器不可用返回 `502` |
 | `/api/presence` | `GET` | `ok`, `total`, `onlineCount`, `items[]`: `id`, `name`, `ip`, `mac`, `online`（`true`/`false`/`null`）, `method`, `lastSeen` | `online: null` 区分 `checking` 与未观测 |
 | `/api/activity` | `GET` | `ok`, `scope`, `hours[]`, `calendar[]`, `settings` | 90 天按小时桶压缩（上限 2 MiB）；`policy_blocked` 不记入离线 |
 | `/api/links/history` | `GET` | `ok`, `events[]`, `total`, `stats` | 30 天 / 5000 事件 / 4 MiB 上限；30s 落盘节流 + 退出强刷 + `OSError` 恢复脏标 |

@@ -1,0 +1,330 @@
+import http.server
+import json
+import os
+import socketserver
+import tempfile
+import threading
+import time
+import unittest
+from urllib.parse import unquote
+
+from portal.proxy_routing import (
+    ProxyRoutingCollector,
+    classify_app_category,
+    classify_protocol,
+    infer_connection_region,
+    infer_region_from_node,
+    is_direct_leaf,
+    is_reject_leaf,
+)
+
+
+class _MockMihomoState:
+    def __init__(self, secret="test-secret"):
+        self.secret = secret
+        self.mode = "rule"
+        self.selected = {"节点选择": "HK 香港 02"}
+        self.closed_ids = []
+        self.upload_total = 1_000_000
+        self.download_total = 5_000_000
+        self.connections = [
+            {
+                "id": "conn-1",
+                "upload": 200_000,
+                "download": 2_000_000,
+                "start": "2026-12-28T05:00:00Z",
+                "chains": ["SG 新加坡 01", "节点选择"],
+                "rule": "GEOSITE",
+                "rulePayload": "youtube",
+                "metadata": {
+                    "network": "udp",
+                    "type": "Redirect",
+                    "sourceIP": "192.168.1.10",
+                    "destinationIP": "198.51.100.11",
+                    "dstPort": "443",
+                    "host": "rr3.googlevideo.com",
+                },
+            },
+            {
+                "id": "conn-2",
+                "upload": 500_000,
+                "download": 4_000_000,
+                "start": "2026-12-28T05:01:00Z",
+                "chains": ["US 圣何塞 01", "节点选择"],
+                "rule": "DOMAIN-SUFFIX",
+                "rulePayload": "github.com",
+                "metadata": {
+                    "network": "tcp",
+                    "type": "Redirect",
+                    "sourceIP": "192.168.1.10",
+                    "destinationIP": "198.51.100.22",
+                    "dstPort": "443",
+                    "host": "github.com",
+                },
+            },
+            {
+                "id": "conn-3",
+                "upload": 100_000,
+                "download": 3_000_000,
+                "start": "2026-12-28T05:02:00Z",
+                "chains": ["DIRECT", "国内直连"],
+                "rule": "GEOIP",
+                "rulePayload": "CN",
+                "metadata": {
+                    "network": "tcp",
+                    "type": "Redirect",
+                    "sourceIP": "192.168.1.25",
+                    "destinationIP": "203.0.113.8",
+                    "dstPort": "443",
+                    "host": "www.bilibili.com",
+                },
+            },
+        ]
+
+
+def _start_mock_mihomo(state: _MockMihomoState):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _send(self, code, obj=None):
+            raw = b"" if obj is None else json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            if raw:
+                self.wfile.write(raw)
+
+        def _check_auth(self):
+            if not state.secret:
+                return True
+            return self.headers.get("Authorization") == f"Bearer {state.secret}"
+
+        def do_GET(self):
+            if not self._check_auth():
+                self._send(401, {"message": "Unauthorized"})
+                return
+            path = self.path.split("?", 1)[0]
+            if path == "/version":
+                self._send(200, {"meta": True, "version": "v1.19.35"})
+            elif path == "/configs":
+                self._send(200, {"mode": state.mode, "tproxy-port": 7894, "tun": {"enable": True, "stack": "mixed"}})
+            elif path == "/rules":
+                self._send(200, {
+                    "rules": [
+                        {"type": "DOMAIN-SUFFIX", "payload": "github.com", "proxy": "节点选择"},
+                        {"type": "GEOIP", "payload": "CN", "proxy": "DIRECT"},
+                    ]
+                })
+            elif path == "/proxies":
+                self._send(200, {
+                    "proxies": {
+                        "节点选择": {
+                            "type": "Selector",
+                            "now": state.selected["节点选择"],
+                            "all": ["HK 香港 02", "SG 新加坡 01", "US 圣何塞 01", "DIRECT"],
+                        },
+                        "HK 香港 02": {"type": "Trojan", "alive": True, "history": [{"delay": 41}]},
+                        "SG 新加坡 01": {"type": "Shadowsocks", "alive": True, "history": [{"delay": 64}]},
+                        "US 圣何塞 01": {"type": "VMess", "alive": True, "history": [{"delay": 148}]},
+                        "DIRECT": {"type": "Direct", "alive": True, "history": []},
+                    }
+                })
+            elif path == "/connections":
+                self._send(200, {
+                    "downloadTotal": state.download_total,
+                    "uploadTotal": state.upload_total,
+                    "memory": 114 * 1024 * 1024,
+                    "connections": state.connections,
+                })
+            elif path.startswith("/proxies/") and path.endswith("/delay"):
+                node = unquote(path[len("/proxies/") : -len("/delay")])
+                self._send(200, {"delay": 38 if "HK" in node else 72})
+            else:
+                self._send(404, {"message": "not_found"})
+
+        def do_PATCH(self):
+            if not self._check_auth():
+                self._send(401, {"message": "Unauthorized"})
+                return
+            ln = int(self.headers.get("Content-Length") or "0")
+            body = json.loads(self.rfile.read(ln).decode("utf-8")) if ln else {}
+            if self.path == "/configs" and body.get("mode") in ("rule", "global", "direct"):
+                state.mode = body["mode"]
+                self._send(204)
+            else:
+                self._send(400)
+
+        def do_PUT(self):
+            if not self._check_auth():
+                self._send(401, {"message": "Unauthorized"})
+                return
+            ln = int(self.headers.get("Content-Length") or "0")
+            body = json.loads(self.rfile.read(ln).decode("utf-8")) if ln else {}
+            if self.path.startswith("/proxies/"):
+                grp = unquote(self.path[len("/proxies/") :])
+                state.selected[grp] = body.get("name", "")
+                self._send(204)
+            else:
+                self._send(404)
+
+        def do_DELETE(self):
+            if not self._check_auth():
+                self._send(401, {"message": "Unauthorized"})
+                return
+            if self.path.startswith("/connections/"):
+                cid = unquote(self.path[len("/connections/") :])
+                state.closed_ids.append(cid)
+                state.connections = [c for c in state.connections if c["id"] != cid]
+                self._send(204)
+            else:
+                self._send(404)
+
+        def log_message(self, fmt, *args):
+            pass
+
+    srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, port
+
+
+class TestProxyRoutingHelpers(unittest.TestCase):
+    def test_region_app_protocol_classification(self):
+        self.assertEqual(infer_region_from_node("HK 香港 02"), "HK")
+        self.assertEqual(infer_region_from_node("SG 新加坡 01"), "SG")
+        self.assertEqual(infer_region_from_node("US 圣何塞 01"), "US")
+        self.assertEqual(infer_region_from_node("JP 东京 01"), "JP")
+        self.assertEqual(infer_region_from_node("UK London"), "GB")
+        self.assertEqual(infer_connection_region("www.bilibili.com", "GEOIP", "CN", "DIRECT", True), "CN")
+        self.assertEqual(infer_connection_region("rr3.googlevideo.com", "GEOSITE", "youtube", "SG 新加坡 01", False), "SG")
+
+        self.assertEqual(classify_app_category("rr3.googlevideo.com"), "video")
+        self.assertEqual(classify_app_category("objects.githubusercontent.com"), "dev")
+        self.assertEqual(classify_app_category("api.openai.com"), "ai")
+        self.assertEqual(classify_app_category("gateway.icloud.com"), "apple")
+        self.assertEqual(classify_app_category("api.nintendo.com"), "game")
+        self.assertEqual(classify_app_category("example.invalid"), "other")
+
+        self.assertEqual(classify_protocol("tcp", "443", "github.com"), "https")
+        self.assertEqual(classify_protocol("udp", "443", "rr3.googlevideo.com"), "quic")
+        self.assertEqual(classify_protocol("udp", "53", "dns.alidns.com"), "dns")
+        self.assertEqual(classify_protocol("tcp", "8080", "example.com"), "other")
+
+        self.assertTrue(is_direct_leaf("DIRECT"))
+        self.assertTrue(is_direct_leaf("直连"))
+        self.assertFalse(is_direct_leaf("HK 香港 02"))
+        self.assertTrue(is_reject_leaf("REJECT"))
+
+
+class TestProxyRoutingCollector(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = _MockMihomoState(secret="my-ctrl-secret")
+        self.srv, self.port = _start_mock_mihomo(self.state)
+        self.cfg = {
+            "proxy_egress": {
+                "controllerUrl": f"http://127.0.0.1:{self.port}",
+                "controllerSecret": "my-ctrl-secret",
+                "selectorGroup": "节点选择",
+            }
+        }
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def test_overview_strategies_connections_and_persistence(self):
+        col = ProxyRoutingCollector(
+            data_dir=self.tmp.name,
+            config=self.cfg,
+            get_client_name_map=lambda: {"192.168.1.10": "Workstation-PC"},
+        )
+        ov = col.get_overview(range_key="24h", force=True)
+        self.assertTrue(ov["ok"])
+        self.assertTrue(ov["connected"])
+        # Secret must NEVER leak into API output
+        self.assertNotIn("my-ctrl-secret", json.dumps(ov))
+        self.assertEqual(ov["core"]["version"], "v1.19.35")
+        self.assertEqual(ov["core"]["mode"], "rule")
+        self.assertEqual(ov["core"]["activeConnections"], 3)
+        self.assertEqual(ov["core"]["ruleCount"], 2)
+        self.assertEqual(ov["core"]["groupCount"], 1)
+        self.assertGreater(ov["cycle"]["proxyBytes"], 0)
+        self.assertGreater(ov["cycle"]["directBytes"], 0)
+
+        # Regions include US, CN, SG
+        reg_codes = {r["code"] for r in ov["regions"]}
+        self.assertEqual(reg_codes, {"US", "CN", "SG"})
+
+        # Client name enriched
+        cli_names = {c["key"]: c["name"] for c in ov["rankings"]["clients"]}
+        self.assertEqual(cli_names.get("192.168.1.10"), "Workstation-PC")
+
+        # Subsequent delta updates traffic without double-counting previous totals
+        self.state.connections[1]["download"] += 1_000_000
+        self.state.download_total += 1_000_000
+        time.sleep(0.05)
+        ov2 = col.get_overview(range_key="24h", force=True)
+        self.assertEqual(ov2["cycle"]["proxyBytes"], ov["cycle"]["proxyBytes"] + 1_000_000)
+
+        # Persist & reload into a fresh collector instance
+        col.flush()
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp.name, "proxy_routing_history.json")))
+        col2 = ProxyRoutingCollector(data_dir=self.tmp.name, config=self.cfg)
+        self.assertEqual(col2._aggregate_range("24h")[0], ov2["cycle"]["proxyBytes"])
+
+        # Strategies & live connections
+        strat = col.get_strategies(force=True)
+        self.assertTrue(strat["connected"])
+        self.assertEqual(len(strat["groups"]), 1)
+        self.assertEqual(strat["groups"][0]["now"], "HK 香港 02")
+
+        conns = col.get_connections(force=True)
+        self.assertEqual(conns["totalCount"], 3)
+        self.assertEqual(conns["connections"][0]["clientName"], "Workstation-PC")
+
+    def test_write_actions_and_validation(self):
+        col = ProxyRoutingCollector(data_dir=self.tmp.name, config=self.cfg)
+        self.assertEqual(col.set_mode("global")["mode"], "global")
+        self.assertEqual(self.state.mode, "global")
+        with self.assertRaises(ValueError):
+            col.set_mode("invalid")
+
+        res = col.select_proxy("节点选择", "SG 新加坡 01")
+        self.assertEqual(res["node"], "SG 新加坡 01")
+        self.assertEqual(self.state.selected["节点选择"], "SG 新加坡 01")
+
+        delays = col.test_delays(group="节点选择")
+        self.assertTrue(delays["ok"])
+        self.assertEqual(delays["results"]["HK 香港 02"], 38)
+
+        closed = col.close_connection("conn-1")
+        self.assertTrue(closed["ok"])
+        self.assertIn("conn-1", self.state.closed_ids)
+        with self.assertRaises(ValueError):
+            col.close_connection("../bad")
+
+    def test_auth_failure_and_corrupt_history_quarantine(self):
+        hist_path = os.path.join(self.tmp.name, "proxy_routing_history.json")
+        with open(hist_path, "w", encoding="utf-8") as f:
+            f.write("{not valid json")
+        bad_cfg = {
+            "proxy_egress": {
+                "controllerUrl": f"http://127.0.0.1:{self.port}",
+                "controllerSecret": "wrong-secret",
+            }
+        }
+        col = ProxyRoutingCollector(data_dir=self.tmp.name, config=bad_cfg)
+        self.assertTrue(col.degraded_reason.startswith("corrupt_history:"))
+        quarantined = [f for f in os.listdir(self.tmp.name) if ".corrupt." in f]
+        self.assertEqual(len(quarantined), 1)
+
+        ov = col.get_overview(force=True)
+        self.assertTrue(ov["ok"])
+        self.assertFalse(ov["connected"])
+        self.assertEqual(ov["error"], "auth_required")
+
+
+if __name__ == "__main__":
+    unittest.main()

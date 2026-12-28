@@ -34,6 +34,7 @@ from .notify import Notifier
 from .presence import PresenceMonitor
 from .probe import ProbeEngine
 from .proxy_egress import ProxyEgressMonitor
+from .proxy_routing import ProxyRoutingCollector
 from .rack_wiring import RackWiringStore
 from .security import (
     check_admin_token,
@@ -158,6 +159,20 @@ class PortalApp:
             self.proxy_egress = ProxyEgressMonitor({})
 
         try:
+            self.proxy_routing = ProxyRoutingCollector(
+                data_dir=data_dir,
+                config=self.config,
+                get_client_name_map=self._get_ip_name_map,
+            )
+            if self.proxy_routing.degraded_reason:
+                self.degraded_modules["proxy_routing"] = self.proxy_routing.degraded_reason
+                _sec_log("module_init_degraded", f"proxy_routing={self.proxy_routing.degraded_reason}")
+        except Exception as exc:
+            self.degraded_modules["proxy_routing"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"proxy_routing={type(exc).__name__}")
+            self.proxy_routing = ProxyRoutingCollector(data_dir=data_dir, config={})
+
+        try:
             self.presence = PresenceMonitor(self.config)
         except Exception as exc:
             self.degraded_modules["presence"] = type(exc).__name__
@@ -273,6 +288,49 @@ class PortalApp:
             self.link_history.flush(force=True)
         except Exception:
             pass
+        try:
+            self.proxy_routing.flush()
+        except Exception:
+            pass
+
+    def _get_ip_name_map(self):
+        """Zero-I/O IP -> human-readable device/terminal name index for proxy routing analytics."""
+        names = {}
+        try:
+            if hasattr(self, "clients") and hasattr(self.clients, "get_cached_ip_name_map"):
+                names.update(self.clients.get_cached_ip_name_map())
+        except Exception:
+            pass
+        try:
+            for item in (self.config.get("lan_clients") or []):
+                if isinstance(item, dict):
+                    ip = str(item.get("ip") or "").strip()
+                    nm = str(item.get("name") or "").strip()
+                    if ip and nm:
+                        names[ip] = nm
+        except Exception:
+            pass
+        try:
+            snap = self.store.get_snapshot()
+            for dev in (snap.get("devices") or []):
+                if not isinstance(dev, dict):
+                    continue
+                nm = str(dev.get("name") or "").strip()
+                if not nm:
+                    continue
+                urls = [dev.get("url")] + list((dev.get("urls") or {}).values())
+                for u in urls:
+                    if not u:
+                        continue
+                    try:
+                        host = normalize_ip(urlparse(str(u)).hostname or "")
+                        if host and host not in names:
+                            names[host] = nm
+                    except ValueError:
+                        continue
+        except Exception:
+            pass
+        return names
 
     def _public_config_locked(self):
         cfg = self.config
@@ -477,6 +535,7 @@ class PortalApp:
             self.internet.update_config(candidate_runtime)
             self.notifier.update_config(candidate_runtime)
             self.proxy_egress.update_config(candidate_runtime)
+            self.proxy_routing.update_config(candidate_runtime)
             self.presence.update_config(candidate_runtime)
             self.infrastructure.update_config(candidate_runtime)
             self.activity_history.update_config(candidate_runtime)
@@ -1034,6 +1093,28 @@ def make_handler(app: PortalApp):
                     self.send_json(404, {"ok": False, "error": "snapshot_not_found"})
                 else:
                     self.send_json(200, {"ok": True, "snapshot": snap})
+                return
+
+            if path == "/api/proxy-routing/overview":
+                qs = parse_qs(parsed.query)
+                rng = (qs.get("range", ["24h"])[0] or "24h").strip()
+                want_force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+                force_applied = bool(want_force and app.allow_force_refresh("proxy_routing", min_interval=1.5))
+                self.send_json(200, app.proxy_routing.get_overview(range_key=rng, force=force_applied))
+                return
+
+            if path == "/api/proxy-routing/strategies":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+                force_applied = bool(want_force and app.allow_force_refresh("proxy_routing_strat", min_interval=1.5))
+                self.send_json(200, app.proxy_routing.get_strategies(force=force_applied))
+                return
+
+            if path == "/api/proxy-routing/connections":
+                qs = parse_qs(parsed.query)
+                want_force = qs.get("force", ["0"])[0] in ("1", "true", "yes")
+                force_applied = bool(want_force and app.allow_force_refresh("proxy_routing_conn", min_interval=1.0))
+                self.send_json(200, app.proxy_routing.get_connections(force=force_applied))
                 return
 
             if path == "/api/tailscale/route-check":
@@ -1606,6 +1687,79 @@ def make_handler(app: PortalApp):
                     return
                 _, code, body = app.health_audit.trigger_run()
                 self.send_json(code, body)
+                return
+
+            if path == "/api/proxy-routing/mode":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.proxy_routing.set_mode(payload.get("mode"))
+                    self.send_json(200, res)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(502, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": type(exc).__name__})
+                return
+
+            if path == "/api/proxy-routing/select":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.proxy_routing.select_proxy(payload.get("group"), payload.get("node"))
+                    self.send_json(200, res)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(502, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": type(exc).__name__})
+                return
+
+            if path == "/api/proxy-routing/delay":
+                if not self._guard_write():
+                    return
+                if not app.allow_force_refresh("proxy_delay", min_interval=3.0):
+                    self.send_json(429, {"ok": False, "error": "cooldown", "message": "测速过于频繁，请 3 秒后重试"})
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    payload = {}
+                try:
+                    res = app.proxy_routing.test_delays(
+                        group=str(payload.get("group") or ""),
+                        nodes=payload.get("nodes") if isinstance(payload.get("nodes"), list) else None,
+                    )
+                    self.send_json(200, res)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": type(exc).__name__})
+                return
+
+            if path == "/api/proxy-routing/close-connection":
+                if not self._guard_write():
+                    return
+                payload, err = self._read_json_body()
+                if err or not isinstance(payload, dict):
+                    self.send_json(400, {"ok": False, "error": err or "body must be a JSON object"})
+                    return
+                try:
+                    res = app.proxy_routing.close_connection(payload.get("id"))
+                    self.send_json(200, res)
+                except ValueError as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(502, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": type(exc).__name__})
                 return
 
             if path == "/api/update/apply":

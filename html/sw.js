@@ -1,4 +1,4 @@
-const APP_VERSION = "3.18.0";
+const APP_VERSION = "3.19.0";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -16,6 +16,7 @@ const CORE_ASSETS = [
   `/css/porcelain-os.css?v=${APP_VERSION}`,
   `/css/clients-view.css?v=${APP_VERSION}`,
   `/css/health-audit.css?v=${APP_VERSION}`,
+  `/css/proxy-routing.css?v=${APP_VERSION}`,
   `/js/portal-drawer.js?v=${APP_VERSION}`,
   `/js/portal-infra.js?v=${APP_VERSION}`,
   `/js/portal-health-audit.js?v=${APP_VERSION}`,
@@ -33,12 +34,14 @@ const LAZY_ASSETS = [
   `/js/portal-topology.js?v=${APP_VERSION}`,
   `/js/portal-topo-particles.js?v=${APP_VERSION}`,
   `/js/portal-links-intel.js?v=${APP_VERSION}`,
+  `/js/portal-proxy-routing.js?v=${APP_VERSION}`,
   `/js/portal-changelog.js?v=${APP_VERSION}`
 ];
 const LAZY_ASSET_PATHS = [
   "/js/portal-topology.js",
   "/js/portal-topo-particles.js",
   "/js/portal-links-intel.js",
+  "/js/portal-proxy-routing.js",
   "/js/portal-changelog.js"
 ];
 

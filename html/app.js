@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.18.0";
+  const CLIENT_APP_VERSION = "3.19.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -426,7 +426,7 @@
   const ovScrollPlayed = { kpi: false, donut: false, trend: false, bar: false };
   const ovInView = { kpi: false, donut: false, trend: false, bar: false };
   const countRafMap = new WeakMap();
-  const TAB_ORDER = { devices: 0, clients: 1, links: 2, settings: 3 };
+  const TAB_ORDER = { devices: 0, clients: 1, links: 2, proxy: 3, settings: 4 };
   let clientProbesRunning = false;
   const MOTION_LEVEL_KEY = "homelab_motion_level_v1";
   const MOTION_LEVEL_DESCS = {
@@ -2630,6 +2630,9 @@
     if (t === "diagnostics" || t === "diag") {
       return { tab: "links", subtab: null, focus: opts.focus || "diag" };
     }
+    if (t === "proxy" || t === "routing" || t === "proxy-routing") {
+      return { tab: "proxy", subtab: null, focus: opts.focus || "" };
+    }
     if (t === "settings") {
       return { tab: "settings", subtab: null, focus: opts.focus || "" };
     }
@@ -2670,7 +2673,13 @@
         if (typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(false);
       }
     }
+    if (prevTab === "proxy" && tab !== "proxy") {
+      if (proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
+        proxyRoutingModule.deactivate();
+      }
+    }
     activeTab = tab;
+    document.body.classList.toggle("tab-proxy", tab === "proxy");
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
 
     document.querySelectorAll(".view-pane").forEach((p) => {
@@ -2766,6 +2775,14 @@
         const st = document.getElementById("topoStage");
         if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
       }
+    } else if (tab === "proxy") {
+      abortReadChannels(["rackWiring", "backups"]);
+      syncUrlHash("proxy");
+      ensureProxyRoutingLoaded().then((mod) => {
+        if (activeTab === "proxy" && mod && typeof mod.activate === "function") {
+          mod.activate(false);
+        }
+      }).catch(() => {});
     } else if (tab === "settings") {
       syncUrlHash("settings");
       loadSettingsView();
@@ -4283,6 +4300,8 @@
       } else if (activeTab === "links") {
         // Refresh link snapshot only — never auto-run full diagnostics or Speedtest
         tasks.push(refreshStatus(true, true));
+      } else if (activeTab === "proxy") {
+        tasks.push(ensureProxyRoutingLoaded().then((mod) => (mod && typeof mod.refresh === "function" ? mod.refresh(true) : null)));
       } else if (activeTab === "settings") {
         // Refresh read-only system/version/backup/PWA status without overwriting unsaved form edits
         tasks.push(loadBackupsList(true));
@@ -8618,6 +8637,51 @@
     return _linksModulesPromise;
   }
 
+  let proxyRoutingModule = null;
+  let _proxyRoutingPromise = null;
+
+  function initProxyRoutingIfReady() {
+    if (proxyRoutingModule) return proxyRoutingModule;
+    if (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createProxyRoutingModule === "function") {
+      proxyRoutingModule = window.HomelabModules.createProxyRoutingModule({
+        authHeaders,
+        showToast,
+        isRemoteLowPowerMode,
+        openProxySettings: () => {
+          switchTab("settings");
+          const disc = document.getElementById("settingsProxyDisclosure");
+          if (disc) {
+            disc.open = true;
+            const adv = document.getElementById("proxyAdvancedBox");
+            if (adv) adv.open = true;
+            requestAnimationFrame(() => {
+              disc.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "center" });
+              const ctrlInp = document.getElementById("proxyCtrlUrlInput");
+              if (ctrlInp) ctrlInp.focus();
+            });
+          }
+        }
+      });
+    }
+    return proxyRoutingModule;
+  }
+
+  function ensureProxyRoutingLoaded() {
+    const existing = initProxyRoutingIfReady();
+    if (existing) return Promise.resolve(existing);
+    if (_proxyRoutingPromise) return _proxyRoutingPromise;
+    const pane = typeof document !== "undefined" ? document.getElementById("view-proxy") : null;
+    const src = (pane && pane.dataset && pane.dataset.lazyProxy) || `js/portal-proxy-routing.js?v=${CLIENT_APP_VERSION}`;
+    _proxyRoutingPromise = loadScriptOnce(src)
+      .then(() => initProxyRoutingIfReady())
+      .catch((err) => {
+        _proxyRoutingPromise = null;
+        showToast("代理分流模块加载失败");
+        throw err;
+      });
+    return _proxyRoutingPromise;
+  }
+
   function syncDiagSingleBtn(overrideDevId) {
     const btn = typeof document !== "undefined" ? document.getElementById("diagSingleBtn") : null;
     if (!btn) return;
@@ -10631,7 +10695,7 @@
         const rows = [
           ["R", "上下文刷新当前页面"],
           ["[", "收起 / 展开左侧 Internet 面板（PC）"],
-          ["1 – 4", "切换 首页 / 终端 / 链路 / 设置"],
+          ["1 – 5", "切换 首页 / 终端 / 链路 / 分流 / 设置"],
           ["?", "打开本键盘快捷键一览"],
           ["Esc", "逐层关闭弹窗、抽屉或退出排序模式"]
         ];
@@ -12190,6 +12254,9 @@
     if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.suspendBackground === "function") {
       linksIntelModule.suspendBackground();
     }
+    if (typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.suspend === "function") {
+      proxyRoutingModule.suspend();
+    }
     clearTimeout(inetSpeedPollTimer); inetSpeedPollTimer = null;
     clearTimeout(updatePollTimer); updatePollTimer = null;
     clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
@@ -12292,6 +12359,9 @@
       retryExistingDraft();
     }
     checkSwUpdateThrottled(false);
+    if (activeTab === "proxy" && typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.resume === "function") {
+      proxyRoutingModule.resume();
+    }
     if (activeTab === "settings") {
       if (window.isSecureContext) refreshPwaDiagnostics(false);
       else renderPwaStatus();
@@ -12415,6 +12485,8 @@
       } else if (e.key === "3") {
         switchTab("links");
       } else if (e.key === "4") {
+        switchTab("proxy");
+      } else if (e.key === "5") {
         switchTab("settings");
       }
     });
@@ -12564,6 +12636,9 @@
       }
       if (!e.persisted && linksIntelModule && typeof linksIntelModule.destroy === "function") {
         linksIntelModule.destroy();
+      }
+      if (proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
+        proxyRoutingModule.deactivate();
       }
     });
     window.addEventListener("pageshow", (e) => {

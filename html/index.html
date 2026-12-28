@@ -11,17 +11,18 @@
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.18.0" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.18.0" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.18.0" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.18.0" />
-  <link rel="stylesheet" href="app.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/porcelain-os.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/clients-view.css?v=3.18.0" />
-  <link rel="stylesheet" href="css/health-audit.css?v=3.18.0" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.19.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.19.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.19.0" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.19.0" />
+  <link rel="stylesheet" href="app.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/clients-view.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/health-audit.css?v=3.19.0" />
+  <link rel="stylesheet" href="css/proxy-routing.css?v=3.19.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -29,7 +30,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.18.0" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.19.0" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -92,7 +93,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.6"/><circle cx="5.5" cy="18.5" r="2.6"/><circle cx="18.5" cy="18.5" r="2.6"/><path d="M10.7 7.3 6.8 16.2"/><path d="M13.3 7.3 17.2 16.2"/><path d="M8.1 18.5h7.8"/></svg>
           <span class="rail-label">链路</span>
         </button>
-        <button class="rail-btn" data-tab="settings" data-tooltip="设置" title="设置（4）">
+        <button class="rail-btn" data-tab="proxy" data-tooltip="分流" title="分流（4）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17"/><path d="M12 3a13.5 13.5 0 0 1 3.6 9A13.5 13.5 0 0 1 12 21a13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3z"/></svg>
+          <span class="rail-label">分流</span>
+        </button>
+        <button class="rail-btn" data-tab="settings" data-tooltip="设置" title="设置（5）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span class="rail-label">设置</span>
         </button>
@@ -870,7 +875,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (PURE FULL-VIEWPORT TOPOLOGY CANVAS) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.18.0" data-lazy-particles="js/portal-topo-particles.js?v=3.18.0">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.19.0" data-lazy-particles="js/portal-topo-particles.js?v=3.19.0">
         <div class="topo-stage topo-stage-pure" id="topoStage">
           <div class="topo-canvas-wrap" id="topoCanvasWrap">
             <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
@@ -889,7 +894,10 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 4: SETTINGS (macOS 2-COL DESKTOP / iOS GROUPED MOBILE + SEARCH) ==================== -->
+      <!-- ==================== TAB 4: PROXY ROUTING & GLOBAL FLOW ==================== -->
+      <section class="view-pane" id="view-proxy" aria-label="代理分流" data-lazy-proxy="js/portal-proxy-routing.js?v=3.19.0"></section>
+
+      <!-- ==================== TAB 5: SETTINGS (macOS 2-COL DESKTOP / iOS GROUPED MOBILE + SEARCH) ==================== -->
       <section class="view-pane" id="view-settings" aria-label="设置">
         <div class="view-head view-head-tight settings-view-head">
           <div>
@@ -1473,7 +1481,7 @@
     </aside>
   </div>
 
-  <!-- Mobile Bottom Navigation (4 Equal-Width Tabs: 首页 · 终端 · 链路 · 设置) -->
+  <!-- Mobile Bottom Navigation (5 Equal-Width Tabs: 首页 · 终端 · 链路 · 分流 · 设置) -->
   <nav class="mobile-tabbar" aria-label="移动端底部导航">
     <button class="mob-tab active" data-tab="devices">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5a1.5 1.5 0 0 1 3 0V21h4a1 1 0 0 0 1-1V9.5"/></svg></span>
@@ -1486,6 +1494,10 @@
     <button class="mob-tab" data-tab="links">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.6"/><circle cx="5.5" cy="18.5" r="2.6"/><circle cx="18.5" cy="18.5" r="2.6"/><path d="M10.7 7.3 6.8 16.2"/><path d="M13.3 7.3 17.2 16.2"/><path d="M8.1 18.5h7.8"/></svg></span>
       <span>链路</span>
+    </button>
+    <button class="mob-tab" data-tab="proxy">
+      <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17"/><path d="M12 3a13.5 13.5 0 0 1 3.6 9A13.5 13.5 0 0 1 12 21a13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3z"/></svg></span>
+      <span>分流</span>
     </button>
     <button class="mob-tab" data-tab="settings">
       <span class="mob-tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
@@ -1642,7 +1654,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.18.0">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.19.0">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -1656,7 +1668,7 @@
   <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-box update-modal-box">
       <div class="upd-hero">
-        <img class="upd-hero-icon" src="icon-192.png?v=3.18.0" alt="" width="48" height="48" />
+        <img class="upd-hero-icon" src="icon-192.png?v=3.19.0" alt="" width="48" height="48" />
         <h3 class="upd-hero-title" id="updateModalTitle">软件更新</h3>
         <div class="upd-hero-ver mono" id="updateHeroVer"></div>
         <p class="upd-hero-sub" id="updateHeroSub"></p>
@@ -1857,13 +1869,13 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.18.0" defer></script>
-  <script src="js/portal-infra.js?v=3.18.0" defer></script>
-  <script src="js/portal-health-audit.js?v=3.18.0" defer></script>
-  <script src="js/portal-rack.js?v=3.18.0" defer></script>
-  <script src="js/portal-clients.js?v=3.18.0" defer></script>
-  <script src="js/portal-porcelain.js?v=3.18.0" defer></script>
-  <script src="app.js?v=3.18.0" defer></script>
-  <script src="js/portal-motion.js?v=3.18.0" defer></script>
+  <script src="js/portal-drawer.js?v=3.19.0" defer></script>
+  <script src="js/portal-infra.js?v=3.19.0" defer></script>
+  <script src="js/portal-health-audit.js?v=3.19.0" defer></script>
+  <script src="js/portal-rack.js?v=3.19.0" defer></script>
+  <script src="js/portal-clients.js?v=3.19.0" defer></script>
+  <script src="js/portal-porcelain.js?v=3.19.0" defer></script>
+  <script src="app.js?v=3.19.0" defer></script>
+  <script src="js/portal-motion.js?v=3.19.0" defer></script>
 </body>
 </html>

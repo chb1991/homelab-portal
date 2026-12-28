@@ -2286,15 +2286,15 @@ await test("v2.36.2: Device admin backend strictly separated from plugin backend
   assert.ok(!/\.u-card\s+\.svc-chips\s*\{\s*display:\s*none;/.test(CSS), "Mobile card plugin chips must not be hidden with display:none");
 });
 
-/* ==================== 36. v2.37.0: Personal Navigation Hub (4-Tab IA, Local Badges, Pinned Bar & Zero External Favicons) ==================== */
-await test("v3.16.1: 4-tab IA (devices/clients/links/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
-  for (const t of ["devices", "clients", "links", "settings"]) {
+/* ==================== 36. v3.19.0: 5-Tab IA (devices/clients/links/proxy/settings), Navigation Removed & Strict CSP ==================== */
+await test("v3.19.0: 5-tab IA (devices/clients/links/proxy/settings), Navigation & Search removed, strict CSP & zero external favicons", () => {
+  for (const t of ["devices", "clients", "links", "proxy", "settings"]) {
     assert.ok(HTML.includes(`class="rail-btn${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Desktop rail missing tab ${t}`);
     assert.ok(HTML.includes(`class="mob-tab${t === "devices" ? " active" : ""}" data-tab="${t}"`), `Mobile dock missing tab ${t}`);
     assert.ok(HTML.includes(`id="view-${t}"`), `Missing view pane #view-${t}`);
   }
   assert.ok(!HTML.includes('id="view-nav"') && !HTML.includes('id="homeNavPinnedSection"') && !HTML.includes('id="bookmarkModal"') && !HTML.includes('id="navGroupsModal"') && !HTML.includes('id="bmImportModal"'), "Navigation view, pinned nav strip & bookmark modals removed cleanly");
-  assert.ok(CSS.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "Mobile bottom dock uses 4 equal columns");
+  assert.ok(CSS.includes("grid-template-columns: repeat(5, minmax(0, 1fr))"), "Mobile bottom dock uses 5 equal columns");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
   assert.ok(!APP_JS.includes("google.com/s2/favicons") && !APP_JS.includes("favicon.ico"), "Zero external third-party favicon requests");
 
@@ -2304,6 +2304,7 @@ await test("v3.16.1: 4-tab IA (devices/clients/links/settings), Navigation & Sea
   ].join("\n");
   const ctx = vm.runInNewContext(code, { URL, String, Boolean });
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("clients"))), { tab: "clients", subtab: null, focus: "" });
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.normalizeRouteSpec("proxy"))), { tab: "proxy", subtab: null, focus: "" });
   assert.equal(ctx.normalizeRouteSpec("nav"), null);
   assert.equal(ctx.normalizeRouteSpec("#bookmarks"), null);
 });
@@ -4207,6 +4208,26 @@ await test("v3.18.0: Full-link Health Audit module — strict CSP, manual-only l
   assert.ok(haCss.includes('body[data-motion="off"] .ha-run-btn.is-running svg') && haCss.includes("prefers-reduced-motion"), "health-audit.css respects data-motion=off and prefers-reduced-motion");
   assert.ok(APP_JS.includes("healthAuditModule.cleanup()"), "suspendBackgroundTasks cleans up active health-audit poll timers");
   assert.equal(tvHtml.includes("health-audit"), false, "TV bundle stays completely isolated from health-audit assets");
+});
+
+await test("v3.19.0: Proxy Routing & Global Flow page — strict CSP, native SVG map/charts, PC+Mobile responsive, SW/installer registration & TV isolation", () => {
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
+
+  new vm.Script(prJs, { filename: "html/js/portal-proxy-routing.js" });
+  assert.equal(prJs.includes(".style.") || /innerHTML/.test(prJs), false, "portal-proxy-routing.js obeys strict CSP (zero .style.*, zero innerHTML)");
+  assert.equal(prJs.includes("setInterval"), false, "portal-proxy-routing.js uses zero background setInterval loops");
+  assert.equal(prCss.split("{").length, prCss.split("}").length, "proxy-routing.css braces must be balanced");
+  assert.ok(prJs.includes("WORLD_LAND_PATHS") && prJs.includes("buildWorldMapSvg") && prJs.includes("renderThroughputSection"), "Native SVG world map and mirrored throughput renderer present");
+  assert.ok(HTML.includes(`href="css/proxy-routing.css?v=${CURRENT_VERSION}"`) && HTML.includes(`data-lazy-proxy="js/portal-proxy-routing.js?v=${CURRENT_VERSION}"`), "index.html registers version-synced proxy-routing CSS and lazy JS");
+  assert.ok(SW_JS.includes("`/css/proxy-routing.css?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-proxy-routing.js?v=${APP_VERSION}`"), "sw.js registers proxy-routing CSS (CORE) and JS (LAZY)");
+  assert.ok(installSh.includes('"portal/proxy_routing.py"') && installSh.includes('"html/css/proxy-routing.css"') && installSh.includes('"html/js/portal-proxy-routing.js"'), "install.sh registers all proxy-routing release files");
+  assert.ok(prCss.includes('body[data-motion="off"] .pr-icon-btn.is-spinning svg') && prCss.includes("prefers-reduced-motion"), "proxy-routing.css respects data-motion=off and prefers-reduced-motion");
+  assert.ok(prCss.includes("body.tab-proxy .nav-rail") && prCss.includes(".pr-mob-cards"), "proxy-routing.css provides full-bleed desktop layout and zero-overflow mobile card rows");
+  assert.ok(APP_JS.includes("proxyRoutingModule.suspend()") && APP_JS.includes('document.body.classList.toggle("tab-proxy", tab === "proxy")'), "app.js wires tab-proxy layout toggle and background suspension");
+  assert.equal(tvHtml.includes("proxy-routing"), false, "TV bundle stays completely isolated from proxy-routing assets");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

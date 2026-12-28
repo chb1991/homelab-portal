@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.19.0 (2026-12-28)
+
+- **新增全屏「代理分流（Proxy Routing）」监控与管控页面（PC 端 + 手机端，纯原生零依赖、严格 CSP、TV 端完全隔离）**（`portal/proxy_routing.py`、`portal/server.py`、`portal/clients.py`、`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`、`html/index.html`、`html/app.js`、`html/app.css`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_proxy_routing.py`）：
+  - **5 标签主导航与 PC/手机双端适配**：在 PC 左侧图标导航栏与手机端 iOS 26 液态玻璃悬浮 Dock 中新增第 4 项 **「分流」**（快捷键 `4`，设置顺延为 `5`）；PC 端进入「分流」页自动收起首页全局 Internet 侧栏，呈现干净的「图标栏 | 268px 代理统计侧栏 | 自适应主画布」商业级 UniFi 瓷白双栏布局；手机端自动重组为 iOS 26 16px 圆角卡片流与零横向溢出的紧凑卡片排行行，浅色/深色双主题精调。
+  - **三子页完整覆盖（全球流向 / 分流策略 / 实时连接）**：
+    - **左侧统计侧栏**：代理核心运行态与模式切换下拉框（智能分流 / 全局代理 / 全局直连）、内核版本/网络栈与内存/活跃连接直达/分流规则数、周期代理 vs 直连分布 SVG 双色条、核心节点延迟 + 一键「重测延迟」、实时连接 4 协议占比条（HTTPS/TLS · QUIC/UDP · DNS/DoH · 其他）、应用流量 8 分类统计。
+    - **全球流向画布**：上传蓝 ↑ / 下载绿 ↓ 高密度双向镜像实时吞吐 SVG 柱图 + 峰值读数；内置零外链原生矢量 **SVG 世界地图**（华东原点发出的蓝色代理 / 绿色直连曲线弧线与可点击筛选的地区光点）+ `24H / 7天 / 30天 / 90天` 周期切换与可展开地区占比表；底部 4 维度排行（`热门域名 | 规则命中 | 出口节点 | 活跃终端` + 实时关键词筛选 + 点击地图地区联动过滤）。
+    - **分流策略与实时连接**：完整展示 Mihomo/Nikki 策略组节点列表与延迟色标，支持点选切换节点与单组测速（走 `_guard_write()` 鉴权与 CSRF 防护）、规则搜索，以及可暂停/过滤/断开的实时连接明细（自动关联局域网终端名称）。
+  - **严格真实数据源 + 90 天原子持久化 + 低功耗按需加载**：仅对接真实 Nikki / Mihomo External Controller REST API（复用设置内 `proxy_egress.controllerUrl/Secret`、环境变量 `MIHOMO_CONTROLLER_URL/SECRET` 或本机 `127.0.0.1:9090`，绝不构造演示假流量），单飞防并发、零后台常驻线程、切页/后台/低功耗自动停表；90 天每日汇总原子落盘至 `data/proxy_routing_history.json`（损坏自动 `.corrupt.<ts>` 隔离）；前端脚本按需懒加载（`data-lazy-proxy`），全文件零 `.style.*` 与零 `innerHTML`。
+
 ## v3.18.0 (2026-12-28)
 
 - **新增「全链路健康体检（Health Audit）」模块**（`portal/health_audit.py`、`portal/server.py`、`html/js/portal-health-audit.js`、`html/css/health-audit.css`、`html/index.html`、`html/app.js`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_health_audit.py`）：

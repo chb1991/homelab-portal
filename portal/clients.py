@@ -578,3 +578,18 @@ class NetworkClientsCollector:
             return snap
 
         return self._run_refresh()
+
+    def get_cached_ip_name_map(self):
+        """Return zero-I/O IP -> display name mapping from warm client cache if available."""
+        out = {}
+        with self._lock:
+            snap = self._cache
+        if isinstance(snap, dict):
+            for c in (snap.get("clients") or []):
+                if not isinstance(c, dict):
+                    continue
+                ip = str(c.get("ip") or "").strip()
+                nm = str(c.get("name") or "").strip()
+                if ip and nm:
+                    out[ip] = nm
+        return out
