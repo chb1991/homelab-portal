@@ -1116,7 +1116,7 @@ await test("v2.29.18: Zero automatic browser HEAD probes, API singleflight dedup
   assert.ok(!addrPrefSrc.includes("triggerClientProbesIfNeeded"), "setGlobalAddrPref must NOT auto-send HEAD probes");
   assert.ok(!refreshStatusSrc.includes("triggerClientProbesIfNeeded"), "refreshStatus must NOT auto-send HEAD probes on envChanged/diagnostics");
   assert.ok(!refreshStatusSrc.includes('activeTab === "diagnostics"'), "refreshStatus must NOT fire 1.6s follow-up on background 30s polls in Diagnostics");
-  assert.ok(HTML.includes('id="diagClientProbeBtn"'), "Explicit manual client probe button present in Diagnostics");
+  assert.ok(!HTML.includes('id="diagClientProbeBtn"'), "Diagnostics header bulk probe button removed in v3.17.7 pure topology view");
   assert.ok(APP_JS.includes("async function probeSingleDeviceFromClient("), "Single-device manual client probe helper present");
 
   // 2. P0-2: Singleflight deduplication merges concurrent identical read requests into 1 network fetch
@@ -1913,11 +1913,10 @@ await test("v2.33.0 Stage 2 (A07-A10, B02): Zero offscreen mobile polling, in-pl
   assert.ok(copySrc.includes("selectNodeContents") && copySrc.includes("setSelectionRange") && copySrc.includes("window.scrollTo(sx, sy)"), "fallbackCopy hardened for iOS Safari HTTP (A09)");
   assert.ok(CSS.includes(".copy-tmp-ta") && CSS.includes("font-size: 16px;"), ".copy-tmp-ta prevents iOS zoom without inline styles (A09)");
 
-  // A10: Mobile Links topology un-overlaid + abnormal-first ordering + 320px hardening
-  assert.ok(HTML.includes('id="netDiagLayout"'), "Links layout exposes #netDiagLayout for abnormal-first ordering (A10)");
-  assert.ok(APP_JS.includes('netDiagLayout.classList.toggle("has-issues", issues.length > 0)'), "renderDiagnostics toggles .has-issues class (A10)");
-  assert.ok(CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col"), "Abnormal-first mobile CSS order present (A10)");
-  assert.ok(CSS.includes("#view-links .topo-toolbar") && CSS.includes("position: static;"), "Mobile topology legend & zoom controls moved out of SVG overlay (A10)");
+  // A10: Mobile Links topology un-overlaid + 320px hardening (#netDiagLayout superseded by pure full-viewport topology in v3.17.7)
+  assert.ok(HTML.includes('id="topoStage"') && HTML.includes('id="topoCanvasWrap"'), "Links view exposes pure full-viewport #topoStage & #topoCanvasWrap (A10/v3.17.7)");
+  assert.ok(CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col"), "Abnormal-first mobile CSS order retained for compatibility (A10)");
+  assert.ok(CSS.includes("#view-links .topo-toolbar") && CSS.includes("position: static;"), "Mobile topology CSS rules retained cleanly (A10)");
   assert.ok(CSS.includes(".home-sum-isp") && CSS.includes("@media (max-width: 359px)") && CSS.includes("font-size: 9px;"), "320px ultra-narrow hardening present (A10)");
 });
 
@@ -2763,9 +2762,9 @@ await test("v3.2.0: P1 design tokens, ultrawide card caps, Internet 8-folds/widt
   assert.ok(APP_JS.includes("hasOutlier") && APP_JS.includes("scaleCap") && CSS.includes(".bar-metric-val.is-clamped"), "Outlier clamping and visible scale cap present");
   assert.ok(CSS.includes(".bento-bottom-grid.is-ab-empty"), "Balanced compact bottom grid when no abnormal devices");
 
-  // P1-08: Switchable Access / Logical topology + clickable edge detail + Fit vs 100% Reset
-  assert.ok(HTML.includes('id="topoModeSeg"') && HTML.includes('data-topo-mode="logical"'), "Topology access/logical switcher present");
-  assert.ok(topoJs.includes("逻辑拓扑 · 基于站点网段与路由推演") && topoJs.includes("openEdgeDetail") && topoJs.includes("resetTopo100"), "Logical topology, clickable edges & 100% reset implemented");
+  // P1-08: Pure topology canvas & module-level clickable edge detail + Fit vs 100% Reset (mode switcher removed in v3.17.7)
+  assert.ok(HTML.includes('id="topoZoomReset"') && HTML.includes('id="topoFitBtn"'), "Topology floating zoom reset & fit controls present");
+  assert.ok(topoJs.includes("逻辑拓扑 · 基于站点网段与路由推演") && topoJs.includes("openEdgeDetail") && topoJs.includes("resetTopo100"), "Logical topology helper, clickable edges & 100% reset preserved in module");
 
   // P1-09: macOS 2-column Settings nav + instant search + deep link hook
   assert.ok(HTML.includes('id="settingsCatNav"') && HTML.includes('id="settingsSearchInput"') && CSS.includes(".settings-shell"), "Settings 2-column category nav and instant search present");
@@ -2900,7 +2899,7 @@ await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site gr
   const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
   assert.equal(topoJs.includes(".style."), false, "portal-topology.js must not mutate inline styles (strict CSP)");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html must keep zero inline styles");
-  assert.ok(HTML.includes('id="topoHeader"') && HTML.includes('id="topoLogicalNote"') && HTML.includes('id="topoCenterBtn"') && HTML.includes('id="topoCanvasWrap"'), "Unified non-overlay topology header, logical note, center button & canvas wrapper present");
+  assert.ok(HTML.includes('id="topoStage"') && HTML.includes('id="topoCanvasWrap"') && HTML.includes('id="topoFsBtn"'), "Pure topology stage, canvas wrapper & fullscreen button present (v3.17.7)");
   assert.ok(topoJs.includes("computeCanvasHeight") && topoJs.includes("computeFitTransform") && topoJs.includes("centerTopoView") && topoJs.includes("syncZoomReadout"), "Fit-to-view, dynamic height, one-click center & zoom readout implemented");
   assert.ok(topoJs.includes("layoutHorizontalTree") && topoJs.includes("buildHorizontalBezier") && topoJs.includes("topo-hnode"), "Horizontal flow tree layout with frameless HTML/CSS nodes replaces legacy site group boxes");
   assert.ok(topoJs.includes("structSig") && topoJs.includes("patchNodeElement") && topoJs.includes("patchEdgeElement"), "In-place SVG patching keyed by structural signature avoids full rebuild on refresh");
@@ -2921,9 +2920,8 @@ await test("v3.3.2: Links Phase 02 — Interactive Path Explorer (L11–L22) uni
   assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
   assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
-  assert.ok(HTML.includes('id="topoTargetWrap"') && HTML.includes('id="topoTargetSearch"') && HTML.includes('id="topoTargetList"'), "L12: Grouped searchable target device selector present");
-  assert.ok(HTML.includes('id="topoExpandAllBtn"') && HTML.includes('id="topoCollapseAllBtn"') && HTML.includes('id="topoClearSelBtn"'), "L17/L21: Expand/collapse all & clear selection controls present");
-  assert.ok(HTML.includes('id="topoDetailCard"') && HTML.includes('id="topoSelStrip"'), "L19/L20: Right-side dynamic detail card & compact selection strip present");
+  // v3.17.7: Pure topology page removes auxiliary picker/detail/strip chrome while retaining interactive controller capabilities
+  assert.ok(HTML.includes('class="topo-float-ctrls"') && HTML.includes('id="topoAnimToggleBtn"') && HTML.includes('id="topoRefreshBtn"'), "Minimal floating topology controls present (v3.17.7)");
   assert.ok(topoJs.includes("getStableSiteKey") && topoJs.includes("getSelectionState") && topoJs.includes("TOPO_COLLAPSED_KEY"), "L11/L17: Stable site IDs, unified selection state & local collapse persistence present");
   assert.ok(topoJs.includes("computeHighlightSets") && topoJs.includes("reconcileSelection") && topoJs.includes("locateNode"), "L13/L18/L22: Highlight set computation, selection reconciliation & fast locate present");
   assert.ok(topoJs.includes("不代表客户端访问该设备时流量必然经由 Portal 转发") && topoJs.includes("非真实网络路径追踪"), "L13/L19: Honest semantic boundary disclaimers present");
@@ -2938,9 +2936,7 @@ await test("v3.3.3: Links Phase 03 — Topology & Access Path Model (L23–L36) 
   assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
   assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
-  assert.ok(HTML.includes('id="topoPerspSeg"') && HTML.includes('id="topoEntryBar"') && HTML.includes('id="topoPathSummary"'), "L28/L29/L33: Perspective switch, independent entry bar & path summary bar present");
-  assert.ok(HTML.includes('id="diagSitesCard"') && HTML.includes('id="diagSitesToggleBtn"') && HTML.includes('id="diagClientCard"'), "L34: Right-side site route dedup card & trimmed access environment card present");
-  assert.ok(HTML.includes('id="topoStripDetailBtn"') && HTML.includes('id="topoStripDrawerBtn"'), "L35: Mobile sticky strip reuses single DOM with detail & drawer actions");
+  // v3.17.7: Diagnostic sidebars & perspective chrome removed from #view-links HTML; pure NetworkModel & SVG delegation preserved in module
   assert.ok(topoJs.includes("root.TopologyModel") && topoJs.includes("buildNetworkModel") && topoJs.includes("analyzeSiteCidrs") && topoJs.includes("classifyFreshness"), "L23/L27/L31: Pure NetworkModel, CIDR analyzer & freshness classifier exported");
   assert.ok(topoJs.includes("ensureViewportLayers") && topoJs.includes("patchNodeGeometry") && topoJs.includes("syncSidePanelDedup"), "L34/L36: Incremental SVG reuse & right-panel dedup helpers present");
   // L36: createNodeElement & createEdgeElement must attach zero per-element listeners
@@ -2959,9 +2955,7 @@ await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) 
   assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
   assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
-  assert.equal(HTML.includes("DERP / Peer"), false, "L38: Legend separates DERP 中继 and Peer Relay");
-  assert.ok(HTML.includes("DERP 中继") && HTML.includes("Peer Relay") && HTML.includes("st-peer"), "L38: DERP and Peer Relay legend chips present");
-  assert.ok(HTML.includes('id="tsRouteTableDetails"') && HTML.includes('id="tsRouteTbody"') && HTML.includes('id="diagRedactBtn"'), "L44 & Sec: Collapsible route table and report redaction toggle present");
+  assert.equal(HTML.includes("DERP / Peer"), false, "L38: Legacy combined DERP/Peer label absent");
   assert.ok(CSS.includes("--st-peer:") && CSS.includes(".ts-route-table") && CSS.includes(".ts-dim-grid") && CSS.includes(".ts-layer-chip"), "Phase 04 CSS tokens & styles present");
   for (const sym of ["normalizeTailscaleState", "buildSubnetRouteTable", "analyzeTargetIpRoute", "diagnoseTailscaleTarget", "redactDiagnosticsText", "runOsRouteCheck", "startPingDiag", "cancelPingDiag", "loadNetcheckCached", "runNetcheckOndemand", "本次检测将主动建立或唤醒对应的 Tailscale 链路", "当前未观察到活跃链路"]) {
     assert.ok(topoJs.includes(sym), `Phase 04 symbol missing: ${sym}`);
@@ -2978,10 +2972,7 @@ await test("v3.4.0: Links Phase 05–08 — Link Intelligence (L55–L108) clien
   assert.equal(intelJs.includes(".style."), false, "portal-links-intel.js must not mutate inline styles (strict CSP)");
   assert.equal(/\.innerHTML\b/.test(intelJs), false, "portal-links-intel.js must not assign innerHTML");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
-  assert.ok(HTML.includes(`data-lazy-intel="js/portal-links-intel.js?v=${CURRENT_VERSION}"`), "index.html declares lazy portal-links-intel.js");
-  assert.ok(HTML.includes('id="linkHistoryDetails"') && HTML.includes('id="linkSnapshotsDetails"') && HTML.includes('id="diagReportModal"'), "Phase 07 lazy history, snapshots, and report modal present");
-  assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkHistoryDetails" open'), "L84/L90: History timeline starts collapsed");
-  assert.ok(!HTML.includes('<details class="panel diag-tech-details mt-14" id="linkSnapshotsDetails" open'), "L85/L90: Snapshots panel starts collapsed");
+  assert.equal(HTML.includes('id="linkHistoryDetails"') || HTML.includes('id="linkSnapshotsDetails"') || HTML.includes('id="diagReportModal"'), false, "v3.17.7: Removed heavy diagnostic history/snapshots/report chrome from minimalist Links page");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   assert.ok(installSh.includes('"html/js/portal-links-intel.js"') && installSh.includes('"portal/link_history.py"'), "install.sh includes new Phase 05–07 files");
   assert.ok(SW_JS.includes("`/js/portal-links-intel.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-links-intel.js"'), "sw.js registers portal-links-intel.js");
@@ -3008,7 +2999,7 @@ await test("v3.4.1: All-end optimizations — lazy modules/changelog/bookmarks, 
   assert.ok(SW_JS.includes("`/js/portal-changelog.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-changelog.js"'), "sw.js registers portal-changelog.js");
   assert.ok(APP_JS.includes("function loadScriptOnce(") && APP_JS.includes("function ensureLinksModulesLoaded("), "app.js implements single-flight lazy script loading");
   assert.equal(APP_JS.includes("topologyModule.handleResize"), false, "Pre-existing nonexistent topologyModule.handleResize() call removed");
-  assert.ok(HTML.includes('id="diagSingleBtn"') && HTML.includes("legend-rel-hint"), "Header single-target button and compact legend hint present");
+  assert.equal(HTML.includes('id="diagSingleBtn"'), false, "v3.17.7: Diagnostic header action buttons removed from pure topology view");
   assert.ok(intelJs.includes("li-recovered-banner") && intelJs.includes('tds.dataset.lbl = "Portal 服务端"'), "Live recovery banner and mobile stacked diff labels present");
   assert.ok(CSS.includes("100dvh - 36px - env(safe-area-inset-bottom)"), "Report modal uses 100dvh with safe-area-inset-bottom");
   assert.ok(CSS.includes("position: sticky;") && CSS.includes("#view-links .net-diag-topo-col"), "PC topology column is sticky on wide Links view");
@@ -4121,6 +4112,61 @@ await test("v3.17.6: Dell 3681 studio WebP, topology portal_host multi-URL match
   assert.ok(studioCss.includes("dell-vostro-3681") && SW_JS.includes("/assets/devices/refined/dell-vostro-3681.webp"), "device-studio.css & sw.js register dell-vostro-3681.webp");
   assert.ok(topoJs.includes("allHostMatchesSelf") && topoJs.includes("liveClientByIp") && topoJs.includes('wifiTag = "5G Wi-Fi"'), "portal-topology.js matches multi-URL portal_host and displays real MiWiFi 5G Wi-Fi band");
   assert.ok(partJs.includes("dn.ownership.allAddresses"), "portal-topo-particles.js checks all device IPs when binding MiWiFi live traffic");
+});
+
+await test("v3.17.7: Pure full-viewport Links topology & readable horizontal hardware nodes (~100% scale, zero diagnostic clutter)", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+
+  // 1. #view-links keeps ONLY pure topology canvas + minimal floating control pill
+  const linksSec = HTML.match(/<section[^>]*id="view-links"[\s\S]*?<\/section>/);
+  assert.ok(linksSec, "#view-links section exists");
+  const secHtml = linksSec[0];
+  assert.ok(secHtml.includes('id="topoStage"') && secHtml.includes('topo-stage-pure') && secHtml.includes('id="topoSvg"') && secHtml.includes('id="topoParticleCanvas"') && secHtml.includes('topo-float-ctrls'), "#view-links contains pure topology canvas and floating control pill");
+  for (const removedId of [
+    "netDiagHero", "netDiagLayout", "topoHeader", "topoModeSeg", "topoPerspSeg",
+    "topoTargetWrap", "topoEntryBar", "topoPathSummary", "topoSelStrip",
+    "diagAbnormalCard", "topoDetailCard", "diagSitesCard", "diagClientCard",
+    "tsRouteTableDetails", "linkHistoryDetails", "linkSnapshotsDetails", "diagTechDetails", "diagReportModal"
+  ]) {
+    assert.equal(HTML.includes(`id="${removedId}"`), false, `Removed Links clutter DOM id="${removedId}" is absent from index.html`);
+  }
+  assert.equal(secHtml.includes("data-lazy-intel"), false, "#view-links no longer downloads unused portal-links-intel.js");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
+
+  // 2. Null-safety in app.js when diagnostic DOM elements are absent
+  const diagFn = extractFn(APP_JS, "renderDiagnostics");
+  assert.ok(diagFn.includes("if (!sumStrip && !connRow && !abCardList && !cKvEl && !sKvEl && !tbodyEl && !evKvEl) return;"), "renderDiagnostics exits cleanly when diagnostic panels are removed");
+  assert.ok(APP_JS.includes("const topoRefreshBtn = document.getElementById(\"topoRefreshBtn\");\n    if (topoRefreshBtn)"), "Event bindings null-guard topoRefreshBtn and removed diag buttons");
+
+  // 3. Horizontal compact hardware node styling & pure full-viewport sizing
+  assert.ok(topoJs.includes("const isPure = !hdr;") && topoJs.includes("clamp(Math.round(vh - 88), 580, 1080)"), "computeCanvasHeight expands pure topology to full viewport height");
+  assert.ok(topoJs.includes("const hwW = compact ? 196 : 246;") && topoJs.includes("const hwH = 58;") && topoJs.includes('elHtml("div", "topo-hw-info")'), "Hardware nodes use horizontal compact 246x58 layout with dedicated .topo-hw-info stack");
+  assert.ok(topoJs.includes("const isPureTopo = !document.getElementById(\"topoDetailCard\");"), "Pure topology mode opens device/edge detail drawer directly on single click");
+  assert.ok(CSS.includes(".topo-float-ctrls") && CSS.includes(".topo-hnode.is-hw {\n  flex-direction: row;") && CSS.includes("font-size: 14px;"), "CSS defines floating pill, horizontal hardware row & crisp 14px node titles");
+  assert.equal(topoJs.includes(".style.") || /innerHTML/.test(topoJs), false, "portal-topology.js stays strictly CSP clean");
+
+  // 4. Verify 11-row 3-site topology geometry fits at >=90% on 1440x900 and >=100% on 1920x1080
+  const sandbox = { window: {}, Math, Number, String, Array, Map, Set, Object, Boolean, Date, JSON, BigInt };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(topoJs, sandbox);
+  const { layoutHorizontalTree } = sandbox.window.HomelabModules.TopologyModel;
+  const mkHw = (id) => ({ id, w: 246, h: 58, anchorOffsetY: 29, anchorLeftInset: 4, anchorRightInset: 4, children: [] });
+  const mkPill = (id, children) => ({ id, w: 212, h: 74, anchorOffsetY: 20, anchorLeftInset: 4, anchorRightInset: 4, children });
+  const tree11 = {
+    id: "portal", w: 246, h: 58, anchorOffsetY: 29, anchorLeftInset: 4, anchorRightInset: 4,
+    children: [
+      mkPill("site_1", [mkHw("d1"), mkHw("d2"), mkHw("d3"), mkHw("d4"), mkHw("d5"), mkPill("cg_1", [])]),
+      mkPill("site_2", [mkHw("d6"), mkHw("d7")]),
+      mkPill("site_3", [mkHw("d8"), mkHw("d9"), mkHw("d10")])
+    ]
+  };
+  const res = layoutHorizontalTree(tree11, { colGap: 172, siblingGap: 8, branchGap: 22 });
+  assert.ok(res.bounds.height <= 780, `11-row horizontal tree height (${res.bounds.height}px) stays <= 780px (down from ~1246px)`);
+  assert.ok(res.bounds.width >= 1000 && res.bounds.width <= 1120, `3-column tree width (${res.bounds.width}px) balances wide desktop screens`);
+  const fit1080 = Math.min((1520 - 32) / res.bounds.width, (860 - 32) / res.bounds.height, 1.12);
+  assert.ok(fit1080 >= 1.0, `1080p desktop fit scale (${(fit1080 * 100).toFixed(1)}%) reaches >= 100% native sharpness`);
+  const fit900 = Math.min((1320 - 32) / res.bounds.width, (740 - 32) / res.bounds.height, 1.12);
+  assert.ok(fit900 >= 0.90, `900p laptop fit scale (${(fit900 * 100).toFixed(1)}%) stays >= 90% readable`);
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

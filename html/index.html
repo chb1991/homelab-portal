@@ -11,16 +11,16 @@
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.17.6" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.17.6" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.17.6" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.17.6" />
-  <link rel="stylesheet" href="app.css?v=3.17.6" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.17.6" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.17.6" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.17.6" />
-  <link rel="stylesheet" href="css/porcelain-os.css?v=3.17.6" />
-  <link rel="stylesheet" href="css/clients-view.css?v=3.17.6" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.17.7" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.17.7" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.17.7" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.17.7" />
+  <link rel="stylesheet" href="app.css?v=3.17.7" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.17.7" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.17.7" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.17.7" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.17.7" />
+  <link rel="stylesheet" href="css/clients-view.css?v=3.17.7" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -28,7 +28,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.17.6" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.17.7" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -867,307 +867,24 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 3: LINKS (TOPOLOGY + DIAGNOSTICS ENGINEERING CONSOLE) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.17.6" data-lazy-particles="js/portal-topo-particles.js?v=3.17.6" data-lazy-intel="js/portal-links-intel.js?v=3.17.6">
-        <div class="view-head view-head-tight net-view-head">
-          <div class="net-head-left">
-            <h1 class="view-title">链路</h1>
+      <!-- ==================== TAB 3: LINKS (PURE FULL-VIEWPORT TOPOLOGY CANVAS) ==================== -->
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.17.7" data-lazy-particles="js/portal-topo-particles.js?v=3.17.7">
+        <div class="topo-stage topo-stage-pure" id="topoStage">
+          <div class="topo-canvas-wrap" id="topoCanvasWrap">
+            <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
+            <canvas class="topo-particle-canvas" id="topoParticleCanvas" aria-hidden="true"></canvas>
           </div>
-          <div class="view-actions net-head-actions">
-            <div class="diag-copy-group">
-              <button type="button" class="btn btn-secondary" id="diagCopyBtn">复制报告</button>
-              <button type="button" class="btn btn-ghost btn-compact-26 diag-redact-btn is-on" id="diagRedactBtn" aria-pressed="true" title="复制诊断报告时隐藏公网端点、节点标识与 *.ts.net 域名">脱敏</button>
-            </div>
-            <button type="button" class="btn btn-secondary" id="diagSingleBtn" title="对当前选中设备执行单目标分步骤诊断">单目标</button>
-            <button type="button" class="btn btn-secondary" id="diagClientProbeBtn" title="由本机浏览器逐台测试设备可达性（可能唤醒远程 Tailscale 会话）">客户端检测</button>
-            <button type="button" class="btn btn-primary" id="diagRefreshBtn">完整诊断</button>
-          </div>
-        </div>
-
-        <!-- 1. Compact Single-Line Status Strip -->
-        <div class="panel net-diag-hero mb-10" id="netDiagHero">
-          <div class="diag-summary-strip" id="diagSummaryStrip"></div>
-          <div class="net-diag-conn-row" id="netDiagConnRow"></div>
-        </div>
-
-        <!-- 2. Container-Responsive Split on Desktop (~65-70% Topology / ~30-35% Diagnostics), Stacked when Narrow -->
-        <div class="net-diag-layout" id="netDiagLayout">
-          <div class="net-diag-topo-col">
-            <div class="topo-stage" id="topoStage">
-              <div class="topo-header" id="topoHeader">
-                <div class="topo-toolbar" role="toolbar" aria-label="拓扑视图切换、目标选择与操作">
-                  <div class="topo-toolbar-left">
-                    <div class="ov-mini-seg topo-mode-seg" id="topoModeSeg" role="tablist" aria-label="拓扑视图模式">
-                      <button type="button" class="active" role="tab" aria-selected="true" data-topo-mode="access">访问链路</button>
-                      <button type="button" role="tab" aria-selected="false" data-topo-mode="logical">逻辑拓扑</button>
-                    </div>
-                    <div class="ov-mini-seg topo-persp-seg" id="topoPerspSeg" role="tablist" aria-label="观察视角" title="切换访问链路观察视角">
-                      <button type="button" class="active" role="tab" aria-selected="true" data-topo-persp="server" title="以 Portal 服务端探测为起点">服务端</button>
-                      <button type="button" role="tab" aria-selected="false" data-topo-persp="client" title="以当前浏览器/客户端为起点（不将 Portal 视为转发节点）">客户端</button>
-                    </div>
-                    <div class="topo-target-wrap" id="topoTargetWrap">
-                      <button type="button" class="topo-target-btn" id="topoTargetBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="topoTargetPop" title="按目标设备筛选高亮访问关系">
-                        <span class="topo-target-v" id="topoTargetLabel">全部设备</span>
-                        <span class="topo-target-chev" aria-hidden="true">▾</span>
-                      </button>
-                      <div class="topo-target-backdrop" id="topoTargetBackdrop" hidden></div>
-                      <div class="topo-target-pop" id="topoTargetPop" hidden role="dialog" aria-label="选择目标设备">
-                        <div class="topo-target-pop-head">
-                          <span class="topo-target-pop-title">选择目标设备</span>
-                          <button type="button" class="icon-btn topo-target-close" id="topoTargetCloseBtn" aria-label="关闭目标选择器">×</button>
-                        </div>
-                        <div class="topo-target-search-wrap">
-                          <input type="search" class="topo-target-search" id="topoTargetSearch" placeholder="搜索设备名称..." autocomplete="off" aria-label="搜索目标设备" />
-                        </div>
-                        <div class="topo-target-list" id="topoTargetList" role="listbox" aria-label="按站点分组的设备列表"></div>
-                      </div>
-                    </div>
-                    <span class="topo-logical-note" id="topoLogicalNote" hidden></span>
-                  </div>
-                  <div class="topo-toolbar-actions">
-                    <button type="button" class="btn btn-ghost btn-compact-26 topo-clear-btn" id="topoClearSelBtn" title="清除当前选择与高亮（ESC）" hidden>清除</button>
-                    <button type="button" class="btn btn-ghost btn-compact-26 topo-anim-btn" id="topoAnimToggleBtn" aria-pressed="true" title="点击暂停或开启实时流量粒子流">动效</button>
-                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoExpandAllBtn" title="展开全部站点">展开</button>
-                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoCollapseAllBtn" title="折叠全部站点">折叠</button>
-                    <button type="button" class="btn btn-ghost btn-compact-26" id="topoRefreshBtn" title="刷新拓扑与探测状态">刷新</button>
-                    <details class="topo-legend-pop" id="topoLegendPop">
-                      <summary class="btn btn-ghost btn-compact-26 topo-legend-toggle" title="查看链路颜色与线型图例">图例</summary>
-                      <div class="topo-legend" aria-label="链路类型与关系图例">
-                        <span class="legend-chip"><span class="legend-bar st-ok"></span>局域网</span>
-                        <span class="legend-chip"><span class="legend-bar st-ts"></span>TS 直连</span>
-                        <span class="legend-chip"><span class="legend-bar st-relay"></span>DERP 中继</span>
-                        <span class="legend-chip"><span class="legend-bar st-peer"></span>Peer Relay</span>
-                        <span class="legend-chip"><span class="legend-bar st-socks"></span>SOCKS5</span>
-                        <span class="legend-chip"><span class="legend-bar st-unk"></span>未确认</span>
-                        <span class="legend-chip"><span class="legend-bar st-err"></span>异常</span>
-                        <span class="legend-sep legend-rel-sep" aria-hidden="true"></span>
-                        <span class="legend-chip legend-rel-chip" title="清晰实线：已观察到的连接"><span class="legend-line is-solid"></span>已观察</span>
-                        <span class="legend-chip legend-rel-chip" title="虚线：配置推演或待确认关系"><span class="legend-line is-dashed"></span>推演</span>
-                        <span class="legend-chip legend-rel-chip" title="细线：站点或子网逻辑归属（非物理连线）"><span class="legend-line is-thin"></span>归属</span>
-                        <span class="legend-chip legend-rel-hint" title="线型说明：实线=已观察连接 · 虚线=配置推演/待确认 · 细线=站点或子网归属">线型 ?</span>
-                      </div>
-                    </details>
-                    <div class="topo-zoom-ctrls" role="group" aria-label="画布缩放与视图控制">
-                      <button type="button" class="topo-ctrl-icon" id="topoZoomOut" title="缩小" aria-label="缩小画布">−</button>
-                      <button type="button" class="topo-ctrl-pct tabular" id="topoZoomReset" title="重置为 100% 并居中">100%</button>
-                      <button type="button" class="topo-ctrl-icon" id="topoZoomIn" title="放大" aria-label="放大画布">+</button>
-                      <button type="button" class="topo-ctrl-txt" id="topoFitBtn" title="自适应画布">适应</button>
-                      <button type="button" class="topo-ctrl-txt" id="topoCenterBtn" title="一键居中">居中</button>
-                      <button type="button" class="topo-ctrl-txt" id="topoFsBtn" title="全屏查看拓扑" aria-pressed="false">全屏</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <button type="button" class="topo-entry-bar" id="topoEntryBar" hidden aria-label="查看当前客户端到 Portal 的独立入口关系" title="点击查看入口关系详情">
-                <span class="topo-entry-main" id="topoEntryMain">当前客户端 → Portal</span>
-                <span class="topo-entry-badge" id="topoEntryBadge">待确认</span>
-                <span class="topo-entry-meta" id="topoEntryMeta"></span>
-              </button>
-              <div class="topo-path-summary" id="topoPathSummary" hidden aria-live="polite" aria-label="当前选中对象访问路径摘要"></div>
-              <div class="topo-canvas-wrap" id="topoCanvasWrap">
-                <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
-                <canvas class="topo-particle-canvas" id="topoParticleCanvas" aria-hidden="true"></canvas>
-              </div>
-              <div class="topo-sel-strip" id="topoSelStrip" hidden aria-live="polite">
-                <div class="topo-sel-strip-info">
-                  <span class="topo-sel-strip-title" id="topoSelStripTitle"></span>
-                  <span class="topo-sel-strip-sub" id="topoSelStripSub"></span>
-                </div>
-                <div class="topo-sel-strip-acts">
-                  <button type="button" class="btn btn-secondary btn-compact-26 topo-strip-detail-btn" id="topoStripDetailBtn">路径详情</button>
-                  <button type="button" class="btn btn-secondary btn-compact-26 topo-strip-drawer-btn" id="topoStripDrawerBtn">完整详情</button>
-                  <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripLocateBtn">定位</button>
-                  <button type="button" class="btn btn-ghost btn-compact-26" id="topoStripClearBtn">清除</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="net-diag-side-col">
-            <div class="panel" id="diagAbnormalCard">
-              <div class="panel-head">
-                <div class="panel-title">异常与原因分析</div>
-                <span class="setting-desc tabular" id="diagAbnormalCount">正常</span>
-              </div>
-              <div class="panel-body" id="diagAbnormalList"></div>
-            </div>
-
-            <div class="panel topo-detail-card" id="topoDetailCard" hidden aria-live="polite">
-              <div class="panel-head">
-                <div class="panel-title" id="topoDetailTitle">访问关系详情</div>
-                <span class="setting-desc" id="topoDetailTag"></span>
-              </div>
-              <div class="panel-body" id="topoDetailBody"></div>
-            </div>
-
-            <div class="panel" id="diagSitesCard">
-              <div class="panel-head">
-                <div class="panel-title">Tailscale 站点路由</div>
-                <button type="button" class="btn btn-ghost btn-compact-24 topo-sites-dedup-btn" id="diagSitesToggleBtn" hidden aria-expanded="true">展开全部</button>
-              </div>
-              <div class="panel-body">
-                <div class="topo-sites-dedup-note" id="diagSitesDedupNote" hidden></div>
-                <div class="kv-table" id="diagSitesKv"></div>
-              </div>
-            </div>
-
-            <div class="panel" id="diagClientCard">
-              <div class="panel-head"><div class="panel-title">当前访问环境</div></div>
-              <div class="panel-body"><div class="kv-table" id="diagClientKv"></div></div>
-            </div>
+          <div class="topo-float-ctrls" role="toolbar" aria-label="拓扑缩放与视图操作">
+            <button type="button" class="topo-float-btn topo-anim-btn" id="topoAnimToggleBtn" aria-pressed="true" title="暂停或开启实时流量粒子流">动效</button>
+            <button type="button" class="topo-float-btn" id="topoRefreshBtn" title="刷新拓扑与节点状态">刷新</button>
+            <span class="topo-float-sep" aria-hidden="true"></span>
+            <button type="button" class="topo-float-btn topo-float-ico" id="topoZoomOut" title="缩小" aria-label="缩小画布">−</button>
+            <button type="button" class="topo-float-btn topo-float-pct tabular" id="topoZoomReset" title="重置为 100% 并居中">100%</button>
+            <button type="button" class="topo-float-btn topo-float-ico" id="topoZoomIn" title="放大" aria-label="放大画布">+</button>
+            <button type="button" class="topo-float-btn" id="topoFitBtn" title="自适应画布">适应</button>
+            <button type="button" class="topo-float-btn" id="topoFsBtn" title="全屏查看拓扑" aria-pressed="false">全屏</button>
           </div>
         </div>
-
-        <!-- 2.5 Collapsible Tailscale Subnet Route Intelligence Table (Read-only, L44) -->
-        <details class="panel diag-tech-details ts-route-details mt-10" id="tsRouteTableDetails">
-          <summary class="diag-tech-summary">
-            <div class="diag-tech-summary-left">
-              <span class="panel-title">Tailscale 子网路由表</span>
-              <span class="setting-desc" id="tsRouteTableSummary"></span>
-            </div>
-            <div class="diag-tech-summary-right">
-              <span class="topo-pill is-unk" id="tsRouteAcceptBadge" hidden></span>
-              <span class="diag-tech-chev" aria-hidden="true">▾</span>
-            </div>
-          </summary>
-          <div class="diag-tech-body ts-route-body">
-            <div class="ts-overlap-list" id="tsRouteOverlapList" hidden></div>
-            <div class="table-scroll ts-route-desk-wrap">
-              <table class="unifi-table ts-route-table" aria-label="Tailscale 子网路由关系表">
-                <thead>
-                  <tr>
-                    <th>目标网段</th>
-                    <th>归属站点</th>
-                    <th>当前视角</th>
-                    <th>候选 / 主路由节点</th>
-                    <th>状态分层</th>
-                    <th>状态</th>
-                  </tr>
-                </thead>
-                <tbody id="tsRouteTbody"></tbody>
-              </table>
-            </div>
-            <div class="ts-route-mob-list" id="tsRouteMobList"></div>
-            <div class="ts-route-foot">只读路由关系展示：路由发布、批准与 accept-routes 修改请通过设置页或 Tailscale 管理工具完成。</div>
-          </div>
-        </details>
-
-        <!-- 2.6 Collapsible Link Change History Timeline (L84, L87, L90: collapsed & lazy-loaded) -->
-        <details class="panel diag-tech-details mt-8" id="linkHistoryDetails">
-          <summary class="diag-tech-summary">
-            <div class="diag-tech-summary-left">
-              <span class="panel-title">链路变化记录</span>
-              <span class="setting-desc" id="linkHistorySummary"></span>
-            </div>
-            <div class="diag-tech-summary-right">
-              <span class="diag-tech-chev" aria-hidden="true">▾</span>
-            </div>
-          </summary>
-          <div class="diag-tech-body">
-            <div class="li-hist-toolbar">
-              <select class="u-select li-hist-sel" id="linkHistoryCatSel" aria-label="按事件类型筛选">
-                <option value="">全部事件</option>
-                <option value="transport">连接方式变化</option>
-                <option value="route">路由变化</option>
-                <option value="abnormal">访问异常</option>
-                <option value="recovered">访问恢复</option>
-                <option value="diag">诊断事件</option>
-                <option value="collection">采集状态</option>
-              </select>
-              <select class="u-select li-hist-sel" id="linkHistorySiteSel" aria-label="按站点筛选">
-                <option value="">全部站点</option>
-              </select>
-              <select class="u-select li-hist-sel" id="linkHistoryDevSel" aria-label="按设备筛选">
-                <option value="">全部设备</option>
-              </select>
-              <button type="button" class="btn btn-ghost btn-compact-26" id="linkHistoryRefreshBtn">刷新记录</button>
-            </div>
-            <div class="li-hist-list" id="linkHistoryList"></div>
-            <div class="li-hist-foot">
-              <span class="setting-desc" id="linkHistoryMeta"></span>
-              <button type="button" class="btn btn-secondary btn-compact-26" id="linkHistoryMoreBtn" hidden>加载更多</button>
-            </div>
-          </div>
-        </details>
-
-        <!-- 2.7 Collapsible Diagnostic Snapshots & Comparison (L85, L86: read-only, never overwrites live topology) -->
-        <details class="panel diag-tech-details mt-8" id="linkSnapshotsDetails">
-          <summary class="diag-tech-summary">
-            <div class="diag-tech-summary-left">
-              <span class="panel-title">历史诊断快照</span>
-              <span class="setting-desc" id="linkSnapshotsSummary"></span>
-            </div>
-            <div class="diag-tech-summary-right">
-              <span class="diag-tech-chev" aria-hidden="true">▾</span>
-            </div>
-          </summary>
-          <div class="diag-tech-body">
-            <div class="li-snap-grid">
-              <div class="li-snap-list-col">
-                <div class="li-snap-head">
-                  <span class="diag-sub-heading">已保存快照</span>
-                  <button type="button" class="btn btn-ghost btn-compact-24" id="linkSnapshotsRefreshBtn">刷新</button>
-                </div>
-                <div class="li-snap-list" id="linkSnapshotsList"></div>
-              </div>
-              <div class="li-snap-view-col">
-                <div class="li-snap-viewer" id="linkSnapshotViewer">
-                  <div class="setting-desc">选择左侧任意历史快照查看只读诊断摘要与证据。</div>
-                </div>
-                <div class="li-snap-cmp-bar" id="linkSnapshotCmpBar" hidden>
-                  <select class="u-select li-hist-sel" id="linkSnapshotCompareSel" aria-label="选择用于对比的历史快照"></select>
-                  <button type="button" class="btn btn-secondary btn-compact-26" id="linkSnapshotCompareBtn">对比此快照</button>
-                </div>
-                <div class="li-snap-cmp-out" id="linkSnapshotCompareOut" hidden></div>
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <!-- 3. Expandable Full Technical Diagnostic Report (Collapsed by default when healthy) -->
-        <details class="panel diag-tech-details mt-8" id="diagTechDetails">
-          <summary class="diag-tech-summary">
-            <div class="diag-tech-summary-left">
-              <span class="panel-title">探测明细</span>
-              <span class="setting-desc" id="diagStepsSummary"></span>
-            </div>
-            <div class="diag-tech-summary-right">
-              <span class="tabular muted-12" id="diagTimeLabel"></span>
-              <span class="diag-tech-chev" aria-hidden="true">▾</span>
-            </div>
-          </summary>
-          <div class="diag-tech-body">
-            <div class="diag-tech-sec">
-              <div class="diag-sub-heading">分项诊断步骤</div>
-              <div class="diag-steps" id="diagStepsList"></div>
-            </div>
-
-            <div class="diag-tech-sec">
-              <div class="diag-sub-heading">设备双层探测明细</div>
-              <div class="table-scroll diag-desk-table">
-                <table class="unifi-table">
-                  <thead>
-                    <tr>
-                      <th>设备</th>
-                      <th>站点</th>
-                      <th>服务端状态</th>
-                      <th>TCP / HTTP</th>
-                      <th>客户端可达</th>
-                      <th>异常原因</th>
-                    </tr>
-                  </thead>
-                  <tbody id="diagProbeTbody"></tbody>
-                </table>
-              </div>
-              <div class="diag-mob-list" id="diagMobileList"></div>
-            </div>
-
-            <div class="diag-tech-sec">
-              <div class="diag-sub-heading">状态变更记录</div>
-              <div class="kv-table" id="diagEventsKv"></div>
-            </div>
-          </div>
-        </details>
       </section>
 
       <!-- ==================== TAB 4: SETTINGS (macOS 2-COL DESKTOP / iOS GROUPED MOBILE + SEARCH) ==================== -->
@@ -1923,7 +1640,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.17.6">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.17.7">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -1937,7 +1654,7 @@
   <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-box update-modal-box">
       <div class="upd-hero">
-        <img class="upd-hero-icon" src="icon-192.png?v=3.17.6" alt="" width="48" height="48" />
+        <img class="upd-hero-icon" src="icon-192.png?v=3.17.7" alt="" width="48" height="48" />
         <h3 class="upd-hero-title" id="updateModalTitle">软件更新</h3>
         <div class="upd-hero-ver mono" id="updateHeroVer"></div>
         <p class="upd-hero-sub" id="updateHeroSub"></p>
@@ -2094,48 +1811,6 @@
     </div>
   </div>
 
-  <!-- Unified Diagnostic Report Modal (L88, L89) -->
-  <div class="modal-mask" id="diagReportModal" role="dialog" aria-modal="true" aria-labelledby="diagReportModalTitle">
-    <div class="modal-box li-report-modal-box">
-      <div class="li-report-head">
-        <h3 id="diagReportModalTitle">导出诊断报告</h3>
-        <button type="button" class="icon-btn" id="diagReportXBtn" aria-label="关闭报告弹窗">×</button>
-      </div>
-      <div class="li-report-opts">
-        <div class="li-report-row">
-          <span class="li-report-lbl">报告内容</span>
-          <div class="ov-mini-seg" id="diagReportLevelSeg" role="radiogroup" aria-label="报告详略程度">
-            <button type="button" class="active" data-rep-level="brief" aria-checked="true">简明报告</button>
-            <button type="button" data-rep-level="full" aria-checked="false">完整报告</button>
-          </div>
-        </div>
-        <div class="li-report-row">
-          <span class="li-report-lbl">输出格式</span>
-          <div class="ov-mini-seg" id="diagReportFmtSeg" role="radiogroup" aria-label="报告输出格式">
-            <button type="button" class="active" data-rep-fmt="markdown" aria-checked="true">Markdown</button>
-            <button type="button" data-rep-fmt="text" aria-checked="false">纯文本</button>
-            <button type="button" data-rep-fmt="json" aria-checked="false">JSON</button>
-          </div>
-        </div>
-        <label class="li-report-chk">
-          <input type="checkbox" id="diagReportRedactChk" checked />
-          <span>开启隐私脱敏（默认推荐：对公网 IP、节点 ID、*.ts.net 域名、用户身份与设备 ID 使用一致性占位符）</span>
-        </label>
-        <label class="li-report-chk">
-          <input type="checkbox" id="diagReportRedactLanChk" />
-          <span>同时脱敏私有内网 IP 与 Tailscale 100.64 地址</span>
-        </label>
-      </div>
-      <div class="li-report-sec-note">安全保障：无论是否开启脱敏，管理员口令、SSH 密码/私钥、Tailscale Auth Key、API Token、Cookie、Session Token、Webhook 密钥与认证请求头都会始终自动剔除。</div>
-      <pre class="li-report-pre mono" id="diagReportPreview"></pre>
-      <div class="modal-actions li-report-acts">
-        <button type="button" class="btn btn-ghost" id="diagReportCloseBtn">关闭</button>
-        <button type="button" class="btn btn-secondary" id="diagReportDownloadBtn">下载 JSON</button>
-        <button type="button" class="btn btn-primary" id="diagReportCopyBtn">复制报告</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Physical Rack & Patch-Cable Visual Editor Modal -->
   <div class="modal-mask" id="rackWiringModal" role="dialog" aria-modal="true" aria-labelledby="rackModalTitle">
     <div class="modal-box modal-form-box rack-modal-box">
@@ -2180,12 +1855,12 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.17.6" defer></script>
-  <script src="js/portal-infra.js?v=3.17.6" defer></script>
-  <script src="js/portal-rack.js?v=3.17.6" defer></script>
-  <script src="js/portal-clients.js?v=3.17.6" defer></script>
-  <script src="js/portal-porcelain.js?v=3.17.6" defer></script>
-  <script src="app.js?v=3.17.6" defer></script>
-  <script src="js/portal-motion.js?v=3.17.6" defer></script>
+  <script src="js/portal-drawer.js?v=3.17.7" defer></script>
+  <script src="js/portal-infra.js?v=3.17.7" defer></script>
+  <script src="js/portal-rack.js?v=3.17.7" defer></script>
+  <script src="js/portal-clients.js?v=3.17.7" defer></script>
+  <script src="js/portal-porcelain.js?v=3.17.7" defer></script>
+  <script src="app.js?v=3.17.7" defer></script>
+  <script src="js/portal-motion.js?v=3.17.7" defer></script>
 </body>
 </html>

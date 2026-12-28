@@ -45,7 +45,6 @@ def verify_versions() -> str:
         ("html/index.html", rf'src="js/portal-drawer\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'data-lazy-topo="js/portal-topology\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'data-lazy-particles="js/portal-topo-particles\.js\?v={re.escape(ver)}"'),
-        ("html/index.html", rf'data-lazy-intel="js/portal-links-intel\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'data-lazy-changelog="js/portal-changelog\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'src="js/portal-infra\.js\?v={re.escape(ver)}"'),
         ("html/index.html", rf'src="js/portal-rack\.js\?v={re.escape(ver)}"'),

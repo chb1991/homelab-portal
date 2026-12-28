@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.6";
+  const CLIENT_APP_VERSION = "3.17.7";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2732,7 +2732,9 @@
     } else if (tab === "links") {
       abortReadChannels(["rackWiring", "backups"]);
       syncUrlHash("links");
-      if (!topologyModule || !linksIntelModule) {
+      const linksPane = document.getElementById("view-links");
+      const needsIntel = Boolean(linksPane && linksPane.dataset && linksPane.dataset.lazyIntel);
+      if (!topologyModule || (needsIntel && !linksIntelModule)) {
         ensureLinksModulesLoaded().then(() => {
           if (activeTab === "links") {
             renderTopology();
@@ -7016,7 +7018,7 @@
     const diagBtn = document.createElement("button");
     diagBtn.type = "button";
     diagBtn.className = "home-anom-diag-btn";
-    diagBtn.textContent = "查看诊断 ›";
+    diagBtn.textContent = "查看拓扑 ›";
     diagBtn.addEventListener("click", () => switchTab("links"));
     head.append(title, diagBtn);
 
@@ -8575,24 +8577,24 @@
 
   function ensureLinksModulesLoaded() {
     initLinksModulesIfReady();
-    if (topologyModule && linksIntelModule) return Promise.resolve();
-    if (_linksModulesPromise) return _linksModulesPromise;
     const pane = typeof document !== "undefined" ? document.getElementById("view-links") : null;
+    const intelSrc = (pane && pane.dataset && pane.dataset.lazyIntel) || "";
+    if (topologyModule && (!intelSrc || linksIntelModule)) return Promise.resolve();
+    if (_linksModulesPromise) return _linksModulesPromise;
     const topoSrc = (pane && pane.dataset && pane.dataset.lazyTopo) || `js/portal-topology.js?v=${CLIENT_APP_VERSION}`;
     const particlesSrc = (pane && pane.dataset && pane.dataset.lazyParticles) || `js/portal-topo-particles.js?v=${CLIENT_APP_VERSION}`;
-    const intelSrc = (pane && pane.dataset && pane.dataset.lazyIntel) || `js/portal-links-intel.js?v=${CLIENT_APP_VERSION}`;
     const wrap = typeof document !== "undefined" ? document.getElementById("topoCanvasWrap") : null;
     let hint = null;
     if (wrap && !document.getElementById("topoLazyHint")) {
       hint = document.createElement("div");
       hint.id = "topoLazyHint";
       hint.className = "topo-lazy-hint";
-      hint.textContent = "正在按需加载拓扑与链路诊断模块...";
+      hint.textContent = "正在加载拓扑图...";
       wrap.appendChild(hint);
     }
-    _linksModulesPromise = loadScriptOnce(particlesSrc)
-      .then(() => loadScriptOnce(topoSrc))
-      .then(() => loadScriptOnce(intelSrc))
+    let chain = loadScriptOnce(particlesSrc).then(() => loadScriptOnce(topoSrc));
+    if (intelSrc) chain = chain.then(() => loadScriptOnce(intelSrc));
+    _linksModulesPromise = chain
       .then(() => {
         initLinksModulesIfReady();
         const oldHint = document.getElementById("topoLazyHint");
@@ -8601,8 +8603,8 @@
       .catch((err) => {
         _linksModulesPromise = null;
         const oldHint = document.getElementById("topoLazyHint");
-        if (oldHint) oldHint.textContent = "链路模块加载失败，请刷新重试。";
-        showToast("链路模块加载失败");
+        if (oldHint) oldHint.textContent = "拓扑模块加载失败，请刷新重试。";
+        showToast("拓扑模块加载失败");
         throw err;
       });
     return _linksModulesPromise;
@@ -8755,6 +8757,16 @@
 
   function renderDiagnostics() {
     renderDiagSteps();
+    const sumStrip = document.getElementById("diagSummaryStrip");
+    const connRow = document.getElementById("netDiagConnRow");
+    const abCardList = document.getElementById("diagAbnormalList");
+    const abCountEl = document.getElementById("diagAbnormalCount");
+    const cKvEl = document.getElementById("diagClientKv");
+    const sKvEl = document.getElementById("diagSitesKv");
+    const tbodyEl = document.getElementById("diagProbeTbody");
+    const evKvEl = document.getElementById("diagEventsKv");
+    if (!sumStrip && !connRow && !abCardList && !cKvEl && !sKvEl && !tbodyEl && !evKvEl) return;
+
     const ts = (statusPayload && statusPayload.tailscale) || {};
     const probes = (statusPayload && statusPayload.probes) || {};
     const events = (statusPayload && statusPayload.events) || [];
@@ -8767,7 +8779,6 @@
     const total = devices.length;
 
     // Unified concise diagnostic summary strip (honest without text clutter)
-    const sumStrip = document.getElementById("diagSummaryStrip");
     if (sumStrip) {
       sumStrip.textContent = "";
       let vTone = "unk";
@@ -8798,7 +8809,6 @@
     const entry = detectPortalEntry();
 
     // Compact connection pills inline on the same top strip
-    const connRow = document.getElementById("netDiagConnRow");
     if (connRow) {
       connRow.textContent = "";
       const mkPill = (k, v, tone) => {
@@ -8821,8 +8831,6 @@
     }
 
     // Fused Abnormal & Cause Analysis Card (links directly to topology nodes)
-    const abCardList = document.getElementById("diagAbnormalList");
-    const abCountEl = document.getElementById("diagAbnormalCount");
     const issues = [];
     if (isStale) {
       issues.push({
@@ -8932,10 +8940,9 @@
 
     if (linksIntelModule && typeof linksIntelModule.renderClientEnvCard === "function") {
       linksIntelModule.renderClientEnvCard();
-    } else {
-      const cKv = document.getElementById("diagClientKv");
-      cKv.textContent = "";
-      cKv.append(
+    } else if (cKvEl) {
+      cKvEl.textContent = "";
+      cKvEl.append(
         makeKvRow("入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
         makeKvRow("来源", ts.clientIp || "未知"),
         makeKvRow("策略", getAddrModeSummary()),
@@ -8943,120 +8950,126 @@
       );
     }
 
-    const sKv = document.getElementById("diagSitesKv");
-    sKv.textContent = "";
-    const links = ts.siteLinks || {};
-    const keys = Object.keys(links);
-    if (!keys.length) {
-      sKv.appendChild(makeKvRow("站点路由", "暂无站点链路"));
-    } else {
-      for (const k of keys) {
-        const l = links[k];
-        const f = formatLink(l);
-        const hostName = l && (l.hostname || l.peerHost);
-        const row = makeKvRow(k, makeStatusInline(f.tone, `${f.label}${hostName ? ` · ${hostName}` : ""}`));
-        row.dataset.siteName = k;
-        row.dataset.isLocal = (l && l.isLocal) ? "1" : "0";
-        sKv.appendChild(row);
+    if (sKvEl) {
+      sKvEl.textContent = "";
+      const links = ts.siteLinks || {};
+      const keys = Object.keys(links);
+      if (!keys.length) {
+        sKvEl.appendChild(makeKvRow("站点路由", "暂无站点链路"));
+      } else {
+        for (const k of keys) {
+          const l = links[k];
+          const f = formatLink(l);
+          const hostName = l && (l.hostname || l.peerHost);
+          const row = makeKvRow(k, makeStatusInline(f.tone, `${f.label}${hostName ? ` · ${hostName}` : ""}`));
+          row.dataset.siteName = k;
+          row.dataset.isLocal = (l && l.isLocal) ? "1" : "0";
+          sKvEl.appendChild(row);
+        }
       }
     }
     if (topologyModule && typeof topologyModule.syncSidePanelDedup === "function") {
       topologyModule.syncSidePanelDedup();
     }
 
-    document.getElementById("diagTimeLabel").textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
+    const diagTimeEl = document.getElementById("diagTimeLabel");
+    if (diagTimeEl) diagTimeEl.textContent = lastProbedClock !== "--:--" ? `${lastProbedClock} 更新` : "";
 
-    const tbody = document.getElementById("diagProbeTbody");
-    tbody.textContent = "";
     const mobList = document.getElementById("diagMobileList");
+    if (tbodyEl) tbodyEl.textContent = "";
     if (mobList) mobList.textContent = "";
 
-    for (const d of devices) {
-      const p = probes[d.id] || {};
-      const svc = getServiceStatus(d);
-      const cli = getClientReachStatus(d);
-      const devMode = getDeviceMonitorMode(d);
-      const zhState = (devMode === "shortcut_only")
-        ? "快捷访问"
-        : ((devMode === "on_demand" && !p.healthy && p.state && p.state !== "unknown")
-          ? "按需离线"
-          : formatServiceStateZh(p.serviceState, p.httpStatus));
-      const errZh = explainErrorZh(p.error);
+    if (tbodyEl || mobList) {
+      for (const d of devices) {
+        const p = probes[d.id] || {};
+        const svc = getServiceStatus(d);
+        const cli = getClientReachStatus(d);
+        const devMode = getDeviceMonitorMode(d);
+        const zhState = (devMode === "shortcut_only")
+          ? "快捷访问"
+          : ((devMode === "on_demand" && !p.healthy && p.state && p.state !== "unknown")
+            ? "按需离线"
+            : formatServiceStateZh(p.serviceState, p.httpStatus));
+        const errZh = explainErrorZh(p.error);
 
-      // Desktop table row (unchanged structure, clearer Chinese label)
-      const tr = document.createElement("tr");
-      tr.addEventListener("click", () => openDeviceDrawer(d));
-      const cells = [
-        d.name,
-        d.site,
-        makeStatusInline(svc.tone, zhState),
-        getLatencyText(d),
-        makeStatusInline(cli.tone, cli.label),
-        errZh
-      ];
-      cells.forEach((c, idx) => {
-        const td = document.createElement("td");
-        if (idx === 3) td.className = "mono";
-        if (c instanceof Node) td.appendChild(c);
-        else td.textContent = c;
-        tr.appendChild(td);
-      });
-      tbody.appendChild(tr);
+        // Desktop table row (unchanged structure, clearer Chinese label)
+        if (tbodyEl) {
+          const tr = document.createElement("tr");
+          tr.addEventListener("click", () => openDeviceDrawer(d));
+          const cells = [
+            d.name,
+            d.site,
+            makeStatusInline(svc.tone, zhState),
+            getLatencyText(d),
+            makeStatusInline(cli.tone, cli.label),
+            errZh
+          ];
+          cells.forEach((c, idx) => {
+            const td = document.createElement("td");
+            if (idx === 3) td.className = "mono";
+            if (c instanceof Node) td.appendChild(c);
+            else td.textContent = c;
+            tr.appendChild(td);
+          });
+          tbodyEl.appendChild(tr);
+        }
 
-      // Mobile expandable diagnostic card (zero horizontal table truncation)
-      if (mobList) {
-        const det = document.createElement("details");
-        det.className = "diag-mob-item";
-        const sum = document.createElement("summary");
-        const left = document.createElement("div");
-        left.className = "diag-mob-left";
-        const nm = document.createElement("div");
-        nm.className = "diag-mob-name";
-        nm.textContent = d.name;
-        const sub = document.createElement("div");
-        sub.className = "diag-mob-sub";
-        sub.append(document.createTextNode(`${d.site} · `), makeStatusInline(svc.tone, zhState));
-        left.append(nm, sub);
+        // Mobile expandable diagnostic card (zero horizontal table truncation)
+        if (mobList) {
+          const det = document.createElement("details");
+          det.className = "diag-mob-item";
+          const sum = document.createElement("summary");
+          const left = document.createElement("div");
+          left.className = "diag-mob-left";
+          const nm = document.createElement("div");
+          nm.className = "diag-mob-name";
+          nm.textContent = d.name;
+          const sub = document.createElement("div");
+          sub.className = "diag-mob-sub";
+          sub.append(document.createTextNode(`${d.site} · `), makeStatusInline(svc.tone, zhState));
+          left.append(nm, sub);
 
-        const right = document.createElement("div");
-        right.className = "diag-mob-right";
-        const lat = document.createElement("span");
-        lat.className = "diag-mob-lat mono tabular";
-        lat.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
-        right.appendChild(lat);
-        sum.append(left, right);
+          const right = document.createElement("div");
+          right.className = "diag-mob-right";
+          const lat = document.createElement("span");
+          lat.className = "diag-mob-lat mono tabular";
+          lat.textContent = `TCP ${p.tcpMs ?? "—"} / HTTP ${p.httpMs ?? "—"} ms`;
+          right.appendChild(lat);
+          sum.append(left, right);
 
-        const body = document.createElement("div");
-        body.className = "diag-mob-body";
-        const kv = document.createElement("div");
-        kv.className = "kv-table";
-        const launch = resolveLaunchUrl(d);
-        kv.append(
-          makeKvRow("客户端探测", makeStatusInline(cli.tone, cli.label)),
-          makeKvRow("访问地址", launch.url.replace(/^https?:\/\//, "")),
-          makeKvRow("异常说明", errZh),
-          makeKvRow("检测时间", lastProbedClock)
-        );
-        body.appendChild(kv);
-        det.append(sum, body);
-        mobList.appendChild(det);
+          const body = document.createElement("div");
+          body.className = "diag-mob-body";
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          const launch = resolveLaunchUrl(d);
+          kv.append(
+            makeKvRow("客户端探测", makeStatusInline(cli.tone, cli.label)),
+            makeKvRow("访问地址", launch.url.replace(/^https?:\/\//, "")),
+            makeKvRow("异常说明", errZh),
+            makeKvRow("检测时间", lastProbedClock)
+          );
+          body.appendChild(kv);
+          det.append(sum, body);
+          mobList.appendChild(det);
+        }
       }
     }
 
-    const evKv = document.getElementById("diagEventsKv");
-    evKv.textContent = "";
-    if (!events.length) {
-      evKv.appendChild(makeKvRow("事件记录", "近期无离线或恢复事件"));
-    } else {
-      for (const ev of events.slice(0, 15)) {
-        const evDevice = ev.device || ev.name || ev.id || "未知设备";
-        const evTsRaw = ev.time || ev.at || "";
-        const evTsDate = evTsRaw ? new Date(evTsRaw) : null;
-        const evTsStr = (evTsDate && !Number.isNaN(evTsDate.getTime())) ? evTsDate.toLocaleString() : "";
-        const evKindZh = ev.event === "recovered"
-          ? "恢复正常"
-          : (ev.event === "unreachable" ? "服务不可达" : (ev.event || "状态变更"));
-        evKv.appendChild(makeKvRow(evDevice, evTsStr ? `${evKindZh} · ${evTsStr}` : evKindZh));
+    if (evKvEl) {
+      evKvEl.textContent = "";
+      if (!events.length) {
+        evKvEl.appendChild(makeKvRow("事件记录", "近期无离线或恢复事件"));
+      } else {
+        for (const ev of events.slice(0, 15)) {
+          const evDevice = ev.device || ev.name || ev.id || "未知设备";
+          const evTsRaw = ev.time || ev.at || "";
+          const evTsDate = evTsRaw ? new Date(evTsRaw) : null;
+          const evTsStr = (evTsDate && !Number.isNaN(evTsDate.getTime())) ? evTsDate.toLocaleString() : "";
+          const evKindZh = ev.event === "recovered"
+            ? "恢复正常"
+            : (ev.event === "unreachable" ? "服务不可达" : (ev.event || "状态变更"));
+          evKvEl.appendChild(makeKvRow(evDevice, evTsStr ? `${evKindZh} · ${evTsStr}` : evKindZh));
+        }
       }
     }
   }
@@ -10536,18 +10549,22 @@
         if (isInternetVisible()) fetchInternetSnapshot(true, false);
       });
     }
-    document.getElementById("topoRefreshBtn").addEventListener("click", () => refreshStatus(true, true));
-    document.getElementById("diagRefreshBtn").addEventListener("click", async () => {
-      diagFullRequested = true;
-      const td = document.getElementById("diagTechDetails");
-      if (td) td.open = true;
-      try { await ensureLinksModulesLoaded(); } catch {}
-      if (linksIntelModule && typeof linksIntelModule.startDiagnostic === "function") {
-        linksIntelModule.startDiagnostic("full");
-      } else {
-        refreshStatus(true, true);
-      }
-    });
+    const topoRefreshBtn = document.getElementById("topoRefreshBtn");
+    if (topoRefreshBtn) topoRefreshBtn.addEventListener("click", () => refreshStatus(true, true));
+    const diagRefreshBtn = document.getElementById("diagRefreshBtn");
+    if (diagRefreshBtn) {
+      diagRefreshBtn.addEventListener("click", async () => {
+        diagFullRequested = true;
+        const td = document.getElementById("diagTechDetails");
+        if (td) td.open = true;
+        try { await ensureLinksModulesLoaded(); } catch {}
+        if (linksIntelModule && typeof linksIntelModule.startDiagnostic === "function") {
+          linksIntelModule.startDiagnostic("full");
+        } else {
+          refreshStatus(true, true);
+        }
+      });
+    }
     const diagSingleBtn = document.getElementById("diagSingleBtn");
     if (diagSingleBtn) {
       syncDiagSingleBtn();
@@ -10572,14 +10589,17 @@
         triggerClientProbesIfNeeded(true);
       });
     }
-    document.getElementById("diagCopyBtn").addEventListener("click", async () => {
-      try { await ensureLinksModulesLoaded(); } catch {}
-      if (linksIntelModule && typeof linksIntelModule.openReportModal === "function") {
-        linksIntelModule.openReportModal();
-      } else {
-        copyDiagnosticsReport();
-      }
-    });
+    const diagCopyBtn = document.getElementById("diagCopyBtn");
+    if (diagCopyBtn) {
+      diagCopyBtn.addEventListener("click", async () => {
+        try { await ensureLinksModulesLoaded(); } catch {}
+        if (linksIntelModule && typeof linksIntelModule.openReportModal === "function") {
+          linksIntelModule.openReportModal();
+        } else {
+          copyDiagnosticsReport();
+        }
+      });
+    }
     const diagRedactBtn = document.getElementById("diagRedactBtn");
     if (diagRedactBtn) {
       syncDiagRedactBtn();

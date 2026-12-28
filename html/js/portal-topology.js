@@ -2994,6 +2994,7 @@
     }
 
     let topoMode = (function () {
+      if (typeof document !== "undefined" && !document.getElementById("topoModeSeg")) return "access";
       try {
         return localStorage.getItem(TOPO_MODE_KEY) === "logical" ? "logical" : "access";
       } catch {
@@ -3002,6 +3003,7 @@
     })();
 
     let topoPerspective = (function () {
+      if (typeof document !== "undefined" && !document.getElementById("topoPerspSeg")) return "server";
       try {
         return localStorage.getItem(TOPO_PERSP_KEY) === "client" ? "client" : "server";
       } catch {
@@ -3198,17 +3200,18 @@
     }
 
     function computeCanvasHeight(cw, bounds, compact, fs) {
+      const hdr = document.getElementById("topoHeader");
+      const isPure = !hdr;
       if (fs) {
         const wrap = getWrap();
         const st = getStage();
-        const hdr = document.getElementById("topoHeader");
         const entryBar = document.getElementById("topoEntryBar");
         const sumBar = document.getElementById("topoPathSummary");
         const strip = document.getElementById("topoSelStrip");
         const wh = wrap && wrap.clientHeight ? Math.round(wrap.clientHeight) : 0;
         if (wh > 80) return wh;
         const sh = (st && st.clientHeight) || global.innerHeight || 720;
-        const hh = (hdr ? hdr.offsetHeight : 76)
+        const hh = (hdr ? hdr.offsetHeight : 0)
           + (entryBar && !entryBar.hidden ? entryBar.offsetHeight : 0)
           + (sumBar && !sumBar.hidden ? sumBar.offsetHeight : 0)
           + (strip && !strip.hidden ? strip.offsetHeight : 0);
@@ -3220,6 +3223,11 @@
       const padY = compact ? 18 : 24;
       const availW = Math.max(200, cw - padX * 2);
       const vh = global.innerHeight || 800;
+
+      if (isPure) {
+        if (compact) return clamp(Math.round(vh - 144), 460, 780);
+        return vh < 520 ? 440 : clamp(Math.round(vh - 88), 580, 1080);
+      }
 
       if (compact) {
         const fitW = clamp(availW / bw, 0.72, 1.02);
@@ -3411,20 +3419,20 @@
         });
       };
 
-      const hwW = compact ? 132 : 148;
-      const hwH = compact ? 92 : 98;
-      const hwAnchorY = compact ? 24 : 26;
-      const hwInset = Math.round(hwW / 2 - (compact ? 23 : 26));
+      const hwW = compact ? 196 : 246;
+      const hwH = 58;
+      const hwAnchorY = Math.round(hwH / 2);
+      const hwInset = 4;
 
-      const pillW = compact ? 166 : 192;
-      const pillH = compact ? 74 : 78;
+      const pillW = compact ? 172 : 212;
+      const pillH = compact ? 66 : 74;
       const pillAnchorY = compact ? 19 : 20;
       const pillInset = 4;
 
-      const termW = compact ? 124 : 138;
-      const termH = compact ? 84 : 88;
-      const termAnchorY = compact ? 21 : 23;
-      const termInset = Math.round(termW / 2 - (compact ? 20 : 22));
+      const termW = compact ? 182 : 216;
+      const termH = compact ? 52 : 54;
+      const termAnchorY = Math.round(termH / 2);
+      const termInset = 4;
 
       const siteList = netModel.siteOrder.slice();
 
@@ -3836,9 +3844,9 @@
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 76 : 112,
-        siblingGap: compact ? 10 : 14,
-        branchGap: compact ? 20 : 28
+        colGap: compact ? 64 : 172,
+        siblingGap: compact ? 7 : 8,
+        branchGap: compact ? 16 : 22
       });
       const nodes = layoutRes.flatNodes;
       const nodeById = new Map();
@@ -3865,11 +3873,11 @@
       let maxY = layoutRes.bounds.minY + layoutRes.bounds.height;
       for (const e of edges) {
         if (e.label) {
-          const pw = Math.max(52, Math.ceil(measureSvgText(e.label, 10.5)) + 16);
+          const pw = Math.max(58, Math.ceil(measureSvgText(e.label, 12)) + 18);
           if (e.lx - pw / 2 < minX) minX = e.lx - pw / 2;
           if (e.lx + pw / 2 > maxX) maxX = e.lx + pw / 2;
-          if (e.ly - 10 < minY) minY = e.ly - 10;
-          if (e.ly + 10 > maxY) maxY = e.ly + 10;
+          if (e.ly - 12 < minY) minY = e.ly - 12;
+          if (e.ly + 12 > maxY) maxY = e.ly + 12;
         }
       }
       const bounds = {
@@ -5021,6 +5029,12 @@
       const stripSub = document.getElementById("topoSelStripSub");
       const stripLoc = document.getElementById("topoStripLocateBtn");
 
+      if (!card && !strip) {
+        renderPathSummary(null, null);
+        syncSidePanelDedup();
+        return;
+      }
+
       if (!hasSelection() || !lastModel || !lastNetModel) {
         if (card) card.hidden = true;
         if (strip) {
@@ -6135,6 +6149,11 @@
       let countEl = null;
       let collapseBtn = null;
 
+      const rateRowEl = elHtml("div", "topo-hnode-rates mono tabular");
+      const upRateEl = elHtml("span", "topo-rate-up", "");
+      const dnRateEl = elHtml("span", "topo-rate-dn", "");
+      rateRowEl.append(upRateEl, dnRateEl);
+
       if (isBranch) {
         const pill = elHtml("div", "topo-hpill");
         icoWrap = elHtml("span", `topo-hpill-ico is-tone-${spec.dotTone || "unk"}`);
@@ -6163,7 +6182,7 @@
         }
 
         subEl = elHtml("div", "topo-hnode-sub", spec.sub || "");
-        rootDiv.append(pill, subEl);
+        rootDiv.append(pill, subEl, rateRowEl);
       } else {
         const stage = elHtml("div", "topo-hw-stage");
         if (spec.thumbSrc) {
@@ -6183,16 +6202,12 @@
         dotEl.setAttribute("aria-hidden", "true");
         stage.appendChild(dotEl);
 
+        const infoBox = elHtml("div", "topo-hw-info");
         titleEl = elHtml("div", "topo-hnode-title", spec.title);
         subEl = elHtml("div", "topo-hnode-sub", spec.sub || "");
-        rootDiv.append(stage, titleEl, subEl);
+        infoBox.append(titleEl, subEl, rateRowEl);
+        rootDiv.append(stage, infoBox);
       }
-
-      const rateRowEl = elHtml("div", "topo-hnode-rates mono tabular");
-      const upRateEl = elHtml("span", "topo-rate-up", "");
-      const dnRateEl = elHtml("span", "topo-rate-dn", "");
-      rateRowEl.append(upRateEl, dnRateEl);
-      rootDiv.appendChild(rateRowEl);
 
       fo.appendChild(rootDiv);
       const tip = elSvg("title");
@@ -6289,14 +6304,14 @@
         });
         labelRect = elSvg("rect", {
           class: "topo-edge-pill",
-          y: spec.ly - 10, height: 20, rx: 5,
+          y: spec.ly - 12, height: 24, rx: 6,
           fill: "var(--panel)", stroke: "var(--border)", "stroke-width": 0.9
         });
         labelTxt = elSvg("text", {
           class: "topo-edge-pill-txt",
-          x: spec.lx, y: spec.ly + 3.2,
+          x: spec.lx, y: spec.ly + 4.2,
           "text-anchor": "middle", fill: "var(--text-secondary)",
-          "font-size": 10.5, "font-weight": 600
+          "font-size": 12, "font-weight": 600
         });
         labelG.append(labelRect, labelTxt);
         labelsLayer.appendChild(labelG);
@@ -6333,12 +6348,12 @@
         setAttrIfChanged(ref.labelG, "data-rel-type", spec.relationType);
         if (spec.label) {
           ref.labelG.removeAttribute("hidden");
-          const pw = Math.max(52, Math.ceil(measureSvgText(spec.label, 10.5)) + 16);
+          const pw = Math.max(58, Math.ceil(measureSvgText(spec.label, 12)) + 18);
           setAttrIfChanged(ref.labelRect, "x", (spec.lx - pw / 2).toFixed(1));
-          setAttrIfChanged(ref.labelRect, "y", (spec.ly - 10).toFixed(1));
+          setAttrIfChanged(ref.labelRect, "y", (spec.ly - 12).toFixed(1));
           setAttrIfChanged(ref.labelRect, "width", pw);
           setAttrIfChanged(ref.labelTxt, "x", spec.lx.toFixed(1));
-          setAttrIfChanged(ref.labelTxt, "y", (spec.ly + 3.2).toFixed(1));
+          setAttrIfChanged(ref.labelTxt, "y", (spec.ly + 4.2).toFixed(1));
           setTextIfChanged(ref.labelTxt, spec.label);
         } else {
           ref.labelG.setAttribute("hidden", "");
@@ -6767,8 +6782,14 @@
           const nid = nodeG.getAttribute("data-nid");
           const spec = lastModel && lastModel.nodeById.get(nid);
           if (!spec) return;
-          if (selection.selectedId === nid && selection.selectedType !== "edge") return;
-          applySelectionState(spec.kind, nid, spec.deviceId || null, { locate: false });
+          const isPureTopo = !document.getElementById("topoDetailCard");
+          if (selection.selectedId !== nid || selection.selectedType === "edge") {
+            applySelectionState(spec.kind, nid, spec.deviceId || null, { locate: false });
+          }
+          if (isPureTopo) {
+            const ref = nodeRefs.get(nid);
+            if (ref && typeof ref.onOpenDrawer === "function") ref.onOpenDrawer();
+          }
           return;
         }
         const edgeG = t.closest(".topo-edge.is-clickable");
@@ -6777,8 +6798,14 @@
           hoveredNodeId = null;
           const eid = edgeG.getAttribute("data-eid");
           if (!eid || (lastModel && !lastModel.edgeById.has(eid))) return;
-          if (selection.selectedType === "edge" && selection.selectedId === eid) return;
-          applySelectionState("edge", eid, null, { locate: false });
+          const isPureTopo = !document.getElementById("topoDetailCard");
+          if (selection.selectedType !== "edge" || selection.selectedId !== eid) {
+            applySelectionState("edge", eid, null, { locate: false });
+          }
+          if (isPureTopo) {
+            const edge = lastModel && lastModel.edgeById.get(eid);
+            if (edge && edge.relation) openEdgeDetail("链路详情", edge.relation, lastNetModel);
+          }
         }
       });
       on(svg, "dblclick", (e) => {
