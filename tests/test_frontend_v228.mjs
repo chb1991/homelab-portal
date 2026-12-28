@@ -4108,5 +4108,20 @@ await test("v3.17.5: Docker host-agent one-click web updater script & UI label c
   assert.ok(APP_JS.includes("Docker 容器（受控自动升级）"), "Update modal clearly displays managed Docker auto-upgrade mode");
 });
 
+await test("v3.17.6: Dell 3681 studio WebP, topology portal_host multi-URL matching, Wi-Fi band badge & terminal dedup", () => {
+  const dellImg = fs.readFileSync(path.join(REPO, "html", "assets", "devices", "refined", "dell-vostro-3681.webp"));
+  assert.equal(dellImg.subarray(0, 4).toString("ascii"), "RIFF", "dell-vostro-3681.webp is valid RIFF");
+  assert.equal(dellImg.subarray(8, 12).toString("ascii"), "WEBP", "dell-vostro-3681.webp is valid WEBP");
+  const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html", "asset-map.json"), "utf8"));
+  assert.equal(assetMap.devices["Dell 3681"], "assets/devices/refined/dell-vostro-3681.webp", "asset-map maps Dell 3681");
+  assert.equal(assetMap.devices["homelab-router"], "assets/devices/refined/dell-vostro-3681.webp", "asset-map maps homelab-router Portal host");
+  const studioCss = fs.readFileSync(path.join(REPO, "html", "css", "device-studio.css"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const partJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topo-particles.js"), "utf8");
+  assert.ok(studioCss.includes("dell-vostro-3681") && SW_JS.includes("/assets/devices/refined/dell-vostro-3681.webp"), "device-studio.css & sw.js register dell-vostro-3681.webp");
+  assert.ok(topoJs.includes("allHostMatchesSelf") && topoJs.includes("liveClientByIp") && topoJs.includes('wifiTag = "5G Wi-Fi"'), "portal-topology.js matches multi-URL portal_host and displays real MiWiFi 5G Wi-Fi band");
+  assert.ok(partJs.includes("dn.ownership.allAddresses"), "portal-topo-particles.js checks all device IPs when binding MiWiFi live traffic");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

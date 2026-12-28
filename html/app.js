@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.5";
+  const CLIENT_APP_VERSION = "3.17.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1678,6 +1678,12 @@
     devices: {
       "小米 BE6500 Pro": "assets/devices/refined/xiaomi-be6500-pro.webp",
       "飞牛 OECT": "assets/devices/refined/fnos-oect.webp",
+      "Dell 3681": "assets/devices/refined/dell-vostro-3681.webp",
+      "Dell Vostro 3681": "assets/devices/refined/dell-vostro-3681.webp",
+      "戴尔 3681": "assets/devices/refined/dell-vostro-3681.webp",
+      "戴尔 Vostro 3681": "assets/devices/refined/dell-vostro-3681.webp",
+      "ImmortalWrt": "assets/devices/refined/dell-vostro-3681.webp",
+      "homelab-router": "assets/devices/refined/dell-vostro-3681.webp",
       "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
       "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
       "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",

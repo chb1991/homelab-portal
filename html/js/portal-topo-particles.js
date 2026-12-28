@@ -491,8 +491,16 @@
         continue;
       }
 
-      // (b) Direct per-device counter from /api/clients (Xiaomi MiWiFi LAN table)
-      const cMatch = (devId && clientByPortalId.get(devId)) || (primaryHost && clientByIp.get(primaryHost)) || null;
+      // (b) Direct per-device counter from /api/clients (Xiaomi MiWiFi LAN table, checks all device IPs)
+      let cMatch = (devId && clientByPortalId.get(devId)) || (primaryHost && clientByIp.get(primaryHost)) || null;
+      if (!cMatch && dn && dn.ownership && Array.isArray(dn.ownership.allAddresses)) {
+        for (const a of dn.ownership.allAddresses) {
+          if (a && a.host && clientByIp.has(a.host)) {
+            cMatch = clientByIp.get(a.host);
+            break;
+          }
+        }
+      }
       if (cMatch) {
         const rec = {
           upMbps: cMatch.upMbps,

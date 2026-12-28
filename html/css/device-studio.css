@@ -215,6 +215,13 @@
   --device-shadow-width: calc(var(--studio-unit) * 0.56);
 }
 
+/* 10. Dell Vostro 3681 */
+.u-card .u-card-thumb.is-product-photo:has(> img[src*="dell-vostro-3681"]),
+#pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="dell-vostro-3681"]) {
+  --device-scale: 1.02;
+  --device-shadow-width: calc(var(--studio-unit) * 0.48);
+}
+
 @media (max-width: 959px) {
   body[data-card-size="sm"] .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]),
   body[data-card-size="sm"] #pinnedHost .u-card .u-card-thumb.is-product-photo:has(> img[src*="zte-ax3000"]) {

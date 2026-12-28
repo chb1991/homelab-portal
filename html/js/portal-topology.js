@@ -1176,8 +1176,17 @@
       // Deduplicate multi-role physical devices on the single dev_<id> entity (L24)
       const lowerName = String(dev.name || "").trim().toLowerCase();
       const lowerSelf = selfHost.toLowerCase();
+      const lowerSelfDns = String(ts.selfDnsName || "").trim().toLowerCase();
       const hostsMatch = (a, b) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+      const allHostMatchesSelf = own.allAddresses.some((a) => (
+        a && a.host && (
+          selfIps.some((ip) => hostsMatch(ip, a.host)) ||
+          (lowerSelf && lowerSelf !== "homelab portal" && hostsMatch(a.host, lowerSelf)) ||
+          (lowerSelfDns && hostsMatch(a.host, lowerSelfDns))
+        )
+      ));
       if (
+        allHostMatchesSelf ||
         (own.primaryHost && selfIps.some((ip) => hostsMatch(ip, own.primaryHost))) ||
         (lowerSelf && lowerSelf !== "homelab portal" && (lowerName === lowerSelf || (own.primaryHost && hostsMatch(own.primaryHost, lowerSelf))))
       ) {
@@ -3494,6 +3503,15 @@
 
       const clientsPayload = typeof ctx.getClientsPayload === "function" ? ctx.getClientsPayload() : null;
       const hasLiveClients = Boolean(!isClient && clientsPayload && clientsPayload.ok && Array.isArray(clientsPayload.clients));
+      const liveClientByDevId = new Map();
+      const liveClientByIp = new Map();
+      if (hasLiveClients) {
+        for (const c of clientsPayload.clients) {
+          if (!c || !c.online) continue;
+          if (c.portalDeviceId) liveClientByDevId.set(String(c.portalDeviceId), c);
+          if (c.ip) liveClientByIp.set(String(c.ip).trim(), c);
+        }
+      }
       let hasLocalClientGroup = false;
 
       const makeDeviceTreeNode = (dev, siteKey, siteName, parentId) => {
@@ -3532,10 +3550,22 @@
           subTxt = own.bestCidr || dn.svc.label;
         } else {
           const lat = ctx.getLatencyText(dev);
+          let wifiTag = "";
+          if (hasLiveClients) {
+            let matchedClient = liveClientByDevId.get(String(dev.id)) || (own.primaryHost ? liveClientByIp.get(own.primaryHost) : null);
+            if (!matchedClient && Array.isArray(own.allAddresses)) {
+              for (const a of own.allAddresses) {
+                if (a && a.host && liveClientByIp.has(a.host)) { matchedClient = liveClientByIp.get(a.host); break; }
+              }
+            }
+            if (matchedClient && matchedClient.band === "5g") wifiTag = "5G Wi-Fi";
+            else if (matchedClient && matchedClient.band === "2.4g") wifiTag = "2.4G Wi-Fi";
+          }
           if (dn.svc.tone === "ok" && lat && lat !== "—") {
-            subTxt = lat;
+            subTxt = wifiTag ? `${wifiTag} · ${lat}` : lat;
           } else {
-            subTxt = (lat && lat !== "—") ? `${dn.svc.label} · ${lat}` : dn.svc.label;
+            const base = (lat && lat !== "—") ? `${dn.svc.label} · ${lat}` : dn.svc.label;
+            subTxt = (wifiTag && dn.svc.tone === "ok") ? `${wifiTag} · ${base}` : base;
           }
         }
         if (own.status === "conflict") subTxt += " · 冲突";
@@ -3694,7 +3724,14 @@
             const siteDevIps = new Set();
             for (const d of siteDevs) {
               const dn = netModel.nodes.get(`dev_${d.id}`);
-              if (dn && dn.ownership && dn.ownership.primaryHost) siteDevIps.add(dn.ownership.primaryHost);
+              if (dn && dn.ownership) {
+                if (dn.ownership.primaryHost) siteDevIps.add(dn.ownership.primaryHost);
+                if (Array.isArray(dn.ownership.allAddresses)) {
+                  for (const a of dn.ownership.allAddresses) {
+                    if (a && a.host) siteDevIps.add(a.host);
+                  }
+                }
+              }
             }
             const extraClients = clientsPayload.clients
               .filter((c) => c && c.online && !c.hidden && (!c.portalDeviceId || !siteDevIds.has(c.portalDeviceId)) && (!c.ip || !siteDevIps.has(String(c.ip).trim())))

@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.17.5}"
+REF="${REF:-v3.17.6}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -535,6 +535,7 @@ FILES=(
   "html/devices/brother-dcp-1519.webp"
   "html/assets/devices/refined/xiaomi-be6500-pro.webp"
   "html/assets/devices/refined/fnos-oect.webp"
+  "html/assets/devices/refined/dell-vostro-3681.webp"
   "html/assets/devices/refined/jdcloud-ax1800-pro.webp"
   "html/assets/devices/refined/zte-ax3000.webp"
   "html/assets/devices/refined/synology-ds220-plus.webp"

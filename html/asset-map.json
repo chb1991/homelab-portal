@@ -2,6 +2,12 @@
   "devices": {
     "小米 BE6500 Pro": "assets/devices/refined/xiaomi-be6500-pro.webp",
     "飞牛 OECT": "assets/devices/refined/fnos-oect.webp",
+    "Dell 3681": "assets/devices/refined/dell-vostro-3681.webp",
+    "Dell Vostro 3681": "assets/devices/refined/dell-vostro-3681.webp",
+    "戴尔 3681": "assets/devices/refined/dell-vostro-3681.webp",
+    "戴尔 Vostro 3681": "assets/devices/refined/dell-vostro-3681.webp",
+    "ImmortalWrt": "assets/devices/refined/dell-vostro-3681.webp",
+    "homelab-router": "assets/devices/refined/dell-vostro-3681.webp",
     "京东云 AX1800 Pro": "assets/devices/refined/jdcloud-ax1800-pro.webp",
     "中兴 AX3000": "assets/devices/refined/zte-ax3000.webp",
     "群晖 DS220+": "assets/devices/refined/synology-ds220-plus.webp",
