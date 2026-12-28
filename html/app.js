@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.1";
+  const CLIENT_APP_VERSION = "3.20.2";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2734,7 +2734,7 @@
           if (!qSec || qSec.dataset.layoutHidden !== "1") qbMonitorModule.load(false);
         }
         const peCfgNow = getProxyEgressConfig();
-        if (peCfgNow.enabled && (peCfgNow.mode || "client") === "client" && isInternetVisible() && navigator.onLine) {
+        if (peCfgNow.enabled && shouldUseClientEgressMode(peCfgNow) && isInternetVisible() && navigator.onLine) {
           const curEg = (proxyEgressPayload && proxyEgressPayload.egress) || {};
           if (!curEg.ipv4 && !curEg.ipv6 && !clientEgressBusy) {
             fetchProxyEgress(false, false);
@@ -4114,12 +4114,12 @@
         if (peCfg.enabled) {
           if (!proxyEgressPayload || !proxyEgressPayload.enabled) {
             if (!isRemoteLowPowerMode() || isInternetVisible()) {
-              if ((peCfg.mode || "client") === "client") {
+              if (shouldUseClientEgressMode(peCfg)) {
                 scheduleClientEgressOnNetChange(false);
               } else if (isIpEgressExpandedAndVisible()) {
                 fetchProxyEgress(false, false);
               }
-            } else if ((peCfg.mode || "client") === "client") {
+            } else if (shouldUseClientEgressMode(peCfg)) {
               const cached = loadClientEgressCache();
               if (cached && cached.ip) {
                 const ttlMs = Math.max(300000, Number(peCfg.clientIntervalMin || 5) * 60000 * 2);
@@ -4130,7 +4130,7 @@
               }
             }
           }
-          if ((peCfg.mode || "client") === "client" && !refreshScheduler.isActive("proxyClient") && !document.hidden && !isRemoteLowPowerMode()) {
+          if (shouldUseClientEgressMode(peCfg) && !refreshScheduler.isActive("proxyClient") && !document.hidden && !isRemoteLowPowerMode()) {
             startProxyEgressScheduler();
           }
         } else if (proxyEgressPayload && proxyEgressPayload.enabled) {
@@ -11406,7 +11406,7 @@
             }
             if (getProxyEgressConfig().enabled) {
               const peCfg = getProxyEgressConfig();
-              if ((peCfg.mode || "client") === "client") {
+              if (shouldUseClientEgressMode(peCfg)) {
                 const cached = loadClientEgressCache();
                 if (cached && cached.ip && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
                   proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
@@ -11668,18 +11668,19 @@
           if (handleConfigSaveConflict(res, data, () => loadSettingsView())) return;
           if (res.ok && data.ok) {
             if (data.config) publicConfig = data.config;
-            if (payload.mode === "client") {
+            const useCli = shouldUseClientEgressMode(getProxyEgressConfig());
+            if (useCli) {
               proxyEgressPayload = payload.enabled
                 ? buildClientProxyPayload(loadClientEgressCache(), { refreshing: false })
                 : { ok: true, enabled: false };
             } else if (data.proxyEgress) {
-              proxyEgressPayload = data.proxyEgress;
+              proxyEgressPayload = { ...data.proxyEgress, mode: data.proxyEgress.mode || payload.mode || "openwrt_proxy" };
             }
             loadSettingsView();
             renderInternetSidebar();
             renderProxyEgress();
             startProxyEgressScheduler();
-            if (payload.enabled && (isIpEgressExpandedAndVisible() || payload.mode !== "client" || !loadClientEgressCache())) {
+            if (payload.enabled && (isIpEgressExpandedAndVisible() || !useCli || !loadClientEgressCache())) {
               fetchProxyEgress(false, false);
             }
             showToast(opts.clearSecret ? "已清除控制器密钥" : (opts.clearProxyAuth ? "已清除代理认证凭据（保留代理地址）" : "代理出口配置已保存"));
@@ -12134,7 +12135,7 @@
           if (det.open && isInternetVisible() && !document.hidden && navigator.onLine) {
             renderIpEgressMobileDual();
             const peCfg = getProxyEgressConfig();
-            if (peCfg.enabled && (peCfg.mode || "client") === "client" && !isRemoteLowPowerMode()) {
+            if (peCfg.enabled && shouldUseClientEgressMode(peCfg) && !isRemoteLowPowerMode()) {
               scheduleClientEgressOnNetChange(false);
             }
             const srvM = buildServerEgressModel();
@@ -15821,6 +15822,14 @@
     return (publicConfig && publicConfig.proxyEgress) || { enabled: false, mode: "client", expectedIp: "", clientIntervalMin: 5, geoCacheHours: 24, customEgresses: [] };
   }
 
+  function shouldUseClientEgressMode(cfg) {
+    const c = cfg || getProxyEgressConfig();
+    if ((c.mode || "client") === "client") return true;
+    // When openwrt_proxy has only controllerUrl (e.g. Nikki/Mihomo API) without a proxyUrl egress port,
+    // use browser client egress measurement so the Client Egress card never renders empty ("—").
+    return !String(c.proxyUrl || "").trim();
+  }
+
   function buildClientProxyPayload(rec, opts = {}) {
     const cfg = getProxyEgressConfig();
     const expected = (cfg.expectedIp || "").trim();
@@ -16000,7 +16009,7 @@
       renderProxyEgress();
       return;
     }
-    if ((cfg.mode || "client") === "client") {
+    if (shouldUseClientEgressMode(cfg)) {
       await runClientEgressCheck(force, manual);
       return;
     }
@@ -16052,7 +16061,7 @@
             lastError: "未配置 OpenWrt 控制器或代理地址"
           };
         } else {
-          proxyEgressPayload = data;
+          proxyEgressPayload = { ...data, mode: data.mode || cfg.mode || "openwrt_proxy" };
         }
         renderProxyEgress();
         if (manual) showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "代理出口状态已刷新");
@@ -16103,7 +16112,7 @@
   function startProxyEgressScheduler() {
     refreshScheduler.stop("proxyClient");
     const cfg = getProxyEgressConfig();
-    if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden || isRemoteLowPowerMode()) return;
+    if (!cfg.enabled || !shouldUseClientEgressMode(cfg) || document.hidden || isRemoteLowPowerMode()) return;
     if (!isIpEgressExpandedAndVisible()) return;
     const ms = Math.max(1, Math.min(60, Number(cfg.clientIntervalMin) || 5)) * 60000;
     refreshScheduler.start("proxyClient", ms, () => {
@@ -16116,7 +16125,7 @@
 
   function scheduleClientEgressOnNetChange(forceNow = false) {
     const cfg = getProxyEgressConfig();
-    if (!cfg.enabled || (cfg.mode || "client") !== "client" || document.hidden) return;
+    if (!cfg.enabled || !shouldUseClientEgressMode(cfg) || document.hidden) return;
     const cached = loadClientEgressCache();
     if (cached && cached.ip && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
       proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
@@ -16976,11 +16985,11 @@
     }
 
     let pe = proxyEgressPayload && proxyEgressPayload.enabled ? proxyEgressPayload : null;
-    if (!pe && (cfg.mode || "client") === "client") {
+    if (!pe && shouldUseClientEgressMode(cfg)) {
       const cached = loadClientEgressCache();
       if (cached && cached.ip) pe = buildClientProxyPayload(cached, { stale: false });
     }
-    const isClientMode = ((pe && pe.mode) || cfg.mode || "client") === "client";
+    const isClientMode = pe && pe.mode ? (pe.mode === "client") : shouldUseClientEgressMode(cfg);
     const eg = (pe && pe.egress) || {};
     const ctrl = (pe && pe.controller) || {};
     const rawIpv4 = eg.ipv4 || "";
@@ -18475,7 +18484,7 @@
     }
     const peCfg = getProxyEgressConfig();
     if (peCfg.enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
-      if ((peCfg.mode || "client") === "client") {
+      if (shouldUseClientEgressMode(peCfg)) {
         const cached = loadClientEgressCache();
         if (cached && cached.ip) {
           proxyEgressPayload = buildClientProxyPayload(cached, { stale: false });
@@ -18484,7 +18493,7 @@
       }
       if (!lowPower || isInternetVisible()) {
         if (isIpEgressExpandedAndVisible()) {
-          if ((peCfg.mode || "client") === "client") scheduleClientEgressOnNetChange(false);
+          if (shouldUseClientEgressMode(peCfg)) scheduleClientEgressOnNetChange(false);
           else fetchProxyEgress(false, false);
         }
       }

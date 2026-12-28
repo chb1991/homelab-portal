@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.2", "彻底修复配置 Nikki/Mihomo 控制器后「客户端出口」一直显示「等待实测 / —」的问题（`portal/proxy_egress.py`、`html/app.js`）：补齐服务端快照缺失的 `mode` / `hasProxyUrl` 字段，并在仅配置控制器地址而未配置服务端 `proxyUrl` 代理端口时自动回退至浏览器端客户端出口实测，稳定显示真实出口 IP、归属地、服务商与 ASN。"],
         ["v3.20.1", "修复两处界面与数据回归（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`、`html/app.js`）：① 消除 `.pr-rank-bar` 同名样式冲突（将 4px 行内占比 SVG 改名为 `.pr-share-bar`），彻底解决「代理分流」底部排行标签栏与表头文字重叠；② 修复「客户端出口」在 `client` 模式下保存 Nikki 控制器密钥后被服务端空快照覆盖为「归属地未知 / —」的问题，新增 `api.ip.sb` 第三路回退并在切回首页时自动补测。"],
         ["v3.20.0", "新增首页「qBittorrent 下载状态侦测」可排序独立卡片模块（`portal/qb_monitor.py`、`html/css/qb-monitor.css`、`html/js/portal-qb-monitor.js`，纯标准库 + Vanilla JS + 严格 CSP，TV 端完全隔离）：① 通过 `portal.env` 可选配置 `QB_API_URL` / `QB_WEB_URL` / `QB_USERNAME` / `QB_PASSWORD`（未配置自动隐藏零请求，支持免密直连及 403 自动 Cookie 鉴权，支持一键跳转 WebUI）；② 精准统计「正在下载 / 等待中 / 今日完成 / 累计完成」4 项核心指标，基于 `data/qb_stats.json` 原子落盘按 `hash` 去重并超 2000 条滚动归档至 `archived_completed_count`，删种或 `*arr` 自动清理后计数不丢失；③ 展示实时下载/上传总速、连接状态与 DHT 节点数，可点击展开当前活跃与等待任务列表（分类、原生 `<progress>` 进度条、单任务速度与 ETA），15 秒 SWR 缓存 + 3 秒超时 + 离线诚实降级，完整接入首页布局排序与浅深双主题/移动端适配。"],
         ["v3.19.1", "「代理分流」页面字重层次与视觉排版精修（PC + 手机端，`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：① 全页清零 `700` 过粗字重，建立克制三层字阶（正文/域名/节点/上传下载 `400` · 延迟/占比/胶囊 `500` · 仅标题与右侧累计列 `600`）；② 顶部子栏与 `260px` 左侧栏齐平并轻量化状态指示，左侧栏升级桌面吸顶停靠告别滚动留白，节点列表对齐地区代码列并去重前缀；③ 世界地图裁剪底部留白、限定 `286px` 视觉高度与右侧地区表顶部对齐，柔化陆地/弧线/柱图比例，手机端同步收敛字重与圆角卡片节奏。"],

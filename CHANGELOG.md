@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.2 (2026-12-28)
+
+- **彻底修复配置 Nikki 控制器后「客户端出口」一直显示「等待实测 / —」的问题**（`portal/proxy_egress.py`、`html/app.js`）：
+  - **补齐服务端快照 `mode` 与 `hasProxyUrl` 字段**：此前 `ProxyEgressMonitor.get_snapshot()` 未返回 `mode`，导致 `openwrt_proxy` 模式下仅填控制器地址（未填服务端代理端口 `proxyUrl`）时，服务端返回无 IP 的空快照，前端因 `pe.mode` 缺失误判为「客户端实测」并覆盖显示 `等待实测 / —`。
+  - **统一 `shouldUseClientEgressMode()` 智能回退**：当采集模式为 `client`，或 `openwrt_proxy` 模式下仅配置了 Nikki/Mihomo 控制器地址而未配置服务端代理端口 `proxyUrl` 时，客户端出口卡片自动使用浏览器端实时出口检测与本地缓存，确保任何控制器配置下均稳定显示真实客户端公网 IP、归属地、服务商与 ASN。
+
 ## v3.20.1 (2026-12-28)
 
 - **修复「代理分流」排行工具栏与表头重叠，以及保存控制器配置后「客户端出口」变空白的问题**（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`、`html/app.js`）：

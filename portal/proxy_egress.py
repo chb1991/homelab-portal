@@ -975,6 +975,8 @@ class ProxyEgressMonitor:
 
         snap["ok"] = True
         snap["enabled"] = enabled
+        snap["mode"] = cfg.get("mode", "client")
+        snap["hasProxyUrl"] = bool(cfg.get("proxyUrl"))
         snap["name"] = cfg.get("name", "OpenWrt 代理")
         snap["refreshing"] = refreshing
         snap["ageSec"] = age_sec
