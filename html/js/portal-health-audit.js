@@ -1,32 +1,43 @@
 /* ==========================================================================
-   Homelab Portal · Full-Link System Health Audit Module
-   Mounted inside Home -> Infrastructure (#healthAuditPanel).
-   - Manual trigger only (no background polling)
-   - Displays cached last snapshot + 4-tier lights (完美/良好/差/超级差)
-   - Native inline SVG trend chart across all recorded runs (zero inline styles)
+   Homelab Portal · Compact Health Audit Module (v3.20.3)
+   Mounted beside the Infrastructure host card inside #infraBody.
+   - Manual trigger only (zero background polling loops)
+   - Minimal 2x4 checklist default + on-demand Details & SVG Trend Curve
+   - Strict CSP: pure DOM/SVG construction, zero inline styles
    ========================================================================== */
 (function initHomelabHealthAuditModule(global) {
   "use strict";
 
   const root = global.HomelabModules || (global.HomelabModules = {});
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const STORAGE_DETAILS_KEY = "homelab_ha_details_open_v1";
-  const STORAGE_CHART_KEY = "homelab_ha_chart_open_v1";
+  const STORAGE_DETAILS_KEY = "homelab_ha_details_v2";
+  const STORAGE_CHART_KEY = "homelab_ha_chart_v2";
 
   const METRICS = [
-    { key: "overallScore", label: "综合评分", unit: "分", min: 0, max: 100, showBands: true },
-    { key: "tempC", label: "CPU 温度", unit: "°C", min: 15, max: 90, showBands: false },
+    { key: "overallScore", label: "总分", unit: "分", min: 0, max: 100, showBands: true },
+    { key: "tempC", label: "温度", unit: "°C", min: 15, max: 90, showBands: false },
     { key: "memAvailGb", label: "可用内存", unit: "GB", min: 0, max: 8, showBands: false },
-    { key: "wifiTxMbps", label: "Wi-Fi 上行", unit: "Mbps", min: 0, max: 900, showBands: false },
+    { key: "wifiTxMbps", label: "Wi-Fi上行", unit: "Mbps", min: 0, max: 900, showBands: false },
     { key: "cnPingMs", label: "国内延迟", unit: "ms", min: 0, max: null, showBands: false },
-    { key: "ipv6PingMs", label: "IPv6 延迟", unit: "ms", min: 0, max: null, showBands: false },
+    { key: "ipv6PingMs", label: "IPv6延迟", unit: "ms", min: 0, max: null, showBands: false },
   ];
+
+  const SHORT_DIM_NAMES = {
+    system: "整机与内存",
+    wifi: "5G Wi-Fi",
+    routing: "策略路由",
+    ipv6: "公网 IPv6",
+    dnsNikki: "DNS 分流",
+    qbDirect: "0 代理红线",
+    security: "防火墙安全",
+    containers: "容器与服务",
+  };
 
   const LEVEL_TEXT = {
     perfect: "完美",
     good: "良好",
     poor: "差",
-    critical: "超级差",
+    critical: "严重",
   };
 
   function safeReadBool(key, fallback) {
@@ -87,11 +98,11 @@
 
   root.createHealthAuditModule = function createHealthAuditModule(ctx) {
     let state = null;
-    let viewingSnap = null; // null => show latest
+    let viewingSnap = null;
     let selectedDimId = null;
     let activeMetricKey = "overallScore";
     let detailsOpen = safeReadBool(STORAGE_DETAILS_KEY, false);
-    let chartOpen = safeReadBool(STORAGE_CHART_KEY, true);
+    let chartOpen = safeReadBool(STORAGE_CHART_KEY, false);
     let pollTimer = null;
     let pollDeadline = 0;
     let bound = false;
@@ -175,7 +186,6 @@
       if (!runId) return;
       if (state && state.latest && state.latest.id === runId) {
         viewingSnap = null;
-        detailsOpen = true;
         render();
         return;
       }
@@ -187,7 +197,6 @@
         );
         if (res.ok && data && data.ok && data.snapshot) {
           viewingSnap = data.snapshot;
-          detailsOpen = true;
           render();
         }
       } catch {
@@ -213,18 +222,18 @@
       if (pts.length === 0) {
         const empty = document.createElement("div");
         empty.className = "ha-empty";
-        empty.textContent = "暂无该指标的历史记录，点击「立即检测」后将自动绘制趋势曲线";
+        empty.textContent = "暂无历史数据";
         svgHost.appendChild(empty);
         if (readoutEl) readoutEl.textContent = "";
         return;
       }
 
-      const W = 680;
-      const H = 168;
-      const padL = 38;
-      const padR = 16;
-      const padT = 14;
-      const padB = 26;
+      const W = 520;
+      const H = 128;
+      const padL = 34;
+      const padR = 12;
+      const padT = 10;
+      const padB = 22;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
@@ -250,35 +259,26 @@
         viewBox: `0 0 ${W} ${H}`,
         preserveAspectRatio: "none",
         role: "img",
-        "aria-label": `${metric.label} 历史趋势曲线`,
+        "aria-label": `${metric.label} 历史趋势`,
       });
 
-      // 4-color zone bands for overall score
       if (metric.showBands) {
-        const bands = [
-          [90, 100, "ha-svg-band-perfect"],
-          [75, 90, "ha-svg-band-good"],
-          [50, 75, "ha-svg-band-poor"],
-          [0, 50, "ha-svg-band-critical"],
-        ];
-        for (const [lo, hi, cls] of bands) {
+        for (const [lo, hi, cls] of [[90, 100, "ha-svg-band-perfect"], [75, 90, "ha-svg-band-good"], [50, 75, "ha-svg-band-poor"], [0, 50, "ha-svg-band-critical"]]) {
           const y1 = yFor(hi);
           const y2 = yFor(lo);
           svg.appendChild(makeSvgEl("rect", { x: padL, y: y1, width: plotW, height: Math.max(0, y2 - y1), class: cls }));
         }
       }
 
-      // Horizontal grid & Y labels
       const ticks = metric.showBands ? [0, 50, 75, 90, 100] : [yMin, (yMin + yMax) / 2, yMax];
       for (const tv of ticks) {
         const y = yFor(tv);
         svg.appendChild(makeSvgEl("line", { x1: padL, y1: y, x2: W - padR, y2: y, class: "ha-svg-grid" }));
-        const lbl = makeSvgEl("text", { x: padL - 6, y: y + 3.5, "text-anchor": "end", class: "ha-svg-axis" });
+        const lbl = makeSvgEl("text", { x: padL - 5, y: y + 3, "text-anchor": "end", class: "ha-svg-axis" });
         lbl.textContent = Number.isInteger(tv) ? String(tv) : tv.toFixed(1);
         svg.appendChild(lbl);
       }
 
-      // Polyline + soft area
       const coords = pts.map((p, i) => [xFor(i), yFor(p.val)]);
       if (coords.length >= 2) {
         const lineStr = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
@@ -289,21 +289,19 @@
         svg.appendChild(makeSvgEl("polyline", { points: lineStr, class: "ha-svg-line" }));
       }
 
-      // X-axis first & last timestamps
-      const xFirst = makeSvgEl("text", { x: padL, y: H - 6, "text-anchor": "start", class: "ha-svg-axis" });
+      const xFirst = makeSvgEl("text", { x: padL, y: H - 5, "text-anchor": "start", class: "ha-svg-axis" });
       xFirst.textContent = fmtDateTime(pts[0].checkedAt);
       svg.appendChild(xFirst);
       if (pts.length >= 2) {
-        const xLast = makeSvgEl("text", { x: W - padR, y: H - 6, "text-anchor": "end", class: "ha-svg-axis" });
+        const xLast = makeSvgEl("text", { x: W - padR, y: H - 5, "text-anchor": "end", class: "ha-svg-axis" });
         xLast.textContent = fmtDateTime(pts[pts.length - 1].checkedAt);
         svg.appendChild(xLast);
       }
 
-      // Interactive clickable data points
       const setReadout = (p) => {
         if (!readoutEl) return;
         const vTxt = Number.isInteger(p.val) ? String(p.val) : p.val.toFixed(1);
-        readoutEl.textContent = `${fmtDateTime(p.checkedAt)} · ${metric.label} ${vTxt} ${metric.unit}（总分 ${p.score} · ${LEVEL_TEXT[p.level] || p.level}）`;
+        readoutEl.textContent = `${fmtDateTime(p.checkedAt)} · ${vTxt}${metric.unit}`;
       };
 
       pts.forEach((p, idx) => {
@@ -311,7 +309,7 @@
         const dot = makeSvgEl("circle", {
           cx: cx.toFixed(1),
           cy: cy.toFixed(1),
-          r: p.id === activeId ? "5.2" : "4",
+          r: p.id === activeId ? "4.6" : "3.5",
           class: `ha-svg-pt ${levelClass(p.level)}${p.id === activeId ? " is-active" : ""}`,
         });
         const titleEl = makeSvgEl("title");
@@ -339,7 +337,7 @@
 
       panel.textContent = "";
 
-      // 1. Header bar
+      // 1. Compact Header
       const head = document.createElement("div");
       head.className = "ha-head";
 
@@ -348,7 +346,7 @@
 
       const title = document.createElement("span");
       title.className = "ha-title";
-      title.textContent = "全链路健康体检";
+      title.textContent = "全链路体检";
       left.appendChild(title);
 
       const badge = document.createElement("span");
@@ -357,59 +355,48 @@
       dot.className = `ha-dot ${snap ? levelClass(snap.overallLevel) : "is-unk"}`;
       badge.appendChild(dot);
       const bTxt = document.createElement("span");
-      if (isRunning) {
-        bTxt.textContent = "正在全面体检…";
-      } else if (snap) {
-        bTxt.textContent = `${snap.overallScore} 分 · ${snap.overallLabel}`;
-      } else {
-        bTxt.textContent = "待首次体检";
-      }
+      bTxt.textContent = isRunning
+        ? "检测中…"
+        : (snap ? `${snap.overallScore} 分 · ${snap.overallLabel}` : "未检测");
       badge.appendChild(bTxt);
       left.appendChild(badge);
-
-      const fresh = document.createElement("span");
-      fresh.className = `ha-freshness tabular${state && state.stale ? " is-stale" : ""}`;
-      if (state && state.hasData) {
-        const ageTxt = fmtAge(state.ageSec);
-        fresh.textContent = `缓存 · ${ageTxt || fmtDateTime(state.latest && state.latest.checkedAt)} · 共 ${state.historyCount} 次记录`;
-      } else if (state && state.lastError) {
-        fresh.textContent = `上次失败：${state.lastError}`;
-      } else {
-        fresh.textContent = "手动触发 · 零后台轮询";
-      }
-      left.appendChild(fresh);
 
       const actions = document.createElement("div");
       actions.className = "ha-head-actions";
 
-      const detBtn = document.createElement("button");
-      detBtn.type = "button";
-      detBtn.className = "btn btn-ghost btn-xs";
-      detBtn.textContent = detailsOpen ? "收起明细" : "8项明细";
-      detBtn.addEventListener("click", () => {
-        detailsOpen = !detailsOpen;
-        safeWriteBool(STORAGE_DETAILS_KEY, detailsOpen);
-        render();
-      });
-      actions.appendChild(detBtn);
+      if (snap) {
+        const detBtn = document.createElement("button");
+        detBtn.type = "button";
+        detBtn.className = `ha-act-btn${detailsOpen ? " is-active" : ""}`;
+        detBtn.textContent = "详情";
+        detBtn.addEventListener("click", () => {
+          detailsOpen = !detailsOpen;
+          if (detailsOpen) selectedDimId = null;
+          safeWriteBool(STORAGE_DETAILS_KEY, detailsOpen);
+          render();
+        });
+        actions.appendChild(detBtn);
+      }
 
-      const chartBtn = document.createElement("button");
-      chartBtn.type = "button";
-      chartBtn.className = "btn btn-ghost btn-xs";
-      chartBtn.textContent = chartOpen ? "收起曲线" : "趋势曲线";
-      chartBtn.addEventListener("click", () => {
-        chartOpen = !chartOpen;
-        safeWriteBool(STORAGE_CHART_KEY, chartOpen);
-        render();
-      });
-      actions.appendChild(chartBtn);
+      if (history.length > 0) {
+        const chartBtn = document.createElement("button");
+        chartBtn.type = "button";
+        chartBtn.className = `ha-act-btn${chartOpen ? " is-active" : ""}`;
+        chartBtn.textContent = "趋势";
+        chartBtn.addEventListener("click", () => {
+          chartOpen = !chartOpen;
+          safeWriteBool(STORAGE_CHART_KEY, chartOpen);
+          render();
+        });
+        actions.appendChild(chartBtn);
+      }
 
       const runBtn = document.createElement("button");
       runBtn.type = "button";
       runBtn.className = `btn btn-primary btn-xs ha-run-btn${isRunning ? " is-running" : ""}`;
       runBtn.disabled = isRunning;
       const runSvg = makeSvgEl("svg", {
-        width: "12", height: "12", viewBox: "0 0 24 24",
+        width: "11", height: "11", viewBox: "0 0 24 24",
         fill: "none", stroke: "currentColor", "stroke-width": "2.2",
         "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
       });
@@ -417,7 +404,7 @@
       runSvg.appendChild(makeSvgEl("polyline", { points: "21 3 21 9 15 9" }));
       runBtn.appendChild(runSvg);
       const runSpan = document.createElement("span");
-      runSpan.textContent = isRunning ? "检测中…" : "立即检测";
+      runSpan.textContent = isRunning ? "检测中" : "检测";
       runBtn.appendChild(runSpan);
       runBtn.addEventListener("click", () => triggerRun());
       actions.appendChild(runBtn);
@@ -425,30 +412,15 @@
       head.append(left, actions);
       panel.appendChild(head);
 
-      // Legend bar
-      const legend = document.createElement("div");
-      legend.className = "ha-legend";
-      for (const [lvl, txt] of [["perfect", "完美 90+"], ["good", "良好 75–89"], ["poor", "差 50–74"], ["critical", "超级差 <50/红线"]]) {
-        const li = document.createElement("span");
-        li.className = "ha-legend-item";
-        const ld = document.createElement("span");
-        ld.className = `ha-dot ${levelClass(lvl)}`;
-        const lt = document.createElement("span");
-        lt.textContent = txt;
-        li.append(ld, lt);
-        legend.appendChild(li);
-      }
-      panel.appendChild(legend);
-
-      // Historical snapshot viewing notice
+      // Historical snapshot banner (only when inspecting an older run)
       if (viewingSnap) {
         const hb = document.createElement("div");
         hb.className = "ha-history-banner";
         const ht = document.createElement("span");
-        ht.textContent = `正在回看历史体检快照：${fmtDateTime(viewingSnap.checkedAt)}（${viewingSnap.overallScore} 分 · ${viewingSnap.overallLabel}）`;
+        ht.textContent = `历史快照 · ${fmtDateTime(viewingSnap.checkedAt)}`;
         const backBtn = document.createElement("button");
         backBtn.type = "button";
-        backBtn.className = "btn btn-secondary btn-xs";
+        backBtn.className = "ha-foot-link";
         backBtn.textContent = "回到最新";
         backBtn.addEventListener("click", () => {
           viewingSnap = null;
@@ -458,7 +430,7 @@
         panel.appendChild(hb);
       }
 
-      // Hard redline alert banner
+      // Hard redline alert (only when triggered)
       if (snap && Array.isArray(snap.redlines) && snap.redlines.length > 0) {
         const rb = document.createElement("div");
         rb.className = "ha-redline-banner";
@@ -466,82 +438,103 @@
         panel.appendChild(rb);
       }
 
-      // 2. 8-dimension compact pill strip (or empty guide)
+      // 2. Clean 2x4 Dimension Checklist (replaces redundant legend + pills + 8 big boxes)
       if (!snap) {
         const empty = document.createElement("div");
         empty.className = "ha-empty";
-        empty.textContent = "点击右上角「立即检测」，约 5–12 秒完成整机/Wi-Fi/路由/IPv6/DNS/下载0代理/防火墙/容器 8 项全链路体检并自动存档绘制趋势图。";
+        empty.textContent = "点击「检测」执行 8 项全链路体检（手动触发 · 零后台轮询）";
         panel.appendChild(empty);
       } else {
-        const strip = document.createElement("div");
-        strip.className = "ha-strip";
+        const miniGrid = document.createElement("div");
+        miniGrid.className = "ha-mini-grid";
+        let focusedDim = null;
         for (const dim of (snap.dimensions || [])) {
-          const p = document.createElement("button");
-          p.type = "button";
-          p.className = `ha-pill${selectedDimId === dim.id ? " is-selected" : ""}`;
-          p.title = `${dim.name}：${dim.summary}`;
-          const pd = document.createElement("span");
-          pd.className = `ha-dot ${levelClass(dim.level)}`;
-          const pn = document.createElement("span");
-          pn.textContent = dim.name;
-          const ps = document.createElement("span");
-          ps.className = "ha-pill-score tabular";
-          ps.textContent = `${dim.score}`;
-          p.append(pd, pn, ps);
-          p.addEventListener("click", () => {
-            selectedDimId = (selectedDimId === dim.id && detailsOpen) ? null : dim.id;
-            detailsOpen = true;
-            safeWriteBool(STORAGE_DETAILS_KEY, true);
+          if (selectedDimId && dim.id === selectedDimId) focusedDim = dim;
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = `ha-mini-row${selectedDimId === dim.id ? " is-selected" : ""}`;
+          row.title = `${dim.name}：${dim.summary || ""}`;
+
+          const rLeft = document.createElement("span");
+          rLeft.className = "ha-mini-left";
+          const rd = document.createElement("span");
+          rd.className = `ha-dot ${levelClass(dim.level)}`;
+          const rn = document.createElement("span");
+          rn.className = "ha-mini-name";
+          rn.textContent = SHORT_DIM_NAMES[dim.id] || dim.name;
+          rLeft.append(rd, rn);
+
+          const rs = document.createElement("span");
+          rs.className = `ha-mini-score tabular ${levelClass(dim.level)}`;
+          rs.textContent = `${dim.score}`;
+
+          row.append(rLeft, rs);
+          row.addEventListener("click", () => {
+            selectedDimId = selectedDimId === dim.id ? null : dim.id;
             render();
           });
-          strip.appendChild(p);
+          miniGrid.appendChild(row);
         }
-        panel.appendChild(strip);
+        panel.appendChild(miniGrid);
 
-        // 3. Expandable 8-dimension full cards
+        // Single clicked-dimension concise preview
+        if (focusedDim && !detailsOpen) {
+          const fb = document.createElement("div");
+          fb.className = "ha-focus-box";
+          const fh = document.createElement("div");
+          fh.className = "ha-focus-head";
+          const ft = document.createElement("span");
+          ft.textContent = `${focusedDim.name} · ${focusedDim.score}分`;
+          const fc = document.createElement("button");
+          fc.type = "button";
+          fc.className = "ha-foot-link";
+          fc.textContent = "收起";
+          fc.addEventListener("click", () => {
+            selectedDimId = null;
+            render();
+          });
+          fh.append(ft, fc);
+          const fd = document.createElement("div");
+          fd.className = "ha-focus-desc";
+          const detTxt = Array.isArray(focusedDim.details) && focusedDim.details.length
+            ? focusedDim.details.join(" · ")
+            : (focusedDim.summary || "");
+          fd.textContent = detTxt;
+          fb.append(fh, fd);
+          panel.appendChild(fb);
+        }
+
+        // 3. On-demand Expanded All-8 Summary List (collapsed by default)
         if (detailsOpen) {
-          const grid = document.createElement("div");
-          grid.className = "ha-dim-grid";
+          const listPanel = document.createElement("div");
+          listPanel.className = "ha-dim-list-panel";
           for (const dim of (snap.dimensions || [])) {
-            const card = document.createElement("div");
-            card.className = `ha-dim-card${selectedDimId === dim.id ? " is-highlight" : ""}`;
+            const it = document.createElement("div");
+            it.className = "ha-dim-item";
             const top = document.createElement("div");
-            top.className = "ha-dim-top";
+            top.className = "ha-dim-item-top";
             const nm = document.createElement("span");
-            nm.className = "ha-dim-name";
+            nm.className = "ha-mini-left";
             const dd = document.createElement("span");
             dd.className = `ha-dot ${levelClass(dim.level)}`;
             const nt = document.createElement("span");
             nt.textContent = dim.name;
             nm.append(dd, nt);
-            const tag = document.createElement("span");
-            tag.className = `ha-dim-tag tabular ${levelClass(dim.level)}`;
-            tag.textContent = `${dim.levelLabel} · ${dim.score}`;
-            top.append(nm, tag);
-            card.appendChild(top);
-
+            const sc = document.createElement("span");
+            sc.className = `ha-mini-score tabular ${levelClass(dim.level)}`;
+            sc.textContent = `${dim.levelLabel} · ${dim.score}`;
+            top.append(nm, sc);
             const sum = document.createElement("div");
-            sum.className = "ha-dim-summary";
-            sum.textContent = dim.summary || "";
-            card.appendChild(sum);
-
-            if (Array.isArray(dim.details) && dim.details.length) {
-              const ul = document.createElement("ul");
-              ul.className = "ha-dim-list";
-              for (const item of dim.details) {
-                const li = document.createElement("li");
-                li.textContent = item;
-                ul.appendChild(li);
-              }
-              card.appendChild(ul);
-            }
-            grid.appendChild(card);
+            sum.className = "ha-dim-item-sum";
+            sum.textContent = dim.summary || (Array.isArray(dim.details) ? dim.details.slice(0, 2).join(" · ") : "");
+            it.append(top, sum);
+            listPanel.appendChild(it);
           }
-          panel.appendChild(grid);
+          panel.appendChild(listPanel);
         }
       }
 
-      // 4. Expandable Trend Curve Chart + All History List
+      // 4. On-demand Trend Curve + History (collapsed by default)
       if (chartOpen && history.length > 0) {
         const cw = document.createElement("div");
         cw.className = "ha-chart-wrap";
@@ -571,10 +564,9 @@
         renderChart(svgHost, readout, history, snap ? snap.id : null);
         cw.appendChild(svgHost);
 
-        // Scrollable chronological history log (newest first)
         const hlist = document.createElement("div");
         hlist.className = "ha-hist-list";
-        const rev = [...history].reverse();
+        const rev = [...history].reverse().slice(0, 12);
         for (const pt of rev) {
           const row = document.createElement("button");
           row.type = "button";
@@ -584,7 +576,7 @@
           const rd = document.createElement("span");
           rd.className = `ha-dot ${levelClass(pt.overallLevel)}`;
           const rt = document.createElement("span");
-          rt.textContent = `${fmtDateTime(pt.checkedAt)} · ${pt.overallScore}分 (${LEVEL_TEXT[pt.overallLevel] || pt.overallLevel})`;
+          rt.textContent = `${fmtDateTime(pt.checkedAt)} · ${pt.overallScore}分`;
           rl.append(rd, rt);
 
           const rr = document.createElement("span");
@@ -592,7 +584,6 @@
           const parts = [];
           if (pt.tempC !== null && pt.tempC !== undefined) parts.push(`${Math.round(pt.tempC)}°C`);
           if (pt.memAvailGb !== null && pt.memAvailGb !== undefined) parts.push(`余${pt.memAvailGb}G`);
-          if (pt.wifiTxMbps) parts.push(`↑${Math.round(pt.wifiTxMbps)}M`);
           if (pt.cnPingMs !== null && pt.cnPingMs !== undefined) parts.push(`${pt.cnPingMs}ms`);
           rr.textContent = parts.join(" · ");
           row.append(rl, rr);
@@ -602,6 +593,41 @@
         cw.appendChild(hlist);
         panel.appendChild(cw);
       }
+
+      // 5. Minimal Footer Strip
+      const foot = document.createElement("div");
+      foot.className = "ha-foot tabular";
+      const meta = document.createElement("span");
+      meta.className = `ha-foot-meta${state && state.stale ? " is-stale" : ""}`;
+      if (state && state.hasData && snap) {
+        const ageTxt = fmtAge(state.ageSec);
+        const cp = snap.chartPoint || {};
+        const hi = [];
+        if (ageTxt) hi.push(ageTxt);
+        if (cp.tempC !== null && cp.tempC !== undefined) hi.push(`${Math.round(cp.tempC)}°C`);
+        if (cp.memAvailGb !== null && cp.memAvailGb !== undefined) hi.push(`余 ${cp.memAvailGb}G`);
+        if (cp.cnPingMs !== null && cp.cnPingMs !== undefined) hi.push(`国内 ${cp.cnPingMs}ms`);
+        meta.textContent = hi.join(" · ") || fmtDateTime(snap.checkedAt);
+      } else if (state && state.lastError) {
+        meta.textContent = `上次失败：${state.lastError}`;
+      } else {
+        meta.textContent = "手动触发 · 零后台轮询";
+      }
+      foot.appendChild(meta);
+
+      if (history.length > 0) {
+        const histBtn = document.createElement("button");
+        histBtn.type = "button";
+        histBtn.className = "ha-foot-link";
+        histBtn.textContent = chartOpen ? "收起趋势" : `历史 ${state ? state.historyCount : history.length} 次 ›`;
+        histBtn.addEventListener("click", () => {
+          chartOpen = !chartOpen;
+          safeWriteBool(STORAGE_CHART_KEY, chartOpen);
+          render();
+        });
+        foot.appendChild(histBtn);
+      }
+      panel.appendChild(foot);
     }
 
     function bindEvents() {

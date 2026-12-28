@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.3", "精简「全链路体检」卡片并与主机卡（Dell 3681）左右并排停靠（`html/css/health-audit.css`、`html/js/portal-health-audit.js`）：① `#infraBody` 采用容器自适应网格，单主机（Dell 3681）时自动与「全链路体检」左右并排等高展示，双主机宽屏三卡同排；② 移除冗余图例条与重复的胶囊+大卡双重展示，收敛为清爽 `2×4` 状态清单 + 精简单行底栏，「详情」与「趋势曲线」默认折叠按需展开，点按任意单项即可轻看该项明细。"],
         ["v3.20.2", "彻底修复配置 Nikki/Mihomo 控制器后「客户端出口」一直显示「等待实测 / —」的问题（`portal/proxy_egress.py`、`html/app.js`）：补齐服务端快照缺失的 `mode` / `hasProxyUrl` 字段，并在仅配置控制器地址而未配置服务端 `proxyUrl` 代理端口时自动回退至浏览器端客户端出口实测，稳定显示真实出口 IP、归属地、服务商与 ASN。"],
         ["v3.20.1", "修复两处界面与数据回归（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`、`html/app.js`）：① 消除 `.pr-rank-bar` 同名样式冲突（将 4px 行内占比 SVG 改名为 `.pr-share-bar`），彻底解决「代理分流」底部排行标签栏与表头文字重叠；② 修复「客户端出口」在 `client` 模式下保存 Nikki 控制器密钥后被服务端空快照覆盖为「归属地未知 / —」的问题，新增 `api.ip.sb` 第三路回退并在切回首页时自动补测。"],
         ["v3.20.0", "新增首页「qBittorrent 下载状态侦测」可排序独立卡片模块（`portal/qb_monitor.py`、`html/css/qb-monitor.css`、`html/js/portal-qb-monitor.js`，纯标准库 + Vanilla JS + 严格 CSP，TV 端完全隔离）：① 通过 `portal.env` 可选配置 `QB_API_URL` / `QB_WEB_URL` / `QB_USERNAME` / `QB_PASSWORD`（未配置自动隐藏零请求，支持免密直连及 403 自动 Cookie 鉴权，支持一键跳转 WebUI）；② 精准统计「正在下载 / 等待中 / 今日完成 / 累计完成」4 项核心指标，基于 `data/qb_stats.json` 原子落盘按 `hash` 去重并超 2000 条滚动归档至 `archived_completed_count`，删种或 `*arr` 自动清理后计数不丢失；③ 展示实时下载/上传总速、连接状态与 DHT 节点数，可点击展开当前活跃与等待任务列表（分类、原生 `<progress>` 进度条、单任务速度与 ETA），15 秒 SWR 缓存 + 3 秒超时 + 离线诚实降级，完整接入首页布局排序与浅深双主题/移动端适配。"],
