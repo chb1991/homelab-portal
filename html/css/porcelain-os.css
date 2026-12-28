@@ -2109,4 +2109,25 @@
   :root[data-skin] .main-content {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
+
+  :root[data-skin="porcelain-os"] #view-links .topo-stage.topo-stage-pure {
+    border-radius: 16px;
+    border-color: rgba(15, 23, 42, 0.06);
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-links .topo-stage.topo-stage-pure {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.36);
+  }
+
+  :root[data-skin="porcelain-os"] #view-links .topo-float-ctrls {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(15, 23, 42, 0.08);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-links .topo-float-ctrls {
+    background: rgba(26, 29, 38, 0.92);
+    border-color: rgba(255, 255, 255, 0.10);
+  }
 }

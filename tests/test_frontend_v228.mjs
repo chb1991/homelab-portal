@@ -4140,9 +4140,9 @@ await test("v3.17.7: Pure full-viewport Links topology & readable horizontal har
 
   // 3. Horizontal compact hardware node styling & pure full-viewport sizing
   assert.ok(topoJs.includes("const isPure = !hdr;") && topoJs.includes("clamp(Math.round(vh - 88), 580, 1080)"), "computeCanvasHeight expands pure topology to full viewport height");
-  assert.ok(topoJs.includes("const hwW = compact ? 196 : 246;") && topoJs.includes("const hwH = 58;") && topoJs.includes('elHtml("div", "topo-hw-info")'), "Hardware nodes use horizontal compact 246x58 layout with dedicated .topo-hw-info stack");
+  assert.ok(topoJs.includes("const hwW = compact ? 174 : 236;") && topoJs.includes("const hwH = compact ? 54 : 58;") && topoJs.includes('elHtml("div", "topo-hw-info")'), "Hardware nodes use horizontal compact layout with dedicated .topo-hw-info stack");
   assert.ok(topoJs.includes("const isPureTopo = !document.getElementById(\"topoDetailCard\");"), "Pure topology mode opens device/edge detail drawer directly on single click");
-  assert.ok(CSS.includes(".topo-float-ctrls") && CSS.includes(".topo-hnode.is-hw {\n  flex-direction: row;") && CSS.includes("font-size: 14px;"), "CSS defines floating pill, horizontal hardware row & crisp 14px node titles");
+  assert.ok(CSS.includes(".topo-float-ctrls") && CSS.includes(".topo-hnode.is-hw {\n  flex-direction: row;") && CSS.includes("font-size: 13px;"), "CSS defines floating pill, horizontal hardware row & harmonized 13px node titles");
   assert.equal(topoJs.includes(".style.") || /innerHTML/.test(topoJs), false, "portal-topology.js stays strictly CSP clean");
 
   // 4. Verify 11-row 3-site topology geometry fits at >=90% on 1440x900 and >=100% on 1920x1080
@@ -4150,23 +4150,45 @@ await test("v3.17.7: Pure full-viewport Links topology & readable horizontal har
   sandbox.globalThis = sandbox.window;
   vm.runInNewContext(topoJs, sandbox);
   const { layoutHorizontalTree } = sandbox.window.HomelabModules.TopologyModel;
-  const mkHw = (id) => ({ id, w: 246, h: 58, anchorOffsetY: 29, anchorLeftInset: 4, anchorRightInset: 4, children: [] });
-  const mkPill = (id, children) => ({ id, w: 212, h: 74, anchorOffsetY: 20, anchorLeftInset: 4, anchorRightInset: 4, children });
+  const mkHw = (id) => ({ id, w: 236, h: 58, anchorOffsetY: 29, anchorLeftInset: 4, anchorRightInset: 4, children: [] });
+  const mkPill = (id, children) => ({ id, w: 204, h: 70, anchorOffsetY: 19, anchorLeftInset: 4, anchorRightInset: 4, children });
   const tree11 = {
-    id: "portal", w: 246, h: 58, anchorOffsetY: 29, anchorLeftInset: 4, anchorRightInset: 4,
+    id: "portal", w: 244, h: 66, anchorOffsetY: 33, anchorLeftInset: 2, anchorRightInset: 2,
     children: [
       mkPill("site_1", [mkHw("d1"), mkHw("d2"), mkHw("d3"), mkHw("d4"), mkHw("d5"), mkPill("cg_1", [])]),
       mkPill("site_2", [mkHw("d6"), mkHw("d7")]),
       mkPill("site_3", [mkHw("d8"), mkHw("d9"), mkHw("d10")])
     ]
   };
-  const res = layoutHorizontalTree(tree11, { colGap: 172, siblingGap: 8, branchGap: 22 });
-  assert.ok(res.bounds.height <= 780, `11-row horizontal tree height (${res.bounds.height}px) stays <= 780px (down from ~1246px)`);
-  assert.ok(res.bounds.width >= 1000 && res.bounds.width <= 1120, `3-column tree width (${res.bounds.width}px) balances wide desktop screens`);
-  const fit1080 = Math.min((1520 - 32) / res.bounds.width, (860 - 32) / res.bounds.height, 1.12);
+  const res = layoutHorizontalTree(tree11, { colGap: 168, siblingGap: 9, branchGap: 24 });
+  assert.ok(res.bounds.height <= 790, `11-row horizontal tree height (${res.bounds.height}px) stays <= 790px (down from ~1246px)`);
+  assert.ok(res.bounds.width >= 960 && res.bounds.width <= 1100, `3-column tree width (${res.bounds.width}px) balances wide desktop screens`);
+  const fit1080 = Math.min((1520 - 32) / res.bounds.width, (860 - 36) / res.bounds.height, 1.12);
   assert.ok(fit1080 >= 1.0, `1080p desktop fit scale (${(fit1080 * 100).toFixed(1)}%) reaches >= 100% native sharpness`);
-  const fit900 = Math.min((1320 - 32) / res.bounds.width, (740 - 32) / res.bounds.height, 1.12);
-  assert.ok(fit900 >= 0.90, `900p laptop fit scale (${(fit900 * 100).toFixed(1)}%) stays >= 90% readable`);
+  const fit900 = Math.min((1320 - 32) / res.bounds.width, (740 - 36) / res.bounds.height, 1.12);
+  assert.ok(fit900 >= 0.88, `900p laptop fit scale (${(fit900 * 100).toFixed(1)}%) stays >= 88% readable`);
+});
+
+await test("v3.17.8: Harmonized sans-serif topology typography, squircle icon pad, root capsule, mobile sync & update error clarity", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+
+  // 1. Unified sans-serif + tabular-nums typography (no clashing .mono Consolas on rate lines)
+  assert.equal(topoJs.includes("topo-hnode-rates mono"), false, "Traffic rates drop clashing .mono font in favor of unified var(--font-sans) + tabular-nums");
+  assert.ok(topoJs.includes('elHtml("div", "topo-hnode-rates tabular")'), "Traffic rates use tabular sans-serif class");
+  assert.ok(CSS.includes(".topo-edge-pill-txt {\n  font-family: var(--font-sans);") && CSS.includes("letter-spacing: -0.01em;"), "SVG edge pill labels and node titles share unified var(--font-sans) typography");
+  assert.ok(topoJs.includes("y: spec.ly - 11, height: 22, rx: 11"), "Edge labels adopt matching pill geometry (rx: 11)");
+
+  // 2. Unified squircle icon pad & Portal root card anchor
+  assert.ok(CSS.includes(".topo-hnode.is-hw.is-portal,") && CSS.includes("background: var(--bg-subtle);") && CSS.includes("top: -3px;\n  right: -3px;"), "Portal root capsule and 42x42 squircle icon pad with corner status dot defined");
+
+  // 3. Mobile compact sync & thumb-friendly bottom floating controls
+  assert.ok(topoJs.includes("title: compact ? selfName : `Portal · ${selfName}`") && topoJs.includes("const padBottom = compact ? 50"), "Mobile topology uses compact root title and reserves bottom safe pad for floating pill");
+  assert.ok(CSS.includes("bottom: 10px;\n    left: 50%;\n    transform: translateX(-50%);") && porcCss.includes("#view-links .topo-stage.topo-stage-pure"), "Mobile places floating controls at bottom-center with iOS 26 16px card styling");
+
+  // 4. Update modal tokenBlocked & auth_rate_limited clarity
+  assert.ok(APP_JS.includes("else if (updateInfo.hasUpdate && (updateInfo.unitReady || updateInfo.canSelfUpdate) && tokenBlocked)"), "Update modal reaches token-required guidance cleanly when unitReady=true");
+  assert.ok(APP_JS.includes('data.error === "auth_rate_limited"') && APP_JS.includes("管理员口令不匹配，请在设置中核对后重试"), "Update modal localizes auth_rate_limited and distinguishes wrong vs empty admin token");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

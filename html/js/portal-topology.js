@@ -3225,7 +3225,7 @@
       const vh = global.innerHeight || 800;
 
       if (isPure) {
-        if (compact) return clamp(Math.round(vh - 144), 460, 780);
+        if (compact) return clamp(Math.round(vh - 156), 460, 760);
         return vh < 520 ? 440 : clamp(Math.round(vh - 88), 580, 1080);
       }
 
@@ -3280,16 +3280,18 @@
       const bw = Math.max(1, bounds.width);
       const bh = Math.max(1, bounds.height);
       const padX = compact ? 10 : (fs ? 28 : 16);
-      const padY = compact ? 12 : (fs ? 24 : 16);
+      const padTop = compact ? 12 : (fs ? 24 : 18);
+      const padBottom = compact ? 50 : (fs ? 24 : 18);
+      const availH = Math.max(120, ch - padTop - padBottom);
       const sx = Math.max(0.1, cw - padX * 2) / bw;
-      const sy = Math.max(0.1, ch - padY * 2) / bh;
+      const sy = availH / bh;
       const maxFit = fs ? MAX_FIT_SCALE_FS : (compact ? 1.04 : MAX_FIT_SCALE);
-      const minFit = compact ? 0.66 : 0.72;
-      const rawFit = compact ? Math.min(sx, maxFit) : Math.min(sx, sy, maxFit);
+      const minFit = compact ? 0.52 : 0.72;
+      const rawFit = compact ? Math.min(sx, sy, maxFit) : Math.min(sx, sy, maxFit);
       const scale = clamp(rawFit, Math.min(minFit, rawFit > 0 ? Math.max(MIN_FIT_SCALE, rawFit) : MIN_FIT_SCALE), maxFit);
       const panX = (cw - bw * scale) / 2 - (bounds.minX || 0) * scale;
       const scaledH = bh * scale;
-      const panY = (scaledH <= ch - padY * 2 ? (ch - scaledH) / 2 : padY) - (bounds.minY || 0) * scale;
+      const panY = (scaledH <= availH ? padTop + (availH - scaledH) / 2 : padTop) - (bounds.minY || 0) * scale;
       return { scale: +scale.toFixed(3), panX, panY };
     }
 
@@ -3419,18 +3421,23 @@
         });
       };
 
-      const hwW = compact ? 196 : 246;
-      const hwH = 58;
+      const hwW = compact ? 174 : 236;
+      const hwH = compact ? 54 : 58;
       const hwAnchorY = Math.round(hwH / 2);
       const hwInset = 4;
 
-      const pillW = compact ? 172 : 212;
-      const pillH = compact ? 66 : 74;
-      const pillAnchorY = compact ? 19 : 20;
+      const rootW = compact ? 174 : 244;
+      const rootH = compact ? 62 : 66;
+      const rootAnchorY = Math.round(rootH / 2);
+      const rootInset = 2;
+
+      const pillW = compact ? 148 : 204;
+      const pillH = compact ? 62 : 70;
+      const pillAnchorY = compact ? 18 : 19;
       const pillInset = 4;
 
-      const termW = compact ? 182 : 216;
-      const termH = compact ? 52 : 54;
+      const termW = compact ? 162 : 206;
+      const termH = compact ? 48 : 52;
       const termAnchorY = Math.round(termH / 2);
       const termInset = 4;
 
@@ -3460,7 +3467,7 @@
           : `多站点逻辑 · ${siteList.length} 站点`;
         rootTree = {
           id: "mesh_root", kind: "root",
-          w: hwW, h: hwH, anchorOffsetY: hwAnchorY, anchorLeftInset: hwInset, anchorRightInset: hwInset,
+          w: rootW, h: rootH, anchorOffsetY: rootAnchorY, anchorLeftInset: rootInset, anchorRightInset: rootInset,
           title: "Tailscale 互联",
           sub, dotTone: ts.available ? "ts" : "unk", thumbSrc: "",
           children: [],
@@ -3476,7 +3483,7 @@
         const locTxt = ac.clientLocation && ac.clientLocation !== "unknown" ? ac.clientLocation : "位置未识别";
         rootTree = {
           id: "client", kind: "client",
-          w: hwW, h: hwH, anchorOffsetY: hwAnchorY, anchorLeftInset: hwInset, anchorRightInset: hwInset,
+          w: rootW, h: rootH, anchorOffsetY: rootAnchorY, anchorLeftInset: rootInset, anchorRightInset: rootInset,
           title: "当前客户端",
           sub: ac.clientIp ? `${ac.clientIp} · ${locTxt}` : locTxt,
           dotTone: ac.entryRelation.meta.tone || "unk",
@@ -3493,9 +3500,9 @@
       } else {
         rootTree = {
           id: "portal", kind: "portal",
-          w: hwW, h: hwH, anchorOffsetY: hwAnchorY, anchorLeftInset: hwInset, anchorRightInset: hwInset,
-          title: `Portal · ${selfName}`,
-          sub: ac.localSiteName || "",
+          w: rootW, h: rootH, anchorOffsetY: rootAnchorY, anchorLeftInset: rootInset, anchorRightInset: rootInset,
+          title: compact ? selfName : `Portal · ${selfName}`,
+          sub: compact ? (ac.localSiteName ? `Portal · ${ac.localSiteName}` : "Portal") : (ac.localSiteName || ""),
           dotTone: ts.available ? "ts" : "unk",
           thumbSrc: portalThumb,
           children: [],
@@ -3844,9 +3851,9 @@
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 64 : 172,
-        siblingGap: compact ? 7 : 8,
-        branchGap: compact ? 16 : 22
+        colGap: compact ? 48 : 168,
+        siblingGap: compact ? 7 : 9,
+        branchGap: compact ? 16 : 24
       });
       const nodes = layoutRes.flatNodes;
       const nodeById = new Map();
@@ -3873,11 +3880,11 @@
       let maxY = layoutRes.bounds.minY + layoutRes.bounds.height;
       for (const e of edges) {
         if (e.label) {
-          const pw = Math.max(58, Math.ceil(measureSvgText(e.label, 12)) + 18);
+          const pw = Math.max(54, Math.ceil(measureSvgText(e.label, 11)) + 18);
           if (e.lx - pw / 2 < minX) minX = e.lx - pw / 2;
           if (e.lx + pw / 2 > maxX) maxX = e.lx + pw / 2;
-          if (e.ly - 12 < minY) minY = e.ly - 12;
-          if (e.ly + 12 > maxY) maxY = e.ly + 12;
+          if (e.ly - 11 < minY) minY = e.ly - 11;
+          if (e.ly + 11 > maxY) maxY = e.ly + 11;
         }
       }
       const bounds = {
@@ -6149,7 +6156,7 @@
       let countEl = null;
       let collapseBtn = null;
 
-      const rateRowEl = elHtml("div", "topo-hnode-rates mono tabular");
+      const rateRowEl = elHtml("div", "topo-hnode-rates tabular");
       const upRateEl = elHtml("span", "topo-rate-up", "");
       const dnRateEl = elHtml("span", "topo-rate-dn", "");
       rateRowEl.append(upRateEl, dnRateEl);
@@ -6304,14 +6311,14 @@
         });
         labelRect = elSvg("rect", {
           class: "topo-edge-pill",
-          y: spec.ly - 12, height: 24, rx: 6,
+          y: spec.ly - 11, height: 22, rx: 11,
           fill: "var(--panel)", stroke: "var(--border)", "stroke-width": 0.9
         });
         labelTxt = elSvg("text", {
           class: "topo-edge-pill-txt",
-          x: spec.lx, y: spec.ly + 4.2,
+          x: spec.lx, y: spec.ly + 3.8,
           "text-anchor": "middle", fill: "var(--text-secondary)",
-          "font-size": 12, "font-weight": 600
+          "font-size": 11, "font-weight": 500
         });
         labelG.append(labelRect, labelTxt);
         labelsLayer.appendChild(labelG);
@@ -6348,12 +6355,12 @@
         setAttrIfChanged(ref.labelG, "data-rel-type", spec.relationType);
         if (spec.label) {
           ref.labelG.removeAttribute("hidden");
-          const pw = Math.max(58, Math.ceil(measureSvgText(spec.label, 12)) + 18);
+          const pw = Math.max(54, Math.ceil(measureSvgText(spec.label, 11)) + 18);
           setAttrIfChanged(ref.labelRect, "x", (spec.lx - pw / 2).toFixed(1));
-          setAttrIfChanged(ref.labelRect, "y", (spec.ly - 12).toFixed(1));
+          setAttrIfChanged(ref.labelRect, "y", (spec.ly - 11).toFixed(1));
           setAttrIfChanged(ref.labelRect, "width", pw);
           setAttrIfChanged(ref.labelTxt, "x", spec.lx.toFixed(1));
-          setAttrIfChanged(ref.labelTxt, "y", (spec.ly + 4.2).toFixed(1));
+          setAttrIfChanged(ref.labelTxt, "y", (spec.ly + 3.8).toFixed(1));
           setTextIfChanged(ref.labelTxt, spec.label);
         } else {
           ref.labelG.setAttribute("hidden", "");

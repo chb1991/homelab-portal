@@ -16349,7 +16349,14 @@ body.topo-fs-active .detail-drawer {
   flex-shrink: 0;
 }
 
-/* Horizontal Flow Tree — Frameless HTML/CSS Nodes inside Strict-CSP <foreignObject> */
+/* Unified SVG Edge Pill Typography (matches HTML nodes 1:1) */
+.topo-edge-pill-txt {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* Horizontal Flow Tree — Harmonized HTML/CSS Nodes inside Strict-CSP <foreignObject> */
 .topo-node-fo {
   overflow: visible;
 }
@@ -16366,6 +16373,7 @@ body.topo-fs-active .detail-drawer {
   user-select: none;
   -webkit-user-select: none;
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
 .topo-hnode.is-hw {
@@ -16373,28 +16381,52 @@ body.topo-fs-active .detail-drawer {
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  padding: 4px 8px 4px 6px;
+  padding: 5px 10px 5px 6px;
   border-radius: 12px;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.topo-hnode.is-hw.is-portal,
+.topo-hnode.is-hw.is-root,
+.topo-hnode.is-hw.is-client {
+  padding: 6px 12px 6px 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  border-color: var(--border);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] .topo-hnode.is-hw.is-portal,
+[data-theme="dark"] .topo-hnode.is-hw.is-root,
+[data-theme="dark"] .topo-hnode.is-hw.is-client {
+  background: var(--panel-elevated);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.36);
 }
 
 .topo-hnode.is-terminal {
   gap: 8px;
-  padding: 3px 8px 3px 5px;
+  padding: 4px 8px 4px 5px;
   border-radius: 10px;
 }
 
 .topo-hw-stage {
   position: relative;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  box-sizing: border-box;
+}
+
+[data-theme="dark"] .topo-hw-stage {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .topo-hnode.is-terminal .topo-hw-stage {
@@ -16411,70 +16443,80 @@ body.topo-fs-active .detail-drawer {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 1.5px;
+  gap: 2px;
 }
 
 .topo-hw-img {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.16));
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
 }
 
 [data-theme="dark"] .topo-hw-img {
-  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.48));
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.48));
 }
 
 .topo-hw-img.is-fallback {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   filter: none;
 }
 
 .topo-hw-svg {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: transparent;
   color: var(--text-sub);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
 }
 
 .topo-hnode.is-terminal .topo-hw-svg {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
 }
 
 .topo-hw-svg svg {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
 }
 
 .topo-hnode.is-terminal .topo-hw-svg svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
-.topo-hw-svg.is-tone-ok { color: var(--st-ok); border-color: rgba(22, 163, 74, 0.28); }
-.topo-hw-svg.is-tone-ts { color: var(--st-ts); border-color: rgba(37, 99, 235, 0.28); }
-.topo-hw-svg.is-tone-relay { color: var(--st-relay); border-color: rgba(217, 119, 6, 0.30); }
-.topo-hw-svg.is-tone-err { color: var(--st-err); border-color: rgba(220, 38, 38, 0.32); }
+.topo-hw-svg.is-tone-ok { color: var(--st-ok); }
+.topo-hw-svg.is-tone-ts { color: var(--st-ts); }
+.topo-hw-svg.is-tone-relay { color: var(--st-relay); }
+.topo-hw-svg.is-tone-err { color: var(--st-err); }
 
 .topo-hw-dot {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: -3px;
+  right: -3px;
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1.5px solid var(--topo-bg);
+  border: 2px solid var(--topo-bg);
   background: var(--st-unk);
+}
+
+.topo-hnode.is-portal .topo-hw-dot,
+.topo-hnode.is-root .topo-hw-dot,
+.topo-hnode.is-client .topo-hw-dot {
+  border-color: var(--panel);
+}
+
+[data-theme="dark"] .topo-hnode.is-portal .topo-hw-dot,
+[data-theme="dark"] .topo-hnode.is-root .topo-hw-dot,
+[data-theme="dark"] .topo-hnode.is-client .topo-hw-dot {
+  border-color: var(--panel-elevated);
 }
 
 .topo-hw-dot.is-tone-ok { background: var(--st-ok); }
@@ -16490,12 +16532,12 @@ body.topo-fs-active .detail-drawer {
   align-items: center;
   gap: 7px;
   width: calc(100% - 8px);
-  height: 38px;
+  height: 36px;
   padding: 0 7px;
-  border-radius: 19px;
+  border-radius: 18px;
   background: var(--panel);
   border: 1px solid var(--border);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
   box-sizing: border-box;
   transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
 }
@@ -16506,9 +16548,9 @@ body.topo-fs-active .detail-drawer {
 }
 
 .topo-hpill-ico {
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -16518,8 +16560,8 @@ body.topo-fs-active .detail-drawer {
 }
 
 .topo-hpill-ico svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 }
 
 .topo-hpill-ico.is-tone-ok { background: #16A34A; }
@@ -16534,8 +16576,9 @@ body.topo-fs-active .detail-drawer {
 .topo-hpill-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -16545,16 +16588,16 @@ body.topo-fs-active .detail-drawer {
 
 .topo-hpill-cnt {
   flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-sub);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
   padding: 0 2px;
 }
 
 .topo-hpill-toggle {
-  flex: 0 0 22px;
-  width: 22px;
-  height: 22px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: 1.5px solid var(--brand);
   padding: 0;
@@ -16563,8 +16606,8 @@ body.topo-fs-active .detail-drawer {
   justify-content: center;
   background: var(--brand);
   color: #FFFFFF;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
   transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
@@ -16587,9 +16630,10 @@ body.topo-fs-active .detail-drawer {
   margin-top: 0;
   max-width: 100%;
   padding: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.2;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
   color: var(--text);
   text-align: left;
   white-space: nowrap;
@@ -16598,16 +16642,18 @@ body.topo-fs-active .detail-drawer {
 }
 
 .topo-hnode.is-terminal .topo-hnode-title {
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .topo-hnode-sub {
   margin-top: 0;
   max-width: 100%;
   padding: 0;
-  font-size: 12px;
-  line-height: 1.2;
-  color: var(--text-sub);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -16625,14 +16671,16 @@ body.topo-fs-active .detail-drawer {
 }
 
 .topo-hnode-rates {
-  margin-top: 1px;
+  margin-top: 0;
   display: none;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.2;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
   white-space: nowrap;
   padding: 0;
   border-radius: 4px;
@@ -16755,29 +16803,46 @@ body[data-motion="enhanced"] .topo-vp-smooth {
 }
 
 @media (max-width: 639px) {
+  #view-links .topo-stage.topo-stage-pure {
+    border-radius: 16px;
+  }
+
+  #view-links .topo-stage.topo-stage-pure .topo-canvas-wrap {
+    border-radius: 16px;
+  }
+
   .topo-float-ctrls {
-    top: 8px;
-    right: 8px;
-    height: 28px;
-    padding: 0 3px;
+    top: auto;
+    right: auto;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 32px;
+    padding: 0 4px;
     gap: 1px;
     max-width: calc(100% - 16px);
+    box-shadow: 0 3px 14px rgba(15, 23, 42, 0.12);
+  }
+
+  #view-links .topo-stage.topo-fullscreen .topo-float-ctrls {
+    top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
   .topo-float-btn {
-    height: 22px;
-    padding: 0 6px;
-    font-size: 11px;
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11.5px;
   }
 
   .topo-float-ico {
-    width: 22px;
+    width: 24px;
     padding: 0;
-    font-size: 13px;
+    font-size: 13.5px;
   }
 
   .topo-float-pct {
-    min-width: 38px;
+    min-width: 40px;
     padding: 0 4px;
   }
 

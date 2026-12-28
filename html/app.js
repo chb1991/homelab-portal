@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.7";
+  const CLIENT_APP_VERSION = "3.17.8";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14839,8 +14839,8 @@
       makeKvRow("当前版本", `v${curVer}`),
       makeKvRow("最新版本", latestDisp),
       makeKvRow("运行模式", updateInfo.deployMode === "docker"
-        ? (updateInfo.canSelfUpdate ? "Docker 容器（受控自动升级）" : "Docker 容器")
-        : (updateInfo.canSelfUpdate ? "原生 systemd" : "原生模式"))
+        ? ((updateInfo.canSelfUpdate || updateInfo.unitReady) ? "Docker 容器（受控自动升级）" : "Docker 容器")
+        : ((updateInfo.canSelfUpdate || updateInfo.unitReady) ? "原生 systemd" : "原生模式"))
     );
 
     if (notesBox) {
@@ -14870,7 +14870,7 @@
       copyBtn.hidden = false;
       if (proxyField) proxyField.hidden = false;
       hint.hidden = true;
-    } else if (updateInfo.hasUpdate && updateInfo.canSelfUpdate && tokenBlocked) {
+    } else if (updateInfo.hasUpdate && (updateInfo.unitReady || updateInfo.canSelfUpdate) && tokenBlocked) {
       if (titleEl) titleEl.textContent = "发现新版本";
       if (heroVer) heroVer.textContent = `v${curVer}  →  ${latestDisp}`;
       if (heroSub) heroSub.textContent = "请先在设置中填写管理员口令以启用一键升级";
@@ -15168,7 +15168,11 @@
         if (chkBtn) chkBtn.disabled = false;
         const msg = data.error === "admin_token_required_for_update"
           ? "服务器未配置管理员口令，网页一键升级已禁用"
-          : (res.status === 401 ? "请先在设置中填写管理员口令" : `升级启动失败：${data.error || res.status}`);
+          : (data.error === "auth_rate_limited"
+            ? (data.message || "口令错误次数过多，请 60 秒后再试")
+            : (res.status === 401
+              ? (getAdminToken() ? "管理员口令不匹配，请在设置中核对后重试" : "请先在设置中填写管理员口令")
+              : `升级启动失败：${data.error || res.status}`));
         stepTxt.textContent = msg;
         showToast(msg);
         return;
