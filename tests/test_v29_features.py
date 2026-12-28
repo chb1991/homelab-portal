@@ -9,13 +9,14 @@ from portal.probe import ProbeEngine
 
 class TestV29Features(unittest.TestCase):
     def test_default_targets_use_mainland_tcp_443(self):
-        self.assertEqual(len(DEFAULT_INTERNET_TARGETS), 5)
+        self.assertEqual(len(DEFAULT_INTERNET_TARGETS), 4)
         for t in DEFAULT_INTERNET_TARGETS:
             self.assertEqual(t["port"], 443)
             self.assertEqual(t["protocol"], "tcp")
+        ids = [t["id"] for t in DEFAULT_INTERNET_TARGETS]
+        self.assertEqual(ids, ["alidns", "apple", "cloudflare", "google"])
         critical_ids = [t["id"] for t in DEFAULT_INTERNET_TARGETS if t.get("critical")]
         self.assertIn("alidns", critical_ids)
-        self.assertIn("apple", critical_ids)
 
     def test_speedtest_history_persistence_across_restart(self):
         with tempfile.TemporaryDirectory() as td:

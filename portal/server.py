@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .clients import NetworkClientsCollector
+from .health_audit import HealthAuditManager
 from .infrastructure import InfrastructureMonitor
 from .internet import InternetMonitor
 from .activity_history import ActivityHistoryStore, ActivitySampler
@@ -169,6 +170,16 @@ class PortalApp:
             self.degraded_modules["infrastructure"] = type(exc).__name__
             _sec_log("module_init_degraded", f"infrastructure={type(exc).__name__}")
             self.infrastructure = InfrastructureMonitor({}, data_dir=data_dir, ts_collector=self.ts)
+
+        try:
+            self.health_audit = HealthAuditManager(data_dir=data_dir)
+            if self.health_audit.degraded_reason:
+                self.degraded_modules["health_audit"] = self.health_audit.degraded_reason
+                _sec_log("module_init_degraded", f"health_audit={self.health_audit.degraded_reason}")
+        except Exception as exc:
+            self.degraded_modules["health_audit"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"health_audit={type(exc).__name__}")
+            self.health_audit = HealthAuditManager(data_dir=data_dir, agent_url="")
 
         try:
             self.activity_history = ActivityHistoryStore(data_dir, self.config)
@@ -1011,6 +1022,20 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/health-audit":
+                self.send_json(200, app.health_audit.get_state())
+                return
+
+            if path == "/api/health-audit/snapshot":
+                qs = parse_qs(parsed.query)
+                run_id = (qs.get("id", [""])[0] or "").strip()
+                snap = app.health_audit.get_snapshot_by_id(run_id)
+                if snap is None:
+                    self.send_json(404, {"ok": False, "error": "snapshot_not_found"})
+                else:
+                    self.send_json(200, {"ok": True, "snapshot": snap})
+                return
+
             if path == "/api/tailscale/route-check":
                 qs = parse_qs(parsed.query)
                 raw_ip = (qs.get("ip", [""])[0] or "").strip()
@@ -1574,6 +1599,13 @@ def make_handler(app: PortalApp):
                     self.send_json(400, {"ok": False, "error": "invalid_node", "errorDetail": str(exc)})
                 except Exception as exc:
                     self.send_json(500, {"ok": False, "error": type(exc).__name__, "errorDetail": "测试执行异常"})
+                return
+
+            if path == "/api/health-audit/run":
+                if not self._guard_write():
+                    return
+                _, code, body = app.health_audit.trigger_run()
+                self.send_json(code, body)
                 return
 
             if path == "/api/update/apply":

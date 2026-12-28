@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.8";
+  const CLIENT_APP_VERSION = "3.18.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -7099,6 +7099,14 @@
       })
     : null;
 
+  const healthAuditModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createHealthAuditModule === "function")
+    ? window.HomelabModules.createHealthAuditModule({
+        fetchJsonWithTimeout,
+        authHeaders,
+        showToast,
+      })
+    : null;
+
   const rackModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createRackWiringModule === "function")
     ? window.HomelabModules.createRackWiringModule({
         getDevices: () => devices,
@@ -12175,6 +12183,9 @@
     stopInetPolling();
     if (typeof infraModule !== "undefined" && infraModule && typeof infraModule.clearFollowup === "function") {
       infraModule.clearFollowup();
+    }
+    if (typeof healthAuditModule !== "undefined" && healthAuditModule && typeof healthAuditModule.cleanup === "function") {
+      healthAuditModule.cleanup();
     }
     if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.suspendBackground === "function") {
       linksIntelModule.suspendBackground();
@@ -18242,6 +18253,9 @@
   if (typeof infraModule !== "undefined" && infraModule) {
     infraModule.bindEvents();
     infraModule.renderSection();
+  }
+  if (typeof healthAuditModule !== "undefined" && healthAuditModule) {
+    healthAuditModule.bindEvents();
   }
   if (typeof rackModule !== "undefined" && rackModule) {
     rackModule.bindEvents();

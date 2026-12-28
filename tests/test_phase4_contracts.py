@@ -77,6 +77,13 @@ class TestPhase4ApiContracts(unittest.TestCase):
                 for k in ("hourly", "targets", "settings", "days"):
                     self.assertIn(k, ac)
                 self.assertIn("matrix", ac["hourly"])
+
+                # 7. /api/health-audit contract (v3.18.0)
+                ha = get_json("/api/health-audit")
+                for k in ("ok", "running", "hasData", "agentConfigured", "ageSec", "stale", "historyCount", "latest", "history"):
+                    self.assertIn(k, ha)
+                self.assertTrue(ha["ok"])
+                self.assertIsInstance(ha["history"], list)
             finally:
                 srv.shutdown()
                 srv.server_close()

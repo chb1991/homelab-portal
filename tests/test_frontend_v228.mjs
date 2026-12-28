@@ -4191,5 +4191,23 @@ await test("v3.17.8: Harmonized sans-serif topology typography, squircle icon pa
   assert.ok(APP_JS.includes('data.error === "auth_rate_limited"') && APP_JS.includes("管理员口令不匹配，请在设置中核对后重试"), "Update modal localizes auth_rate_limited and distinguishes wrong vs empty admin token");
 });
 
+await test("v3.18.0: Full-link Health Audit module — strict CSP, manual-only low power, SW/installer registration & TV isolation", () => {
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html", "css", "health-audit.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
+
+  new vm.Script(haJs, { filename: "html/js/portal-health-audit.js" });
+  assert.equal(haJs.includes(".style.") || /innerHTML/.test(haJs), false, "portal-health-audit.js obeys strict CSP (zero .style.*, zero innerHTML)");
+  assert.equal(haJs.includes("setInterval"), false, "portal-health-audit.js uses zero background setInterval loops");
+  assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html maintains zero inline styles");
+  assert.ok(HTML.includes('id="healthAuditPanel"') && HTML.includes(`href="css/health-audit.css?v=${CURRENT_VERSION}"`) && HTML.includes(`src="js/portal-health-audit.js?v=${CURRENT_VERSION}"`), "index.html mounts #healthAuditPanel and version-synced CSS/JS");
+  assert.ok(SW_JS.includes("`/css/health-audit.css?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-health-audit.js?v=${APP_VERSION}`"), "sw.js registers health-audit assets in CORE_ASSETS");
+  assert.ok(installSh.includes('"portal/health_audit.py"') && installSh.includes('"html/css/health-audit.css"') && installSh.includes('"html/js/portal-health-audit.js"'), "install.sh registers all health-audit release files");
+  assert.ok(haCss.includes('body[data-motion="off"] .ha-run-btn.is-running svg') && haCss.includes("prefers-reduced-motion"), "health-audit.css respects data-motion=off and prefers-reduced-motion");
+  assert.ok(APP_JS.includes("healthAuditModule.cleanup()"), "suspendBackgroundTasks cleans up active health-audit poll timers");
+  assert.equal(tvHtml.includes("health-audit"), false, "TV bundle stays completely isolated from health-audit assets");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

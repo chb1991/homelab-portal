@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.18.0 (2026-12-28)
+
+- **新增「全链路健康体检（Health Audit）」模块**（`portal/health_audit.py`、`portal/server.py`、`html/js/portal-health-audit.js`、`html/css/health-audit.css`、`html/index.html`、`html/app.js`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_health_audit.py`）：
+  - **8 维度全链路体检与四色分级评分**：挂载于「首页 → 基础设施（`#infraBody`）」，覆盖整机健康与内存、5G Wi-Fi 与多核、策略路由与跨站、公网 IPv6、DNS 与 Nikki 分流、下载 0 代理红线（一票否决）、防火墙与远程安全、全部容器与核心服务 8 个维度，输出 0–100 综合评分及四色状态灯（完美 `90+` 翠绿 / 良好 `75–89` 淡绿 / 差 `50–74` 黄色 / 超级差 `<50` 或触发红线 红色）。
+  - **低功耗手动触发 + 原子 JSON 历史归档**：零后台常驻轮询线程，仅通过 `POST /api/health-audit/run`（走 `_guard_write()` 鉴权与 CSRF 防护）手动触发单飞检测并带 8 秒防抖冷却；SWR 缓存上次体检快照（带 `ageSec` / `stale` 诚实标注），原子落盘至 `data/health_audit_history.json`（保留最多 300 条，损坏文件自动 `.corrupt.<ts>` 隔离）。
+  - **原生内联 SVG 趋势曲线与快照回看**：支持切换综合评分四色区间 / CPU 温度 / 可用内存 / Wi-Fi 上行 / 国内延迟 / IPv6 延迟 6 项历史曲线，点击任意数据点或历史行即可通过 `GET /api/health-audit/snapshot?id=<id>` 回看完整 8 维度快照；严格零第三方依赖、零 `.style.*` 与 `innerHTML`（Strict CSP），TV 端完全隔离。
+  - **可选宿主机只读采集 Agent 接入**：支持经 `portal.env` 注入 `HEALTH_AUDIT_URL`（仅允许 `http://` / `https://`）与 `HEALTH_AUDIT_TOKEN`（`Authorization: Bearer` 鉴权）对接宿主机只读采集服务；未配置时自动降级为容器内只读基础采集，100% 兼容所有既有部署。
+- **既有回归用例同步**：更新 `tests/test_v29_features.py` 以对齐当前 4 项内置互联网探测目标（`alidns` 关键目标 + `apple` / `cloudflare` / `google`），全套 Python / 前端 / TV 测试 100% 全绿。
+
 ## v2.33.1 (2026-12-14)
 
 - **修复浅色 / 深色模式切换布局位移与异步配色闪烁**（`html/app.css`、`html/app.js`）：
