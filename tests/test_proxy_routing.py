@@ -16,6 +16,7 @@ from portal.proxy_routing import (
     infer_region_from_node,
     is_direct_leaf,
     is_reject_leaf,
+    parse_destination_geoip,
 )
 
 
@@ -212,8 +213,56 @@ class TestProxyRoutingHelpers(unittest.TestCase):
 
         self.assertTrue(is_direct_leaf("DIRECT"))
         self.assertTrue(is_direct_leaf("直连"))
+        self.assertTrue(is_direct_leaf("🎯 全球直连"))
         self.assertFalse(is_direct_leaf("HK 香港 02"))
         self.assertTrue(is_reject_leaf("REJECT"))
+
+    def test_v3205_enhanced_region_attribution_and_geoip(self):
+        # Chinese airport transit pairs, concatenated tags, single-char codes & expanded countries
+        self.assertEqual(infer_region_from_node("深港 IEPL 01"), "HK")
+        self.assertEqual(infer_region_from_node("广港 IPLC 02"), "HK")
+        self.assertEqual(infer_region_from_node("沪日 03"), "JP")
+        self.assertEqual(infer_region_from_node("美西 CN2 GIA"), "US")
+        self.assertEqual(infer_region_from_node("HKIEPL01"), "HK")
+        self.assertEqual(infer_region_from_node("USCN2GIA"), "US")
+        self.assertEqual(infer_region_from_node("JPIIJ-02"), "JP")
+        self.assertEqual(infer_region_from_node("港01"), "HK")
+        self.assertEqual(infer_region_from_node("坡县 01"), "SG")
+        self.assertEqual(infer_region_from_node("LosAngeles-01"), "US")
+        self.assertEqual(infer_region_from_node("阿联酋 迪拜 01"), "AE")
+        self.assertEqual(infer_region_from_node("意大利 米兰 01"), "IT")
+
+        # Mihomo metadata.destinationGeoIP parsing
+        self.assertEqual(parse_destination_geoip(["US"]), "US")
+        self.assertEqual(parse_destination_geoip(["CLOUDFLARE", "SG"]), "SG")
+        self.assertEqual(parse_destination_geoip(["PRIVATE"]), "CN")
+
+        # Chain fallback + destinationGeoIP + global domain + egress fallback
+        self.assertEqual(
+            infer_connection_region("example.com", "MATCH", "", "vless-01", False, chains=["vless-01", "🇭🇰 香港组", "Proxy"]),
+            "HK",
+        )
+        self.assertEqual(
+            infer_connection_region("cdn.example.net", "MATCH", "", "vless-01", False, dest_geoip=["JP"]),
+            "JP",
+        )
+        self.assertEqual(
+            infer_connection_region("github.com", "MATCH", "", "my-vps", False),
+            "US",
+        )
+        self.assertEqual(
+            infer_connection_region("api.nintendo.com", "MATCH", "", "my-vps", False),
+            "JP",
+        )
+        self.assertEqual(
+            infer_connection_region("custom-private.example", "MATCH", "", "my-vps", False, fallback_proxy_region="SG"),
+            "SG",
+        )
+        # DIRECT with real destinationGeoIP respects actual country
+        self.assertEqual(
+            infer_connection_region("8.8.8.8", "MATCH", "", "DIRECT", True, dest_geoip=["US"]),
+            "US",
+        )
 
 
 class TestProxyRoutingCollector(unittest.TestCase):
@@ -324,6 +373,67 @@ class TestProxyRoutingCollector(unittest.TestCase):
         self.assertTrue(ov["ok"])
         self.assertFalse(ov["connected"])
         self.assertEqual(ov["error"], "auth_required")
+
+    def test_self_healing_legacy_other_history_and_group_only_chains(self):
+        # Seed legacy disk history containing OTHER regions (like pre-v3.20.5)
+        from datetime import datetime
+        today = datetime.now().strftime("%Y-%m-%d")
+        hist_path = os.path.join(self.tmp.name, "proxy_routing_history.json")
+        with open(hist_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "version": 1,
+                "updatedAt": "2026-12-28T05:00:00Z",
+                "days": {
+                    today: {
+                        "proxyBytes": 9000,
+                        "directBytes": 0,
+                        "regions": {"OTHER": {"directBytes": 0, "proxyBytes": 9000, "conns": 2}},
+                        "apps": {},
+                        "domains": {
+                            "api.openai.com": {"up": 1000, "down": 4000, "conns": 1, "region": "OTHER", "route": "节点选择", "isDirect": False},
+                            "custom.example.org": {"up": 1000, "down": 3000, "conns": 1, "region": "OTHER", "route": "深港 IEPL 01", "isDirect": False},
+                        },
+                        "rules": {
+                            "RULE-SET(youtube)": {"up": 1000, "down": 4000, "conns": 1, "region": "OTHER", "route": "节点选择", "isDirect": False},
+                        },
+                        "nodes": {
+                            "节点选择": {"up": 1000, "down": 4000, "conns": 1, "region": "OTHER", "isDirect": False},
+                        },
+                        "clients": {},
+                    }
+                },
+            }, f)
+
+        # Also test a live connection whose chains only list a selector group + emoji direct group
+        self.state.connections.append({
+            "id": "conn-4",
+            "upload": 10_000,
+            "download": 90_000,
+            "start": "2026-12-28T05:05:00Z",
+            "chains": ["节点选择"],
+            "rule": "MATCH",
+            "rulePayload": "",
+            "metadata": {
+                "network": "tcp",
+                "type": "Redirect",
+                "sourceIP": "192.168.1.30",
+                "destinationIP": "",
+                "dstPort": "443",
+                "host": "unknown-target.invalid",
+            },
+        })
+
+        col = ProxyRoutingCollector(data_dir=self.tmp.name, config=self.cfg)
+        ov = col.get_overview(range_key="24h", force=True)
+        dom_map = {d["key"]: d for d in ov["rankings"]["domains"]}
+        # 节点选择 resolves to HK 香港 02 via /proxies loaded before /connections!
+        self.assertEqual(dom_map["api.openai.com"]["regionCode"], "HK")
+        self.assertEqual(dom_map["custom.example.org"]["regionCode"], "HK")
+        self.assertEqual(dom_map["unknown-target.invalid"]["regionCode"], "HK")
+        self.assertEqual(dom_map["unknown-target.invalid"]["route"], "HK 香港 02")
+        # Legacy OTHER bucket should be completely drained and healed
+        reg_codes = {r["code"] for r in ov["regions"]}
+        self.assertNotIn("OTHER", reg_codes)
 
 
 if __name__ == "__main__":

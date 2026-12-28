@@ -56,75 +56,258 @@ DELAY_TEST_TIMEOUT_MS = 4000
 REGION_META = {
     "CN": {"code": "CN", "name": "中国", "lat": 35.8, "lon": 104.2},
     "HK": {"code": "HK", "name": "香港", "lat": 22.3, "lon": 114.2},
+    "MO": {"code": "MO", "name": "澳门", "lat": 22.2, "lon": 113.5},
     "TW": {"code": "TW", "name": "台湾", "lat": 23.7, "lon": 121.0},
     "JP": {"code": "JP", "name": "日本", "lat": 36.2, "lon": 138.3},
     "SG": {"code": "SG", "name": "新加坡", "lat": 1.35, "lon": 103.8},
     "KR": {"code": "KR", "name": "韩国", "lat": 36.5, "lon": 127.8},
     "US": {"code": "US", "name": "美国", "lat": 38.9, "lon": -97.0},
     "CA": {"code": "CA", "name": "加拿大", "lat": 56.1, "lon": -106.3},
+    "MX": {"code": "MX", "name": "墨西哥", "lat": 23.6, "lon": -102.5},
     "GB": {"code": "GB", "name": "英国", "lat": 54.0, "lon": -2.0},
     "DE": {"code": "DE", "name": "德国", "lat": 51.2, "lon": 10.4},
     "NL": {"code": "NL", "name": "荷兰", "lat": 52.1, "lon": 5.3},
     "FR": {"code": "FR", "name": "法国", "lat": 46.2, "lon": 2.2},
     "CH": {"code": "CH", "name": "瑞士", "lat": 46.8, "lon": 8.2},
-    "AU": {"code": "AU", "name": "澳大利亚", "lat": -25.3, "lon": 133.8},
-    "IN": {"code": "IN", "name": "印度", "lat": 20.6, "lon": 78.9},
+    "IT": {"code": "IT", "name": "意大利", "lat": 42.8, "lon": 12.6},
+    "ES": {"code": "ES", "name": "西班牙", "lat": 40.4, "lon": -3.7},
+    "PT": {"code": "PT", "name": "葡萄牙", "lat": 39.4, "lon": -8.2},
+    "PL": {"code": "PL", "name": "波兰", "lat": 51.9, "lon": 19.1},
+    "FI": {"code": "FI", "name": "芬兰", "lat": 61.9, "lon": 25.7},
+    "NO": {"code": "NO", "name": "挪威", "lat": 60.5, "lon": 8.5},
+    "AT": {"code": "AT", "name": "奥地利", "lat": 47.5, "lon": 14.6},
+    "BE": {"code": "BE", "name": "比利时", "lat": 50.5, "lon": 4.5},
+    "DK": {"code": "DK", "name": "丹麦", "lat": 56.3, "lon": 9.5},
+    "CZ": {"code": "CZ", "name": "捷克", "lat": 49.8, "lon": 15.5},
+    "LU": {"code": "LU", "name": "卢森堡", "lat": 49.8, "lon": 6.1},
+    "IE": {"code": "IE", "name": "爱尔兰", "lat": 53.4, "lon": -8.2},
+    "SE": {"code": "SE", "name": "瑞典", "lat": 60.1, "lon": 18.6},
+    "IS": {"code": "IS", "name": "冰岛", "lat": 64.9, "lon": -19.0},
+    "UA": {"code": "UA", "name": "乌克兰", "lat": 48.4, "lon": 31.2},
+    "RO": {"code": "RO", "name": "罗马尼亚", "lat": 45.9, "lon": 25.0},
+    "HU": {"code": "HU", "name": "匈牙利", "lat": 47.2, "lon": 19.5},
+    "GR": {"code": "GR", "name": "希腊", "lat": 39.1, "lon": 21.8},
+    "BG": {"code": "BG", "name": "保加利亚", "lat": 42.7, "lon": 25.5},
     "RU": {"code": "RU", "name": "俄罗斯", "lat": 61.5, "lon": 105.3},
-    "BR": {"code": "BR", "name": "巴西", "lat": -14.2, "lon": -51.9},
+    "KZ": {"code": "KZ", "name": "哈萨克斯坦", "lat": 48.0, "lon": 66.9},
     "TR": {"code": "TR", "name": "土耳其", "lat": 39.0, "lon": 35.2},
+    "IL": {"code": "IL", "name": "以色列", "lat": 31.0, "lon": 34.8},
+    "AE": {"code": "AE", "name": "阿联酋", "lat": 24.4, "lon": 54.4},
+    "AU": {"code": "AU", "name": "澳大利亚", "lat": -25.3, "lon": 133.8},
+    "NZ": {"code": "NZ", "name": "新西兰", "lat": -40.9, "lon": 174.9},
+    "IN": {"code": "IN", "name": "印度", "lat": 20.6, "lon": 78.9},
+    "PK": {"code": "PK", "name": "巴基斯坦", "lat": 30.4, "lon": 69.3},
     "MY": {"code": "MY", "name": "马来西亚", "lat": 4.2, "lon": 101.9},
     "TH": {"code": "TH", "name": "泰国", "lat": 15.9, "lon": 100.9},
     "VN": {"code": "VN", "name": "越南", "lat": 14.1, "lon": 108.3},
     "PH": {"code": "PH", "name": "菲律宾", "lat": 12.9, "lon": 121.8},
     "ID": {"code": "ID", "name": "印度尼西亚", "lat": -0.8, "lon": 113.9},
-    "IE": {"code": "IE", "name": "爱尔兰", "lat": 53.4, "lon": -8.2},
-    "SE": {"code": "SE", "name": "瑞典", "lat": 60.1, "lon": 18.6},
+    "KH": {"code": "KH", "name": "柬埔寨", "lat": 12.6, "lon": 105.0},
+    "BR": {"code": "BR", "name": "巴西", "lat": -14.2, "lon": -51.9},
+    "AR": {"code": "AR", "name": "阿根廷", "lat": -38.4, "lon": -63.6},
+    "CL": {"code": "CL", "name": "智利", "lat": -35.7, "lon": -71.5},
+    "ZA": {"code": "ZA", "name": "南非", "lat": -30.6, "lon": 22.9},
+    "NG": {"code": "NG", "name": "尼日利亚", "lat": 9.1, "lon": 8.7},
+    "EG": {"code": "EG", "name": "埃及", "lat": 26.8, "lon": 30.8},
     "OTHER": {"code": "OTHER", "name": "其他地区", "lat": 20.0, "lon": 10.0},
 }
 
+# Foreign exit regions MUST come before CN so transit names like "深港" / "沪日" / "京美" map to exit region
 _NODE_REGION_RULES = (
-    ("HK", ("香港", "hong kong", "hongkong", "hkg", "🇭🇰")),
-    ("TW", ("台湾", "台灣", "台北", "高雄", "taiwan", "taipei", "tpe", "🇹🇼")),
-    ("JP", ("日本", "东京", "東京", "大阪", "京都", "埼玉", "japan", "tokyo", "osaka", "nrt", "kix", "🇯🇵")),
-    ("SG", ("新加坡", "狮城", "獅城", "singapore", "sgp", "sin", "🇸🇬")),
-    ("KR", ("韩国", "韓國", "首尔", "首爾", "korea", "seoul", "icn", "🇰🇷")),
-    ("US", ("美国", "美國", "洛杉矶", "圣何塞", "聖何塞", "硅谷", "西雅图", "纽约", "芝加哥", "达拉斯", "凤凰城", "united states", "america", "los angeles", "san jose", "seattle", "new york", "silicon", "lax", "sjc", "🇺🇸")),
-    ("CA", ("加拿大", "多伦多", "温哥华", "canada", "toronto", "vancouver", "🇨🇦")),
-    ("GB", ("英国", "英國", "伦敦", "倫敦", "united kingdom", "britain", "london", "lhr", "🇬🇧")),
-    ("DE", ("德国", "德國", "法兰克福", "法蘭克福", "柏林", "germany", "frankfurt", "fra", "🇩🇪")),
-    ("NL", ("荷兰", "荷蘭", "阿姆斯特丹", "netherlands", "amsterdam", "ams", "🇳🇱")),
-    ("FR", ("法国", "法國", "巴黎", "france", "paris", "cdg", "🇫🇷")),
-    ("CH", ("瑞士", "苏黎世", "switzerland", "zurich", "🇨🇭")),
-    ("AU", ("澳大利亚", "澳洲", "悉尼", "墨尔本", "australia", "sydney", "melbourne", "🇦🇺")),
-    ("IN", ("印度", "孟买", "india", "mumbai", "🇮🇳")),
-    ("RU", ("俄罗斯", "莫斯科", "russia", "moscow", "🇷🇺")),
-    ("BR", ("巴西", "圣保罗", "brazil", "sao paulo", "🇧🇷")),
-    ("TR", ("土耳其", "伊斯坦布尔", "turkey", "istanbul", "🇹🇷")),
-    ("MY", ("马来西亚", "吉隆坡", "malaysia", "kuala lumpur", "🇲🇾")),
-    ("TH", ("泰国", "曼谷", "thailand", "bangkok", "🇹🇭")),
-    ("VN", ("越南", "胡志明", "vietnam", "🇻🇳")),
-    ("PH", ("菲律宾", "马尼拉", "philippines", "🇵🇭")),
-    ("ID", ("印尼", "印度尼西亚", "雅加达", "indonesia", "🇮🇩")),
-    ("IE", ("爱尔兰", "都柏林", "ireland", "dublin", "🇮🇪")),
-    ("SE", ("瑞典", "斯德哥尔摩", "sweden", "stockholm", "🇸🇪")),
+    ("HK", ("香港", "广港", "深港", "粤港", "京港", "沪港", "莞港", "港区", "港线", "hong kong", "hongkong", "hkg", "hkbn", "hkt", "hgc", "pccw", "🇭🇰")),
+    ("MO", ("澳门", "澳門", "macau", "macao", "🇲🇴")),
+    ("TW", ("台湾", "台灣", "台北", "高雄", "台中", "彰化", "花莲", "新北", "广台", "深台", "沪台", "台区", "hinet", "taiwan", "taipei", "tpe", "🇹🇼")),
+    ("JP", ("日本", "东京", "東京", "大阪", "京都", "埼玉", "福冈", "名古屋", "北海道", "札幌", "沪日", "京日", "广日", "深日", "苏日", "日区", "日线", "软银", "softbank", "iij", "ntt", "kddi", "sakura", "japan", "tokyo", "osaka", "nrt", "kix", "tyo", "🇯🇵")),
+    ("SG", ("新加坡", "狮城", "獅城", "坡县", "新坡", "广新", "深新", "沪新", "新区", "singapore", "sgp", "sin", "🇸🇬")),
+    ("KR", ("韩国", "韓國", "首尔", "首爾", "春川", "釜山", "仁川", "京韩", "沪韩", "津韩", "韩区", "korea", "seoul", "chuncheon", "busan", "icn", "sel", "🇰🇷")),
+    ("US", ("美国", "美國", "美西", "美东", "美中", "美区", "沪美", "广美", "深美", "京美", "杭美", "洛杉矶", "圣何塞", "聖何塞", "圣克拉拉", "硅谷", "西雅图", "纽约", "芝加哥", "达拉斯", "凤凰城", "拉斯维加斯", "迈阿密", "阿什本", "弗吉尼亚", "俄勒冈", "加州", "德州", "华盛顿", "亚特兰大", "丹佛", "休斯顿", "波士顿", "旧金山", "三藩市", "united states", "america", "usa", "los angeles", "losangeles", "san jose", "sanjose", "santa clara", "santaclara", "san francisco", "sanfrancisco", "seattle", "new york", "newyork", "chicago", "dallas", "phoenix", "ashburn", "virginia", "oregon", "california", "miami", "atlanta", "silicon", "lax", "sjc", "sea", "nyc", "jfk", "ewr", "ord", "dfw", "iad", "sfo", "mia", "🇺🇸")),
+    ("CA", ("加拿大", "多伦多", "温哥华", "蒙特利尔", "canada", "toronto", "vancouver", "montreal", "yyz", "yvr", "🇨🇦")),
+    ("MX", ("墨西哥", "mexico", "🇲🇽")),
+    ("GB", ("英国", "英國", "伦敦", "倫敦", "曼彻斯特", "英区", "united kingdom", "britain", "england", "london", "manchester", "lhr", "lon", "🇬🇧")),
+    ("DE", ("德国", "德國", "法兰克福", "法蘭克福", "柏林", "慕尼黑", "德区", "京德", "沪德", "germany", "frankfurt", "berlin", "munich", "fra", "muc", "🇩🇪")),
+    ("NL", ("荷兰", "荷蘭", "阿姆斯特丹", "荷区", "netherlands", "holland", "amsterdam", "ams", "🇳🇱")),
+    ("FR", ("法国", "法國", "巴黎", "马赛", "法区", "france", "paris", "marseille", "cdg", "🇫🇷")),
+    ("CH", ("瑞士", "苏黎世", "日内瓦", "switzerland", "zurich", "geneva", "zrh", "🇨🇭")),
+    ("IT", ("意大利", "義大利", "米兰", "罗马", "italy", "milan", "rome", "🇮🇹")),
+    ("ES", ("西班牙", "马德里", "巴塞罗那", "spain", "madrid", "barcelona", "🇪🇸")),
+    ("PT", ("葡萄牙", "里斯本", "portugal", "lisbon", "🇵🇹")),
+    ("PL", ("波兰", "华沙", "poland", "warsaw", "🇵🇱")),
+    ("FI", ("芬兰", "赫尔辛基", "finland", "helsinki", "🇫🇮")),
+    ("NO", ("挪威", "奥斯陆", "norway", "oslo", "🇳🇴")),
+    ("AT", ("奥地利", "维也纳", "austria", "vienna", "🇦🇹")),
+    ("BE", ("比利时", "布鲁塞尔", "belgium", "brussels", "🇧🇪")),
+    ("DK", ("丹麦", "哥本哈根", "denmark", "copenhagen", "🇩🇰")),
+    ("CZ", ("捷克", "布拉格", "czech", "prague", "🇨🇿")),
+    ("LU", ("卢森堡", "luxembourg", "🇱🇺")),
+    ("IE", ("爱尔兰", "都柏林", "ireland", "dublin", "dub", "🇮🇪")),
+    ("SE", ("瑞典", "斯德哥尔摩", "sweden", "stockholm", "arn", "🇸🇪")),
+    ("IS", ("冰岛", "雷克雅未克", "iceland", "reykjavik", "🇮🇸")),
+    ("UA", ("乌克兰", "基辅", "ukraine", "kyiv", "kiev", "🇺🇦")),
+    ("RO", ("罗马尼亚", "布加勒斯特", "romania", "bucharest", "🇷🇴")),
+    ("HU", ("匈牙利", "布达佩斯", "hungary", "budapest", "🇭🇺")),
+    ("GR", ("希腊", "雅典", "greece", "athens", "🇬🇷")),
+    ("BG", ("保加利亚", "索非亚", "bulgaria", "sofia", "🇧🇬")),
+    ("AU", ("澳大利亚", "澳洲", "悉尼", "墨尔本", "澳区", "australia", "sydney", "melbourne", "syd", "mel", "🇦🇺")),
+    ("NZ", ("新西兰", "紐西蘭", "奥克兰", "new zealand", "newzealand", "auckland", "🇳🇿")),
+    ("IN", ("印度", "孟买", "新德里", "india", "mumbai", "delhi", "bom", "🇮🇳")),
+    ("PK", ("巴基斯坦", "pakistan", "🇵🇰")),
+    ("RU", ("俄罗斯", "俄羅斯", "莫斯科", "圣彼得堡", "伯力", "新西伯利亚", "russia", "moscow", "🇷🇺")),
+    ("KZ", ("哈萨克斯坦", "阿拉木图", "kazakhstan", "almaty", "🇰🇿")),
+    ("BR", ("巴西", "圣保罗", "brazil", "sao paulo", "saopaulo", "gru", "🇧🇷")),
+    ("AR", ("阿根廷", "布宜诺斯艾利斯", "argentina", "🇦🇷")),
+    ("CL", ("智利", "圣地亚哥", "chile", "🇨🇱")),
+    ("TR", ("土耳其", "伊斯坦布尔", "turkey", "istanbul", "ist", "🇹🇷")),
+    ("IL", ("以色列", "特拉维夫", "israel", "tel aviv", "🇮🇱")),
+    ("AE", ("阿联酋", "迪拜", "阿布扎比", "dubai", "uae", "emirates", "🇦🇪")),
+    ("MY", ("马来西亚", "馬來西亞", "吉隆坡", "柔佛", "malaysia", "kuala lumpur", "kualalumpur", "kul", "🇲🇾")),
+    ("TH", ("泰国", "泰國", "曼谷", "thailand", "bangkok", "bkk", "🇹🇭")),
+    ("VN", ("越南", "胡志明", "河内", "vietnam", "sgn", "🇻🇳")),
+    ("PH", ("菲律宾", "菲律賓", "马尼拉", "philippines", "manila", "mnl", "🇵🇭")),
+    ("ID", ("印尼", "印度尼西亚", "雅加达", "indonesia", "jakarta", "cgk", "🇮🇩")),
+    ("KH", ("柬埔寨", "金边", "cambodia", "🇰🇭")),
+    ("ZA", ("南非", "约翰内斯堡", "south africa", "johannesburg", "🇿🇦")),
+    ("NG", ("尼日利亚", "nigeria", "🇳🇬")),
+    ("EG", ("埃及", "开罗", "egypt", "cairo", "🇪🇬")),
     ("CN", ("中国", "大陸", "大陆", "回国", "北京", "上海", "广州", "深圳", "china", "🇨🇳")),
 )
 
+# Case-insensitive boundary match for unambiguous ISO codes
 _NODE_ISO_RE = re.compile(
-    r"(?:^|[^A-Za-z])(HK|TW|JP|SG|KR|US|CA|GB|UK|DE|NL|FR|CH|AU|IN|RU|BR|TR|MY|TH|VN|PH|ID|IE|SE|CN)(?:[^A-Za-z]|$)"
+    r"(?:^|[^A-Za-z])(HK|MO|TW|JP|SG|KR|US|CA|MX|GB|UK|DE|NL|FR|CH|ES|PT|PL|FI|DK|CZ|LU|IE|SE|UA|RO|HU|GR|BG|RU|KZ|TR|IL|AE|AU|NZ|PK|TH|VN|PH|KH|BR|AR|CL|ZA|NG|EG|CN)(?:[^A-Za-z]|$)"
 )
+
+# Ambiguous 2-letter ISO codes (IN/IT/IS/NO/AT/BE/ID/MY) require uppercase + delimiter/digit boundary
+_NODE_ISO_STRICT_RE = re.compile(
+    r"(?:^|[\s\-_|·\[\(【（/])(IN|IT|IS|NO|AT|BE|ID|MY)(?:[\s\-_|·\]\)】）/0-9]|$)"
+)
+
+# Concatenated airport code prefixes like HKIEPL01 / USCN2GIA / JPIIJ / SGCMI / TWBGP
+_NODE_PREFIX_RE = re.compile(
+    r"(?:^|[^A-Za-z])(HK|TW|JP|SG|KR|US|CA|GB|UK|DE|NL|FR|CH|AU|RU|BR|TR|VN|PH|IE|SE)(?:IEPL|IPLC|BGP|CMI|CN2|GIA|CMIN2|NTT|IIJ|PCCW|HKT|HKBN|HGC|LITE|PRO|VIP|STD|AIR|NAT|HOME|ISP|PLUS|MAX|MINI|FAST|LINE|NET|CDN|HY2|VLESS|VMESS|SS|TROJAN|ANYTLS)",
+    re.IGNORECASE,
+)
+
+# Single-character Chinese airport abbreviations strictly bounded by delimiters/digits
+_NODE_CN_SHORT_MAP = {
+    "港": "HK", "台": "TW", "日": "JP", "新": "SG", "狮": "SG", "韩": "KR",
+    "美": "US", "英": "GB", "德": "DE", "荷": "NL", "法": "FR", "加": "CA",
+    "澳": "AU", "俄": "RU", "印": "IN", "土": "TR", "马": "MY", "泰": "TH",
+    "越": "VN", "菲": "PH", "瑞": "CH",
+}
+_NODE_CN_SHORT_RE = re.compile(
+    r"(?:^|[\s\-_|·\[\(【（/])(港|台|日|新|狮|韩|美|英|德|荷|法|加|澳|俄|印|土|马|泰|越|菲|瑞)(?:[\s\-_|·\]\)】）/0-9]|$)"
+)
+
+_CCTLD_REGION_MAP = {
+    ".cn": "CN", ".hk": "HK", ".mo": "MO", ".tw": "TW", ".jp": "JP", ".sg": "SG",
+    ".kr": "KR", ".uk": "GB", ".de": "DE", ".nl": "NL", ".fr": "FR", ".ch": "CH",
+    ".it": "IT", ".es": "ES", ".pt": "PT", ".pl": "PL", ".fi": "FI", ".no": "NO",
+    ".at": "AT", ".be": "BE", ".dk": "DK", ".cz": "CZ", ".lu": "LU", ".ie": "IE",
+    ".se": "SE", ".is": "IS", ".ua": "UA", ".ro": "RO", ".hu": "HU", ".gr": "GR",
+    ".bg": "BG", ".ru": "RU", ".kz": "KZ", ".tr": "TR", ".il": "IL", ".ae": "AE",
+    ".au": "AU", ".nz": "NZ", ".in": "IN", ".pk": "PK", ".my": "MY", ".th": "TH",
+    ".vn": "VN", ".ph": "PH", ".id": "ID", ".kh": "KH", ".br": "BR", ".ar": "AR",
+    ".cl": "CL", ".mx": "MX", ".ca": "CA", ".us": "US", ".za": "ZA", ".ng": "NG",
+    ".eg": "EG",
+}
 
 _CN_DOMAIN_HINTS = (
     ".cn", ".bilibili.com", ".bilivideo.com", ".hdslb.com", ".qq.com", ".gtimg.com",
-    ".163.com", ".126.net", ".netease.com", ".baidu.com", ".bdstatic.com",
-    ".taobao.com", ".tmall.com", ".alicdn.com", ".aliyun.com", ".alipay.com",
-    ".jd.com", ".360buyimg.com", ".weibo.com", ".sinaimg.cn", ".douyin.com",
-    ".bytedance.com", ".byteimg.com", ".pstatp.com", ".zhihu.com", ".mi.com",
+    ".qpic.cn", ".qlogo.cn", ".163.com", ".126.net", ".netease.com", ".baidu.com",
+    ".bdstatic.com", ".baidustatic.com", ".taobao.com", ".tmall.com", ".alicdn.com",
+    ".aliyun.com", ".aliyuncs.com", ".alipay.com", ".jd.com", ".360buyimg.com",
+    ".weibo.com", ".sinaimg.cn", ".douyin.com", ".douyinvod.com", ".bytedance.com",
+    ".byteimg.com", ".pstatp.com", ".snssdk.com", ".zhihu.com", ".mi.com",
     ".miui.com", ".xiaomi.com", ".xiaomi.net", ".iqiyi.com", ".youku.com",
     ".weixin.qq.com", ".wechat.com", ".feishu.cn", ".dingtalk.com", ".wps.cn",
     ".meituan.com", ".dianping.com", ".xiaohongshu.com", ".xhscdn.com",
-    ".icloud.com.cn", ".apple-cloudkit.cn", ".aaplimg.com.cn",
+    ".icloud.com.cn", ".apple-cloudkit.cn", ".aaplimg.com.cn", ".douban.com",
+    ".ctrip.com", ".pinduoduo.com", ".yangkeduo.com", ".kuaishou.com", ".ksyun.com",
+    ".qcloud.com", ".tencentcloud.com", ".myqcloud.com", ".huaweicloud.com",
 )
+
+# Fallback primary-service region attribution ONLY used when node name, chains, and Mihomo destinationGeoIP have no region
+_GLOBAL_DOMAIN_REGIONS = (
+    ("US", (
+        "google.com", "googlevideo.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
+        "youtube.com", "youtu.be", "ytimg.com", "ggpht.com", "gvt1.com", "gvt2.com",
+        "github.com", "githubusercontent.com", "githubassets.com", "ghcr.io",
+        "openai.com", "chatgpt.com", "oaiusercontent.com", "oaistatic.com",
+        "anthropic.com", "claude.ai", "x.ai", "grok.com", "perplexity.ai", "cursor.com", "cursor.sh",
+        "apple.com", "icloud.com", "icloud-content.com", "mzstatic.com", "cdn-apple.com",
+        "aaplimg.com", "apple-dns.net", "apple-cloudkit.com",
+        "microsoft.com", "windows.com", "windowsupdate.com", "live.com", "office.com",
+        "office365.com", "msftconnecttest.com", "msedge.net", "bing.com", "msn.com",
+        "azure.com", "visualstudio.com", "xboxlive.com", "linkedin.com", "skype.com",
+        "cloudflare.com", "cloudflare-dns.com", "cloudflareinsights.com", "workers.dev", "pages.dev",
+        "amazonaws.com", "cloudfront.net", "awsstatic.com", "amazon.com", "media-amazon.com",
+        "fastly.net", "akamaihd.net", "akamaized.net", "edgekey.net", "edgesuite.net",
+        "discord.com", "discordapp.com", "discordapp.net", "discord.gg",
+        "twitter.com", "x.com", "twimg.com", "t.co",
+        "facebook.com", "fbcdn.net", "instagram.com", "cdninstagram.com", "whatsapp.net", "whatsapp.com", "threads.net",
+        "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
+        "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net",
+        "twitch.tv", "ttvnw.net", "jtvnw.net", "vimeo.com", "disneyplus.com", "hulu.com",
+        "npmjs.org", "npmjs.com", "pypi.org", "pythonhosted.org", "docker.io", "docker.com",
+        "vercel.com", "netlify.com", "jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com",
+        "tailscale.com", "tailscale.io", "ts.net", "steampowered.com", "steamcommunity.com",
+        "steamcontent.com", "steamstatic.com", "epicgames.com", "riotgames.com", "blizzard.com", "battle.net",
+        "notion.so", "figma.com", "slack.com", "zoom.us", "dropbox.com", "box.com",
+        "wikipedia.org", "wikimedia.org", "mozilla.org", "mozilla.com", "ubuntu.com", "debian.org",
+        "huggingface.co", "kaggle.com", "stackoverflow.com", "stackexchange.com", "medium.com",
+        "oracle.com", "intel.com", "nvidia.com", "amd.com", "adobe.com", "stripe.com", "paypal.com",
+        "sentry.io", "datadoghq.com", "gravatar.com", "wordpress.com", "wp.com", "tumblr.com",
+        "pinterest.com", "pinimg.com", "quora.com", "imdb.com", "tmdb.org", "themoviedb.org",
+        "thetvdb.com", "fanart.tv", "plex.tv", "plex.direct", "sonarr.tv", "radarr.video",
+        "docker.pkg.dev", "gcr.io", "k8s.io", "quay.io", "gitlab.com", "bitbucket.org",
+    )),
+    ("JP", (
+        "nintendo.com", "nintendo.net", "nintendo.co.jp", "line.me", "line-scdn.net",
+        "pixiv.net", "pximg.net", "nicovideo.jp", "nimg.jp", "sony.com", "playstation.com",
+        "playstation.net", "dmm.com", "dmm.co.jp", "rakuten.co.jp", "yahoo.co.jp",
+        "abema.tv", "amazon.co.jp", "mercari.com", "mercari.jp", "fanbox.cc",
+    )),
+    ("SG", (
+        "tiktok.com", "tiktokv.com", "tiktokcdn.com", "musical.ly", "shopee.com", "grab.com",
+        "lazada.com", "carousell.com", "hoyoverse.com", "starrails.com",
+    )),
+    ("AE", ("telegram.org", "t.me", "telegram.me", "telegra.ph", "tdesktop.com")),
+    ("SE", ("spotify.com", "scdn.co", "spotifycdn.com", "klarna.com")),
+    ("KR", ("naver.com", "pstatic.net", "kakao.com", "kakaocdn.net", "samsung.com", "daum.net", "coupang.com")),
+    ("TW", ("gamer.com.tw", "bahamut.com.tw", "ptt.cc", "pchome.com.tw", "momo.com.tw", "kkbox.com")),
+    ("HK", ("lihkg.com", "hk01.com", "tvb.com", "hktvmall.com", "openrice.com")),
+    ("GB", ("bbc.com", "bbc.co.uk", "bbci.co.uk", "theguardian.com", "reuters.com", "arm.com", "canonical.com")),
+    ("DE", ("hetzner.com", "hetzner.de", "sap.com", "telekom.de", "deepl.com", "teamviewer.com")),
+    ("FR", ("ovh.net", "ovh.com", "ovhcloud.com", "dailymotion.com", "mistral.ai")),
+    ("RU", ("yandex.com", "yandex.ru", "vk.com", "vk.me", "mail.ru", "rutracker.org")),
+    ("CH", ("proton.me", "protonmail.com", "cern.ch")),
+    ("NL", ("booking.com", "adyen.com", "philips.com")),
+    ("CA", ("shopify.com", "shopifycdn.com", "1password.com")),
+    ("AU", ("atlassian.com", "atlassian.net", "canva.com")),
+)
+
+_RULE_PAYLOAD_REGION_HINTS = (
+    ("CN", ("cn", "china", "china_ip", "china_domain", "direct", "domestic", "lan", "private", "bilibili", "netease", "wechat", "alibaba", "tencent", "baidu", "bytedance", "xiaomi", "douyin", "iqiyi", "youku", "qq")),
+    ("HK", ("hk", "hongkong", "hong_kong")),
+    ("TW", ("tw", "taiwan", "bahamut")),
+    ("JP", ("jp", "japan", "nintendo", "dmm", "pixiv", "abema", "nicovideo")),
+    ("SG", ("sg", "singapore", "tiktok")),
+    ("KR", ("kr", "korea", "naver", "kakao")),
+    ("US", ("us", "usa", "youtube", "google", "openai", "anthropic", "claude", "github", "apple", "microsoft", "netflix", "discord", "twitter", "facebook", "instagram", "reddit", "steam", "twitch", "cloudflare", "aws", "amazon")),
+    ("AE", ("telegram",)),
+    ("SE", ("spotify",)),
+    ("GB", ("gb", "uk", "bbc")),
+    ("DE", ("de", "germany")),
+    ("FR", ("fr", "france")),
+    ("NL", ("nl", "netherlands")),
+    ("RU", ("ru", "russia")),
+)
+
+_DIRECT_EXACT_EXTRA = frozenset({
+    "direct", "直连", "全球直连", "国内直连", "本地直连", "直接连接", "直连通道",
+    "国内流量", "中国大陆", "局域网", "domestic", "china direct",
+})
+_NON_ALPHA_PREFIX_RE = re.compile(r"^[\W_]+|[\W_]+$", re.UNICODE)
 
 APP_CATEGORIES = (
     ("video", "视频与流媒体", (
@@ -197,7 +380,7 @@ def _safe_int(val, default=0):
 
 
 def infer_region_from_node(node_name):
-    """Infer 2-letter ISO region code from a Mihomo/Clash node display name."""
+    """Infer 2-letter ISO region code from a Mihomo/Clash node or group display name."""
     raw = str(node_name or "").strip()
     if not raw:
         return ""
@@ -210,55 +393,141 @@ def infer_region_from_node(node_name):
     if m:
         c = m.group(1)
         return "GB" if c == "UK" else c
+    ms = _NODE_ISO_STRICT_RE.search(raw)
+    if ms:
+        return ms.group(1)
+    mp = _NODE_PREFIX_RE.search(raw)
+    if mp:
+        c = mp.group(1).upper()
+        return "GB" if c == "UK" else c
+    mc = _NODE_CN_SHORT_RE.search(raw)
+    if mc:
+        return _NODE_CN_SHORT_MAP.get(mc.group(1), "")
     return ""
 
 
-def infer_connection_region(host, rule, rule_payload, leaf_node, is_direct):
-    """Infer region code locally with zero external GeoIP latency."""
-    if not is_direct:
-        r = infer_region_from_node(leaf_node)
-        if r:
-            return r
-    rp = str(rule_payload or "").strip().upper()
-    ru = str(rule or "").strip().upper()
-    if rp in REGION_META:
-        return rp
-    if ru in ("GEOIP", "GEOSITE") and rp == "CN":
+def parse_destination_geoip(geo_val):
+    """Extract a valid 2-letter region code from Mihomo metadata.destinationGeoIP."""
+    if not geo_val:
+        return ""
+    items = geo_val if isinstance(geo_val, (list, tuple)) else [geo_val]
+    saw_private = False
+    for raw in items:
+        code = str(raw or "").strip().upper()
+        if not code:
+            continue
+        if code in ("PRIVATE", "LAN"):
+            saw_private = True
+            continue
+        if code == "UK":
+            code = "GB"
+        if len(code) == 2 and code in REGION_META and code != "OTHER":
+            return code
+    if saw_private:
         return "CN"
+    return ""
+
+
+def _infer_region_from_host(host, include_global=True):
     h = str(host or "").strip().lower().rstrip(".")
-    if h:
-        if any(h == suf.lstrip(".") or h.endswith(suf) for suf in _CN_DOMAIN_HINTS):
-            return "CN"
-        if h.endswith(".jp"):
-            return "JP"
-        if h.endswith(".hk"):
-            return "HK"
-        if h.endswith(".tw"):
-            return "TW"
-        if h.endswith(".sg"):
-            return "SG"
-        if h.endswith(".kr"):
-            return "KR"
-        if h.endswith(".uk"):
-            return "GB"
-        if h.endswith(".de"):
-            return "DE"
-        if h.endswith(".nl"):
-            return "NL"
-        if h.endswith(".fr"):
-            return "FR"
-        if h.endswith(".au"):
-            return "AU"
-        if h.endswith(".ca"):
-            return "CA"
-        try:
-            ip = ipaddress.ip_address(h)
-            if ip.is_private or ip.is_loopback or ip.is_link_local:
-                return "CN"
-        except ValueError:
-            pass
-    if is_direct:
+    if not h:
+        return ""
+    if any(h == suf.lstrip(".") or h.endswith(suf) for suf in _CN_DOMAIN_HINTS):
         return "CN"
+    for suf, code in _CCTLD_REGION_MAP.items():
+        if h.endswith(suf):
+            return code
+    try:
+        ip = ipaddress.ip_address(h)
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            return "CN"
+    except ValueError:
+        pass
+    if include_global:
+        for code, doms in _GLOBAL_DOMAIN_REGIONS:
+            for d in doms:
+                if h == d or h.endswith("." + d):
+                    return code
+    return ""
+
+
+def _infer_region_from_rule_payload(rule, rule_payload):
+    rp = str(rule_payload or "").strip()
+    if not rp:
+        return ""
+    rpu = rp.upper()
+    if rpu == "UK":
+        return "GB"
+    if len(rpu) == 2 and rpu in REGION_META and rpu != "OTHER":
+        return rpu
+    ru = str(rule or "").strip().upper()
+    if ru in ("GEOIP", "GEOSITE", "RULE-SET", "RULESET") and rpu in ("CN", "CHINA", "PRIVATE", "LAN"):
+        return "CN"
+    rpl = rp.lower()
+    for code, toks in _RULE_PAYLOAD_REGION_HINTS:
+        for tok in toks:
+            if rpl == tok or rpl.endswith("_" + tok) or rpl.startswith(tok + "_") or rpl.endswith("-" + tok) or rpl.startswith(tok + "-"):
+                return code
+    # Rule payload might itself be a domain (e.g. DOMAIN-SUFFIX,github.com)
+    if "." in rpl:
+        hr = _infer_region_from_host(rpl, include_global=True)
+        if hr:
+            return hr
+    return ""
+
+
+def infer_connection_region(
+    host,
+    rule,
+    rule_payload,
+    leaf_node,
+    is_direct,
+    chains=None,
+    dest_geoip=None,
+    fallback_proxy_region="",
+):
+    """Infer region code locally with zero external GeoIP latency using multi-layer real signals."""
+    geo_reg = parse_destination_geoip(dest_geoip)
+
+    if is_direct:
+        if geo_reg:
+            return geo_reg
+        rp_reg = _infer_region_from_rule_payload(rule, rule_payload)
+        if rp_reg:
+            return rp_reg
+        host_reg = _infer_region_from_host(host, include_global=False)
+        if host_reg:
+            return host_reg
+        return "CN"
+
+    # Proxy traffic priority:
+    # 1. Resolved exit leaf node display name
+    r = infer_region_from_node(leaf_node)
+    if r:
+        return r
+    # 2. Any hop in Mihomo proxy chains (e.g. unnamed leaf inside "HK Auto" group)
+    if chains:
+        for hop in chains:
+            hr = infer_region_from_node(hop)
+            if hr:
+                return hr
+    # 3. Mihomo's own real MaxMind/GeoIP database output (metadata.destinationGeoIP)
+    if geo_reg:
+        return geo_reg
+    # 4. Rule payload hints (GEOIP/GEOSITE/RuleSet/DomainSuffix)
+    rp_reg = _infer_region_from_rule_payload(rule, rule_payload)
+    if rp_reg:
+        return rp_reg
+    # 5. Host ccTLD, CN hints, and well-known global service primary region
+    host_reg = _infer_region_from_host(host, include_global=True)
+    if host_reg:
+        return host_reg
+    # 6. Optional cached real proxy egress countryCode (for custom-named self-hosted VPS)
+    fb = str(fallback_proxy_region or "").strip().upper()
+    if fb == "UK":
+        fb = "GB"
+    if fb and fb in REGION_META and fb != "OTHER":
+        return fb
     return "OTHER"
 
 
@@ -294,13 +563,22 @@ def classify_protocol(network, dst_port, host=""):
 
 
 def is_direct_leaf(leaf_name):
-    low = str(leaf_name or "").strip().lower()
-    return (not low) or (low in DIRECT_NAMES) or (low in DIRECT_TYPES)
+    raw = str(leaf_name or "").strip()
+    if not raw:
+        return True
+    low = raw.lower()
+    if low in DIRECT_NAMES or low in DIRECT_TYPES or low in _DIRECT_EXACT_EXTRA:
+        return True
+    stripped = _NON_ALPHA_PREFIX_RE.sub("", low).strip()
+    return stripped in DIRECT_NAMES or stripped in _DIRECT_EXACT_EXTRA
 
 
 def is_reject_leaf(leaf_name):
     low = str(leaf_name or "").strip().lower()
-    return low in ("reject", "reject-drop", "drop", "拦截", "广告拦截")
+    if low in ("reject", "reject-drop", "rejectdrop", "drop", "拦截", "广告拦截"):
+        return True
+    stripped = _NON_ALPHA_PREFIX_RE.sub("", low).strip()
+    return stripped in ("reject", "reject-drop", "drop", "拦截", "广告拦截")
 
 
 def _prune_top_map(d, limit):
@@ -330,10 +608,11 @@ def _empty_day():
 class ProxyRoutingCollector:
     """On-demand SWR Mihomo/Nikki routing telemetry & controlled write manager."""
 
-    def __init__(self, data_dir, config=None, get_client_name_map=None):
+    def __init__(self, data_dir, config=None, get_client_name_map=None, get_egress_region=None):
         self.data_dir = os.path.abspath(data_dir)
         self.history_file = os.path.join(self.data_dir, "proxy_routing_history.json")
         self._get_client_name_map = get_client_name_map
+        self._get_egress_region = get_egress_region
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
         self._cfg = {}
@@ -649,17 +928,25 @@ class ProxyRoutingCollector:
                 continue
 
             chains = c.get("chains") if isinstance(c.get("chains"), list) else []
-            leaf = self._pick_leaf_from_chains_locked(chains)
-            if is_reject_leaf(leaf):
+            leaf, direct, rejected, full_chains = self._resolve_chain_locked(chains)
+            if rejected:
                 continue
-            direct = is_direct_leaf(leaf)
             meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
             host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip().lower()
             src_ip = str(meta.get("sourceIP") or "").strip()
             rule = str(c.get("rule") or "").strip()
             rule_payload = str(c.get("rulePayload") or "").strip()
             rule_key = f"{rule}({rule_payload})" if (rule and rule_payload) else (rule or "MATCH")
-            region = infer_connection_region(host, rule, rule_payload, leaf, direct)
+            region = infer_connection_region(
+                host,
+                rule,
+                rule_payload,
+                leaf,
+                direct,
+                chains=full_chains,
+                dest_geoip=meta.get("destinationGeoIP"),
+                fallback_proxy_region=self._cached_egress_region(),
+            )
             app_cat = classify_app_category(host, rule_payload)
             tot_delta = du + dd
             conn_inc = 1 if is_new else 0
@@ -698,7 +985,8 @@ class ProxyRoutingCollector:
                 do["up"] += du
                 do["down"] += dd
                 do["conns"] += conn_inc
-                do["region"] = region
+                if region != "OTHER" or do.get("region") in (None, "", "OTHER"):
+                    do["region"] = region
                 do["route"] = route_label
                 do["isDirect"] = direct
 
@@ -710,6 +998,8 @@ class ProxyRoutingCollector:
             ro["up"] += du
             ro["down"] += dd
             ro["conns"] += conn_inc
+            if region != "OTHER" or ro.get("region") in (None, "", "OTHER"):
+                ro["region"] = region
             ro["route"] = route_label
             ro["isDirect"] = direct
 
@@ -721,7 +1011,8 @@ class ProxyRoutingCollector:
             no["up"] += du
             no["down"] += dd
             no["conns"] += conn_inc
-            no["region"] = region
+            if region != "OTHER" or no.get("region") in (None, "", "OTHER"):
+                no["region"] = region
 
             if src_ip:
                 cm = day.setdefault("clients", {})
@@ -732,25 +1023,206 @@ class ProxyRoutingCollector:
                 co["up"] += du
                 co["down"] += dd
                 co["conns"] += conn_inc
+                if region != "OTHER" or co.get("region") in (None, "", "OTHER"):
+                    co["region"] = region
                 co["route"] = route_label
                 co["isDirect"] = direct
 
             self._dirty = True
 
+    def _cached_egress_region(self):
+        if callable(self._get_egress_region):
+            try:
+                cc = str(self._get_egress_region() or "").strip().upper()
+                if cc == "UK":
+                    cc = "GB"
+                if cc and cc in REGION_META and cc != "OTHER":
+                    return cc
+            except Exception:
+                pass
+        return ""
+
+    def _follow_group_now_locked(self, name, max_hops=8):
+        cur = str(name or "").strip()
+        visited = set()
+        trail = []
+        proxies = self._proxies_raw if isinstance(self._proxies_raw, dict) else {}
+        for _ in range(max_hops):
+            if not cur or cur in visited:
+                break
+            visited.add(cur)
+            trail.append(cur)
+            entry = proxies.get(cur)
+            if not isinstance(entry, dict):
+                break
+            ptype = str(entry.get("type") or "").lower()
+            if ptype not in GROUP_TYPES:
+                break
+            nxt = str(entry.get("now") or "").strip()
+            if not nxt:
+                break
+            cur = nxt
+        return cur, trail
+
+    def _resolve_chain_locked(self, chains):
+        """Return (leaf_name, is_direct, is_reject, all_chain_names) accurately across any Mihomo chain order."""
+        items = [str(x or "").strip() for x in (chains or []) if str(x or "").strip()]
+        if not items:
+            return "DIRECT", True, False, ["DIRECT"]
+        proxies = self._proxies_raw if isinstance(self._proxies_raw, dict) else {}
+
+        # 1. Check real Mihomo proxy types first (never misclassify a proxy named "香港直连" as DIRECT)
+        for nm in items:
+            entry = proxies.get(nm)
+            if isinstance(entry, dict):
+                pt = str(entry.get("type") or "").lower()
+                if pt in ("reject", "rejectdrop"):
+                    return "REJECT", False, True, items
+                if pt in DIRECT_TYPES:
+                    return "DIRECT", True, False, items
+            elif is_reject_leaf(nm):
+                return "REJECT", False, True, items
+            elif is_direct_leaf(nm):
+                return "DIRECT", True, False, items
+
+        # 2. Pick the first item that is a concrete non-group leaf proxy in /proxies
+        for nm in items:
+            entry = proxies.get(nm)
+            if isinstance(entry, dict):
+                pt = str(entry.get("type") or "").lower()
+                if pt not in GROUP_TYPES:
+                    return nm, False, False, items
+
+        # 3. All items in chains are groups (or unknown): follow .now on known groups to reach actual leaf
+        expanded = list(items)
+        for nm in items:
+            if nm in proxies:
+                leaf, trail = self._follow_group_now_locked(nm)
+                for t in trail:
+                    if t not in expanded:
+                        expanded.append(t)
+                entry = proxies.get(leaf)
+                if isinstance(entry, dict):
+                    pt = str(entry.get("type") or "").lower()
+                    if pt in ("reject", "rejectdrop"):
+                        return "REJECT", False, True, expanded
+                    if pt in DIRECT_TYPES:
+                        return "DIRECT", True, False, expanded
+                if is_reject_leaf(leaf):
+                    return "REJECT", False, True, expanded
+                if is_direct_leaf(leaf):
+                    return "DIRECT", True, False, expanded
+                if leaf:
+                    return leaf, False, False, expanded
+
+        # 4. Fallback when /proxies lacks entries: prefer any hop with a recognizable region name
+        for nm in items:
+            if infer_region_from_node(nm):
+                return nm, False, False, items
+        return items[0], is_direct_leaf(items[0]), is_reject_leaf(items[0]), items
+
     def _pick_leaf_from_chains_locked(self, chains):
-        if not chains:
-            return "DIRECT"
-        first = str(chains[0] or "").strip()
-        if len(chains) == 1:
-            return first or "DIRECT"
-        last = str(chains[-1] or "").strip()
-        f_entry = self._proxies_raw.get(first) if isinstance(self._proxies_raw, dict) else None
-        l_entry = self._proxies_raw.get(last) if isinstance(self._proxies_raw, dict) else None
-        f_is_grp = isinstance(f_entry, dict) and str(f_entry.get("type") or "").lower() in GROUP_TYPES
-        l_is_grp = isinstance(l_entry, dict) and str(l_entry.get("type") or "").lower() in GROUP_TYPES
-        if f_is_grp and not l_is_grp and last:
-            return last
-        return first or last or "DIRECT"
+        leaf, _, _, _ = self._resolve_chain_locked(chains)
+        return leaf
+
+    def _heal_day_regions_locked(self, day):
+        """Self-heal legacy or pre-proxies OTHER entries inside a daily bucket using current resolvers."""
+        if not isinstance(day, dict):
+            return False
+        changed = False
+        fb_reg = self._cached_egress_region()
+        reg_map = day.setdefault("regions", {})
+
+        def _shift_other_bytes(new_reg, bytes_amt, is_direct):
+            if bytes_amt <= 0 or new_reg == "OTHER":
+                return
+            other_obj = reg_map.get("OTHER")
+            if not isinstance(other_obj, dict):
+                return
+            fld = "directBytes" if is_direct else "proxyBytes"
+            avail = int(other_obj.get(fld, 0))
+            move = min(avail, bytes_amt)
+            if move <= 0:
+                return
+            other_obj[fld] = avail - move
+            dst = reg_map.get(new_reg)
+            if not isinstance(dst, dict):
+                dst = {"directBytes": 0, "proxyBytes": 0, "conns": 0}
+                reg_map[new_reg] = dst
+            dst[fld] = int(dst.get(fld, 0)) + move
+            if int(other_obj.get("directBytes", 0)) <= 0 and int(other_obj.get("proxyBytes", 0)) <= 0:
+                reg_map.pop("OTHER", None)
+
+        # Heal domains
+        for host, do in (day.get("domains") or {}).items():
+            if not isinstance(do, dict):
+                continue
+            cur_reg = str(do.get("region") or "OTHER")
+            if cur_reg != "OTHER":
+                continue
+            route = str(do.get("route") or "")
+            is_dir = bool(do.get("isDirect"))
+            leaf, res_dir, _, full_chains = self._resolve_chain_locked([route] if route else [])
+            if is_dir or res_dir:
+                is_dir = True
+            new_reg = infer_connection_region(
+                host, "", "", leaf, is_dir, chains=full_chains, fallback_proxy_region=fb_reg
+            )
+            if new_reg != "OTHER":
+                do["region"] = new_reg
+                if not is_dir and leaf and leaf != route and route in self._proxies_raw:
+                    do["route"] = leaf
+                _shift_other_bytes(new_reg, int(do.get("up", 0)) + int(do.get("down", 0)), is_dir)
+                changed = True
+
+        # Heal rules
+        for rkey, ro in (day.get("rules") or {}).items():
+            if not isinstance(ro, dict) or str(ro.get("region") or "OTHER") != "OTHER":
+                continue
+            route = str(ro.get("route") or "")
+            is_dir = bool(ro.get("isDirect"))
+            r_name, r_payload = rkey, ""
+            if "(" in rkey and rkey.endswith(")"):
+                r_name, _, rest = rkey.partition("(")
+                r_payload = rest[:-1]
+            leaf, res_dir, _, full_chains = self._resolve_chain_locked([route] if route else [])
+            new_reg = infer_connection_region(
+                "", r_name, r_payload, leaf, is_dir or res_dir, chains=full_chains, fallback_proxy_region=fb_reg
+            )
+            if new_reg != "OTHER":
+                ro["region"] = new_reg
+                changed = True
+
+        # Heal nodes
+        for nkey, no in (day.get("nodes") or {}).items():
+            if not isinstance(no, dict) or str(no.get("region") or "OTHER") != "OTHER":
+                continue
+            is_dir = bool(no.get("isDirect"))
+            leaf, res_dir, _, full_chains = self._resolve_chain_locked([nkey])
+            new_reg = infer_connection_region(
+                "", "", "", leaf, is_dir or res_dir, chains=full_chains, fallback_proxy_region=fb_reg
+            )
+            if new_reg != "OTHER":
+                no["region"] = new_reg
+                changed = True
+
+        # Heal clients
+        for ckey, co in (day.get("clients") or {}).items():
+            if not isinstance(co, dict) or str(co.get("region") or "OTHER") != "OTHER":
+                continue
+            route = str(co.get("route") or "")
+            is_dir = bool(co.get("isDirect"))
+            leaf, res_dir, _, full_chains = self._resolve_chain_locked([route] if route else [])
+            new_reg = infer_connection_region(
+                ckey, "", "", leaf, is_dir or res_dir, chains=full_chains, fallback_proxy_region=fb_reg
+            )
+            if new_reg != "OTHER":
+                co["region"] = new_reg
+                changed = True
+
+        if changed:
+            self._dirty = True
+        return changed
 
     def _refresh_connections_if_needed(self, force=False, ttl=OVERVIEW_TTL_SEC):
         now_m = time.monotonic()
@@ -805,7 +1277,11 @@ class ProxyRoutingCollector:
         clients = {}
 
         with self._lock:
-            selected = [v for k, v in self._days.items() if k >= cutoff]
+            selected = []
+            for k, v in self._days.items():
+                if k >= cutoff:
+                    self._heal_day_regions_locked(v)
+                    selected.append(v)
 
         for d in selected:
             proxy_bytes += int(d.get("proxyBytes", 0))
@@ -925,10 +1401,16 @@ class ProxyRoutingCollector:
         rk = str(range_key or "24h").lower()
         if rk not in ("24h", "7d", "30d", "90d"):
             rk = "24h"
+        # Populate /proxies BEFORE ingesting /connections so chain group/leaf resolution is 100% accurate on poll #1
+        with self._lock:
+            need_proxies_first = not bool(self._proxies_raw)
+        if need_proxies_first:
+            self._refresh_proxies_if_needed(force=force)
         self._refresh_connections_if_needed(force=force, ttl=OVERVIEW_TTL_SEC)
         if self._last_connected:
             self._refresh_meta_if_needed(force=force)
-            self._refresh_proxies_if_needed(force=force)
+            if not need_proxies_first:
+                self._refresh_proxies_if_needed(force=force)
 
         with self._lock:
             connected = self._last_connected
@@ -1122,6 +1604,10 @@ class ProxyRoutingCollector:
         }
 
     def get_connections(self, force=False):
+        with self._lock:
+            need_proxies_first = not bool(self._proxies_raw)
+        if need_proxies_first:
+            self._refresh_proxies_if_needed(force=False)
         self._refresh_connections_if_needed(force=force, ttl=CONNECTIONS_TTL_SEC)
         with self._lock:
             connected = self._last_connected
@@ -1130,6 +1616,7 @@ class ProxyRoutingCollector:
             ok_iso = self._last_ok_iso
 
         ip_names = self._client_name_lookup()
+        fb_reg = self._cached_egress_region()
         conns_raw = (payload.get("connections") if isinstance(payload, dict) and isinstance(payload.get("connections"), list) else [])
         out = []
         for c in conns_raw:
@@ -1138,15 +1625,23 @@ class ProxyRoutingCollector:
             meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
             chains = c.get("chains") if isinstance(c.get("chains"), list) else []
             with self._lock:
-                leaf = self._pick_leaf_from_chains_locked(chains)
-            direct = is_direct_leaf(leaf)
+                leaf, direct, _, full_chains = self._resolve_chain_locked(chains)
             host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip()
             src_ip = str(meta.get("sourceIP") or "").strip()
             dst_port = str(meta.get("dstPort") or "")
             net = str(meta.get("network") or "").upper()
             rule = str(c.get("rule") or "")
             rule_payload = str(c.get("rulePayload") or "")
-            rc = infer_connection_region(host, rule, rule_payload, leaf, direct)
+            rc = infer_connection_region(
+                host,
+                rule,
+                rule_payload,
+                leaf,
+                direct,
+                chains=full_chains,
+                dest_geoip=meta.get("destinationGeoIP"),
+                fallback_proxy_region=fb_reg,
+            )
             rm = REGION_META.get(rc) or REGION_META["OTHER"]
             up_b = _safe_int(c.get("upload"), 0)
             dn_b = _safe_int(c.get("download"), 0)

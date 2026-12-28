@@ -14,37 +14,37 @@
   // Projection: x = (lon + 180) / 360 * 960, y = (90 - lat) / 180 * 440
   var WORLD_LAND_PATHS = [
     // North America
-    { id: "NA", codes: ["US", "CA"], d: "M35,64 L82,54 L126,56 L170,66 L204,78 L236,74 L268,86 L296,98 L302,118 L280,132 L262,152 L248,164 L232,162 L214,174 L208,194 L222,208 L238,218 L228,224 L208,212 L188,192 L172,172 L152,150 L132,126 L108,108 L82,92 L54,84 Z" },
+    { id: "NA", codes: ["US", "CA", "MX"], d: "M35,64 L82,54 L126,56 L170,66 L204,78 L236,74 L268,86 L296,98 L302,118 L280,132 L262,152 L248,164 L232,162 L214,174 L208,194 L222,208 L238,218 L228,224 L208,212 L188,192 L172,172 L152,150 L132,126 L108,108 L82,92 L54,84 Z" },
     // Greenland
     { id: "GL", codes: [], d: "M322,24 L378,20 L404,38 L390,62 L356,74 L330,58 Z" },
     // South America
-    { id: "SA", codes: ["BR"], d: "M246,216 L282,222 L316,242 L344,264 L348,292 L332,324 L310,354 L292,388 L274,404 L264,386 L264,352 L256,314 L240,276 L236,244 Z" },
+    { id: "SA", codes: ["BR", "AR", "CL"], d: "M246,216 L282,222 L316,242 L344,264 L348,292 L332,324 L310,354 L292,388 L274,404 L264,386 L264,352 L256,314 L240,276 L236,244 Z" },
     // Europe mainland
-    { id: "EU", codes: ["DE", "NL", "FR", "CH", "SE"], d: "M452,124 L468,104 L490,82 L516,66 L546,66 L568,78 L566,102 L552,118 L536,134 L518,142 L498,136 L484,146 L466,144 L452,136 Z" },
+    { id: "EU", codes: ["DE", "NL", "FR", "CH", "SE", "IT", "ES", "PT", "PL", "FI", "NO", "AT", "BE", "DK", "CZ", "LU", "IS", "UA", "RO", "HU", "GR", "BG"], d: "M452,124 L468,104 L490,82 L516,66 L546,66 L568,78 L566,102 L552,118 L536,134 L518,142 L498,136 L484,146 L466,144 L452,136 Z" },
     // UK & Ireland
     { id: "GB", codes: ["GB", "IE"], d: "M446,84 L462,82 L468,98 L456,106 L444,98 Z" },
     // Africa
-    { id: "AF", codes: [], d: "M448,154 L494,150 L534,158 L564,176 L588,206 L582,238 L566,268 L554,306 L532,340 L508,342 L494,312 L486,274 L466,246 L440,218 L434,186 Z" },
+    { id: "AF", codes: ["ZA", "NG", "EG"], d: "M448,154 L494,150 L534,158 L564,176 L588,206 L582,238 L566,268 L554,306 L532,340 L508,342 L494,312 L486,274 L466,246 L440,218 L434,186 Z" },
     // Russia & Northern Eurasia
-    { id: "RU", codes: ["RU"], d: "M556,64 L616,52 L690,48 L766,52 L836,64 L878,76 L856,96 L814,104 L768,112 L718,114 L668,118 L624,116 L586,118 L562,102 Z" },
+    { id: "RU", codes: ["RU", "KZ"], d: "M556,64 L616,52 L690,48 L766,52 L836,64 L878,76 L856,96 L814,104 L768,112 L718,114 L668,118 L624,116 L586,118 L562,102 Z" },
     // Middle East & Turkey
-    { id: "ME", codes: ["TR"], d: "M542,136 L588,134 L622,148 L626,174 L596,192 L566,184 L548,160 Z" },
-    // South Asia (India)
-    { id: "IN", codes: ["IN"], d: "M634,148 L674,150 L702,168 L692,198 L674,220 L656,204 L642,176 Z" },
+    { id: "ME", codes: ["TR", "IL", "AE"], d: "M542,136 L588,134 L622,148 L626,174 L596,192 L566,184 L548,160 Z" },
+    // South Asia (India & Pakistan)
+    { id: "IN", codes: ["IN", "PK"], d: "M634,148 L674,150 L702,168 L692,198 L674,220 L656,204 L642,176 Z" },
     // China & East Asia Mainland
-    { id: "CN", codes: ["CN", "HK"], d: "M672,114 L732,108 L786,114 L810,132 L802,158 L784,176 L754,182 L724,178 L694,166 L672,146 Z" },
+    { id: "CN", codes: ["CN", "HK", "MO"], d: "M672,114 L732,108 L786,114 L810,132 L802,158 L784,176 L754,182 L724,178 L694,166 L672,146 Z" },
     // Korea
     { id: "KR", codes: ["KR"], d: "M812,130 L824,132 L824,150 L812,148 Z" },
     // Japan
     { id: "JP", codes: ["JP"], d: "M836,118 L854,124 L856,144 L842,158 L830,152 L838,136 Z" },
     // Taiwan
     { id: "TW", codes: ["TW"], d: "M798,166 L806,168 L804,180 L796,178 Z" },
-    // Southeast Asia & Maritime (SG / MY / TH / VN / PH / ID)
-    { id: "SEA", codes: ["SG", "MY", "TH", "VN", "PH", "ID"], d: "M722,180 L756,184 L770,204 L758,224 L744,234 L734,218 L720,198 Z M744,240 L794,244 L824,254 L816,264 L776,260 L740,250 Z M802,190 L816,196 L814,218 L800,214 Z" },
+    // Southeast Asia & Maritime (SG / MY / TH / VN / PH / ID / KH)
+    { id: "SEA", codes: ["SG", "MY", "TH", "VN", "PH", "ID", "KH"], d: "M722,180 L756,184 L770,204 L758,224 L744,234 L734,218 L720,198 Z M744,240 L794,244 L824,254 L816,264 L776,260 L740,250 Z M802,190 L816,196 L814,218 L800,214 Z" },
     // Australia
     { id: "AU", codes: ["AU"], d: "M772,286 L822,276 L866,292 L878,326 L860,356 L824,360 L784,344 L766,316 Z" },
     // New Zealand
-    { id: "NZ", codes: [], d: "M896,356 L910,368 L900,388 L888,378 Z" }
+    { id: "NZ", codes: ["NZ"], d: "M896,356 L910,368 L900,388 L888,378 Z" }
   ];
 
   // Home origin pin: East China (lat 31.2, lon 121.5)
@@ -81,6 +81,11 @@
     game: "M6 9h12a4 4 0 0 1 3.9 4.8l-.8 3.2a2.4 2.4 0 0 1-4.1 1l-1.8-2H8.8L7 18a2.4 2.4 0 0 1-4.1-1l-.8-3.2A4 4 0 0 1 6 9zM8.5 12.5v3M7 14h3M16.5 13h.01M15 14.5h.01",
     other: "M4 7.5L12 3l8 4.5v9L12 21l-8-4.5zM12 12l8-4.5M12 12v9M12 12L4 7.5"
   };
+
+  function fmtRegionCode(code) {
+    var c = String(code || "").toUpperCase();
+    return (!c || c === "OTHER") ? "—" : c;
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -1002,7 +1007,7 @@
             tr.addEventListener("click", function () { toggleRegionFilter(r.code); });
 
             var tdName = el("td", "pr-reg-name-cell");
-            tdName.append(el("span", "pr-code-muted", r.code), el("span", "pr-reg-zh", r.name));
+            tdName.append(el("span", "pr-code-muted", fmtRegionCode(r.code)), el("span", "pr-reg-zh", r.name));
 
             var tdDir = el("td", "is-num tabular pr-down-txt", r.directBytes > 0 ? fmtBytes(r.directBytes) : "—");
             var tdPrx = el("td", "is-num tabular pr-up-txt", r.proxyBytes > 0 ? fmtBytes(r.proxyBytes) : "—");
@@ -1160,7 +1165,7 @@
         if (it.sub) tdKey.appendChild(el("span", "pr-rank-sub tabular", it.sub));
 
         var tdReg = el("td", "pr-reg-name-cell");
-        tdReg.append(el("span", "pr-code-muted", it.regionCode), el("span", "pr-reg-zh", it.regionName));
+        tdReg.append(el("span", "pr-code-muted", fmtRegionCode(it.regionCode)), el("span", "pr-reg-zh", it.regionName));
 
         var tdRoute = el("td");
         tdRoute.appendChild(el("span", "pr-route-pill " + (it.isDirect ? "is-direct" : "is-proxy"), it.route));
@@ -1199,7 +1204,7 @@
         var r2 = el("div", "pr-mob-r2");
         var r2Left = el("div", "pr-mob-tags");
         r2Left.append(
-          el("span", "pr-code-muted", mi.regionCode + " " + mi.regionName),
+          el("span", "pr-code-muted", (mi.regionCode === "OTHER" ? "" : mi.regionCode + " ") + mi.regionName),
           el("span", "pr-route-pill " + (mi.isDirect ? "is-direct" : "is-proxy"), mi.route)
         );
         var r2Right = el("span", "pr-mob-ud tabular");

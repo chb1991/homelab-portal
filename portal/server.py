@@ -164,6 +164,7 @@ class PortalApp:
                 data_dir=data_dir,
                 config=self.config,
                 get_client_name_map=self._get_ip_name_map,
+                get_egress_region=self._get_cached_proxy_egress_region,
             )
             if self.proxy_routing.degraded_reason:
                 self.degraded_modules["proxy_routing"] = self.proxy_routing.degraded_reason
@@ -307,6 +308,17 @@ class PortalApp:
             self.qb_monitor.flush()
         except Exception:
             pass
+
+    def _get_cached_proxy_egress_region(self):
+        """Zero-I/O cached real proxy egress countryCode (for unnamed self-hosted VPS nodes)."""
+        try:
+            pe = getattr(self, "proxy_egress", None)
+            if pe is None:
+                return ""
+            with pe._lock:
+                return str(((pe._state or {}).get("geo") or {}).get("countryCode") or "").strip().upper()
+        except Exception:
+            return ""
 
     def _get_ip_name_map(self):
         """Zero-I/O IP -> human-readable device/terminal name index for proxy routing analytics."""

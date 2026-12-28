@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.5", "彻底修复「代理分流」归属地区大量显示 `OTHER 其他地区` 的问题（`portal/proxy_routing.py`、`portal/server.py`、`html/js/portal-proxy-routing.js`）：① 首次统计前先加载 `/proxies` 完整解析 `chains` 全链路与策略组 `.now` 真实出口节点；② 接入 Mihomo 原生 `metadata.destinationGeoIP`，扩充 55 个国家/地区及中文机场中转缩写（`深港 / 沪日 / 美西 / HKIEPL / 港01` 等）、规则负载、ccTLD 与主流域名归因，并支持已测真实出口国家兜底；③ 自动自愈历史缓存中的 `OTHER` 旧记录并迁移流量至真实地区，表格将未知项代码收敛为 `—` 保持列对齐。"],
         ["v3.20.4", "手机端三处核心 UI 排版专项修复（`html/app.css`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：① 修复手机底部悬浮 Dock 因遗留 4 列规则导致第 5 项「设置」掉行溢出的问题，全主题锁定 5 列等宽单排悬浮胶囊；② 精修手机端「全链路体检」卡片与趋势抽屉，消除 SVG `preserveAspectRatio=none` 导致的圆点与刻度纵向拉扁失真，升级横向单排指标标签与防折行单排历史快照列表；③ 修复手机端「代理分流」顶部分栏（`全球流向 / 分流策略 / 实时连接` 及实时状态）全部折行的问题，窄屏自动收敛在线状态为清爽绿点，全条子导航栏严格单行对齐。"],
         ["v3.20.3", "精简「全链路体检」卡片并与主机卡（Dell 3681）左右并排停靠（`html/css/health-audit.css`、`html/js/portal-health-audit.js`）：① `#infraBody` 采用容器自适应网格，单主机（Dell 3681）时自动与「全链路体检」左右并排等高展示，双主机宽屏三卡同排；② 移除冗余图例条与重复的胶囊+大卡双重展示，收敛为清爽 `2×4` 状态清单 + 精简单行底栏，「详情」与「趋势曲线」默认折叠按需展开，点按任意单项即可轻看该项明细。"],
         ["v3.20.2", "彻底修复配置 Nikki/Mihomo 控制器后「客户端出口」一直显示「等待实测 / —」的问题（`portal/proxy_egress.py`、`html/app.js`）：补齐服务端快照缺失的 `mode` / `hasProxyUrl` 字段，并在仅配置控制器地址而未配置服务端 `proxyUrl` 代理端口时自动回退至浏览器端客户端出口实测，稳定显示真实出口 IP、归属地、服务商与 ASN。"],

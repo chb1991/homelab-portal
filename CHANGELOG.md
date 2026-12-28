@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.20.5 (2026-12-28)
+
+- **彻底修复「代理分流」归属地区大量显示 `OTHER 其他地区` 的问题（含历史缓存自动自愈）**（`portal/proxy_routing.py`、`portal/server.py`、`html/js/portal-proxy-routing.js`、`tests/test_proxy_routing.py`）：
+  - **拉取时序与多跳链路精准解析**：首次拉取前优先加载 `/proxies` 节点拓扑，升级 `_resolve_chain_locked()` 完整遍历 `chains` 全链路并递归追踪策略组 `.now` 落位真实出口节点（同时以 Mihomo 真实 `type` 区分直连/代理，避免带 emoji 的直连组误判或含「直连」字样的代理节点误判）。
+  - **6 层零延迟真实地区归因 + 55 个国家/地区地图坐标**：新增读取 Mihomo 原生 `metadata.destinationGeoIP`（支持忽略 `CLOUDFLARE`/`PRIVATE` 等非 ISO 标签）；全面扩充中文机场缩写/中转对（如 `深港`、`广港`、`沪日`、`美西`、`坡县`、`HKIEPL`、`USCN2GIA`、`港01` 等）并确保先匹配海外出口再匹配中国；补充规则负载、全量 ccTLD、主流国际服务域名以及本地已测真实出口国家码回退，扩展世界地图陆地高亮至全部 55 个地区。
+  - **既有历史自动自愈 + 列排版对齐**：对已落盘 `data/proxy_routing_history.json` 中历史标记为 `OTHER` 的域名/规则/节点/终端条目自动重新归因并将流量迁移至真实地区（无需手动清空历史文件）；表格对极少数无法判定的未知项改显紧凑短横 `— 其他地区` 与 2 位 ISO 码齐平对齐。
+
 ## v3.20.4 (2026-12-28)
 
 - **手机端底部 5 键悬浮 Dock、全链路体检卡片与代理分流顶栏专项排版修复**（`html/app.css`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：
