@@ -4277,5 +4277,18 @@ await test("v3.20.4: Mobile 5-tab dock grid, non-wrapping proxy subbar, and undi
   assert.equal(haCss.split("{").length, haCss.split("}").length, "health-audit.css braces must be balanced");
 });
 
+await test("v3.20.6: Proxy Routing renders local crisp SVG country flags for all 55 regions without external CDN or emoji bugs", () => {
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+
+  assert.ok(APP_JS.includes("makeCountryFlagSvg: makeLocalCountryFlagSvg"), "app.js injects local SVG flag factory into Proxy Routing module");
+  for (const code of ["US", "CN", "HK", "TW", "JP", "SG", "KR", "GB", "DE", "FR", "CH", "AE", "GR", "KZ", "PK", "KH", "CL", "NG", "EG"]) {
+    assert.ok(APP_JS.includes(`case "${code}":`), `makeLocalCountryFlagSvg covers ${code}`);
+  }
+  assert.ok(prJs.includes("function buildFlagBadge(") && prJs.includes("function buildRegionTag("), "portal-proxy-routing.js builds SVG flag badges for region tags and nodes");
+  assert.ok(prCss.includes(".pr-flag-svg {") && prCss.includes(".pr-flag-globe {"), "proxy-routing.css styles crisp 16x11 SVG flags and neutral globe fallback");
+  assert.equal(prCss.split("{").length, prCss.split("}").length, "proxy-routing.css braces must be balanced");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

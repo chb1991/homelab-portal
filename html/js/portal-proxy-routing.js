@@ -326,6 +326,37 @@
       return Boolean(ctx && typeof ctx.isRemoteLowPowerMode === "function" && ctx.isRemoteLowPowerMode());
     }
 
+    function buildFlagBadge(code) {
+      var c = String(code || "").trim().toUpperCase();
+      if (c && c !== "OTHER" && ctx && typeof ctx.makeCountryFlagSvg === "function") {
+        var fsvg = ctx.makeCountryFlagSvg(c);
+        if (fsvg) {
+          fsvg.setAttribute("class", "pr-flag-svg");
+          return fsvg;
+        }
+      }
+      var g = svgEl("svg", {
+        class: "pr-flag-globe",
+        viewBox: "0 0 18 12",
+        width: "16",
+        height: "11",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.2",
+        "aria-hidden": "true"
+      });
+      g.appendChild(svgEl("circle", { cx: 9, cy: 6, r: 4.5 }));
+      g.appendChild(svgEl("path", { d: "M4.8 6h8.4M9 1.6a6.4 6.4 0 0 1 0 8.8M9 1.6a6.4 6.4 0 0 0 0 8.8" }));
+      return g;
+    }
+
+    function buildRegionTag(code, name) {
+      var wrap = el("span", "pr-reg-tag");
+      wrap.appendChild(buildFlagBadge(code));
+      wrap.appendChild(el("span", "pr-reg-zh", name || "其他地区"));
+      return wrap;
+    }
+
     function openControllerSettings() {
       if (ctx && typeof ctx.openProxySettings === "function") {
         ctx.openProxySettings();
@@ -641,8 +672,7 @@
           var nd = nodes[ni];
           var nr = el("div", "pr-node-row");
           var nLeft = el("span", "pr-node-name-wrap");
-          var codeTxt = nd.region || "--";
-          nLeft.appendChild(el("span", "pr-code-muted", codeTxt));
+          nLeft.appendChild(buildFlagBadge(nd.region || ""));
           var dispNode = String(nd.name || "");
           if (nd.region && dispNode.toUpperCase().indexOf(nd.region.toUpperCase() + " ") === 0) {
             dispNode = dispNode.slice(nd.region.length + 1).trim();
@@ -942,8 +972,14 @@
       hLeft.append(legDirect, legProxy);
 
       if (state.selectedRegion) {
-        var clrBtn = el("button", "pr-filter-chip", "已选: " + state.selectedRegion + " ×");
+        var selRegObj = null;
+        for (var sri = 0; sri < regions.length; sri++) {
+          if (regions[sri].code === state.selectedRegion) { selRegObj = regions[sri]; break; }
+        }
+        var clrBtn = el("button", "pr-filter-chip", "");
         clrBtn.type = "button";
+        clrBtn.appendChild(buildFlagBadge(state.selectedRegion));
+        clrBtn.appendChild(el("span", "", (selRegObj ? selRegObj.name : state.selectedRegion) + " ×"));
         clrBtn.addEventListener("click", function () { toggleRegionFilter(""); });
         hLeft.appendChild(clrBtn);
       }
@@ -1007,7 +1043,7 @@
             tr.addEventListener("click", function () { toggleRegionFilter(r.code); });
 
             var tdName = el("td", "pr-reg-name-cell");
-            tdName.append(el("span", "pr-code-muted", fmtRegionCode(r.code)), el("span", "pr-reg-zh", r.name));
+            tdName.appendChild(buildRegionTag(r.code, r.name));
 
             var tdDir = el("td", "is-num tabular pr-down-txt", r.directBytes > 0 ? fmtBytes(r.directBytes) : "—");
             var tdPrx = el("td", "is-num tabular pr-up-txt", r.proxyBytes > 0 ? fmtBytes(r.proxyBytes) : "—");
@@ -1165,7 +1201,7 @@
         if (it.sub) tdKey.appendChild(el("span", "pr-rank-sub tabular", it.sub));
 
         var tdReg = el("td", "pr-reg-name-cell");
-        tdReg.append(el("span", "pr-code-muted", fmtRegionCode(it.regionCode)), el("span", "pr-reg-zh", it.regionName));
+        tdReg.appendChild(buildRegionTag(it.regionCode, it.regionName));
 
         var tdRoute = el("td");
         tdRoute.appendChild(el("span", "pr-route-pill " + (it.isDirect ? "is-direct" : "is-proxy"), it.route));
@@ -1204,7 +1240,7 @@
         var r2 = el("div", "pr-mob-r2");
         var r2Left = el("div", "pr-mob-tags");
         r2Left.append(
-          el("span", "pr-code-muted", (mi.regionCode === "OTHER" ? "" : mi.regionCode + " ") + mi.regionName),
+          buildRegionTag(mi.regionCode, mi.regionName),
           el("span", "pr-route-pill " + (mi.isDirect ? "is-direct" : "is-proxy"), mi.route)
         );
         var r2Right = el("span", "pr-mob-ud tabular");
@@ -1479,7 +1515,11 @@
         (function (conn) {
           var tr = document.createElement("tr");
           var tdHost = el("td", "pr-rank-name-cell");
-          tdHost.appendChild(el("span", "pr-rank-main", conn.host + (conn.dstPort ? ":" + conn.dstPort : "")));
+          var hostTag = el("span", "pr-reg-tag");
+          var flg = buildFlagBadge(conn.regionCode);
+          hostTag.title = conn.regionName || "";
+          hostTag.append(flg, el("span", "pr-rank-main", conn.host + (conn.dstPort ? ":" + conn.dstPort : "")));
+          tdHost.appendChild(hostTag);
 
           var tdNet = el("td", "pr-code-muted", conn.network || "TCP");
 
@@ -1525,6 +1565,7 @@
           var r2 = el("div", "pr-mob-r2");
           var left = el("div", "pr-mob-tags");
           left.append(
+            buildFlagBadge(conn.regionCode),
             el("span", "pr-code-muted", conn.network + " · " + (conn.clientName || conn.sourceIp || "—")),
             el("span", "pr-route-pill " + (conn.isDirect ? "is-direct" : "is-proxy"), conn.route)
           );

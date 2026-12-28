@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.6 (2026-12-28)
+
+- **「代理分流」新增公网 IP CIDR/按需 GeoIP 归因消除残留 `其他地区`，并为全部 55 个国家/地区匹配本地矢量国旗**（`portal/proxy_routing.py`、`html/app.js`、`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`）：
+  - **补齐公网 IP 与长尾域名地区识别**：内置 Google / Cloudflare / Apple / Microsoft / AWS / Telegram / 国内公共 DNS 与云厂商等主流公网 IP 段（零延迟本地匹配，立即识别 `172.217.x.x`、`104.18.x.x` 等直连/代理 IP）；补全 `.google`（如 `dns.google`）及 `subhd.tv` / HomeLab 常用媒体与 `*arr` 域名；对未命中的任意全局公网 IP（如 `212.69.84.246`、`162.198.146.138`，严格排除私网/CGNAT/fake-ip）在打开页面时单飞批量查询一次并持久化缓存 30 天（`ipGeoCache`，零后台轮询），自动自愈历史 `其他地区` 记录。
+  - **全部 55 个国家/地区匹配本地原生 SVG 国旗**：补齐 `makeLocalCountryFlagSvg` 剩余 7 国实现 55 / 55 全覆盖（告别 Windows 浏览器 Emoji 国旗退化为字母的问题、零外链 CDN），并在「流量归属地区」表、底部 4 维排行表（PC + 手机端）、左侧核心节点延迟、地区筛选胶囊与实时连接明细中统一渲染 `16×11px` 精致微圆角国旗图标（未知项统一配简洁地球图标保持列齐）。
+
 ## v3.20.5 (2026-12-28)
 
 - **彻底修复「代理分流」归属地区大量显示 `OTHER 其他地区` 的问题（含历史缓存自动自愈）**（`portal/proxy_routing.py`、`portal/server.py`、`html/js/portal-proxy-routing.js`、`tests/test_proxy_routing.py`）：

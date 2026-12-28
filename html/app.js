@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.5";
+  const CLIENT_APP_VERSION = "3.20.6";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -8702,6 +8702,7 @@
         authHeaders,
         showToast,
         isRemoteLowPowerMode,
+        makeCountryFlagSvg: makeLocalCountryFlagSvg,
         openProxySettings: () => {
           switchTab("settings");
           const disc = document.getElementById("settingsProxyDisclosure");
@@ -16552,6 +16553,50 @@
           mk("path", { d: "M0,0 L7.5,6 L0,12", fill: "#111111" }),
           mk("path", { d: "M0,0 L7.5,6 L18,6 M0,12 L7.5,6", fill: "none", stroke: "#007749", "stroke-width": 2.4 })
         );
+        break;
+      case "GR":
+        svg.append(mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#FFFFFF" }));
+        for (let y = 0; y < 12; y += 2.66) svg.append(mk("rect", { x: 0, y, width: 18, height: 1.35, fill: "#0D5EAF" }));
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 7.2, height: 6.7, fill: "#0D5EAF" }),
+          mk("rect", { x: 2.9, y: 0, width: 1.4, height: 6.7, fill: "#FFFFFF" }),
+          mk("rect", { x: 0, y: 2.65, width: 7.2, height: 1.4, fill: "#FFFFFF" })
+        );
+        break;
+      case "KZ":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 12, fill: "#00AFCA" }),
+          mk("circle", { cx: 9.5, cy: 5.5, r: 2.1, fill: "#FEC50C" }),
+          mk("rect", { x: 1.2, y: 1.2, width: 1.2, height: 9.6, fill: "#FEC50C" })
+        );
+        break;
+      case "PK":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 4.8, height: 12, fill: "#FFFFFF" }),
+          mk("rect", { x: 4.8, y: 0, width: 13.2, height: 12, fill: "#01411C" }),
+          mk("circle", { cx: 11.2, cy: 6, r: 2.5, fill: "#FFFFFF" }),
+          mk("circle", { cx: 12.1, cy: 5.4, r: 2.1, fill: "#01411C" })
+        );
+        break;
+      case "KH":
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 18, height: 3, fill: "#032EA1" }),
+          mk("rect", { x: 0, y: 3, width: 18, height: 6, fill: "#E00025" }),
+          mk("rect", { x: 0, y: 9, width: 18, height: 3, fill: "#032EA1" }),
+          mk("path", { d: "M6.5,8 L9,4.2 L11.5,8 Z", fill: "#FFFFFF" })
+        );
+        break;
+      case "CL":
+        addH2("#FFFFFF", "#D52B1E");
+        svg.append(
+          mk("rect", { x: 0, y: 0, width: 6.5, height: 6, fill: "#0039A6" }),
+          mk("circle", { cx: 3.25, cy: 3, r: 1.3, fill: "#FFFFFF" })
+        );
+        break;
+      case "NG": addV3("#008751", "#FFFFFF", "#008751"); break;
+      case "EG":
+        addH3("#CE1126", "#FFFFFF", "#111111");
+        svg.append(mk("circle", { cx: 9, cy: 6, r: 1.15, fill: "#C09300" }));
         break;
       default:
         return null;

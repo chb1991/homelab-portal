@@ -50,6 +50,10 @@ MAX_DAILY_DOMAINS = 150
 MAX_DAILY_RULES = 100
 MAX_DAILY_NODES = 80
 MAX_DAILY_CLIENTS = 80
+MAX_IP_GEO_CACHE = 512
+IP_GEO_TTL_SEC = 30 * 86400
+IP_GEO_NEG_TTL_SEC = 86400
+IP_GEO_BATCH_COOLDOWN_SEC = 15.0
 DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
 DELAY_TEST_TIMEOUT_MS = 4000
 
@@ -222,15 +226,67 @@ _CN_DOMAIN_HINTS = (
     ".weixin.qq.com", ".wechat.com", ".feishu.cn", ".dingtalk.com", ".wps.cn",
     ".meituan.com", ".dianping.com", ".xiaohongshu.com", ".xhscdn.com",
     ".icloud.com.cn", ".apple-cloudkit.cn", ".aaplimg.com.cn", ".douban.com",
-    ".ctrip.com", ".pinduoduo.com", ".yangkeduo.com", ".kuaishou.com", ".ksyun.com",
-    ".qcloud.com", ".tencentcloud.com", ".myqcloud.com", ".huaweicloud.com",
+    ".doubanio.com", ".ctrip.com", ".pinduoduo.com", ".yangkeduo.com", ".kuaishou.com",
+    ".ksyun.com", ".qcloud.com", ".tencentcloud.com", ".myqcloud.com", ".huaweicloud.com",
+    ".subhd.tv", ".zimuku.org", ".zimuku.pw", ".assrt.net", ".a4k.net", ".synology.cn",
 )
+
+# Built-in zero-latency major public IP CIDR -> country table (Google/Cloudflare/Apple/Microsoft/AWS/Telegram/CN)
+_KNOWN_PUBLIC_CIDR_DEFS = (
+    ("US", (
+        # Google LLC
+        "8.8.8.0/24", "8.8.4.0/24", "34.64.0.0/10", "35.184.0.0/13", "35.192.0.0/12",
+        "35.208.0.0/12", "35.224.0.0/12", "35.240.0.0/13", "64.233.160.0/19",
+        "66.102.0.0/20", "66.249.64.0/19", "72.14.192.0/18", "74.125.0.0/16",
+        "108.177.0.0/17", "142.250.0.0/15", "172.217.0.0/16", "173.194.0.0/16",
+        "209.85.128.0/17", "216.58.192.0/19", "216.239.32.0/19",
+        # Cloudflare
+        "1.1.1.0/24", "1.0.0.0/24", "104.16.0.0/12", "108.162.192.0/18",
+        "131.0.72.0/22", "141.101.64.0/18", "162.158.0.0/15", "172.64.0.0/13",
+        "173.245.48.0/20", "188.114.96.0/20", "190.93.240.0/20", "197.234.240.0/22",
+        "198.41.128.0/17",
+        # Apple
+        "17.0.0.0/8",
+        # Microsoft / Azure / GitHub
+        "13.64.0.0/11", "13.96.0.0/13", "13.104.0.0/14", "20.0.0.0/8",
+        "40.64.0.0/10", "52.96.0.0/12", "52.160.0.0/11", "140.82.112.0/20",
+        "185.199.108.0/22", "192.30.252.0/22", "204.79.197.0/24",
+        # AWS / Fastly / Akamai / Meta / X / OpenAI
+        "3.0.0.0/8", "18.32.0.0/11", "23.0.0.0/12", "23.32.0.0/11", "23.192.0.0/11",
+        "31.13.24.0/21", "31.13.64.0/18", "52.0.0.0/11", "54.64.0.0/10",
+        "54.144.0.0/12", "54.160.0.0/11", "54.192.0.0/10", "99.84.0.0/16",
+        "104.64.0.0/10", "151.101.0.0/16", "157.240.0.0/16", "199.232.0.0/16",
+        "199.59.148.0/22", "199.96.56.0/21",
+    )),
+    ("AE", (
+        # Telegram DCs
+        "149.154.160.0/20", "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22",
+        "91.108.16.0/22", "91.108.20.0/22", "91.108.56.0/22",
+    )),
+    ("CN", (
+        # Domestic public DNS & major China cloud blocks
+        "223.5.5.0/24", "223.6.6.0/24", "119.29.29.0/24", "114.114.114.0/24",
+        "180.76.76.0/24", "101.226.0.0/16", "183.0.0.0/8", "117.136.0.0/13",
+        "120.24.0.0/14", "47.92.0.0/14", "47.96.0.0/12", "47.100.0.0/14",
+        "47.104.0.0/13", "119.28.0.0/15", "129.204.0.0/16", "129.211.0.0/16",
+    )),
+)
+_KNOWN_PUBLIC_CIDRS = tuple(
+    (ipaddress.ip_network(cidr), code)
+    for code, cidrs in _KNOWN_PUBLIC_CIDR_DEFS
+    for cidr in cidrs
+)
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
 
 # Fallback primary-service region attribution ONLY used when node name, chains, and Mihomo destinationGeoIP have no region
 _GLOBAL_DOMAIN_REGIONS = (
     ("US", (
-        "google.com", "googlevideo.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
+        "google", "google.com", "googlevideo.com", "googleapis.com", "gstatic.com", "googleusercontent.com",
         "youtube.com", "youtu.be", "ytimg.com", "ggpht.com", "gvt1.com", "gvt2.com",
+        "android.com", "chromium.org", "firebaseio.com", "doubleclick.net", "recaptcha.net",
+        "googlesyndication.com", "googleadservices.com", "googletagmanager.com", "google-analytics.com",
+        "g.co", "goo.gl", "withgoogle.com", "blogger.com", "blogspot.com",
         "github.com", "githubusercontent.com", "githubassets.com", "ghcr.io",
         "openai.com", "chatgpt.com", "oaiusercontent.com", "oaistatic.com",
         "anthropic.com", "claude.ai", "x.ai", "grok.com", "perplexity.ai", "cursor.com", "cursor.sh",
@@ -250,15 +306,20 @@ _GLOBAL_DOMAIN_REGIONS = (
         "twitch.tv", "ttvnw.net", "jtvnw.net", "vimeo.com", "disneyplus.com", "hulu.com",
         "npmjs.org", "npmjs.com", "pypi.org", "pythonhosted.org", "docker.io", "docker.com",
         "vercel.com", "netlify.com", "jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com",
-        "tailscale.com", "tailscale.io", "ts.net", "steampowered.com", "steamcommunity.com",
+        "tailscale.com", "tailscale.io", "tailscale.net", "ts.net", "steampowered.com", "steamcommunity.com",
         "steamcontent.com", "steamstatic.com", "epicgames.com", "riotgames.com", "blizzard.com", "battle.net",
         "notion.so", "figma.com", "slack.com", "zoom.us", "dropbox.com", "box.com",
         "wikipedia.org", "wikimedia.org", "mozilla.org", "mozilla.com", "ubuntu.com", "debian.org",
+        "alpinelinux.org", "openwrt.org", "immortalwrt.org", "linuxserver.io", "lscr.io",
         "huggingface.co", "kaggle.com", "stackoverflow.com", "stackexchange.com", "medium.com",
         "oracle.com", "intel.com", "nvidia.com", "amd.com", "adobe.com", "stripe.com", "paypal.com",
         "sentry.io", "datadoghq.com", "gravatar.com", "wordpress.com", "wp.com", "tumblr.com",
         "pinterest.com", "pinimg.com", "quora.com", "imdb.com", "tmdb.org", "themoviedb.org",
         "thetvdb.com", "fanart.tv", "plex.tv", "plex.direct", "sonarr.tv", "radarr.video",
+        "servarr.com", "prowlarr.com", "bazarr.media", "trakt.tv", "jellyfin.org", "emby.media",
+        "opensubtitles.org", "opensubtitles.com", "home-assistant.io", "duckdns.org",
+        "letsencrypt.org", "digicert.com", "sectigo.com", "globalsign.com",
+        "ipify.org", "ip-api.com", "ip.sb", "icanhazip.com", "speedtest.net", "ooklaserver.net", "fast.com",
         "docker.pkg.dev", "gcr.io", "k8s.io", "quay.io", "gitlab.com", "bitbucket.org",
     )),
     ("JP", (
@@ -428,7 +489,51 @@ def parse_destination_geoip(geo_val):
     return ""
 
 
-def _infer_region_from_host(host, include_global=True):
+def is_public_routable_ip(addr_str):
+    """Return True only for globally routable public IPs (excludes RFC1918, loopback, CGNAT, fake-ip)."""
+    s = str(addr_str or "").strip()
+    if not s:
+        return False
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        return False
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        return False
+    if isinstance(ip, ipaddress.IPv4Address) and (ip in _FAKE_IP_NET or ip in _CGNAT_NET):
+        return False
+    return bool(ip.is_global)
+
+
+def infer_region_from_ip(addr_str, ip_geo_cache=None):
+    """Zero-latency IP -> country code lookup using local CIDR blocks + cached GeoIP lookups."""
+    s = str(addr_str or "").strip()
+    if not s:
+        return ""
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError:
+        return ""
+    if ip.is_private or ip.is_loopback or ip.is_link_local:
+        return "CN"
+    if isinstance(ip, ipaddress.IPv4Address):
+        if ip in _FAKE_IP_NET or ip in _CGNAT_NET:
+            return ""
+        for net, code in _KNOWN_PUBLIC_CIDRS:
+            if ip in net:
+                return code
+    if isinstance(ip_geo_cache, dict):
+        hit = ip_geo_cache.get(s)
+        code = hit[0] if isinstance(hit, (list, tuple)) and hit else (hit if isinstance(hit, str) else "")
+        code = str(code or "").strip().upper()
+        if code == "UK":
+            code = "GB"
+        if code and code in REGION_META and code != "OTHER":
+            return code
+    return ""
+
+
+def _infer_region_from_host(host, include_global=True, ip_geo_cache=None):
     h = str(host or "").strip().lower().rstrip(".")
     if not h:
         return ""
@@ -437,12 +542,9 @@ def _infer_region_from_host(host, include_global=True):
     for suf, code in _CCTLD_REGION_MAP.items():
         if h.endswith(suf):
             return code
-    try:
-        ip = ipaddress.ip_address(h)
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            return "CN"
-    except ValueError:
-        pass
+    ip_reg = infer_region_from_ip(h, ip_geo_cache=ip_geo_cache)
+    if ip_reg:
+        return ip_reg
     if include_global:
         for code, doms in _GLOBAL_DOMAIN_REGIONS:
             for d in doms:
@@ -485,6 +587,8 @@ def infer_connection_region(
     chains=None,
     dest_geoip=None,
     fallback_proxy_region="",
+    dest_ip="",
+    ip_geo_cache=None,
 ):
     """Infer region code locally with zero external GeoIP latency using multi-layer real signals."""
     geo_reg = parse_destination_geoip(dest_geoip)
@@ -495,9 +599,13 @@ def infer_connection_region(
         rp_reg = _infer_region_from_rule_payload(rule, rule_payload)
         if rp_reg:
             return rp_reg
-        host_reg = _infer_region_from_host(host, include_global=False)
+        host_reg = _infer_region_from_host(host, include_global=False, ip_geo_cache=ip_geo_cache)
         if host_reg:
             return host_reg
+        if dest_ip:
+            dip_reg = infer_region_from_ip(dest_ip, ip_geo_cache=ip_geo_cache)
+            if dip_reg:
+                return dip_reg
         return "CN"
 
     # Proxy traffic priority:
@@ -518,11 +626,16 @@ def infer_connection_region(
     rp_reg = _infer_region_from_rule_payload(rule, rule_payload)
     if rp_reg:
         return rp_reg
-    # 5. Host ccTLD, CN hints, and well-known global service primary region
-    host_reg = _infer_region_from_host(host, include_global=True)
+    # 5. Host ccTLD, CN hints, known public CIDR / cached IP GeoIP, and well-known global service primary region
+    host_reg = _infer_region_from_host(host, include_global=True, ip_geo_cache=ip_geo_cache)
     if host_reg:
         return host_reg
-    # 6. Optional cached real proxy egress countryCode (for custom-named self-hosted VPS)
+    # 6. Destination IP CIDR / cached IP GeoIP (when host is a domain without hints)
+    if dest_ip:
+        dip_reg = infer_region_from_ip(dest_ip, ip_geo_cache=ip_geo_cache)
+        if dip_reg:
+            return dip_reg
+    # 7. Optional cached real proxy egress countryCode (for custom-named self-hosted VPS)
     fb = str(fallback_proxy_region or "").strip().upper()
     if fb == "UK":
         fb = "GB"
@@ -641,8 +754,11 @@ class ProxyRoutingCollector:
         self._last_ctrl_source = ""
         self._last_ok_iso = ""
 
-        # Persistent 90-day daily buckets
+        # Persistent 90-day daily buckets + bounded public-IP GeoIP cache
         self._days = {}  # "YYYY-MM-DD" -> day dict
+        self._ip_geo_cache = {}  # ip_str -> (country_code_or_empty, epoch_ts)
+        self._geo_job_running = False
+        self._last_geo_batch_mono = 0.0
         self._dirty = False
         self._last_save_mono = 0.0
         self.degraded_reason = ""
@@ -717,6 +833,22 @@ class ProxyRoutingCollector:
                     if isinstance(k, str) and len(k) == 10 and k >= cutoff and isinstance(v, dict):
                         cleaned[k] = v
                 self._days = cleaned
+            ip_cache = data.get("ipGeoCache") if isinstance(data, dict) else None
+            if isinstance(ip_cache, dict):
+                now_ts = time.time()
+                loaded_geo = {}
+                for ipk, entry in ip_cache.items():
+                    if not isinstance(ipk, str) or not is_public_routable_ip(ipk):
+                        continue
+                    if isinstance(entry, list) and len(entry) == 2:
+                        cc = str(entry[0] or "").strip().upper()
+                        ts = float(entry[1] or 0)
+                        ttl = IP_GEO_TTL_SEC if cc else IP_GEO_NEG_TTL_SEC
+                        if (now_ts - ts) < ttl:
+                            loaded_geo[ipk] = (cc, ts)
+                    if len(loaded_geo) >= MAX_IP_GEO_CACHE:
+                        break
+                self._ip_geo_cache = loaded_geo
         except Exception as exc:
             self.degraded_reason = f"corrupt_history:{type(exc).__name__}"
             try:
@@ -744,6 +876,10 @@ class ProxyRoutingCollector:
                 dv["nodes"] = _prune_top_map(dv.get("nodes") or {}, MAX_DAILY_NODES)
                 dv["clients"] = _prune_top_map(dv.get("clients") or {}, MAX_DAILY_CLIENTS)
                 snap_days[dk] = json.loads(json.dumps(dv))
+            snap_geo = {
+                k: [v[0], int(v[1])]
+                for k, v in list(self._ip_geo_cache.items())[-MAX_IP_GEO_CACHE:]
+            }
             self._dirty = False
             self._last_save_mono = now_m
 
@@ -752,6 +888,7 @@ class ProxyRoutingCollector:
                 "version": 1,
                 "updatedAt": _now_iso(),
                 "days": snap_days,
+                "ipGeoCache": snap_geo,
             })
         except OSError:
             with self._lock:
@@ -933,6 +1070,7 @@ class ProxyRoutingCollector:
                 continue
             meta = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
             host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip().lower()
+            dst_ip = str(meta.get("destinationIP") or "").strip()
             src_ip = str(meta.get("sourceIP") or "").strip()
             rule = str(c.get("rule") or "").strip()
             rule_payload = str(c.get("rulePayload") or "").strip()
@@ -946,6 +1084,8 @@ class ProxyRoutingCollector:
                 chains=full_chains,
                 dest_geoip=meta.get("destinationGeoIP"),
                 fallback_proxy_region=self._cached_egress_region(),
+                dest_ip=dst_ip,
+                ip_geo_cache=self._ip_geo_cache,
             )
             app_cat = classify_app_category(host, rule_payload)
             tot_delta = du + dd
@@ -987,6 +1127,8 @@ class ProxyRoutingCollector:
                 do["conns"] += conn_inc
                 if region != "OTHER" or do.get("region") in (None, "", "OTHER"):
                     do["region"] = region
+                if dst_ip and is_public_routable_ip(dst_ip):
+                    do["dstIp"] = dst_ip
                 do["route"] = route_label
                 do["isDirect"] = direct
 
@@ -1154,6 +1296,7 @@ class ProxyRoutingCollector:
                 reg_map.pop("OTHER", None)
 
         # Heal domains
+        unresolved_ips = []
         for host, do in (day.get("domains") or {}).items():
             if not isinstance(do, dict):
                 continue
@@ -1162,11 +1305,20 @@ class ProxyRoutingCollector:
                 continue
             route = str(do.get("route") or "")
             is_dir = bool(do.get("isDirect"))
+            dst_ip = str(do.get("dstIp") or "")
             leaf, res_dir, _, full_chains = self._resolve_chain_locked([route] if route else [])
             if is_dir or res_dir:
                 is_dir = True
             new_reg = infer_connection_region(
-                host, "", "", leaf, is_dir, chains=full_chains, fallback_proxy_region=fb_reg
+                host,
+                "",
+                "",
+                leaf,
+                is_dir,
+                chains=full_chains,
+                fallback_proxy_region=fb_reg,
+                dest_ip=dst_ip,
+                ip_geo_cache=self._ip_geo_cache,
             )
             if new_reg != "OTHER":
                 do["region"] = new_reg
@@ -1174,6 +1326,10 @@ class ProxyRoutingCollector:
                     do["route"] = leaf
                 _shift_other_bytes(new_reg, int(do.get("up", 0)) + int(do.get("down", 0)), is_dir)
                 changed = True
+            else:
+                cand_ip = host if is_public_routable_ip(host) else (dst_ip if is_public_routable_ip(dst_ip) else "")
+                if cand_ip and cand_ip not in self._ip_geo_cache:
+                    unresolved_ips.append(cand_ip)
 
         # Heal rules
         for rkey, ro in (day.get("rules") or {}).items():
@@ -1222,7 +1378,105 @@ class ProxyRoutingCollector:
 
         if changed:
             self._dirty = True
-        return changed
+        return unresolved_ips
+
+    def _maybe_schedule_ip_geo_batch(self, ips):
+        """On-demand single-flight GeoIP lookup for unresolved public IPs (zero background polling)."""
+        uniq = []
+        seen = set()
+        now_ts = time.time()
+        with self._lock:
+            if self._geo_job_running:
+                return
+            if (time.monotonic() - self._last_geo_batch_mono) < IP_GEO_BATCH_COOLDOWN_SEC:
+                return
+            for ip in (ips or []):
+                s = str(ip or "").strip()
+                if not s or s in seen or not is_public_routable_ip(s):
+                    continue
+                hit = self._ip_geo_cache.get(s)
+                if hit:
+                    ttl = IP_GEO_TTL_SEC if hit[0] else IP_GEO_NEG_TTL_SEC
+                    if (now_ts - hit[1]) < ttl:
+                        continue
+                seen.add(s)
+                uniq.append(s)
+                if len(uniq) >= 24:
+                    break
+            if not uniq:
+                return
+            self._geo_job_running = True
+            self._last_geo_batch_mono = time.monotonic()
+
+        def _worker(batch_ips):
+            resolved = {}
+            try:
+                payload = json.dumps([{"query": ip, "fields": "query,status,countryCode"} for ip in batch_ips]).encode("utf-8")
+                st, _, raw = safe_http_request(
+                    "http://ip-api.com/batch",
+                    policy="public",
+                    method="POST",
+                    headers={"Content-Type": "application/json", "User-Agent": "Homelab-Portal/GeoIP"},
+                    body=payload,
+                    timeout=3.0,
+                    max_bytes=65536,
+                    allow_redirects=False,
+                )
+                if st == 200 and raw:
+                    arr = json.loads(raw.decode("utf-8", errors="replace"))
+                    if isinstance(arr, list):
+                        for item in arr:
+                            if not isinstance(item, dict):
+                                continue
+                            q = str(item.get("query") or "").strip()
+                            if item.get("status") == "success":
+                                cc = str(item.get("countryCode") or "").strip().upper()
+                                if cc == "UK":
+                                    cc = "GB"
+                                resolved[q] = cc if (cc in REGION_META and cc != "OTHER") else ""
+                            elif q:
+                                resolved[q] = ""
+            except Exception:
+                pass
+
+            # Fallback single lookup via api.ip.sb for up to 4 remaining IPs if batch failed
+            if not resolved:
+                for ip in batch_ips[:4]:
+                    try:
+                        st, _, raw = safe_http_request(
+                            f"https://api.ip.sb/geoip/{quote(ip, safe='')}",
+                            policy="public",
+                            method="GET",
+                            headers={"User-Agent": "Homelab-Portal/GeoIP", "Accept": "application/json"},
+                            timeout=2.5,
+                            max_bytes=8192,
+                            allow_redirects=False,
+                        )
+                        if st == 200 and raw:
+                            d = json.loads(raw.decode("utf-8", errors="replace"))
+                            cc = str((d or {}).get("country_code") or "").strip().upper()
+                            if cc == "UK":
+                                cc = "GB"
+                            resolved[ip] = cc if (cc in REGION_META and cc != "OTHER") else ""
+                    except Exception:
+                        pass
+
+            ts_done = time.time()
+            with self._lock:
+                for ip in batch_ips:
+                    cc = resolved.get(ip, "")
+                    self._ip_geo_cache[ip] = (cc, ts_done)
+                while len(self._ip_geo_cache) > MAX_IP_GEO_CACHE:
+                    oldest_k = next(iter(self._ip_geo_cache))
+                    self._ip_geo_cache.pop(oldest_k, None)
+                if any(resolved.values()):
+                    for dv in self._days.values():
+                        self._heal_day_regions_locked(dv)
+                self._dirty = True
+                self._geo_job_running = False
+
+        t = threading.Thread(target=_worker, args=(uniq,), daemon=True, name="portal-proxy-geoip")
+        t.start()
 
     def _refresh_connections_if_needed(self, force=False, ttl=OVERVIEW_TTL_SEC):
         now_m = time.monotonic()
@@ -1276,12 +1530,17 @@ class ProxyRoutingCollector:
         nodes = {}
         clients = {}
 
+        unresolved_ips = []
         with self._lock:
             selected = []
             for k, v in self._days.items():
                 if k >= cutoff:
-                    self._heal_day_regions_locked(v)
+                    uips = self._heal_day_regions_locked(v)
+                    if uips:
+                        unresolved_ips.extend(uips)
                     selected.append(v)
+        if unresolved_ips:
+            self._maybe_schedule_ip_geo_batch(unresolved_ips)
 
         for d in selected:
             proxy_bytes += int(d.get("proxyBytes", 0))
@@ -1632,6 +1891,7 @@ class ProxyRoutingCollector:
             net = str(meta.get("network") or "").upper()
             rule = str(c.get("rule") or "")
             rule_payload = str(c.get("rulePayload") or "")
+            dst_ip = str(meta.get("destinationIP") or "").strip()
             rc = infer_connection_region(
                 host,
                 rule,
@@ -1641,6 +1901,8 @@ class ProxyRoutingCollector:
                 chains=full_chains,
                 dest_geoip=meta.get("destinationGeoIP"),
                 fallback_proxy_region=fb_reg,
+                dest_ip=dst_ip,
+                ip_geo_cache=self._ip_geo_cache,
             )
             rm = REGION_META.get(rc) or REGION_META["OTHER"]
             up_b = _safe_int(c.get("upload"), 0)

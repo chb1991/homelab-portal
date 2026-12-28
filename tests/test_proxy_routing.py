@@ -13,8 +13,10 @@ from portal.proxy_routing import (
     classify_app_category,
     classify_protocol,
     infer_connection_region,
+    infer_region_from_ip,
     infer_region_from_node,
     is_direct_leaf,
+    is_public_routable_ip,
     is_reject_leaf,
     parse_destination_geoip,
 )
@@ -262,6 +264,29 @@ class TestProxyRoutingHelpers(unittest.TestCase):
         self.assertEqual(
             infer_connection_region("8.8.8.8", "MATCH", "", "DIRECT", True, dest_geoip=["US"]),
             "US",
+        )
+
+    def test_v3206_public_ip_cidr_and_geoip_cache(self):
+        # Known public IP CIDRs resolve locally with zero network I/O
+        self.assertEqual(infer_region_from_ip("172.217.115.4"), "US")
+        self.assertEqual(infer_region_from_ip("104.18.32.47"), "US")
+        self.assertEqual(infer_region_from_ip("149.154.167.91"), "AE")
+        self.assertEqual(infer_region_from_ip("223.5.5.5"), "CN")
+        self.assertEqual(infer_region_from_ip("192.168.1.10"), "CN")
+        # Fake-IP & CGNAT excluded from public GeoIP lookups
+        self.assertFalse(is_public_routable_ip("198.18.2.117"))
+        self.assertFalse(is_public_routable_ip("100.113.130.26"))
+        self.assertFalse(is_public_routable_ip("192.168.31.1"))
+        self.assertTrue(is_public_routable_ip("212.69.84.246"))
+        # Cached public IP GeoIP lookup heals arbitrary IPs & domains with dstIp
+        geo_cache = {"212.69.84.246": ("GB", 9999999999), "162.198.146.138": ("US", 9999999999)}
+        self.assertEqual(infer_connection_region("212.69.84.246", "MATCH", "", "my-vps", False, ip_geo_cache=geo_cache), "GB")
+        self.assertEqual(infer_connection_region("162.198.146.138", "MATCH", "", "my-vps", False, ip_geo_cache=geo_cache), "US")
+        self.assertEqual(infer_connection_region("dns.google", "MATCH", "", "my-vps", False), "US")
+        self.assertEqual(infer_connection_region("subhd.tv", "MATCH", "", "my-vps", False), "CN")
+        self.assertEqual(
+            infer_connection_region("unknown.example", "MATCH", "", "my-vps", False, dest_ip="212.69.84.246", ip_geo_cache=geo_cache),
+            "GB",
         )
 
 
