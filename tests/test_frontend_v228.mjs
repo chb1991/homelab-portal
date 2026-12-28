@@ -4086,5 +4086,17 @@ await test("v3.17.3: Network Activity prunes overnight/gap stale timestamps and 
   assert.ok(APP_JS.includes("inetTrafficWarmupTimer"), "Single-sample wake-up schedules fast 1.5s second-sample warmup tick");
 });
 
+await test("v3.17.4: Rack supports wireless Wi-Fi 5G links & Dell 3681 silhouette; sidebar omits unassigned IPv6 row", () => {
+  const rackJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-rack.js"), "utf8");
+  const rackCss = fs.readFileSync(path.join(REPO, "html", "css", "rack-wiring.css"), "utf8");
+  assert.ok(rackJs.includes('wifi: "Wi-Fi 无线"') && rackJs.includes('val: "teal"') && rackJs.includes("server_wifi:"), "portal-rack.js defines Wi-Fi port kind, teal wireless link & Dell 3681 wireless preset");
+  assert.ok(rackJs.includes("rk-sym-dell") && rackJs.includes("function isWirelessCable(") && rackJs.includes("rk-port-wifi-arc"), "portal-rack.js draws Dell 3681 tower silhouette, Wi-Fi wave port glyph & wireless cable detector");
+  assert.ok(rackJs.includes('rawId === "self:portal"') && rackJs.includes("本机在线"), "portal-rack.js supports self:portal host online LED binding");
+  assert.ok(rackCss.includes(".rk-cable.is-wireless .rk-cable-line") && rackCss.includes("stroke-dasharray: 4.5 3.5;") && rackCss.includes(".rack-leg-wifi"), "rack-wiring.css styles dashed wireless links and dashed legend swatch");
+  assert.equal(rackJs.includes("innerHTML") || rackJs.includes(".style."), false, "portal-rack.js stays strict CSP clean");
+  const ipFn = extractFn(APP_JS, "renderInternetIpSection");
+  assert.ok(ipFn.includes("if (hasPubV6 || pubV6Refreshing)") && ipFn.includes("if (remoteData.publicIpv6)"), "Compact sidebar hides unassigned IPv6 row while preserving active/assigned IPv6 display");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

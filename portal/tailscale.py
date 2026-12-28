@@ -29,6 +29,7 @@ from .security import (
     CTRL_CHAR_RE,
     ip_in_networks,
     is_blocked_special_ip,
+    is_private_or_tailscale_ip,
     is_tailscale_ip,
     normalize_ip,
     parse_networks,
@@ -755,6 +756,16 @@ class TailscaleCollector:
                         best_cidr_len = net.prefixlen
                         location = sname
                         location_source = "cidr"
+            if location == "unknown" and local_site_name and is_private_or_tailscale_ip(norm_ip):
+                host_local_cidrs = []
+                for c in (list(self_node.get("PrimaryRoutes") or []) + list((prefs_data or {}).get("advertiseRoutes") or []) + self._detect_host_local_cidrs()):
+                    if c and c not in host_local_cidrs:
+                        host_local_cidrs.append(c)
+                for net in parse_networks(host_local_cidrs):
+                    if net.prefixlen >= 16 and not is_tailscale_ip(str(net.network_address)) and ip_in_networks(norm_ip, [net]):
+                        location = local_site_name
+                        location_source = "cidr"
+                        break
 
         subnet_routers = []
         if self_node.get("PrimaryRoutes"):
@@ -862,6 +873,40 @@ class TailscaleCollector:
             except Exception:
                 pass
         return ips
+
+    @staticmethod
+    def _detect_host_local_cidrs():
+        """Read directly-connected host LAN IPv4 subnets from Linux /proc/net/route."""
+        nets = []
+        skip_prefixes = ("lo", "docker", "veth", "tailscale", "tun", "wg", "nikki", "virbr")
+        try:
+            with open("/proc/net/route", "r", encoding="utf-8") as f:
+                next(f, None)
+                for line in f:
+                    parts = line.split()
+                    if len(parts) < 8:
+                        continue
+                    iface, dest_hex, gw_hex, flags_hex, mask_hex = parts[0], parts[1], parts[2], parts[3], parts[7]
+                    if iface == "lo" or iface.startswith(skip_prefixes):
+                        continue
+                    if gw_hex != "00000000" or dest_hex == "00000000":
+                        continue
+                    try:
+                        flags = int(flags_hex, 16)
+                        if not (flags & 0x1):
+                            continue
+                        dest_ip = ipaddress.IPv4Address(bytes.fromhex(dest_hex)[::-1])
+                        mask_ip = ipaddress.IPv4Address(bytes.fromhex(mask_hex)[::-1])
+                        net = ipaddress.IPv4Network(f"{dest_ip}/{mask_ip}", strict=False)
+                        if net.prefixlen >= 16 and net.is_private and not is_tailscale_ip(str(dest_ip)):
+                            s = str(net)
+                            if s not in nets:
+                                nets.append(s)
+                    except Exception:
+                        continue
+        except OSError:
+            pass
+        return nets
 
     @classmethod
     def _resolve_local_site(cls, sites_cfg, local_site_cfg, self_node):

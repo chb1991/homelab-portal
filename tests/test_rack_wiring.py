@@ -162,6 +162,55 @@ class TestRackWiring(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_v3174_wifi_port_teal_cable_and_self_portal_unit(self):
+        cleaned = validate_racks_list([
+            {
+                "id": "r_wifi",
+                "name": "嘉森小区 · 弱电箱 / 机柜",
+                "units": [
+                    {
+                        "id": "u_mi",
+                        "name": "小米 BE6500 Pro",
+                        "role": "router",
+                        "ports": [
+                            {"id": "p_wan", "label": "WAN/L1", "kind": "rj45_25g"},
+                            {"id": "p_wifi5", "label": "Wi-Fi", "kind": "wifi", "speed": "5G"},
+                        ],
+                    },
+                    {
+                        "id": "u_dell",
+                        "name": "Dell 3681",
+                        "role": "server",
+                        "deviceId": "self:portal",
+                        "ports": [
+                            {"id": "p_eth0", "label": "ETH0", "kind": "rj45", "speed": "1G"},
+                            {"id": "p_wifi5", "label": "Wi-Fi", "kind": "wifi", "speed": "5G", "group": "uplink"},
+                        ],
+                    },
+                ],
+                "cables": [
+                    {
+                        "id": "c_wifi",
+                        "fromUnit": "u_mi",
+                        "fromPort": "p_wifi5",
+                        "toUnit": "u_dell",
+                        "toPort": "p_wifi5",
+                        "color": "teal",
+                        "label": "5G Wi-Fi",
+                        "note": "CHB@ROOM_5G",
+                    }
+                ],
+            }
+        ])
+        u_mi = cleaned[0]["units"][0]
+        u_dell = cleaned[0]["units"][1]
+        c_wifi = cleaned[0]["cables"][0]
+        self.assertEqual(u_mi["ports"][1]["kind"], "wifi")
+        self.assertEqual(u_mi["ports"][1]["group"], "uplink")
+        self.assertEqual(u_dell["deviceId"], "self:portal")
+        self.assertEqual(c_wifi["color"], "teal")
+        self.assertEqual(c_wifi["label"], "5G Wi-Fi")
+
 
 if __name__ == "__main__":
     unittest.main()

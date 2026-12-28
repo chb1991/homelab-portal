@@ -30,9 +30,9 @@ VALID_UNIT_ROLES = {
     "patch", "switch", "router", "modem", "server",
     "nas", "printer", "ap", "stb", "ups", "pdu", "other",
 }
-VALID_PORT_KINDS = {"rj45", "rj45_25g", "sfp", "fiber", "usb", "hdmi", "power"}
+VALID_PORT_KINDS = {"rj45", "rj45_25g", "sfp", "fiber", "wifi", "usb", "hdmi", "power"}
 VALID_PORT_GROUPS = {"main", "uplink"}
-VALID_CABLE_COLORS = {"green", "cyan", "orange", "purple", "blue", "slate"}
+VALID_CABLE_COLORS = {"green", "cyan", "orange", "purple", "blue", "teal", "slate"}
 
 
 def _now_iso():
@@ -137,9 +137,9 @@ def validate_racks_list(raw_racks):
                 if p_kind not in VALID_PORT_KINDS:
                     p_kind = "rj45"
                 p_speed = sanitize_text(raw_p.get("speed"), max_len=16)
-                p_group = str(raw_p.get("group") or "main").strip().lower()
+                p_group = str(raw_p.get("group") or "").strip().lower()
                 if p_group not in VALID_PORT_GROUPS:
-                    p_group = "uplink" if p_kind in ("sfp", "fiber") else "main"
+                    p_group = "uplink" if p_kind in ("sfp", "fiber", "wifi") else "main"
                 ports_out.append({
                     "id": p_id,
                     "label": p_label,

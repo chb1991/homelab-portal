@@ -227,6 +227,37 @@ class TestV334TailscaleIntel(unittest.TestCase):
             self.assertIsNone(res["acceptRoutes"])
             self.assertEqual(res["acceptRoutesError"], "permission_denied")
 
+    def test_v3174_host_local_lan_subnet_resolves_local_site(self):
+        ts = TailscaleCollector("/nonexistent.sock")
+        cfg = {
+            "local_site": "jiasen",
+            "sites": [
+                {"id": "jiasen", "name": "嘉森小区", "cidrs": ["192.168.31.0/24", "192.168.10.0/24"]},
+                {"id": "jinye", "name": "金叶小区", "cidrs": ["192.168.2.0/24"]},
+            ],
+        }
+        fake_raw = {
+            "BackendState": "Running",
+            "Self": {
+                "HostName": "homelab-router",
+                "TailscaleIPs": ["100.122.168.87"],
+                "PrimaryRoutes": ["192.168.1.0/24"],
+            },
+            "Peer": {},
+        }
+        with patch.object(ts, "fetch_raw_status", return_value=(fake_raw, "", "2026-12-28T01:30:00Z")), \
+             patch.object(ts, "fetch_prefs", return_value=({"routeAll": True, "advertiseRoutes": ["192.168.1.0/24"]}, "")), \
+             patch.object(ts, "fetch_derp_map", return_value=({"byCode": {}, "byId": {}}, "")), \
+             patch.object(ts, "_detect_host_local_cidrs", return_value=["192.168.1.0/24", "192.168.31.0/24"]):
+            res_lan = ts.analyze("192.168.1.100", cfg)
+            self.assertEqual(res_lan["location"], "嘉森小区")
+            self.assertEqual(res_lan["locationSource"], "cidr")
+            res_ts = ts.analyze("100.107.19.90", cfg)
+            self.assertEqual(res_ts["location"], "remote")
+            self.assertEqual(res_ts["locationSource"], "tailscale_client")
+            res_unk = ts.analyze("10.88.0.5", cfg)
+            self.assertEqual(res_unk["location"], "unknown")
+
     def test_os_route_parser_and_platform_guard(self):
         parsed = parse_ip_route_get("198.51.100.10 dev tailscale0 table 52 src 100.64.0.10 uid 0 \n cache", "198.51.100.10")
         self.assertTrue(parsed["available"])

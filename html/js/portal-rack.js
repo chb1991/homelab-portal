@@ -27,6 +27,7 @@
     rj45_25g: "RJ45 2.5G",
     sfp: "SFP / 光口",
     fiber: "光纤 LC/SC",
+    wifi: "Wi-Fi 无线",
     usb: "USB / Type-C",
     hdmi: "HDMI 视频口",
     power: "电源接口"
@@ -38,17 +39,19 @@
     { val: "orange", label: "橙色 · 光纤 / 中继" },
     { val: "purple", label: "紫色 · 旁路 / 代理" },
     { val: "blue", label: "蓝色 · 管理 / NAS" },
+    { val: "teal", label: "青绿虚线 · 无线 Wi-Fi" },
     { val: "slate", label: "灰色 · 电源 / 备用" }
   ];
 
   const PORT_PRESETS = {
     router4_mi: {
-      label: "4口 2.5G 路由 (小米)",
+      label: "4口 2.5G + 5G Wi-Fi (小米)",
       ports: [
         { id: "p_wan", label: "WAN/L1", kind: "rj45_25g", speed: "2.5G", group: "main" },
         { id: "p_l2", label: "LAN2", kind: "rj45_25g", speed: "2.5G", group: "main" },
         { id: "p_l3", label: "LAN3", kind: "rj45_25g", speed: "2.5G", group: "main" },
-        { id: "p_l4", label: "IPTV/L4", kind: "rj45_25g", speed: "2.5G", group: "main" }
+        { id: "p_l4", label: "IPTV/L4", kind: "rj45_25g", speed: "2.5G", group: "main" },
+        { id: "p_wifi5", label: "Wi-Fi", kind: "wifi", speed: "5G", group: "uplink" }
       ]
     },
     router4_jdc: {
@@ -105,6 +108,13 @@
       ports: [
         { id: "p_eth0", label: "ETH0", kind: "rj45", speed: "1G", group: "main" },
         { id: "p_usb", label: "USB", kind: "usb", speed: "5G", group: "uplink" }
+      ]
+    },
+    server_wifi: {
+      label: "无线软路由 / 主机 (Dell 3681)",
+      ports: [
+        { id: "p_eth0", label: "ETH0", kind: "rj45", speed: "1G", group: "main" },
+        { id: "p_wifi5", label: "Wi-Fi", kind: "wifi", speed: "5G", group: "uplink" }
       ]
     },
     printer: {
@@ -319,6 +329,9 @@
     function getDeviceLiveState(devId) {
       if (!devId) return { state: "passive", text: "无源/未关联", dev: null };
       const rawId = String(devId);
+      if (rawId === "self:portal") {
+        return { state: "ok", text: "本机在线", dev: null };
+      }
       if (rawId.startsWith("presence:")) {
         const key = rawId.slice("presence:".length);
         const it = findPresenceItem(key);
@@ -435,7 +448,10 @@
       if (icon === "printer" || name.includes("打印") || name.includes("brother") || name.includes("兄弟")) {
         return { role: "printer", heightU: 1, preset: "printer" };
       }
-      if (icon === "server" || name.includes("oect") || name.includes("飞牛") || name.includes("pve") || name.includes("服务器")) {
+      if (icon === "server" || name.includes("oect") || name.includes("飞牛") || name.includes("pve") || name.includes("服务器") || name.includes("dell") || name.includes("3681") || name.includes("vostro") || name.includes("immortalwrt")) {
+        if (name.includes("dell") || name.includes("3681") || name.includes("vostro") || name.includes("immortalwrt")) {
+          return { role: "server", heightU: 1, preset: "server_wifi" };
+        }
         return { role: "server", heightU: 1, preset: "server" };
       }
       if (icon === "router" || name.includes("路由") || name.includes("ax") || name.includes("be6500") || name.includes("openwrt")) {
@@ -551,10 +567,12 @@
             label: "WAN 上联",
             note: "宽带入户主链路"
           });
-          const isMi4 = firstRouter.ports.length === 4 && firstRouter.ports.some((p) => p.id === "p_l4");
+          const isMi4 = firstRouter.ports.some((p) => p.id === "p_l4") && firstRouter.ports.some((p) => p.id === "p_l3");
           if (isMi4) {
             const subRouter = otherUnits.find((u) => u.role === "router");
-            const serverUnit = otherUnits.find((u) => u.role === "server" || u.role === "nas");
+            const serverUnits = otherUnits.filter((u) => u.role === "server" || u.role === "nas");
+            const wiredServer = serverUnits.find((u) => !u.ports.some((p) => p.kind === "wifi"));
+            const wifiServers = serverUnits.filter((u) => u.ports.some((p) => p.kind === "wifi"));
             if (subRouter) {
               cables.push({
                 id: uid("c"),
@@ -580,18 +598,34 @@
                 });
               }
             }
-            if (serverUnit && serverUnit.ports.length) {
+            if (wiredServer && wiredServer.ports.length) {
               const miL3 = firstRouter.ports.find((p) => p.id === "p_l3");
               cables.push({
                 id: uid("c"),
                 fromUnit: firstRouter.id,
                 fromPort: "p_l3",
-                toUnit: serverUnit.id,
-                toPort: serverUnit.ports[0].id,
+                toUnit: wiredServer.id,
+                toPort: wiredServer.ports[0].id,
                 color: "blue",
-                label: negotiateLinkSpeed(miL3, serverUnit.ports[0]) || "1G",
-                note: `${firstRouter.name} LAN3 → ${serverUnit.name} LAN`
+                label: negotiateLinkSpeed(miL3, wiredServer.ports[0]) || "1G",
+                note: `${firstRouter.name} LAN3 → ${wiredServer.name} LAN`
               });
+            }
+            const miWifi = firstRouter.ports.find((p) => p.kind === "wifi");
+            for (const ws of wifiServers) {
+              const wsWifi = ws.ports.find((p) => p.kind === "wifi");
+              if (miWifi && wsWifi) {
+                cables.push({
+                  id: uid("c"),
+                  fromUnit: firstRouter.id,
+                  fromPort: miWifi.id,
+                  toUnit: ws.id,
+                  toPort: wsWifi.id,
+                  color: "teal",
+                  label: "5G Wi-Fi",
+                  note: `${firstRouter.name} 5G Wi-Fi 无线连接 → ${ws.name}`
+                });
+              }
             }
           } else {
             const lanPorts = firstRouter.ports.slice(1);
@@ -696,6 +730,7 @@
       if (role === "stb" || n.includes("机顶盒") || n.includes("电视盒")) return "rk-sym-stb";
       if (n.includes("be6500") || n.includes("小米")) return "rk-sym-mi";
       if (n.includes("ax1800") || n.includes("京东云") || n.includes("亚瑟")) return "rk-sym-jdc";
+      if (n.includes("dell") || n.includes("3681") || n.includes("vostro") || n.includes("immortalwrt") || n.includes("软路由")) return "rk-sym-dell";
       if (n.includes("oect") || n.includes("飞牛")) return "rk-sym-oect";
       if (n.includes("ax3000") || n.includes("中兴")) return "rk-sym-zte";
       if (role === "nas" || n.includes("群晖") || n.includes("ds220") || n.includes("nas")) return "rk-sym-nas";
@@ -745,6 +780,16 @@
         svgEl("line", { class: "rk-hw-detail", x1: 14, y1: 7.5, x2: 14, y2: 12 }),
         svgEl("circle", { class: "rk-hw-dot", cx: 14, cy: 19.5, r: 1.1 })
       ]);
+      // Dell Vostro 3681 (Compact SFF desktop tower with front vent grille + optical accent + power LED)
+      addSym("rk-sym-dell", [
+        svgEl("rect", { class: "rk-hw-frame", x: 7.5, y: 3.5, width: 13, height: 21, rx: 2.2 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 10, y1: 7.5, x2: 16.5, y2: 7.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 10, y1: 10.5, x2: 16.5, y2: 10.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 10, y1: 13.5, x2: 16.5, y2: 13.5 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 10, y1: 16.5, x2: 16.5, y2: 16.5 }),
+        svgEl("circle", { class: "rk-hw-dot", cx: 18.2, cy: 7.5, r: 1.05 }),
+        svgEl("line", { class: "rk-hw-detail", x1: 10, y1: 20.8, x2: 18, y2: 20.8 })
+      ]);
       // 中兴 AX3000 / 通用路由 (Flat router body with 4 upright antennas)
       addSym("rk-sym-zte", [
         svgEl("rect", { class: "rk-hw-frame", x: 3.5, y: 15.5, width: 21, height: 6.5, rx: 2 }),
@@ -786,6 +831,14 @@
       const hay = `${c.label || ""} ${(rawA && rawA.port && rawA.port.label) || ""} ${(rawB && rawB.port && rawB.port.label) || ""}`;
       if (/iptv/i.test(hay)) return true;
       if ((rawA && rawA.unit && rawA.unit.role === "stb") || (rawB && rawB.unit && rawB.unit.role === "stb")) return true;
+      return false;
+    }
+
+    function isWirelessCable(c, rawA, rawB) {
+      if (!c) return false;
+      if (c.color === "teal") return true;
+      if ((rawA && rawA.port && rawA.port.kind === "wifi") || (rawB && rawB.port && rawB.port.kind === "wifi")) return true;
+      if (/wi-?fi|wlan|无线/i.test(String(c.label || ""))) return true;
       return false;
     }
 
@@ -930,8 +983,9 @@
           const a = c ? portCoords.get(`${c.fromUnit}:${c.fromPort}`) : null;
           const b = c ? portCoords.get(`${c.toUnit}:${c.toPort}`) : null;
           if (c && a && b) {
-            main.appendChild(el("span", `rack-leg-dot c-${c.color || "green"}`));
-            main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ⇄ ${b.unit.name} · ${b.port.label}`));
+            const cWifi = isWirelessCable(c, a, b);
+            main.appendChild(el("span", cWifi ? "rack-leg-wifi" : `rack-leg-dot c-${c.color || "green"}`));
+            main.appendChild(el("strong", "", `${a.unit.name} · ${a.port.label} ${cWifi ? "∿" : "⇄"} ${b.unit.name} · ${b.port.label}`));
             const dispCableLbl = resolveCableDisplayLabel(c, a.port, b.port);
             const negSpd = negotiateLinkSpeed(a.port, b.port);
             const extraParts = [dispCableLbl];
@@ -991,16 +1045,20 @@
           { val: "cyan", label: "主网络 / WAN" },
           { val: "purple", label: "二级 / 代理" },
           { val: "orange", label: "IPTV 专线" },
+          { val: "teal", label: "无线 / Wi-Fi", dashed: true },
           { val: "green", label: "LAN 内网" }
         ];
         const usedColors = new Set(cables.map((c) => {
+          const rawA = portCoords.get(`${c.fromUnit}:${c.fromPort}`);
+          const rawB = portCoords.get(`${c.toUnit}:${c.toPort}`);
+          if (isWirelessCable(c, rawA, rawB)) return "teal";
           const col = c.color || "green";
           return col === "blue" ? "cyan" : col;
         }));
         const showList = legendDefs.filter((x) => usedColors.size === 0 || usedColors.has(x.val));
         for (const item of showList) {
           const li = el("span", "rack-leg-item");
-          li.appendChild(el("i", `rack-leg-dot c-${item.val}`));
+          li.appendChild(el("i", item.dashed ? "rack-leg-wifi" : `rack-leg-dot c-${item.val}`));
           li.appendChild(document.createTextNode(item.label));
           leg.appendChild(li);
         }
@@ -1056,6 +1114,14 @@
       if (kind === "fiber") {
         g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 6, y: cy - 5.5, width: 12, height: 11, rx: 2 }));
         g.appendChild(svgEl("circle", { class: "rk-port-accent", cx, cy, r: 2.2 }));
+        return;
+      }
+      if (kind === "wifi") {
+        // Soft rounded wireless radio badge + crisp 3-tier 5G Wi-Fi signal waves
+        g.appendChild(svgEl("rect", { class: "rk-port-shape", x: cx - 8.2, y: cy - 6.2, width: 16.4, height: 12.4, rx: 4.2 }));
+        g.appendChild(svgEl("path", { class: "rk-port-wifi-arc", d: `M${cx - 5.2} ${cy - 1.4} A 6.8 6.8 0 0 1 ${cx + 5.2} ${cy - 1.4}` }));
+        g.appendChild(svgEl("path", { class: "rk-port-wifi-arc", d: `M${cx - 3.2} ${cy + 0.8} A 4.1 4.1 0 0 1 ${cx + 3.2} ${cy + 0.8}` }));
+        g.appendChild(svgEl("circle", { class: "rk-port-wifi-dot", cx, cy: cy + 3.1, r: 1.25 }));
         return;
       }
       if (kind === "usb") {
@@ -1149,11 +1215,18 @@
       });
       const totalH = Math.max(120, curY - GAP_U + PAD_Y + 6);
 
-      // Map port -> connected cable color
+      // Map port -> connected cable color (wireless ports/links automatically harmonize to teal)
+      const portMetaByKey = new Map();
+      for (const u of units) {
+        for (const p of (u.ports || [])) portMetaByKey.set(`${u.id}:${p.id}`, { unit: u, port: p });
+      }
       const portColorMap = new Map();
       for (const c of cables) {
-        portColorMap.set(`${c.fromUnit}:${c.fromPort}`, c.color || "green");
-        portColorMap.set(`${c.toUnit}:${c.toPort}`, c.color || "green");
+        const kA = `${c.fromUnit}:${c.fromPort}`;
+        const kB = `${c.toUnit}:${c.toPort}`;
+        const effCol = isWirelessCable(c, portMetaByKey.get(kA), portMetaByKey.get(kB)) ? "teal" : (c.color || "green");
+        portColorMap.set(kA, effCol);
+        portColorMap.set(kB, effCol);
       }
 
       const scrollWrap = el("div", "rack-svg-scroll");
@@ -1346,6 +1419,14 @@
       const allPortPts = [...portCoords.values()];
       const leftBusSpans = [];
       const iptvBusSpans = [];
+      const wifiBusSpans = [];
+      // Place dedicated wireless dashed link corridor cleanly in the right empty gutter just left of uplink bays (zero overlap with USB/PON/HDMI or wired LAN!)
+      let wifiChannelBaseX;
+      if (minUplinkBayLeft < Infinity && (minUplinkBayLeft - maxMainBayRight) >= (isCompact ? 14 : 24)) {
+        wifiChannelBaseX = Math.round(minUplinkBayLeft - (isCompact ? 8 : 13));
+      } else {
+        wifiChannelBaseX = Math.min(UNIT_X + UNIT_W - (isCompact ? 8 : 12), iptvChannelBaseX + (isCompact ? 8 : 12));
+      }
 
       const allocBusLane = (spans, y1, y2) => {
         let lane = 0;
@@ -1373,9 +1454,11 @@
         const a = rawA.y <= rawB.y ? rawA : rawB;
         const b = rawA.y <= rawB.y ? rawB : rawA;
         const isIptv = isIptvCable(c, rawA, rawB);
+        const isWifi = isWirelessCable(c, rawA, rawB);
+        const effColor = isWifi ? "teal" : (c.color || "green");
         const rowDiff = b.unitIdx - a.unitIdx;
 
-        const cg = svgEl("g", { class: `rk-cable c-${c.color || "green"}` });
+        const cg = svgEl("g", { class: `rk-cable c-${effColor}${isWifi ? " is-wireless" : ""}` });
         cg.dataset.cableId = c.id;
         cableEls.set(c.id, cg);
 
@@ -1399,7 +1482,12 @@
           // Multi-U orthogonal routing: non-overlapping Y spans reuse the exact same clean bus X!
           const topCorrY = allocCorridorY(a.unitIdx);
           const botCorrY = allocCorridorY(b.unitIdx - 1);
-          if (isIptv) {
+          if (isWifi) {
+            const lane = allocBusLane(wifiBusSpans, topCorrY, botCorrY);
+            const busX = wifiChannelBaseX - lane * (isCompact ? 7 : 9);
+            pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
+            tagCandidates = [[busX, (topCorrY + botCorrY) / 2], [(busX + b.x) / 2, botCorrY], [(a.x + busX) / 2, topCorrY]];
+          } else if (isIptv) {
             const lane = allocBusLane(iptvBusSpans, topCorrY, botCorrY);
             const busX = iptvChannelBaseX + lane * (isCompact ? 7 : 9);
             pts = [[a.x, a.y], [a.x, topCorrY], [busX, topCorrY], [busX, botCorrY], [b.x, botCorrY], [b.x, b.y]];
@@ -1426,22 +1514,24 @@
           }
         }
 
-        const pathD = buildRoundedOrthoPath(pts, 6);
+        const pathD = buildRoundedOrthoPath(pts, isWifi ? 9 : 6);
         cg.appendChild(svgEl("path", { class: "rk-cable-line", d: pathD }));
         cg.appendChild(svgEl("path", { class: "rk-cable-hit", d: pathD }));
-        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: a.x, cy: a.y, r: 2.5 }));
-        cg.appendChild(svgEl("circle", { class: "rk-plug-ring", cx: b.x, cy: b.y, r: 2.5 }));
+        const plugCls = isWifi ? "rk-plug-ring-wifi" : "rk-plug-ring";
+        const plugR = isWifi ? 3 : 2.5;
+        cg.appendChild(svgEl("circle", { class: plugCls, cx: a.x, cy: a.y, r: plugR }));
+        cg.appendChild(svgEl("circle", { class: plugCls, cx: b.x, cy: b.y, r: plugR }));
 
         const dispLbl = resolveCableDisplayLabel(c, rawA.port, rawB.port);
         const ct = svgEl("title");
-        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ⇄ ${rawB.unit.name} [${rawB.port.label}]${dispLbl ? " · " + dispLbl : ""}${c.note ? " · " + c.note : ""}`;
+        ct.textContent = `${rawA.unit.name} [${rawA.port.label}] ${isWifi ? "∿" : "⇄"} ${rawB.unit.name} [${rawB.port.label}]${dispLbl ? " · " + dispLbl : ""}${c.note ? " · " + c.note : ""}`;
         cg.appendChild(ct);
         cablesLayer.appendChild(cg);
 
-        routedCables.push({ c, dispLbl, tagCandidates });
+        routedCables.push({ c, dispLbl, tagCandidates, effColor, isWifi });
       });
 
-      routedCables.forEach(({ c, dispLbl, tagCandidates }) => {
+      routedCables.forEach(({ c, dispLbl, tagCandidates, effColor, isWifi }) => {
         if (!dispLbl) return;
         const lbl = dispLbl.length > 11 ? dispLbl.slice(0, 10) + "…" : dispLbl;
         let wUnits = 0;
@@ -1486,7 +1576,7 @@
         });
         placedTags.push({ x: bestX, y: bestY, w: tw, h: th });
 
-        const tg = svgEl("g", { class: `rk-cable-tag c-${c.color || "green"}` });
+        const tg = svgEl("g", { class: `rk-cable-tag c-${effColor || c.color || "green"}${isWifi ? " is-wireless" : ""}` });
         tg.dataset.cableId = c.id;
         tagEls.set(c.id, tg);
         tg.appendChild(svgEl("rect", {
@@ -1946,6 +2036,10 @@
           const noneOpt = el("option", "", "不关联在线灯");
           noneOpt.value = "";
           devSel.appendChild(noneOpt);
+          const selfOpt = el("option", "", "本机 · Portal 宿主机");
+          selfOpt.value = "self:portal";
+          if (u.deviceId === "self:portal") selfOpt.selected = true;
+          devSel.appendChild(selfOpt);
           for (const d of allDevs) {
             const opt = el("option", "", `联动 · ${d.name}`);
             opt.value = d.id;
@@ -2062,6 +2156,9 @@
               } else if (p.kind === "rj45_25g" && (!p.speed || p.speed === "1G" || prevKind === "rj45")) {
                 p.speed = "2.5G";
                 sp.value = "2.5G";
+              } else if (p.kind === "wifi" && (!p.speed || p.speed === "1G" || p.speed === "2.5G")) {
+                p.speed = "5G";
+                sp.value = "5G";
               }
               syncConnectedCableSpeedLabels(rack, u.id, p.id);
             });
@@ -2069,7 +2166,7 @@
             pr.appendChild(sp);
 
             const grpSel = el("select", "rack-ed-select");
-            [["main", "左侧主口"], ["uplink", "右侧上联/光口"]].forEach(([gv, gl]) => {
+            [["main", "左侧主口"], ["uplink", "右侧上联/光口/无线"]].forEach(([gv, gl]) => {
               const opt = el("option", "", gl);
               opt.value = gv;
               if ((p.group || "main") === gv) opt.selected = true;

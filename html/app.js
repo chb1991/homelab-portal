@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.17.3";
+  const CLIENT_APP_VERSION = "3.17.4";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -13559,14 +13559,15 @@
         : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp)
           ? "采集中..."
           : (internetPayload && internetPayload.publicIpv4Error ? `失败(${internetPayload.publicIpv4Error})` : "未知"));
-      const pubV6Node = (internetPayload && internetPayload.publicIpv6)
-        ? makeCopyIpNode(internetPayload.publicIpv6)
-        : ((internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp) ? "采集中..." : "未分配");
+      const hasPubV6 = Boolean(internetPayload && internetPayload.publicIpv6);
+      const pubV6Refreshing = Boolean(internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp);
       const v4Row = makeKvRow("公网IPv4", pubV4Node);
       v4Row.classList.add("ipe-srv-ipv4-row");
+      ipKv.append(v4Row);
+      if (hasPubV6 || pubV6Refreshing) {
+        ipKv.append(makeKvRow("IPv6", hasPubV6 ? makeCopyIpNode(internetPayload.publicIpv6) : "采集中..."));
+      }
       ipKv.append(
-        v4Row,
-        makeKvRow("IPv6", pubV6Node),
         makeKvRow("网关", effGateway ? makeCopyIpNode(effGateway) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
         makeKvRow("NAT", natLabel),
@@ -13579,9 +13580,11 @@
     } else if (hasRemote) {
       const v4Row = makeKvRow("公网IPv4", remoteData.publicIpv4 ? makeCopyIpNode(remoteData.publicIpv4) : "未知");
       v4Row.classList.add("ipe-srv-ipv4-row");
+      ipKv.append(v4Row);
+      if (remoteData.publicIpv6) {
+        ipKv.append(makeKvRow("IPv6", makeCopyIpNode(remoteData.publicIpv6)));
+      }
       ipKv.append(
-        v4Row,
-        makeKvRow("IPv6", remoteData.publicIpv6 ? makeCopyIpNode(remoteData.publicIpv6) : "未分配"),
         makeKvRow("网关", (effGateway || remoteData.gatewayDetected) ? makeCopyIpNode(effGateway || remoteData.gatewayDetected) : "未配置"),
         makeKvRow("路由器", effRouter || "未配置"),
         makeKvRow("子网路由", (siteLink && siteLink.hostname) || remoteData.hostname || "未匹配"),

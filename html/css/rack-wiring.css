@@ -50,6 +50,8 @@
   --rk-c-purple-soft: rgba(139, 101, 212, 0.13);
   --rk-c-blue: #2786DB;
   --rk-c-blue-soft: rgba(39, 134, 219, 0.12);
+  --rk-c-teal: #0EA5A4;
+  --rk-c-teal-soft: rgba(14, 165, 164, 0.13);
   --rk-c-slate: #94A3B8;
   --rk-c-slate-soft: rgba(148, 163, 184, 0.12);
   --rk-led-ok: #22B981;
@@ -105,6 +107,8 @@
   --rk-c-purple-soft: rgba(167, 139, 250, 0.18);
   --rk-c-blue: #4EA1F3;
   --rk-c-blue-soft: rgba(78, 161, 243, 0.16);
+  --rk-c-teal: #2DD4BF;
+  --rk-c-teal-soft: rgba(45, 212, 191, 0.16);
   --rk-c-slate: #64748B;
   --rk-c-slate-soft: rgba(100, 116, 139, 0.16);
   --rk-led-ok: #34D399;
@@ -396,6 +400,19 @@
   pointer-events: none;
 }
 
+.rk-port-wifi-arc {
+  fill: none;
+  stroke: var(--rk-port-stroke);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.rk-port-wifi-dot {
+  fill: var(--rk-port-stroke);
+  pointer-events: none;
+}
+
 .rk-port-lbl {
   fill: var(--rk-port-lbl);
   font-size: 9px;
@@ -437,6 +454,12 @@
 .rk-port.c-blue .rk-port-accent { fill: var(--rk-c-blue); }
 .rk-port.c-blue .rk-port-lbl { fill: var(--rk-c-blue); }
 
+.rk-port.c-teal .rk-port-shape { stroke: var(--rk-c-teal); fill: var(--rk-c-teal-soft); }
+.rk-port.c-teal .rk-port-accent { fill: var(--rk-c-teal); }
+.rk-port.c-teal .rk-port-wifi-arc { stroke: var(--rk-c-teal); }
+.rk-port.c-teal .rk-port-wifi-dot { fill: var(--rk-c-teal); }
+.rk-port.c-teal .rk-port-lbl { fill: var(--rk-c-teal); }
+
 .rk-port.c-slate .rk-port-shape { stroke: var(--rk-c-slate); fill: var(--rk-c-slate-soft); }
 .rk-port.c-slate .rk-port-accent { fill: var(--rk-c-slate); }
 .rk-port.c-slate .rk-port-lbl { fill: var(--rk-c-slate); }
@@ -477,6 +500,18 @@
   pointer-events: none;
 }
 
+.rk-plug-ring-wifi {
+  fill: var(--rk-plug-core);
+  stroke: var(--rk-c-teal);
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.rk-cable.is-wireless .rk-cable-line {
+  stroke-dasharray: 4.5 3.5;
+  stroke-width: 1.85;
+}
+
 .rk-cable.c-green .rk-cable-line { stroke: var(--rk-c-green); }
 .rk-cable.c-green .rk-plug-ring { fill: var(--rk-c-green); }
 .rk-cable.c-cyan .rk-cable-line { stroke: var(--rk-c-cyan); }
@@ -487,6 +522,9 @@
 .rk-cable.c-purple .rk-plug-ring { fill: var(--rk-c-purple); }
 .rk-cable.c-blue .rk-cable-line { stroke: var(--rk-c-blue); }
 .rk-cable.c-blue .rk-plug-ring { fill: var(--rk-c-blue); }
+.rk-cable.c-teal .rk-cable-line { stroke: var(--rk-c-teal); }
+.rk-cable.c-teal .rk-plug-ring { fill: var(--rk-c-teal); }
+.rk-cable.c-teal .rk-plug-ring-wifi { stroke: var(--rk-c-teal); }
 .rk-cable.c-slate .rk-cable-line { stroke: var(--rk-c-slate); }
 .rk-cable.c-slate .rk-plug-ring { fill: var(--rk-c-slate); }
 
@@ -506,6 +544,12 @@
   stroke: color-mix(in srgb, var(--rk-c-orange) 42%, var(--rk-tag-border));
 }
 
+.rk-cable-tag.c-teal .rk-cable-tag-bg,
+.rk-cable-tag.is-wireless .rk-cable-tag-bg {
+  stroke: color-mix(in srgb, var(--rk-c-teal) 46%, var(--rk-tag-border));
+  stroke-dasharray: 2.5 1.5;
+}
+
 .rk-cable-tag.is-hl .rk-cable-tag-bg,
 .rk-cable-tag.is-active .rk-cable-tag-bg {
   stroke-width: 1.1;
@@ -523,6 +567,11 @@
 
 .rk-cable-tag.c-orange .rk-cable-tag-txt {
   fill: var(--rk-c-orange);
+}
+
+.rk-cable-tag.c-teal .rk-cable-tag-txt,
+.rk-cable-tag.is-wireless .rk-cable-tag-txt {
+  fill: var(--rk-c-teal);
 }
 
 .rk-cable:hover .rk-cable-line,
@@ -602,7 +651,15 @@ body[data-motion="off"] .rk-cable-line {
 .rack-leg-dot.c-orange { background: var(--rk-c-orange); }
 .rack-leg-dot.c-purple { background: var(--rk-c-purple); }
 .rack-leg-dot.c-blue { background: var(--rk-c-blue); }
+.rack-leg-dot.c-teal { background: var(--rk-c-teal); }
 .rack-leg-dot.c-slate { background: var(--rk-c-slate); }
+
+.rack-leg-wifi {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--rk-c-teal);
+  display: inline-block;
+}
 
 .rack-inspect {
   display: flex;
