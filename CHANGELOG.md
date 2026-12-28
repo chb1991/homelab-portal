@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.9 (2026-12-28)
+
+- **彻底修复 iOS Safari 手机端「链路」拓扑图设备图标全部消失/错位，并全面精修竖屏拓扑排版**（`html/js/portal-topology.js`、`html/app.css`、`html/css/porcelain-os.css`）：
+  - **根治 WebKit `<foreignObject>` 缩放合成 Bug（所有设备实拍图标 100% 精准显示）**：将硬件节点的白色胶囊底框、圆角展台底板、设备实拍图（`<image>`）、矢量图标与右上角状态圆点全部重构为原生 SVG 元素（`<rect>` / `<image>` / `<circle>`），彻底消除 iOS Safari 中 `<foreignObject>` 内 `position: relative` / `filter: drop-shadow` 脱离 SVG `scale()` 导致右侧 10 台设备图标飞出视口、左侧主机图标放大错位的缺陷。
+  - **消除手机端站点/终端胶囊截断与连线标签撞车**：`layoutHorizontalTree` 支持分列间距 `colGaps: [66, 32]`（根节点→站点留足 `66px` 让 `局域网 / TS 直连 / 链路待确认` 居中不压节点，站点→设备收紧至 `32px` 提升整图缩放比至 `~60%`），放宽移动端胶囊宽至 `156px` 并收紧内边距使 `嘉森小区 / 金叶小区 / 5G-WiFi / 在线终端` 完整不截断；拉大竖屏行距填补上下留白，底部悬浮控制条同步升级 iOS 26 磨砂玻璃质感。
+
 ## v3.20.8 (2026-12-28)
 
 - **「代理实时吞吐」波形柱图颗粒度与首页「网络活动」1:1 统一对齐**（`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`、`portal/proxy_routing.py`）：

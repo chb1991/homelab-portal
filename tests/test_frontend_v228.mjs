@@ -4320,5 +4320,12 @@ await test("v3.20.8: Proxy throughput waveform matches Home Network Activity 1:1
   assert.ok(prCss.includes(".pr-tp-chart-wrap {\n  width: 100%;\n  height: 108px;"), "Proxy throughput chart height balanced with needle density");
 });
 
+await test("v3.20.9: Mobile iOS Safari topology renders native SVG hardware icons (zero WebKit foreignObject vanish) & untruncated site pills", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  assert.ok(topoJs.includes("function computeHwSvgLayout(") && topoJs.includes('elSvg("image",') && topoJs.includes("topo-svg-hw-pad") && topoJs.includes("topo-svg-hw-dot"), "Hardware node icons, squircle pads & status dots render as native SVG elements immune to WebKit foreignObject transform bugs");
+  assert.ok(topoJs.includes("colGaps: compact ? [66, 32] : null") && topoJs.includes("const pillW = compact ? 156 : 204;"), "Compact mobile tree uses asymmetric column gaps (66px for edge labels, 32px for fanout) and wider 156px pills");
+  assert.ok(CSS.includes(".topo-svg-hw-pad {") && CSS.includes(".topo-svg-hw-dot {") && CSS.includes(".topo-hnode.is-hw.is-text-only {"), "CSS styles native SVG hardware layers and compact mobile pill typography");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

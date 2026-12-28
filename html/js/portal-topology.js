@@ -2525,6 +2525,7 @@
       return { flatNodes: [], bounds: { minX: 0, minY: 0, width: 400, height: 240 } };
     }
     const colGap = typeof opts.colGap === "number" ? opts.colGap : 112;
+    const colGaps = Array.isArray(opts.colGaps) ? opts.colGaps : null;
     const siblingGap = typeof opts.siblingGap === "number" ? opts.siblingGap : 14;
     const branchGap = typeof opts.branchGap === "number" ? opts.branchGap : 26;
 
@@ -2539,7 +2540,8 @@
 
     const colX = [0];
     for (let d = 1; d < maxWByDepth.length; d += 1) {
-      colX[d] = colX[d - 1] + (maxWByDepth[d - 1] || 140) + colGap;
+      const gapHere = (colGaps && typeof colGaps[d - 1] === "number") ? colGaps[d - 1] : colGap;
+      colX[d] = colX[d - 1] + (maxWByDepth[d - 1] || 140) + gapHere;
     }
 
     const computeSubtreeH = (node) => {
@@ -3426,14 +3428,14 @@
       const hwAnchorY = Math.round(hwH / 2);
       const hwInset = 4;
 
-      const rootW = compact ? 174 : 244;
-      const rootH = compact ? 62 : 66;
+      const rootW = compact ? 168 : 244;
+      const rootH = compact ? 60 : 66;
       const rootAnchorY = Math.round(rootH / 2);
       const rootInset = 2;
 
-      const pillW = compact ? 148 : 204;
+      const pillW = compact ? 156 : 204;
       const pillH = compact ? 62 : 70;
-      const pillAnchorY = compact ? 18 : 19;
+      const pillAnchorY = compact ? 17 : 19;
       const pillInset = 4;
 
       const termW = compact ? 162 : 206;
@@ -3851,13 +3853,17 @@
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 48 : 168,
-        siblingGap: compact ? 7 : 9,
-        branchGap: compact ? 16 : 24
+        colGap: compact ? 44 : 168,
+        colGaps: compact ? [66, 32] : null,
+        siblingGap: compact ? 11 : 9,
+        branchGap: compact ? 24 : 24
       });
       const nodes = layoutRes.flatNodes;
       const nodeById = new Map();
-      for (const n of nodes) nodeById.set(n.id, n);
+      for (const n of nodes) {
+        n.compact = compact;
+        nodeById.set(n.id, n);
+      }
 
       // Compute smooth horizontal cubic Bezier curves between positioned parent & child anchors
       const edges = [];
@@ -6137,18 +6143,42 @@
       return kind === "site" || kind === "subnet" || kind === "client_group";
     }
 
+    function computeHwSvgLayout(spec) {
+      const isCompactNode = Boolean(spec.compact);
+      const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client";
+      const isTerm = spec.kind === "terminal";
+      const padS = isTerm ? (isCompactNode ? 30 : 36) : (isCompactNode ? 34 : 42);
+      const padLeft = isRootCard ? (isCompactNode ? 6 : 8) : (isCompactNode ? 4 : 6);
+      const padX = spec.x + padLeft;
+      const padY = spec.y + Math.round((spec.h - padS) / 2);
+      const isFallback = Boolean(spec.thumbSrc && String(spec.thumbSrc).startsWith("fallback/"));
+      const imgS = isFallback ? Math.round(padS * 0.62) : Math.round(padS * 0.78);
+      const imgX = padX + Math.round((padS - imgS) / 2);
+      const imgY = padY + Math.round((padS - imgS) / 2);
+      const glyphS = isTerm ? (isCompactNode ? 15 : 16) : (isCompactNode ? 16 : 18);
+      const glyphX = padX + Math.round((padS - glyphS) / 2);
+      const glyphY = padY + Math.round((padS - glyphS) / 2);
+      const textGap = isCompactNode ? 7 : 10;
+      const textX = padX + padS + textGap;
+      const rightPad = isRootCard ? (isCompactNode ? 6 : 10) : (isCompactNode ? 2 : 6);
+      const textW = Math.max(40, spec.w - (padLeft + padS + textGap) - rightPad);
+      const dotR = isCompactNode ? 3.8 : 4.4;
+      const dotCx = padX + padS - 1;
+      const dotCy = padY + 1;
+      const padRx = isTerm ? 8 : (isCompactNode ? 9 : 11);
+      const bgRx = isRootCard ? 14 : 11;
+      return { isRootCard, padS, padX, padY, padRx, bgRx, imgS, imgX, imgY, glyphS, glyphX, glyphY, textX, textW, dotR, dotCx, dotCy };
+    }
+
     function createNodeElement(spec, nodesLayer) {
       const isBranch = isBranchPillKind(spec.kind);
       const g = elSvg("g", { class: `topo-node is-${spec.kind}`, "data-nid": spec.id, "data-kind": spec.kind });
-      const fo = elSvg("foreignObject", {
-        class: "topo-node-fo",
-        x: spec.x,
-        y: spec.y,
-        width: spec.w,
-        height: spec.h
-      });
 
-      const rootDiv = elHtml("div", `topo-hnode ${isBranch ? "is-branch" : "is-hw"} is-${spec.kind}`);
+      let fo = null;
+      let bgRect = null;
+      let padRect = null;
+      let imgEl = null;
+      let glyphSvg = null;
       let dotEl = null;
       let icoWrap = null;
       let titleEl = null;
@@ -6156,12 +6186,20 @@
       let countEl = null;
       let collapseBtn = null;
 
+      const rootDiv = elHtml("div", `topo-hnode ${isBranch ? "is-branch" : "is-hw is-text-only"} is-${spec.kind}`);
       const rateRowEl = elHtml("div", "topo-hnode-rates tabular");
       const upRateEl = elHtml("span", "topo-rate-up", "");
       const dnRateEl = elHtml("span", "topo-rate-dn", "");
       rateRowEl.append(upRateEl, dnRateEl);
 
       if (isBranch) {
+        fo = elSvg("foreignObject", {
+          class: "topo-node-fo",
+          x: spec.x,
+          y: spec.y,
+          width: spec.w,
+          height: spec.h
+        });
         const pill = elHtml("div", "topo-hpill");
         icoWrap = elHtml("span", `topo-hpill-ico is-tone-${spec.dotTone || "unk"}`);
         icoWrap.appendChild(buildNodeKindSvg(spec.kind, spec.iconHint));
@@ -6190,46 +6228,107 @@
 
         subEl = elHtml("div", "topo-hnode-sub", spec.sub || "");
         rootDiv.append(pill, subEl, rateRowEl);
-      } else {
-        const stage = elHtml("div", "topo-hw-stage");
-        if (spec.thumbSrc) {
-          const isFallback = String(spec.thumbSrc).startsWith("fallback/");
-          const img = elHtml("img", isFallback ? "topo-hw-img is-fallback" : "topo-hw-img");
-          img.setAttribute("src", spec.thumbSrc);
-          img.setAttribute("alt", "");
-          img.setAttribute("draggable", "false");
-          img.setAttribute("decoding", "async");
-          stage.appendChild(img);
-        } else {
-          const svgBox = elHtml("span", `topo-hw-svg is-tone-${spec.dotTone || "unk"}`);
-          svgBox.appendChild(buildNodeKindSvg(spec.kind, spec.iconHint));
-          stage.appendChild(svgBox);
-        }
-        dotEl = elHtml("span", `topo-hw-dot is-tone-${spec.dotTone || "unk"}`);
-        dotEl.setAttribute("aria-hidden", "true");
-        stage.appendChild(dotEl);
-
-        const infoBox = elHtml("div", "topo-hw-info");
-        titleEl = elHtml("div", "topo-hnode-title", spec.title);
-        subEl = elHtml("div", "topo-hnode-sub", spec.sub || "");
-        infoBox.append(titleEl, subEl, rateRowEl);
-        rootDiv.append(stage, infoBox);
+        fo.appendChild(rootDiv);
+        const tip = elSvg("title");
+        g.append(fo, tip);
+        const ref = {
+          id: spec.id,
+          kind: spec.kind,
+          isBranch,
+          compact: Boolean(spec.compact),
+          thumbSrc: spec.thumbSrc || "",
+          iconHint: spec.iconHint || "",
+          collapsible: Boolean(spec.collapsible),
+          collapseAttrType: spec.collapseAttrType || "",
+          deviceId: spec.deviceId || null,
+          g, fo, bgRect, padRect, imgEl, glyphSvg, rootDiv, dotEl, icoWrap, titleEl, subEl, countEl, collapseBtn, tip,
+          rateRowEl, upRateEl, dnRateEl,
+          x: spec.x, y: spec.y, w: spec.w, h: spec.h,
+          onOpenDrawer: spec.onOpenDrawer
+        };
+        patchNodeElement(ref, spec);
+        nodesLayer.appendChild(g);
+        return ref;
       }
 
+      // Hardware nodes: render capsule, squircle icon pad, product image & corner status dot as
+      // 100% native SVG elements (completely immune to iOS Safari WebKit <foreignObject> transform bugs)
+      const lo = computeHwSvgLayout(spec);
+      bgRect = elSvg("rect", {
+        class: `topo-svg-hw-bg${lo.isRootCard ? " is-root-card" : ""}`,
+        x: spec.x,
+        y: spec.y,
+        width: spec.w,
+        height: spec.h,
+        rx: lo.bgRx
+      });
+      padRect = elSvg("rect", {
+        class: "topo-svg-hw-pad",
+        x: lo.padX,
+        y: lo.padY,
+        width: lo.padS,
+        height: lo.padS,
+        rx: lo.padRx
+      });
+
+      if (spec.thumbSrc) {
+        imgEl = elSvg("image", {
+          class: "topo-svg-hw-img",
+          x: lo.imgX,
+          y: lo.imgY,
+          width: lo.imgS,
+          height: lo.imgS,
+          preserveAspectRatio: "xMidYMid meet"
+        });
+        imgEl.setAttribute("href", spec.thumbSrc);
+        imgEl.setAttributeNS("http://www.w3.org/1999/xlink", "href", spec.thumbSrc);
+      } else {
+        glyphSvg = buildNodeKindSvg(spec.kind, spec.iconHint);
+        glyphSvg.setAttribute("class", `topo-svg-hw-glyph is-tone-${spec.dotTone || "unk"}`);
+        glyphSvg.setAttribute("x", String(lo.glyphX));
+        glyphSvg.setAttribute("y", String(lo.glyphY));
+        glyphSvg.setAttribute("width", String(lo.glyphS));
+        glyphSvg.setAttribute("height", String(lo.glyphS));
+      }
+
+      dotEl = elSvg("circle", {
+        class: `topo-svg-hw-dot${lo.isRootCard ? " is-root-dot" : ""} is-tone-${spec.dotTone || "unk"}`,
+        cx: lo.dotCx,
+        cy: lo.dotCy,
+        r: lo.dotR
+      });
+
+      fo = elSvg("foreignObject", {
+        class: "topo-node-fo",
+        x: lo.textX,
+        y: spec.y,
+        width: lo.textW,
+        height: spec.h
+      });
+      const infoBox = elHtml("div", "topo-hw-info");
+      titleEl = elHtml("div", "topo-hnode-title", spec.title);
+      subEl = elHtml("div", "topo-hnode-sub", spec.sub || "");
+      infoBox.append(titleEl, subEl, rateRowEl);
+      rootDiv.appendChild(infoBox);
       fo.appendChild(rootDiv);
+
       const tip = elSvg("title");
-      g.append(fo, tip);
+      g.append(bgRect, padRect);
+      if (imgEl) g.appendChild(imgEl);
+      else if (glyphSvg) g.appendChild(glyphSvg);
+      g.append(dotEl, fo, tip);
 
       const ref = {
         id: spec.id,
         kind: spec.kind,
         isBranch,
+        compact: Boolean(spec.compact),
         thumbSrc: spec.thumbSrc || "",
         iconHint: spec.iconHint || "",
         collapsible: Boolean(spec.collapsible),
         collapseAttrType: spec.collapseAttrType || "",
         deviceId: spec.deviceId || null,
-        g, fo, rootDiv, dotEl, icoWrap, titleEl, subEl, countEl, collapseBtn, tip,
+        g, fo, bgRect, padRect, imgEl, glyphSvg, rootDiv, dotEl, icoWrap, titleEl, subEl, countEl, collapseBtn, tip,
         rateRowEl, upRateEl, dnRateEl,
         x: spec.x, y: spec.y, w: spec.w, h: spec.h,
         onOpenDrawer: spec.onOpenDrawer
@@ -6241,9 +6340,49 @@
 
     function patchNodeGeometry(ref, spec) {
       ref.x = spec.x; ref.y = spec.y; ref.w = spec.w; ref.h = spec.h;
-      setAttrIfChanged(ref.fo, "x", spec.x);
+      ref.compact = Boolean(spec.compact);
+      if (ref.isBranch) {
+        setAttrIfChanged(ref.fo, "x", spec.x);
+        setAttrIfChanged(ref.fo, "y", spec.y);
+        setAttrIfChanged(ref.fo, "width", spec.w);
+        setAttrIfChanged(ref.fo, "height", spec.h);
+        return;
+      }
+      const lo = computeHwSvgLayout(spec);
+      if (ref.bgRect) {
+        setAttrIfChanged(ref.bgRect, "x", spec.x);
+        setAttrIfChanged(ref.bgRect, "y", spec.y);
+        setAttrIfChanged(ref.bgRect, "width", spec.w);
+        setAttrIfChanged(ref.bgRect, "height", spec.h);
+        setAttrIfChanged(ref.bgRect, "rx", lo.bgRx);
+      }
+      if (ref.padRect) {
+        setAttrIfChanged(ref.padRect, "x", lo.padX);
+        setAttrIfChanged(ref.padRect, "y", lo.padY);
+        setAttrIfChanged(ref.padRect, "width", lo.padS);
+        setAttrIfChanged(ref.padRect, "height", lo.padS);
+        setAttrIfChanged(ref.padRect, "rx", lo.padRx);
+      }
+      if (ref.imgEl) {
+        setAttrIfChanged(ref.imgEl, "x", lo.imgX);
+        setAttrIfChanged(ref.imgEl, "y", lo.imgY);
+        setAttrIfChanged(ref.imgEl, "width", lo.imgS);
+        setAttrIfChanged(ref.imgEl, "height", lo.imgS);
+      }
+      if (ref.glyphSvg) {
+        setAttrIfChanged(ref.glyphSvg, "x", lo.glyphX);
+        setAttrIfChanged(ref.glyphSvg, "y", lo.glyphY);
+        setAttrIfChanged(ref.glyphSvg, "width", lo.glyphS);
+        setAttrIfChanged(ref.glyphSvg, "height", lo.glyphS);
+      }
+      if (ref.dotEl) {
+        setAttrIfChanged(ref.dotEl, "cx", lo.dotCx);
+        setAttrIfChanged(ref.dotEl, "cy", lo.dotCy);
+        setAttrIfChanged(ref.dotEl, "r", lo.dotR);
+      }
+      setAttrIfChanged(ref.fo, "x", lo.textX);
       setAttrIfChanged(ref.fo, "y", spec.y);
-      setAttrIfChanged(ref.fo, "width", spec.w);
+      setAttrIfChanged(ref.fo, "width", lo.textW);
       setAttrIfChanged(ref.fo, "height", spec.h);
     }
 
@@ -6252,8 +6391,12 @@
       ref.deviceId = spec.deviceId || null;
       const toneCls = `is-tone-${spec.dotTone || "unk"}`;
       if (ref.dotEl) {
-        const nextCls = `topo-hw-dot ${toneCls}`;
-        if (ref.dotEl.className !== nextCls) ref.dotEl.className = nextCls;
+        const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client";
+        const nextCls = `topo-svg-hw-dot${isRootCard ? " is-root-dot" : ""} ${toneCls}`;
+        setAttrIfChanged(ref.dotEl, "class", nextCls);
+      }
+      if (ref.glyphSvg) {
+        setAttrIfChanged(ref.glyphSvg, "class", `topo-svg-hw-glyph ${toneCls}`);
       }
       if (ref.icoWrap) {
         const nextCls = `topo-hpill-ico ${toneCls}`;
@@ -6489,6 +6632,7 @@
         const canReuse = Boolean(
           ref &&
           ref.kind === ns.kind &&
+          ref.compact === Boolean(ns.compact) &&
           ref.thumbSrc === (ns.thumbSrc || "") &&
           ref.iconHint === (ns.iconHint || "") &&
           ref.collapsible === Boolean(ns.collapsible) &&

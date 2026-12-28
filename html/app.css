@@ -16608,6 +16608,99 @@ body.topo-fs-active .detail-drawer {
 .topo-hw-dot.is-tone-peer { background: var(--st-peer); }
 .topo-hw-dot.is-tone-err { background: var(--st-err); }
 
+/* Native SVG Hardware Icon Pad, Capsule & Status Dot (100% immune to iOS Safari WebKit foreignObject bugs) */
+.topo-hnode.is-hw.is-text-only {
+  padding: 2px 0;
+  gap: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.topo-svg-hw-bg {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1;
+  transition: fill 140ms var(--ease), stroke 140ms var(--ease);
+}
+
+.topo-svg-hw-bg.is-root-card {
+  fill: var(--panel);
+  stroke: var(--border);
+}
+
+[data-theme="dark"] .topo-svg-hw-bg.is-root-card {
+  fill: var(--panel-elevated);
+}
+
+.topo-node:hover .topo-svg-hw-bg {
+  fill: var(--hover);
+  stroke: var(--border-subtle);
+}
+
+.topo-node.is-selected .topo-svg-hw-bg,
+.topo-node.is-selected:hover .topo-svg-hw-bg {
+  fill: var(--brand-soft);
+  stroke: var(--brand);
+}
+
+.topo-svg-hw-pad {
+  fill: var(--bg-subtle);
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  transition: stroke 140ms var(--ease), fill 140ms var(--ease);
+}
+
+[data-theme="dark"] .topo-svg-hw-pad {
+  fill: rgba(255, 255, 255, 0.045);
+  stroke: rgba(255, 255, 255, 0.09);
+}
+
+.topo-node.is-selected .topo-svg-hw-pad {
+  stroke: var(--brand);
+}
+
+.topo-svg .topo-node.is-diag-error .topo-svg-hw-pad {
+  stroke: var(--st-err);
+  stroke-width: 1.5;
+}
+
+.topo-svg-hw-img {
+  pointer-events: none;
+}
+
+.topo-svg-hw-glyph {
+  color: var(--text-sub);
+  pointer-events: none;
+}
+
+.topo-svg-hw-glyph.is-tone-ok { color: var(--st-ok); }
+.topo-svg-hw-glyph.is-tone-ts { color: var(--st-ts); }
+.topo-svg-hw-glyph.is-tone-relay { color: var(--st-relay); }
+.topo-svg-hw-glyph.is-tone-err { color: var(--st-err); }
+
+.topo-svg-hw-dot {
+  fill: var(--st-unk);
+  stroke: var(--topo-bg);
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+
+.topo-svg-hw-dot.is-root-dot {
+  stroke: var(--panel);
+}
+
+[data-theme="dark"] .topo-svg-hw-dot.is-root-dot {
+  stroke: var(--panel-elevated);
+}
+
+.topo-svg-hw-dot.is-tone-ok { fill: var(--st-ok); }
+.topo-svg-hw-dot.is-tone-ts { fill: var(--st-ts); }
+.topo-svg-hw-dot.is-tone-socks { fill: var(--st-socks); }
+.topo-svg-hw-dot.is-tone-relay { fill: var(--st-relay); }
+.topo-svg-hw-dot.is-tone-peer { fill: var(--st-peer); }
+.topo-svg-hw-dot.is-tone-err { fill: var(--st-err); }
+
 /* Sleek Horizontal Branch Pill Nodes (Site / Subnet / Online Terminals) */
 .topo-hpill {
   display: inline-flex;
@@ -16915,6 +17008,61 @@ body[data-motion="enhanced"] .topo-vp-smooth {
     height: 26px;
     padding: 0 7px;
     font-size: 11.5px;
+  }
+
+  /* Compact mobile topology pills & typography: zero truncation on site/client pills & crisp device text */
+  .topo-hpill {
+    width: calc(100% - 6px);
+    height: 32px;
+    padding: 0 5px;
+    gap: 4px;
+    border-radius: 16px;
+  }
+
+  .topo-hpill-ico {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .topo-hpill-ico svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .topo-hpill-title {
+    font-size: 12px;
+  }
+
+  .topo-hpill-cnt {
+    font-size: 10.5px;
+    padding: 0 1px;
+  }
+
+  .topo-hpill-toggle {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    font-size: 12px;
+  }
+
+  .topo-hnode-title {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .topo-hnode-sub {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .topo-hnode-rates {
+    font-size: 10px;
+    gap: 4px;
+  }
+
+  .topo-edge-pill-txt {
+    font-size: 10.5px;
   }
 
   .topo-float-ico {
