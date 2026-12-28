@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.11";
+  const CLIENT_APP_VERSION = "3.20.12";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2687,7 +2687,7 @@
       }
     }
     if (prevTab === "proxy" && tab !== "proxy") {
-      if (proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
+      if (!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
         proxyRoutingModule.deactivate();
       }
     }
@@ -8733,6 +8733,7 @@
         makeCountryFlagSvg: makeLocalCountryFlagSvg,
         openProxySettings: () => {
           switchTab("settings");
+          if (typeof window.__selectSettingsCategory === "function") window.__selectSettingsCategory("system");
           const disc = document.getElementById("settingsProxyDisclosure");
           if (disc) {
             disc.open = true;
@@ -9836,13 +9837,22 @@
     rowCidr.append(fCidr, fColor);
 
     const inet = site.internet || {};
+    wrap.dataset.isp = inet.isp || "";
+    wrap.dataset.ispCode = inet.ispCode || "";
+    wrap.dataset.plan = inet.plan || "";
     const row2 = document.createElement("div");
     row2.className = "field-grid";
+    const fIsp = document.createElement("div"); fIsp.className = "field";
+    const lIsp = document.createElement("label"); lIsp.textContent = "宽带运营商 / 套餐（可选，如：中国移动 500M）";
+    const iIsp = document.createElement("input"); iIsp.type = "text"; iIsp.className = "se-isp";
+    iIsp.value = [inet.isp || "", inet.plan || ""].filter(Boolean).join(" ");
+    iIsp.placeholder = "例如：中国移动 500M";
+    fIsp.append(lIsp, iIsp);
     const fGw = document.createElement("div"); fGw.className = "field";
     const lGw = document.createElement("label"); lGw.textContent = "主路由型号 / 网关（可选，留空自动关联）";
     const iGw = document.createElement("input"); iGw.type = "text"; iGw.className = "se-gw"; iGw.value = inet.gateway ? `${inet.routerModel ? inet.routerModel + " " : ""}${inet.gateway}` : (inet.routerModel || ""); iGw.placeholder = "例如：主路由器 192.168.31.1";
     fGw.append(lGw, iGw);
-    row2.append(fGw);
+    row2.append(fIsp, fGw);
 
     const row3 = document.createElement("div");
     row3.className = "field-grid";
@@ -9921,12 +9931,21 @@
       const router = r.querySelector(".se-router").value.trim();
       const color = (r.querySelector(".se-color") ? r.querySelector(".se-color").value : "").trim().toLowerCase();
       const ispInput = r.querySelector(".se-isp");
-      const ispRaw = ispInput ? (ispInput.value || "").trim() : "";
+      let isp = "";
+      let plan = "";
+      let ispCode = "";
+      if (ispInput) {
+        const ispRaw = (ispInput.value || "").trim();
+        const ispParts = ispRaw.split(/\s+/).filter(Boolean);
+        isp = ispParts[0] || "";
+        plan = ispParts.slice(1).join(" ");
+        ispCode = isp ? (detectIspBrand(isp, r.dataset.ispCode || "").code || "") : "";
+      } else {
+        isp = (r.dataset.isp || "").trim();
+        plan = (r.dataset.plan || "").trim();
+        ispCode = (r.dataset.ispCode || "").trim();
+      }
       const gwRaw = (r.querySelector(".se-gw").value || "").trim();
-      const ispParts = ispRaw.split(/\s+/).filter(Boolean);
-      const isp = ispParts[0] || "";
-      const plan = ispParts.slice(1).join(" ");
-      const ispCode = isp ? detectIspBrand(isp).code : "";
       const gwMatch = gwRaw.match(/(\d+\.\d+\.\d+\.\d+)/);
       const gateway = gwMatch ? gwMatch[1] : "";
       const routerModel = gwRaw.replace(gateway, "").trim();
@@ -12734,7 +12753,7 @@
       if (!e.persisted && linksIntelModule && typeof linksIntelModule.destroy === "function") {
         linksIntelModule.destroy();
       }
-      if (proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
+      if (!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
         proxyRoutingModule.deactivate();
       }
     });
@@ -17351,6 +17370,7 @@
       moreBtn.textContent = "前往设置 ›";
       moreBtn.addEventListener("click", () => {
         if (typeof switchTab === "function") switchTab("settings");
+        if (typeof window.__selectSettingsCategory === "function") window.__selectSettingsCategory("system");
         const disc = document.getElementById("settingsProxyDisclosure");
         if (disc) {
           disc.open = true;

@@ -418,6 +418,130 @@ class TestPhase1SecurityStability(unittest.TestCase):
                 self.assertIn("speedtest", out2["obj"])
             app.flush_state()
 
+    def test_v32012_p0_security_failover_miwifi_and_clients_index(self):
+        import socket
+        import time
+        from unittest import mock
+        from portal import security as sec_mod
+        from portal.clients import NetworkClientsCollector
+        from portal.internet import InternetMonitor
+        from portal.server import PortalApp, make_handler
+        from portal.storage import DeviceStore
+
+        # 1. connect_validated_host fails over from unreachable IPv6 to reachable IPv4
+        tried = []
+        created_socks = []
+
+        class _FakeSock:
+            def __init__(self, fam, typ):
+                self.fam = fam
+                self.closed = False
+                created_socks.append(self)
+
+            def settimeout(self, t):
+                pass
+
+            def setsockopt(self, *a):
+                pass
+
+            def connect(self, addr):
+                tried.append((self.fam, addr[0]))
+                if self.fam == socket.AF_INET6:
+                    raise OSError("network unreachable")
+
+            def close(self):
+                self.closed = True
+
+        with mock.patch.object(
+            sec_mod,
+            "resolve_and_validate_host",
+            return_value=(socket.AF_INET6, "2001:db8::1", ["2001:db8::1", "198.51.100.10"]),
+        ), mock.patch("socket.socket", side_effect=_FakeSock):
+            sock, fam, ip = sec_mod.connect_validated_host("example.com", 443, "public", timeout=2.0)
+            self.assertEqual(fam, socket.AF_INET)
+            self.assertEqual(ip, "198.51.100.10")
+            self.assertEqual(tried, [(socket.AF_INET6, "2001:db8::1"), (socket.AF_INET, "198.51.100.10")])
+            self.assertTrue(created_socks[0].closed)
+            self.assertFalse(sock.closed)
+
+        # 2. validate_sites_list preserves ISP metadata when omitted by web UI
+        prev_sites = [{"id": "home", "name": "家", "internet": {"isp": "中国移动", "ispCode": "cmcc", "plan": "1000M"}}]
+        sanitized = sec_mod.validate_sites_list([{"id": "home", "name": "家", "internet": {"agentUrl": ""}}], existing_sites=prev_sites)
+        self.assertEqual(sanitized[0]["internet"]["isp"], "中国移动")
+        self.assertEqual(sanitized[0]["internet"]["ispCode"], "cmcc")
+        self.assertEqual(sanitized[0]["internet"]["plan"], "1000M")
+
+        # 3. NetworkClientsCollector resolves real DeviceStore.get_snapshot() with urls dict
+        with tempfile.TemporaryDirectory() as td:
+            ds = DeviceStore(os.path.join(td, "devices.json"), os.path.join(td, "config.json"))
+            ds.save_devices([{
+                "id": "nas-1",
+                "name": "主 NAS",
+                "icon": "nas",
+                "url": "http://192.168.1.50:5000",
+                "urls": {"local": "http://192.168.1.50:5000", "tailscale": "http://100.64.0.50:5000"},
+                "assetKey": "synology",
+            }], expected_revision=ds.get_snapshot()["revision"])
+            col = NetworkClientsCollector(mock.MagicMock(), ds)
+            idx = col._build_portal_device_index()
+            self.assertIn("192.168.1.50", idx)
+            self.assertIn("100.64.0.50", idx)
+            self.assertEqual(idx["192.168.1.50"]["id"], "nas-1")
+            self.assertEqual(idx["192.168.1.50"]["assetKey"], "synology")
+
+        # 4. MiWiFi transient error preserves existing MiWiFi 24h traffic instead of wiping via local fallback
+        with tempfile.TemporaryDirectory() as td:
+            mon = InternetMonitor({"internet": {"miwifi_url": "http://192.168.31.1", "miwifi_password": "secret"}}, data_dir=td)
+            now_wall = time.time()
+            mon._traffic_source_mode = "miwifi"
+            mon._traffic_24h_source = "miwifi"
+            mon._traffic_24h_started_at = now_wall - 600
+            b_key = int(now_wall // 60) * 60
+            mon._traffic_24h_buckets = {b_key: {"rx": 123456, "tx": 654321}}
+            mon._traffic_series = [{"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_wall)), "upMbps": 1.2, "downMbps": 5.6}]
+            with mock.patch.object(mon._miwifi_client, "is_enabled", return_value=True), \
+                 mock.patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=None):
+                tr = mon.sample_traffic()
+            self.assertEqual(tr["samplingState"], "stale")
+            self.assertEqual(tr["iface"], "WAN")
+            self.assertEqual(mon._traffic_24h_source, "miwifi")
+            self.assertEqual(mon._traffic_24h_buckets[b_key]["rx"], 123456)
+            self.assertEqual(len(mon._traffic_series), 1)
+
+        # 5. Auth rate-limiting protects GET /api/update/status against brute force
+        with tempfile.TemporaryDirectory() as td:
+            import json
+            cfg_p = os.path.join(td, "config.json")
+            dev_p = os.path.join(td, "devices.json")
+            with open(cfg_p, "w", encoding="utf-8") as f:
+                json.dump({"security": {"admin_token": "correct-secret-token"}}, f)
+            with open(dev_p, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": []}, f)
+            app = PortalApp(
+                html_dir=os.path.join(os.path.dirname(__file__), "..", "html"),
+                data_file=dev_p,
+                config_file=cfg_p,
+                ts_sock="/nonexistent.sock",
+            )
+            handler_cls = make_handler(app)
+            codes = []
+            redacted_flags = []
+            for _ in range(12):
+                h = handler_cls.__new__(handler_cls)
+                h.request = None
+                h.path = "/api/update/status"
+                h.headers = {"Host": "127.0.0.1:5005", "X-Portal-Token": "wrong-guess"}
+                h.client_address = ("127.0.0.1", 55555)
+                out = {}
+                h.send_json = lambda code, obj: out.update({"code": code, "obj": obj})
+                h.do_GET()
+                codes.append(out["code"])
+                if out["code"] == 200:
+                    redacted_flags.append(bool(out["obj"].get("logsRedacted")))
+            self.assertTrue(redacted_flags and all(redacted_flags))
+            self.assertIn(429, codes)
+            app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

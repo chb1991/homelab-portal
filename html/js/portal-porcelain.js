@@ -46,7 +46,7 @@
     return Math.round(mbps * 1000) + " Kbps";
   }
 
-  function fmtCompactRate(mbps) {
+  function fmtCompactMbps(mbps) {
     if (typeof mbps !== "number" || !Number.isFinite(mbps)) return "--";
     if (mbps >= 1000) return (mbps / 1000).toFixed(1) + "G";
     if (mbps >= 10) return mbps.toFixed(1) + "M";
@@ -600,7 +600,7 @@
           sl.setAttribute("y2", String(meta.vh - meta.padB));
         }
         var tm = meta.useSec ? fmtHMS(item.ts) : fmtHM(item.ts);
-        var txt = "↑" + fmtCompactRate(item.upMbps) + " ↓" + fmtCompactRate(item.downMbps) + (tm ? " · " + tm : "");
+        var txt = "↑" + fmtCompactMbps(item.upMbps) + " ↓" + fmtCompactMbps(item.downMbps) + (tm ? " · " + tm : "");
         var pw = Math.min(meta.vw - 6, Math.max(92, Math.round(txt.length * 5.6 + 12)));
         var px = Math.max(3, Math.min(meta.vw - pw - 3, sx - pw / 2));
         if (sb) { sb.setAttribute("x", px.toFixed(1)); sb.setAttribute("y", "1"); sb.setAttribute("width", String(pw)); }
@@ -775,8 +775,10 @@
     if (gwBtn) gwBtn.textContent = gwIp;
 
     var hc = cur.healthCounts || {};
-    var onlineDevs = typeof hc.healthy === "number" ? hc.healthy : devices.length;
-    if (devVal) devVal.textContent = String(onlineDevs);
+    var onlineDevs = typeof hc.onlineCount === "number"
+      ? hc.onlineCount
+      : (typeof hc.healthyCount === "number" ? hc.healthyCount : devices.length);
+    if (devVal) devVal.textContent = (cur.isStale && typeof hc.onlineCount !== "number") ? "—" : String(onlineDevs);
 
     var clientsPayload = (global.HomelabClients && typeof global.HomelabClients.getCachedPayload === "function")
       ? global.HomelabClients.getCachedPayload() : null;
@@ -1057,7 +1059,7 @@
     return { subnet: "other", pillLabel: "局域网", smart: isSmart, netLabel: "局域网" };
   }
 
-  function fmtCompactRate(bps) {
+  function fmtCompactBps(bps) {
     var v = Number(bps) || 0;
     if (v <= 0) return "0";
     if (v >= 1073741824) return (v / 1073741824).toFixed(1) + "G/s";
@@ -1114,7 +1116,7 @@
     if (it.mac) addRow("MAC 地址", String(it.mac).toUpperCase());
     if (it.hostname && it.hostname !== label) addRow("主机名", it.hostname);
     if (it._clientRec) {
-      addRow("实时速率", "↑ " + fmtCompactRate(it._clientRec.upBps) + " / ↓ " + fmtCompactRate(it._clientRec.downBps));
+      addRow("实时速率", "↑ " + fmtCompactBps(it._clientRec.upBps) + " / ↓ " + fmtCompactBps(it._clientRec.downBps));
       addRow("累计流量", "↑ " + fmtCompactBytes(it._clientRec.totalUpBytes) + " / ↓ " + fmtCompactBytes(it._clientRec.totalDownBytes));
     }
     addRow("探测方式", it.method || it.source || "路由器实时客户端");
@@ -1441,7 +1443,7 @@
         tile.type = "button";
         tile.className = "porc-active-tile" + (it.online ? "" : " is-offline");
         var label = it.name || it.hostname || it.ip || "终端";
-        var trTip = tr ? (" · 累计 " + fmtCompactBytes(tr.totalBytes) + (tr.liveBps > 0 ? " · 实时 " + fmtCompactRate(tr.liveBps) : "")) : "";
+        var trTip = tr ? (" · 累计 " + fmtCompactBytes(tr.totalBytes) + (tr.liveBps > 0 ? " · 实时 " + fmtCompactBps(tr.liveBps) : "")) : "";
         tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + "（点击查看终端详情）";
         var ico = document.createElement("div");
         ico.className = "porc-active-ico";
@@ -1468,7 +1470,7 @@
           if (tr.liveBps >= 2048) subSp.classList.add("is-busy");
           subSp.textContent = (tr.totalBytes > 0 || tr.liveBps <= 0)
             ? fmtCompactBytes(tr.totalBytes)
-            : fmtCompactRate(tr.liveBps);
+            : fmtCompactBps(tr.liveBps);
         } else {
           subSp.textContent = it.online
             ? (it.ip ? it.ip.split(".").slice(-2).join(".") : "在线")
@@ -1663,7 +1665,7 @@
         ? (ctx.internet.health.availabilityPct + "%")
         : "—";
       var tr = (ctx.internet && ctx.internet.traffic) || {};
-      var rxCur = typeof tr.rxBps === "number" ? fmtRate(tr.rxBps) : "—";
+      var rxCur = (typeof tr.downMbps === "number" && Number.isFinite(tr.downMbps)) ? fmtShortRate(tr.downMbps) : "—";
       var dSig = [pOn, pList.length, coreOk, coreMon.length, avail, rxCur].join("|");
       if (dailyEl.dataset.sig !== dSig) {
         dailyEl.dataset.sig = dSig;

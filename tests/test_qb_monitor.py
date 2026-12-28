@@ -274,6 +274,29 @@ class TestQbittorrentMonitor(unittest.TestCase):
         self.assertEqual(len(disk["completed"]), 5)
         self.assertIn("todayhash001", disk["completed"])
 
+        # Repeated refreshes with the same 8 live seeding torrents must NEVER inflate completedTotal
+        st2 = mon.refresh()
+        st3 = mon.refresh()
+        self.assertEqual(st2["counts"]["completedTotal"], 8)
+        self.assertEqual(st3["counts"]["completedTotal"], 8)
+
+        # Persists archived_live_hashes across restart so reload does not re-count
+        mon_reloaded = QbittorrentMonitor(
+            data_dir=self.tmp.name,
+            api_url=f"http://127.0.0.1:{self.port}",
+            max_ledger_entries=5,
+        )
+        st4 = mon_reloaded.refresh()
+        self.assertEqual(st4["counts"]["completedTotal"], 8)
+
+        # Removing the 3 archived seeding torrents prunes archived_live_hashes while keeping total=8
+        self.state.torrents = [t for t in self.state.torrents if t["hash"] in disk["completed"]]
+        st5 = mon_reloaded.refresh()
+        self.assertEqual(st5["counts"]["completedTotal"], 8)
+        with open(os.path.join(self.tmp.name, "qb_stats.json"), "r", encoding="utf-8") as f:
+            disk2 = json.load(f)
+        self.assertEqual(disk2["archived_live_hashes"], [])
+
     def test_cookie_auth_offline_degradation_and_corrupt_quarantine(self):
         # Write corrupt ledger first to verify quarantine
         with open(os.path.join(self.tmp.name, "qb_stats.json"), "w", encoding="utf-8") as f:

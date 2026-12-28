@@ -690,6 +690,13 @@ def make_handler(app: PortalApp):
                 return False
             return True
 
+        def _has_auth_credential(self):
+            return bool(
+                self.headers.get("X-Portal-Token")
+                or self.headers.get("X-Portal-Token-B64")
+                or self.headers.get("Authorization")
+            )
+
         def _check_network_access(self):
             sec = app.config.get("security") or {}
             if not sec.get("private_only", True):
@@ -697,8 +704,16 @@ def make_handler(app: PortalApp):
             cip = self._client_ip()
             if is_private_or_tailscale_ip(cip):
                 return True
-            if sec.get("admin_token") and check_admin_token(self.headers, sec.get("admin_token")):
-                return True
+            cfg_token = str(sec.get("admin_token") or "").strip()
+            if cfg_token and self._has_auth_credential():
+                rl_ok, _retry = app.check_auth_rate_limit(cip)
+                if not rl_ok:
+                    _sec_log("auth_rate_limited")
+                    return False
+                if check_admin_token(self.headers, cfg_token):
+                    return True
+                app.record_auth_failure(cip)
+                _sec_log("admin_token_rejected")
             _sec_log("non_private_access_denied")
             return False
 
@@ -1002,10 +1017,22 @@ def make_handler(app: PortalApp):
                 st = dict(app.updater.get_status())
                 sec = app.config.get("security") or {}
                 cfg_token = str(sec.get("admin_token") or "").strip()
-                if cfg_token and not check_admin_token(self.headers, cfg_token):
-                    st["logLines"] = []
-                    st["backupPath"] = ""
-                    st["logsRedacted"] = True
+                if cfg_token:
+                    cip = self._client_ip()
+                    has_cred = self._has_auth_credential()
+                    if has_cred:
+                        rl_ok, retry_after = app.check_auth_rate_limit(cip)
+                        if not rl_ok:
+                            _sec_log("auth_rate_limited")
+                            self.send_json(429, {"ok": False, "error": "too_many_auth_attempts", "retryAfter": retry_after})
+                            return
+                    if not check_admin_token(self.headers, cfg_token):
+                        if has_cred:
+                            app.record_auth_failure(cip)
+                            _sec_log("admin_token_rejected")
+                        st["logLines"] = []
+                        st["backupPath"] = ""
+                        st["logsRedacted"] = True
                 self.send_json(200, st)
                 return
 

@@ -467,9 +467,9 @@
           rn.textContent = SHORT_DIM_NAMES[dim.id] || dim.name;
           rLeft.append(rd, rn);
 
-          const rs = document.createElement("span");
-          rs.className = `ha-mini-score tabular ${levelClass(dim.level)}`;
-          rs.textContent = `${dim.score}`;
+      const rs = document.createElement("span");
+      rs.className = `ha-mini-score tabular ${levelClass(dim.level)}`;
+      rs.textContent = (dim.measured === false || dim.score === null || dim.score === undefined) ? "—" : `${dim.score}`;
 
           row.append(rLeft, rs);
           row.addEventListener("click", () => {
@@ -487,7 +487,10 @@
           const fh = document.createElement("div");
           fh.className = "ha-focus-head";
           const ft = document.createElement("span");
-          ft.textContent = `${focusedDim.name} · ${focusedDim.score}分`;
+          const fScoreTxt = (focusedDim.measured === false || focusedDim.score === null || focusedDim.score === undefined)
+            ? (focusedDim.levelLabel || "未检测")
+            : `${focusedDim.score}分`;
+          ft.textContent = `${focusedDim.name} · ${fScoreTxt}`;
           const fc = document.createElement("button");
           fc.type = "button";
           fc.className = "ha-foot-link";
@@ -525,7 +528,9 @@
             nm.append(dd, nt);
             const sc = document.createElement("span");
             sc.className = `ha-mini-score tabular ${levelClass(dim.level)}`;
-            sc.textContent = `${dim.levelLabel} · ${dim.score}`;
+            sc.textContent = (dim.measured === false || dim.score === null || dim.score === undefined)
+              ? (dim.levelLabel || "未检测")
+              : `${dim.levelLabel} · ${dim.score}`;
             top.append(nm, sc);
             const sum = document.createElement("div");
             sum.className = "ha-dim-item-sum";

@@ -228,6 +228,7 @@ class QbittorrentMonitor:
 
         # Persistent ledger state
         self._archived_completed_count = 0
+        self._archived_live_hashes = set()  # live seeding hashes already rolled into archived_completed_count
         self._ledger = {}  # hash -> {hash, name, category, size, completion_on}
         self._ledger_dirty = False
         self.degraded_reason = ""
@@ -284,7 +285,15 @@ class QbittorrentMonitor:
                         "size": _safe_int(entry.get("size"), 0),
                         "completion_on": _parse_completion_on(entry.get("completion_on")),
                     }
+            raw_arch_live = data.get("archived_live_hashes")
+            arch_live = set()
+            if isinstance(raw_arch_live, list):
+                for item in raw_arch_live:
+                    h = str(item or "").strip().lower()[:64]
+                    if h and h not in clean:
+                        arch_live.add(h)
             self._archived_completed_count = archived
+            self._archived_live_hashes = arch_live
             self._ledger = clean
         except Exception as exc:
             self.degraded_reason = f"corrupt_stats:{type(exc).__name__}"
@@ -294,6 +303,7 @@ class QbittorrentMonitor:
             except OSError:
                 pass
             self._archived_completed_count = 0
+            self._archived_live_hashes = set()
             self._ledger = {}
 
     def _save_ledger_atomic(self, force=False):
@@ -304,6 +314,7 @@ class QbittorrentMonitor:
                 "version": 1,
                 "updatedAt": _now_utc_iso(),
                 "archived_completed_count": self._archived_completed_count,
+                "archived_live_hashes": sorted(self._archived_live_hashes),
                 "completed": {k: dict(v) for k, v in self._ledger.items()},
             }
             self._ledger_dirty = False
@@ -370,6 +381,7 @@ class QbittorrentMonitor:
         waiting = 0
         seeding = 0
         tasks = []
+        live_completed_hashes = set()
         today_start, today_end = _local_today_bounds()
 
         for t in torrents:
@@ -388,20 +400,22 @@ class QbittorrentMonitor:
             if is_torrent_completed(t):
                 h = str(t.get("hash") or "").strip().lower()[:64]
                 if h:
-                    comp_on = _parse_completion_on(t.get("completion_on"))
-                    existing = self._ledger.get(h)
-                    if existing is None:
-                        self._ledger[h] = {
-                            "hash": h,
-                            "name": str(t.get("name") or "")[:180],
-                            "category": str(t.get("category") or "")[:64],
-                            "size": _safe_int(t.get("size") or t.get("total_size"), 0),
-                            "completion_on": comp_on,
-                        }
-                        self._ledger_dirty = True
-                    elif existing.get("completion_on", 0) == 0 and comp_on > 0:
-                        existing["completion_on"] = comp_on
-                        self._ledger_dirty = True
+                    live_completed_hashes.add(h)
+                    if h not in self._archived_live_hashes:
+                        comp_on = _parse_completion_on(t.get("completion_on"))
+                        existing = self._ledger.get(h)
+                        if existing is None:
+                            self._ledger[h] = {
+                                "hash": h,
+                                "name": str(t.get("name") or "")[:180],
+                                "category": str(t.get("category") or "")[:64],
+                                "size": _safe_int(t.get("size") or t.get("total_size"), 0),
+                                "completion_on": comp_on,
+                            }
+                            self._ledger_dirty = True
+                        elif existing.get("completion_on", 0) == 0 and comp_on > 0:
+                            existing["completion_on"] = comp_on
+                            self._ledger_dirty = True
 
             # Collect active downloading & waiting tasks for expandable list
             if grp in ("downloading", "waiting"):
@@ -427,7 +441,9 @@ class QbittorrentMonitor:
                     "etaSec": eta_val,
                 })
 
-        # Rolling archive when ledger exceeds MAX_LEDGER_ENTRIES (preserve today's items first)
+        # Rolling archive when ledger exceeds MAX_LEDGER_ENTRIES (preserve today's items first).
+        # Any still-live evicted hash is remembered in _archived_live_hashes until it leaves
+        # qBittorrent, preventing infinite completedTotal re-inflation on subsequent polls.
         overflow = len(self._ledger) - self.max_ledger_entries
         if overflow > 0:
             ordered_keys = sorted(
@@ -441,7 +457,16 @@ class QbittorrentMonitor:
             for k in ordered_keys[:overflow]:
                 self._ledger.pop(k, None)
                 self._archived_completed_count += 1
+                if k in live_completed_hashes:
+                    self._archived_live_hashes.add(k)
             self._ledger_dirty = True
+
+        # Prune archived_live_hashes once those torrents have been deleted from qBittorrent
+        if self._archived_live_hashes:
+            still_live = self._archived_live_hashes & live_completed_hashes
+            if len(still_live) != len(self._archived_live_hashes):
+                self._archived_live_hashes = still_live
+                self._ledger_dirty = True
 
         # Sort tasks: downloading first (highest speed first), then waiting (highest progress first)
         tasks.sort(

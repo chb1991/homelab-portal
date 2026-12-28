@@ -33,6 +33,7 @@ from urllib.parse import urljoin, urlparse
 
 from . import __version__
 from .security import (
+    connect_validated_host,
     is_ip_allowed_for_policy,
     is_valid_hostname,
     is_valid_http_url,
@@ -602,10 +603,9 @@ def _probe_internet_target(target, timeout=2.2):
 
     sock = None
     try:
-        family, resolved_ip, _ = resolve_and_validate_host(host, port, policy="public")
-        sock = socket.socket(family, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        sock.connect((resolved_ip, port))
+        sock, _, _ = connect_validated_host(
+            host, port, "public", timeout, resolver=lambda h, p, pol, allow_nets=None: resolve_and_validate_host(h, p, policy=pol)
+        )
         ms = max(1, round((time.monotonic() - t0) * 1000))
         return {"ok": True, "ms": ms, "metric": "TCP 建连", "error": ""}
     except ValueError as exc:
@@ -1184,16 +1184,20 @@ class InternetMonitor:
 
         if rx_counter is not None and tx_counter is not None:
             if self._traffic_24h_last_rx is not None and self._traffic_24h_last_tx is not None and 0.0 <= dt_wall <= 86400.0:
-                if rx_counter >= self._traffic_24h_last_rx and tx_counter >= self._traffic_24h_last_tx:
+                # Guard against implausible >10 Gbps counter corruption spikes; handle rx/tx wraps independently
+                max_plausible = int(max(dt_wall, 5.0) * 1_250_000_000)
+                if rx_counter >= self._traffic_24h_last_rx:
                     cand_rx = rx_counter - self._traffic_24h_last_rx
+                    if cand_rx <= max_plausible:
+                        drx = cand_rx
+                elif dt_wall <= 3600.0 and rx_counter <= max_plausible:
+                    drx = rx_counter
+                if tx_counter >= self._traffic_24h_last_tx:
                     cand_tx = tx_counter - self._traffic_24h_last_tx
-                    # Guard against implausible >10 Gbps counter corruption spikes
-                    max_plausible = int(max(dt_wall, 5.0) * 1_250_000_000)
-                    if cand_rx <= max_plausible and cand_tx <= max_plausible:
-                        drx, dtx = cand_rx, cand_tx
-                elif dt_wall <= 3600.0 and rx_counter <= 500 * (1024 ** 3) and tx_counter <= 500 * (1024 ** 3):
-                    # Router/NIC counter reset (e.g. reboot within interval): credit post-reboot bytes safely
-                    drx, dtx = rx_counter, tx_counter
+                    if cand_tx <= max_plausible:
+                        dtx = cand_tx
+                elif dt_wall <= 3600.0 and tx_counter <= max_plausible:
+                    dtx = tx_counter
             else:
                 first_baseline = True
                 # If router itself has been up <= 24h, its cumulative WAN counter IS exact <= 24h traffic
@@ -1536,6 +1540,30 @@ class InternetMonitor:
                 if persist_payload is not None:
                     self._write_traffic_24h_file(persist_payload, force=persist_force)
                 return res
+            # Preserve intact MiWiFi 24H WAN traffic history during transient router timeouts (never wipe to local NIC)
+            with self._lock:
+                if self._traffic_source_mode == "miwifi" or self._traffic_24h_source == "miwifi":
+                    wall_mi = time.time()
+                    self._prune_traffic_24h_locked(wall_mi)
+                    self._prune_traffic_series_locked(wall_mi)
+                    down_24h = sum(int(b.get("rx", 0)) for b in self._traffic_24h_buckets.values())
+                    up_24h = sum(int(b.get("tx", 0)) for b in self._traffic_24h_buckets.values())
+                    tracked_sec = max(0, int(min(86400.0, wall_mi - self._traffic_24h_started_at))) if self._traffic_24h_started_at > 0 else 0
+                    mi_label = str(getattr(self._miwifi_client, "label", "") or "小米主路由")
+                    return {
+                        "available": bool(self._traffic_series or down_24h or up_24h),
+                        "iface": "WAN",
+                        "sourceLabel": f"{mi_label} (WAN · 暂不可达)",
+                        "downMbps": self._current_rx_mbps,
+                        "upMbps": self._current_tx_mbps,
+                        "calibrating": False,
+                        "samplingState": "stale",
+                        "series": list(self._traffic_series),
+                        "traffic24hDownBytes": down_24h,
+                        "traffic24hUpBytes": up_24h,
+                        "traffic24hTotalBytes": down_24h + up_24h,
+                        "traffic24hTrackedSec": tracked_sec,
+                    }
 
         iface, gw = _read_linux_default_gateway()
         nic, rx, tx = _read_linux_nic_bytes(iface)
@@ -2239,14 +2267,14 @@ class InternetMonitor:
                 path = parsed.path or "/"
                 if parsed.query:
                     path = f"{path}?{parsed.query}"
-                family, resolved_ip, _ = resolve_and_validate_host(host, port, policy="public")
-                raw_sock = socket.socket(family, socket.SOCK_STREAM)
-                raw_sock.settimeout(timeout)
-                try:
-                    raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                except Exception:
-                    pass
-                raw_sock.connect((resolved_ip, port))
+                raw_sock, family, resolved_ip = connect_validated_host(
+                    host,
+                    port,
+                    "public",
+                    timeout,
+                    nodelay=True,
+                    resolver=lambda h, p, pol, allow_nets=None: resolve_and_validate_host(h, p, policy=pol),
+                )
                 if scheme == "https":
                     ctx = tls_ctx or ssl.create_default_context()
                     tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)

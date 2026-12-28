@@ -431,6 +431,10 @@ def _today_key():
     return datetime.now().strftime("%Y-%m-%d")
 
 
+def _hour_key(dt=None):
+    return (dt or datetime.now()).strftime("%Y-%m-%dT%H")
+
+
 def _safe_int(val, default=0):
     if val is None or isinstance(val, bool):
         return default
@@ -769,6 +773,7 @@ class ProxyRoutingCollector:
         self._proxies_raw = {}
 
         self._conn_at = 0.0
+        self._last_err_at = 0.0
         self._last_conns_payload = None
         self._last_connected = False
         self._last_error = ""
@@ -776,8 +781,9 @@ class ProxyRoutingCollector:
         self._last_ctrl_source = ""
         self._last_ok_iso = ""
 
-        # Persistent 90-day daily buckets + bounded public-IP GeoIP cache
+        # Persistent 90-day daily buckets + rolling 24h hourly buckets + bounded public-IP GeoIP cache
         self._days = {}  # "YYYY-MM-DD" -> day dict
+        self._hours = {}  # "YYYY-MM-DDTHH" -> hourly bucket dict (rolling 24h)
         self._ip_geo_cache = {}  # ip_str -> (country_code_or_empty, epoch_ts)
         self._geo_job_running = False
         self._last_geo_batch_mono = 0.0
@@ -829,6 +835,7 @@ class ProxyRoutingCollector:
             # Invalidate short metadata cache on config update
             self._meta_at = 0.0
             self._proxies_at = 0.0
+            self._last_err_at = 0.0
 
     def _resolve_controller(self):
         """Return (url, secret, source_label, allow_nets) honoring private-only policy."""
@@ -855,6 +862,20 @@ class ProxyRoutingCollector:
                     if isinstance(k, str) and len(k) == 10 and k >= cutoff and isinstance(v, dict):
                         cleaned[k] = v
                 self._days = cleaned
+            hours = data.get("hours") if isinstance(data, dict) else None
+            if isinstance(hours, dict):
+                hr_cutoff = _hour_key(datetime.now() - timedelta(hours=24))
+                cleaned_h = {}
+                for hk, hv in hours.items():
+                    if isinstance(hk, str) and len(hk) == 13 and hk >= hr_cutoff and isinstance(hv, dict):
+                        cleaned_h[hk] = hv
+                self._hours = cleaned_h
+            elif self._days:
+                # One-time seamless migration from legacy daily-only history:
+                # preserve today's accumulated stats inside the current rolling-24h bucket.
+                today_k = _today_key()
+                if today_k in self._days:
+                    self._hours[_hour_key()] = json.loads(json.dumps(self._days[today_k]))
             ip_cache = data.get("ipGeoCache") if isinstance(data, dict) else None
             if isinstance(ip_cache, dict):
                 now_ts = time.time()
@@ -879,6 +900,7 @@ class ProxyRoutingCollector:
             except OSError:
                 pass
             self._days = {}
+            self._hours = {}
 
     def _maybe_save_history(self, force=False):
         now_m = time.monotonic()
@@ -888,6 +910,7 @@ class ProxyRoutingCollector:
             if not force and (now_m - self._last_save_mono) < SAVE_THROTTLE_SEC:
                 return
             cutoff = (datetime.now() - timedelta(days=MAX_HISTORY_DAYS)).strftime("%Y-%m-%d")
+            hr_cutoff = _hour_key(datetime.now() - timedelta(hours=24))
             snap_days = {}
             for dk, dv in list(self._days.items()):
                 if dk < cutoff:
@@ -898,6 +921,16 @@ class ProxyRoutingCollector:
                 dv["nodes"] = _prune_top_map(dv.get("nodes") or {}, MAX_DAILY_NODES)
                 dv["clients"] = _prune_top_map(dv.get("clients") or {}, MAX_DAILY_CLIENTS)
                 snap_days[dk] = json.loads(json.dumps(dv))
+            snap_hours = {}
+            for hk, hv in list(self._hours.items()):
+                if hk < hr_cutoff:
+                    del self._hours[hk]
+                    continue
+                hv["domains"] = _prune_top_map(hv.get("domains") or {}, MAX_DAILY_DOMAINS)
+                hv["rules"] = _prune_top_map(hv.get("rules") or {}, MAX_DAILY_RULES)
+                hv["nodes"] = _prune_top_map(hv.get("nodes") or {}, MAX_DAILY_NODES)
+                hv["clients"] = _prune_top_map(hv.get("clients") or {}, MAX_DAILY_CLIENTS)
+                snap_hours[hk] = json.loads(json.dumps(hv))
             snap_geo = {
                 k: [v[0], int(v[1])]
                 for k, v in list(self._ip_geo_cache.items())[-MAX_IP_GEO_CACHE:]
@@ -910,6 +943,7 @@ class ProxyRoutingCollector:
                 "version": 1,
                 "updatedAt": _now_iso(),
                 "days": snap_days,
+                "hours": snap_hours,
                 "ipGeoCache": snap_geo,
             })
         except OSError:
@@ -1017,15 +1051,35 @@ class ProxyRoutingCollector:
         now_m = time.monotonic()
         with self._lock:
             if not force and self._proxies_at > 0 and (now_m - self._proxies_at) < PROXIES_TTL_SEC and self._proxies_raw:
-                return
+                return True
+            if not force and self._last_err_at > 0 and (now_m - self._last_err_at) < 5.0 and not self._last_connected:
+                return False
         try:
-            st, d, _, _ = self._api_request("/proxies", timeout=3.0, max_bytes=2097152)
+            st, d, ctrl_url, source = self._api_request("/proxies", timeout=2.0, max_bytes=2097152)
             if st == 200 and isinstance(d, dict) and isinstance(d.get("proxies"), dict):
                 with self._lock:
                     self._proxies_raw = d["proxies"]
                     self._proxies_at = time.monotonic()
-        except Exception:
-            pass
+                    self._last_err_at = 0.0
+                return True
+            if st in (401, 403):
+                with self._lock:
+                    self._last_connected = False
+                    self._last_error = "auth_required"
+                    self._last_err_at = time.monotonic()
+                    self._last_ctrl_url = ctrl_url
+                    self._last_ctrl_source = source
+                return False
+            return True
+        except Exception as exc:
+            ctrl_url, _, source, _ = self._resolve_controller()
+            with self._lock:
+                self._last_connected = False
+                self._last_error = f"unreachable:{type(exc).__name__}"
+                self._last_err_at = time.monotonic()
+                self._last_ctrl_url = ctrl_url
+                self._last_ctrl_source = source
+            return False
 
     def _ingest_connections_locked(self, data, now_m):
         """Record real throughput delta + accumulate per-connection deltas into daily bucket."""
@@ -1053,12 +1107,18 @@ class ProxyRoutingCollector:
             self._last_totals = (now_m, up_total, dn_total)
             self._throughput.append({"ts": _now_iso(), "upMbps": 0.0, "downMbps": 0.0})
 
-        # 2. Per-connection delta accumulation into today's bucket
+        # 2. Per-connection delta accumulation into both today's daily bucket and rolling 24h hourly bucket
         day_key = _today_key()
         day = self._days.get(day_key)
         if day is None:
             day = _empty_day()
             self._days[day_key] = day
+        hr_key = _hour_key()
+        hr_bucket = self._hours.get(hr_key)
+        if hr_bucket is None:
+            hr_bucket = _empty_day()
+            self._hours[hr_key] = hr_bucket
+        target_buckets = (day, hr_bucket)
 
         active_ids = set()
         for c in conns:
@@ -1113,84 +1173,85 @@ class ProxyRoutingCollector:
             tot_delta = du + dd
             conn_inc = 1 if is_new else 0
 
-            if direct:
-                day["directBytes"] = int(day.get("directBytes", 0)) + tot_delta
-            else:
-                day["proxyBytes"] = int(day.get("proxyBytes", 0)) + tot_delta
-
-            reg_map = day.setdefault("regions", {})
-            re_obj = reg_map.get(region)
-            if not isinstance(re_obj, dict):
-                re_obj = {"directBytes": 0, "proxyBytes": 0, "conns": 0}
-                reg_map[region] = re_obj
-            if direct:
-                re_obj["directBytes"] += tot_delta
-            else:
-                re_obj["proxyBytes"] += tot_delta
-            re_obj["conns"] += conn_inc
-
-            app_map = day.setdefault("apps", {})
-            ap_obj = app_map.get(app_cat)
-            if not isinstance(ap_obj, dict):
-                ap_obj = {"bytes": 0, "conns": 0}
-                app_map[app_cat] = ap_obj
-            ap_obj["bytes"] += tot_delta
-            ap_obj["conns"] += conn_inc
-
             route_label = "DIRECT" if direct else leaf
-            if host:
-                dm = day.setdefault("domains", {})
-                do = dm.get(host)
-                if not isinstance(do, dict):
-                    do = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
-                    dm[host] = do
-                do["up"] += du
-                do["down"] += dd
-                do["conns"] += conn_inc
-                if region != "OTHER" or do.get("region") in (None, "", "OTHER"):
-                    do["region"] = region
-                if dst_ip and is_public_routable_ip(dst_ip):
-                    do["dstIp"] = dst_ip
-                do["route"] = route_label
-                do["isDirect"] = direct
+            for bucket in target_buckets:
+                if direct:
+                    bucket["directBytes"] = int(bucket.get("directBytes", 0)) + tot_delta
+                else:
+                    bucket["proxyBytes"] = int(bucket.get("proxyBytes", 0)) + tot_delta
 
-            rm = day.setdefault("rules", {})
-            ro = rm.get(rule_key)
-            if not isinstance(ro, dict):
-                ro = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
-                rm[rule_key] = ro
-            ro["up"] += du
-            ro["down"] += dd
-            ro["conns"] += conn_inc
-            if region != "OTHER" or ro.get("region") in (None, "", "OTHER"):
-                ro["region"] = region
-            ro["route"] = route_label
-            ro["isDirect"] = direct
+                reg_map = bucket.setdefault("regions", {})
+                re_obj = reg_map.get(region)
+                if not isinstance(re_obj, dict):
+                    re_obj = {"directBytes": 0, "proxyBytes": 0, "conns": 0}
+                    reg_map[region] = re_obj
+                if direct:
+                    re_obj["directBytes"] += tot_delta
+                else:
+                    re_obj["proxyBytes"] += tot_delta
+                re_obj["conns"] += conn_inc
 
-            nm = day.setdefault("nodes", {})
-            no = nm.get(route_label)
-            if not isinstance(no, dict):
-                no = {"up": 0, "down": 0, "conns": 0, "region": region, "isDirect": direct}
-                nm[route_label] = no
-            no["up"] += du
-            no["down"] += dd
-            no["conns"] += conn_inc
-            if region != "OTHER" or no.get("region") in (None, "", "OTHER"):
-                no["region"] = region
+                app_map = bucket.setdefault("apps", {})
+                ap_obj = app_map.get(app_cat)
+                if not isinstance(ap_obj, dict):
+                    ap_obj = {"bytes": 0, "conns": 0}
+                    app_map[app_cat] = ap_obj
+                ap_obj["bytes"] += tot_delta
+                ap_obj["conns"] += conn_inc
 
-            if src_ip:
-                cm = day.setdefault("clients", {})
-                co = cm.get(src_ip)
-                if not isinstance(co, dict):
-                    co = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
-                    cm[src_ip] = co
-                co["up"] += du
-                co["down"] += dd
-                co["conns"] += conn_inc
-                if region != "OTHER" or co.get("region") in (None, "", "OTHER"):
-                    co["region"] = region
-                co["route"] = route_label
-                co["isDirect"] = direct
+                if host:
+                    dm = bucket.setdefault("domains", {})
+                    do = dm.get(host)
+                    if not isinstance(do, dict):
+                        do = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
+                        dm[host] = do
+                    do["up"] += du
+                    do["down"] += dd
+                    do["conns"] += conn_inc
+                    if region != "OTHER" or do.get("region") in (None, "", "OTHER"):
+                        do["region"] = region
+                    if dst_ip and is_public_routable_ip(dst_ip):
+                        do["dstIp"] = dst_ip
+                    do["route"] = route_label
+                    do["isDirect"] = direct
+
+                rm = bucket.setdefault("rules", {})
+                ro = rm.get(rule_key)
+                if not isinstance(ro, dict):
+                    ro = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
+                    rm[rule_key] = ro
+                ro["up"] += du
+                ro["down"] += dd
+                ro["conns"] += conn_inc
+                if region != "OTHER" or ro.get("region") in (None, "", "OTHER"):
+                    ro["region"] = region
+                ro["route"] = route_label
+                ro["isDirect"] = direct
+
+                nm = bucket.setdefault("nodes", {})
+                no = nm.get(route_label)
+                if not isinstance(no, dict):
+                    no = {"up": 0, "down": 0, "conns": 0, "region": region, "isDirect": direct}
+                    nm[route_label] = no
+                no["up"] += du
+                no["down"] += dd
+                no["conns"] += conn_inc
+                if region != "OTHER" or no.get("region") in (None, "", "OTHER"):
+                    no["region"] = region
+
+                if src_ip:
+                    cm = bucket.setdefault("clients", {})
+                    co = cm.get(src_ip)
+                    if not isinstance(co, dict):
+                        co = {"up": 0, "down": 0, "conns": 0, "region": region, "route": route_label, "isDirect": direct}
+                        cm[src_ip] = co
+                    co["up"] += du
+                    co["down"] += dd
+                    co["conns"] += conn_inc
+                    if region != "OTHER" or co.get("region") in (None, "", "OTHER"):
+                        co["region"] = region
+                    co["route"] = route_label
+                    co["isDirect"] = direct
 
             self._dirty = True
 
@@ -1384,7 +1445,7 @@ class ProxyRoutingCollector:
                 no["region"] = new_reg
                 changed = True
 
-        # Heal clients
+        # Heal clients (never pass LAN client source IP as target host)
         for ckey, co in (day.get("clients") or {}).items():
             if not isinstance(co, dict) or str(co.get("region") or "OTHER") != "OTHER":
                 continue
@@ -1392,7 +1453,7 @@ class ProxyRoutingCollector:
             is_dir = bool(co.get("isDirect"))
             leaf, res_dir, _, full_chains = self._resolve_chain_locked([route] if route else [])
             new_reg = infer_connection_region(
-                ckey, "", "", leaf, is_dir or res_dir, chains=full_chains, fallback_proxy_region=fb_reg
+                "", "", "", leaf, is_dir or res_dir, chains=full_chains, fallback_proxy_region=fb_reg
             )
             if new_reg != "OTHER":
                 co["region"] = new_reg
@@ -1494,6 +1555,8 @@ class ProxyRoutingCollector:
                 if any(resolved.values()):
                     for dv in self._days.values():
                         self._heal_day_regions_locked(dv)
+                    for hv in self._hours.values():
+                        self._heal_day_regions_locked(hv)
                 self._dirty = True
                 self._geo_job_running = False
 
@@ -1505,10 +1568,14 @@ class ProxyRoutingCollector:
         with self._lock:
             if not force and self._conn_at > 0 and (now_m - self._conn_at) < ttl and self._last_conns_payload is not None:
                 return
+            if not force and self._last_err_at > 0 and (now_m - self._last_err_at) < 5.0 and not self._last_connected:
+                return
         with self._fetch_lock:
             now_m = time.monotonic()
             with self._lock:
                 if not force and self._conn_at > 0 and (now_m - self._conn_at) < ttl and self._last_conns_payload is not None:
+                    return
+                if not force and self._last_err_at > 0 and (now_m - self._last_err_at) < 5.0 and not self._last_connected:
                     return
             try:
                 st, data, ctrl_url, source = self._api_request("/connections", timeout=2.5, max_bytes=4194304)
@@ -1517,6 +1584,7 @@ class ProxyRoutingCollector:
                     with self._lock:
                         self._last_conns_payload = data
                         self._conn_at = now_m2
+                        self._last_err_at = 0.0
                         self._last_connected = True
                         self._last_error = ""
                         self._last_ctrl_url = ctrl_url
@@ -1529,6 +1597,7 @@ class ProxyRoutingCollector:
                 with self._lock:
                     self._last_connected = False
                     self._last_error = err
+                    self._last_err_at = time.monotonic()
                     self._last_ctrl_url = ctrl_url
                     self._last_ctrl_source = source
             except Exception as exc:
@@ -1536,12 +1605,15 @@ class ProxyRoutingCollector:
                 with self._lock:
                     self._last_connected = False
                     self._last_error = f"unreachable:{type(exc).__name__}"
+                    self._last_err_at = time.monotonic()
                     self._last_ctrl_url = ctrl_url
                     self._last_ctrl_source = source
 
     def _aggregate_range(self, range_key):
-        days_n = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}.get(str(range_key or "24h").lower(), 1)
+        rk = str(range_key or "24h").lower()
+        days_n = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}.get(rk, 1)
         cutoff = (datetime.now() - timedelta(days=days_n - 1)).strftime("%Y-%m-%d")
+        hr_cutoff = _hour_key(datetime.now() - timedelta(hours=23))
 
         proxy_bytes = 0
         direct_bytes = 0
@@ -1555,50 +1627,68 @@ class ProxyRoutingCollector:
         unresolved_ips = []
         with self._lock:
             selected = []
-            for k, v in self._days.items():
-                if k >= cutoff:
+            if rk == "24h":
+                hr_sel = [(k, v) for k, v in self._hours.items() if k >= hr_cutoff]
+                hr_sel.sort(key=lambda kv: kv[0])
+                for _, v in hr_sel:
                     uips = self._heal_day_regions_locked(v)
                     if uips:
                         unresolved_ips.extend(uips)
                     selected.append(v)
+            if not selected:
+                day_sel = [(k, v) for k, v in self._days.items() if k >= cutoff]
+                day_sel.sort(key=lambda kv: kv[0])
+                for _, v in day_sel:
+                    uips = self._heal_day_regions_locked(v)
+                    if uips:
+                        unresolved_ips.extend(uips)
+                    selected.append(v)
+
+            for d in selected:
+                proxy_bytes += int(d.get("proxyBytes", 0))
+                direct_bytes += int(d.get("directBytes", 0))
+                for code, rv in (d.get("regions") or {}).items():
+                    cur = regions.setdefault(code, {"directBytes": 0, "proxyBytes": 0, "conns": 0})
+                    cur["directBytes"] += int(rv.get("directBytes", 0))
+                    cur["proxyBytes"] += int(rv.get("proxyBytes", 0))
+                    cur["conns"] += int(rv.get("conns", 0))
+                for cat, av in (d.get("apps") or {}).items():
+                    cur = apps.setdefault(cat, {"bytes": 0, "conns": 0})
+                    cur["bytes"] += int(av.get("bytes", 0))
+                    cur["conns"] += int(av.get("conns", 0))
+                for k, v in (d.get("domains") or {}).items():
+                    cur = domains.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
+                    cur["up"] += int(v.get("up", 0))
+                    cur["down"] += int(v.get("down", 0))
+                    cur["conns"] += int(v.get("conns", 0))
+                    cur["region"] = v.get("region", cur["region"])
+                    cur["route"] = v.get("route", cur["route"])
+                    cur["isDirect"] = bool(v.get("isDirect", cur["isDirect"]))
+                for k, v in (d.get("rules") or {}).items():
+                    cur = rules.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
+                    cur["up"] += int(v.get("up", 0))
+                    cur["down"] += int(v.get("down", 0))
+                    cur["conns"] += int(v.get("conns", 0))
+                    cur["region"] = v.get("region", cur["region"])
+                    cur["route"] = v.get("route", cur["route"])
+                    cur["isDirect"] = bool(v.get("isDirect", cur["isDirect"]))
+                for k, v in (d.get("nodes") or {}).items():
+                    cur = nodes.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "isDirect": bool(v.get("isDirect"))})
+                    cur["up"] += int(v.get("up", 0))
+                    cur["down"] += int(v.get("down", 0))
+                    cur["conns"] += int(v.get("conns", 0))
+                    cur["region"] = v.get("region", cur["region"])
+                for k, v in (d.get("clients") or {}).items():
+                    cur = clients.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "CN"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
+                    cur["up"] += int(v.get("up", 0))
+                    cur["down"] += int(v.get("down", 0))
+                    cur["conns"] += int(v.get("conns", 0))
+                    cur["region"] = v.get("region", cur["region"])
+                    cur["route"] = v.get("route", cur["route"])
+                    cur["isDirect"] = bool(v.get("isDirect", cur["isDirect"]))
+
         if unresolved_ips:
             self._maybe_schedule_ip_geo_batch(unresolved_ips)
-
-        for d in selected:
-            proxy_bytes += int(d.get("proxyBytes", 0))
-            direct_bytes += int(d.get("directBytes", 0))
-            for code, rv in (d.get("regions") or {}).items():
-                cur = regions.setdefault(code, {"directBytes": 0, "proxyBytes": 0, "conns": 0})
-                cur["directBytes"] += int(rv.get("directBytes", 0))
-                cur["proxyBytes"] += int(rv.get("proxyBytes", 0))
-                cur["conns"] += int(rv.get("conns", 0))
-            for cat, av in (d.get("apps") or {}).items():
-                cur = apps.setdefault(cat, {"bytes": 0, "conns": 0})
-                cur["bytes"] += int(av.get("bytes", 0))
-                cur["conns"] += int(av.get("conns", 0))
-            for k, v in (d.get("domains") or {}).items():
-                cur = domains.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
-                cur["up"] += int(v.get("up", 0))
-                cur["down"] += int(v.get("down", 0))
-                cur["conns"] += int(v.get("conns", 0))
-                cur["region"] = v.get("region", cur["region"])
-                cur["route"] = v.get("route", cur["route"])
-                cur["isDirect"] = bool(v.get("isDirect", cur["isDirect"]))
-            for k, v in (d.get("rules") or {}).items():
-                cur = rules.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
-                cur["up"] += int(v.get("up", 0))
-                cur["down"] += int(v.get("down", 0))
-                cur["conns"] += int(v.get("conns", 0))
-            for k, v in (d.get("nodes") or {}).items():
-                cur = nodes.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "OTHER"), "isDirect": bool(v.get("isDirect"))})
-                cur["up"] += int(v.get("up", 0))
-                cur["down"] += int(v.get("down", 0))
-                cur["conns"] += int(v.get("conns", 0))
-            for k, v in (d.get("clients") or {}).items():
-                cur = clients.setdefault(k, {"up": 0, "down": 0, "conns": 0, "region": v.get("region", "CN"), "route": v.get("route", "DIRECT"), "isDirect": bool(v.get("isDirect"))})
-                cur["up"] += int(v.get("up", 0))
-                cur["down"] += int(v.get("down", 0))
-                cur["conns"] += int(v.get("conns", 0))
 
         return proxy_bytes, direct_bytes, regions, apps, domains, rules, nodes, clients
 
@@ -1685,9 +1775,11 @@ class ProxyRoutingCollector:
         # Populate /proxies BEFORE ingesting /connections so chain group/leaf resolution is 100% accurate on poll #1
         with self._lock:
             need_proxies_first = not bool(self._proxies_raw)
+        proxies_reachable = True
         if need_proxies_first:
-            self._refresh_proxies_if_needed(force=force)
-        self._refresh_connections_if_needed(force=force, ttl=OVERVIEW_TTL_SEC)
+            proxies_reachable = self._refresh_proxies_if_needed(force=force)
+        if proxies_reachable:
+            self._refresh_connections_if_needed(force=force, ttl=OVERVIEW_TTL_SEC)
         if self._last_connected:
             self._refresh_meta_if_needed(force=force)
             if not need_proxies_first:

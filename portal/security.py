@@ -7,6 +7,7 @@ import ipaddress
 import re
 import socket
 import ssl
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urljoin, urlparse
@@ -456,6 +457,63 @@ def resolve_and_validate_host(host, port, policy, allow_nets=None):
     return chosen_family, resolved_ip, all_ips
 
 
+def _build_connect_candidates(chosen_family, resolved_ip, all_ips):
+    """Build ordered deduplicated (family, ip) connect targets supporting IPv6->IPv4 failover."""
+    targets = []
+    seen = set()
+    raw_list = list(all_ips) if all_ips else ([resolved_ip] if resolved_ip else [])
+    for ip_s in raw_list:
+        if not ip_s or ip_s in seen:
+            continue
+        seen.add(ip_s)
+        fam = chosen_family
+        try:
+            ip_obj = ipaddress.ip_address(ip_s)
+            fam = socket.AF_INET6 if isinstance(ip_obj, ipaddress.IPv6Address) else socket.AF_INET
+        except ValueError:
+            pass
+        targets.append((fam, ip_s))
+    if not targets and resolved_ip:
+        targets.append((chosen_family, resolved_ip))
+    return targets
+
+
+def connect_validated_host(host, port, policy, timeout, allow_nets=None, nodelay=False, resolver=None):
+    """Resolve via policy-enforcing DNS validator and connect with automatic IPv6->IPv4 failover."""
+    resolve_fn = resolver or resolve_and_validate_host
+    chosen_family, resolved_ip, all_ips = resolve_fn(host, port, policy, allow_nets=allow_nets)
+    targets = _build_connect_candidates(chosen_family, resolved_ip, all_ips)
+    deadline = time.monotonic() + max(0.5, float(timeout or 5.0))
+    last_exc = None
+    for idx, (fam, ip_s) in enumerate(targets):
+        rem = max(0.3, deadline - time.monotonic())
+        per_try = rem if idx == len(targets) - 1 else min(rem, max(0.8, rem / max(1, len(targets) - idx)))
+        raw_sock = None
+        try:
+            raw_sock = socket.socket(fam, socket.SOCK_STREAM)
+            raw_sock.settimeout(per_try)
+            if nodelay:
+                try:
+                    raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except Exception:
+                    pass
+            raw_sock.connect((ip_s, port))
+            raw_sock.settimeout(max(0.5, float(timeout or 5.0)))
+            return raw_sock, fam, ip_s
+        except Exception as exc:
+            last_exc = exc
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except Exception:
+                    pass
+            if time.monotonic() >= deadline:
+                break
+    if last_exc is not None:
+        raise last_exc
+    raise OSError("connect_failed")
+
+
 def safe_http_request(
     url,
     *,
@@ -495,7 +553,6 @@ def safe_http_request(
         if initial_origin is None:
             initial_origin = origin
 
-        family, resolved_ip, _ = resolve_and_validate_host(host, port, policy, allow_nets=allow_nets)
         path = parsed.path or "/"
         if parsed.query:
             path = f"{path}?{parsed.query}"
@@ -513,9 +570,9 @@ def safe_http_request(
         raw_sock = None
         conn = None
         try:
-            raw_sock = socket.socket(family, socket.SOCK_STREAM)
-            raw_sock.settimeout(timeout)
-            raw_sock.connect((resolved_ip, port))
+            raw_sock, family, resolved_ip = connect_validated_host(
+                host, port, policy, timeout, allow_nets=allow_nets
+            )
             if scheme == "https":
                 ctx = ssl.create_default_context()
                 if not verify_tls:
@@ -936,10 +993,17 @@ def validate_sites_list(sites, existing_sites=None, allow_probe_nets=None):
             else:
                 agent_token = ""
 
+        isp_val = sanitize_text(raw_inet.get("isp"), 40) if "isp" in raw_inet else sanitize_text(prev_inet.get("isp"), 40)
+        isp_code_val = (
+            sanitize_text(raw_inet.get("ispCode"), 16).lower()
+            if "ispCode" in raw_inet
+            else sanitize_text(prev_inet.get("ispCode"), 16).lower()
+        )
+        plan_val = sanitize_text(raw_inet.get("plan"), 24) if "plan" in raw_inet else sanitize_text(prev_inet.get("plan"), 24)
         inet = {
-            "isp": sanitize_text(raw_inet.get("isp"), 40),
-            "ispCode": sanitize_text(raw_inet.get("ispCode"), 16).lower(),
-            "plan": sanitize_text(raw_inet.get("plan"), 24),
+            "isp": isp_val,
+            "ispCode": isp_code_val,
+            "plan": plan_val,
             "gateway": normalize_ip(gateway) if gateway else "",
             "routerModel": sanitize_text(raw_inet.get("routerModel"), 48),
             "agentUrl": agent_url[:200],

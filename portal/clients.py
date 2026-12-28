@@ -322,15 +322,27 @@ class NetworkClientsCollector:
     def _build_portal_device_index(self):
         by_ip = {}
         try:
-            devices = self._store.list_devices() if self._store else []
+            devices = []
+            if self._store:
+                if hasattr(self._store, "get_snapshot"):
+                    snap = self._store.get_snapshot()
+                    devices = snap.get("devices") if isinstance(snap, dict) else []
+                elif hasattr(self._store, "list_devices"):
+                    devices = self._store.list_devices()
+            if not isinstance(devices, list):
+                devices = []
         except Exception:
             devices = []
         for dev in devices:
             if not isinstance(dev, dict):
                 continue
             ips = set()
-            for field in ("localUrl", "url", "tailscaleUrl", "probeHost"):
-                ip = _extract_ip_from_url(dev.get(field))
+            cand_urls = [dev.get("url"), dev.get("localUrl"), dev.get("tailscaleUrl"), dev.get("probeHost")]
+            urls_map = dev.get("urls")
+            if isinstance(urls_map, dict):
+                cand_urls.extend(urls_map.values())
+            for raw_u in cand_urls:
+                ip = _extract_ip_from_url(raw_u)
                 if ip:
                     ips.add(ip)
             for ip in ips:
@@ -338,7 +350,9 @@ class NetworkClientsCollector:
                     "id": str(dev.get("id") or ""),
                     "name": str(dev.get("name") or ""),
                     "image": str(dev.get("image") or dev.get("customImage") or ""),
-                    "type": str(dev.get("type") or ""),
+                    "assetKey": str(dev.get("assetKey") or ""),
+                    "icon": str(dev.get("icon") or ""),
+                    "type": str(dev.get("icon") or dev.get("type") or ""),
                 }
         return by_ip
 

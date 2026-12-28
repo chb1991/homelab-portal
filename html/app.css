@@ -8,7 +8,13 @@
   /* 1. Light Surface & Border Hierarchy */
   --bg: #F2F4F7;
   --bg-subtle: #F7F9FB;
+  --bg-soft: #F2F4F7;
   --bg-elevated: #F8FAFC;
+  --surface: #FFFFFF;
+  --surface-2: #F2F4F7;
+  --surface-3: #EEF0F5;
+  --bg-card: var(--surface);
+  --bg-hover: rgba(24, 34, 48, 0.04);
   --rail-bg: #ECEFF4;
   --panel: #FFFFFF;
   --panel-elevated: #FFFFFF;
@@ -21,6 +27,7 @@
 
   /* 2. Typography Ink (Verified WCAG AA >= 4.5:1) */
   --text: #182230;
+  --text-primary: var(--text);
   --text-secondary: #516075;
   --text-sub: #64748B;
   --text-muted: #748195;
@@ -30,6 +37,9 @@
   --brand-hover: #066AD0;
   --brand-soft: rgba(8, 125, 240, 0.09);
   --brand-ring: rgba(8, 125, 240, 0.18);
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-soft: var(--brand-soft);
 
   /* 4. Semantic Status & Chart Palette */
   --st-ok: #159A77;
@@ -139,7 +149,13 @@
   /* Dedicated Deep Blue-Slate Dark Palette (Linear / Apple Precision) */
   --bg: #10141B;
   --bg-subtle: #151B24;
+  --bg-soft: #202835;
   --bg-elevated: #172337;
+  --surface: #1A202A;
+  --surface-2: #202835;
+  --surface-3: #151B24;
+  --bg-card: var(--surface);
+  --bg-hover: rgba(255, 255, 255, 0.045);
   --rail-bg: #131821;
   --panel: #1A202A;
   --panel-elevated: #202835;
@@ -152,6 +168,7 @@
 
   /* Dark Typography Ink (Balanced Contrast, No Glare) */
   --text: #E7ECF4;
+  --text-primary: var(--text);
   --text-secondary: #B4C0D0;
   --text-sub: #94A3B8;
   --text-muted: #94A3B8;
@@ -161,6 +178,9 @@
   --brand-hover: #60A7FF;
   --brand-soft: rgba(66, 149, 255, 0.15);
   --brand-ring: rgba(66, 149, 255, 0.28);
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-soft: var(--brand-soft);
 
   /* Semantic Status & Chart Palette */
   --st-ok: #35C69B;
@@ -9172,13 +9192,13 @@ body[data-motion="off"] .mob-tab.tapped .mob-tab-ico::after {
 /* Topbar stays crisp opaque (prevents iOS WebKit blur haze on title/icons);
    bottom mobile tabbar keeps high-opacity subtle frost + solid overscroll skirt */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  body:not([data-motion="off"]) .topbar {
+  :where(body:not([data-motion="off"])) .topbar {
     background: var(--panel);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     box-shadow: inset 0 -0.5px 0 rgba(24, 34, 48, 0.06);
   }
-  [data-theme="dark"] body:not([data-motion="off"]) .topbar {
+  :where([data-theme="dark"] body:not([data-motion="off"])) .topbar {
     background: var(--panel);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -16037,8 +16057,13 @@ body.topo-fs-active .drawer-backdrop {
 }
 
 body.topo-fs-active .detail-drawer {
-  top: 0;
   z-index: 265;
+}
+
+@media (min-width: 960px) {
+  body.topo-fs-active .detail-drawer {
+    top: 0;
+  }
 }
 
 #view-links .net-diag-layout {
@@ -17255,7 +17280,7 @@ body[data-motion="enhanced"] .topo-vp-smooth {
 
   .settings-cat-nav {
     position: sticky;
-    top: 16px;
+    top: calc(var(--topbar-h, 50px) + 16px);
     flex-direction: column;
     align-items: stretch;
     gap: 3px;
@@ -20838,9 +20863,9 @@ body[data-motion="light"] .mobile-tabbar {
 }
 
 @media (hover: hover) {
-  body:not([data-motion="off"]):not([data-motion="light"]) .u-card:hover,
-  body:not([data-motion="off"]):not([data-motion="light"]) .infra-card:hover,
-  body:not([data-motion="off"]):not([data-motion="light"]) .nav-card:hover {
+  :where(body:not([data-motion="off"]):not([data-motion="light"])) .u-card:hover,
+  :where(body:not([data-motion="off"]):not([data-motion="light"])) .infra-card:hover,
+  :where(body:not([data-motion="off"]):not([data-motion="light"])) .nav-card:hover {
     border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.92),
@@ -20848,9 +20873,9 @@ body[data-motion="light"] .mobile-tabbar {
       0 1px 3px rgba(15, 23, 42, 0.04);
   }
 
-  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .u-card:hover,
-  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .infra-card:hover,
-  [data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"]) .nav-card:hover {
+  :where([data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"])) .u-card:hover,
+  :where([data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"])) .infra-card:hover,
+  :where([data-theme="dark"] body:not([data-motion="off"]):not([data-motion="light"])) .nav-card:hover {
     border-color: color-mix(in srgb, var(--brand) 36%, var(--border));
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.11),

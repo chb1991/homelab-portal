@@ -150,37 +150,55 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
     if not infos:
         return {**base_fail, "error": "dns_empty"}
 
-    resolved_ip = None
-    chosen_family = None
+    candidates = []
+    seen_ips = set()
     for family, _, _, _, sockaddr in infos:
         candidate_ip = sockaddr[0]
         if not is_allowed_probe_ip(candidate_ip, allow_probe_nets):
             return {**base_fail, "serviceState": "policy_blocked", "error": "blocked_by_ssrf_policy"}
-        if resolved_ip is None:
-            resolved_ip = candidate_ip
-            chosen_family = family
+        if candidate_ip not in seen_ips:
+            seen_ips.add(candidate_ip)
+            candidates.append((family, candidate_ip))
 
-    # 2. TCP connect directly to validated IP
+    # 2. TCP connect directly to validated IP(s) with automatic IPv6->IPv4 failover
     deadline = time.monotonic() + timeout
     t0 = time.monotonic()
     raw_sock = None
-    try:
-        raw_sock = socket.socket(chosen_family, socket.SOCK_STREAM)
-        raw_sock.settimeout(timeout)
-        raw_sock.connect((resolved_ip, port))
-        tcp_ms = max(1, round((time.monotonic() - t0) * 1000))
-    except socket.timeout:
-        if raw_sock:
-            raw_sock.close()
-        return {**base_fail, "serviceState": "timeout", "error": "tcp_timeout", "resolvedIp": resolved_ip}
-    except ConnectionRefusedError:
-        if raw_sock:
-            raw_sock.close()
-        return {**base_fail, "serviceState": "unreachable", "error": "connection_refused", "resolvedIp": resolved_ip}
-    except OSError as exc:
-        if raw_sock:
-            raw_sock.close()
-        return {**base_fail, "serviceState": "unreachable", "error": f"net_{exc.errno or 'error'}", "resolvedIp": resolved_ip}
+    resolved_ip = candidates[0][1]
+    chosen_family = candidates[0][0]
+    last_err = None
+    for idx, (fam, cand_ip) in enumerate(candidates):
+        rem_conn = max(0.3, deadline - time.monotonic())
+        per_try = rem_conn if idx == len(candidates) - 1 else min(rem_conn, max(0.8, rem_conn / max(1, len(candidates) - idx)))
+        try:
+            raw_sock = socket.socket(fam, socket.SOCK_STREAM)
+            raw_sock.settimeout(per_try)
+            raw_sock.connect((cand_ip, port))
+            resolved_ip = cand_ip
+            chosen_family = fam
+            last_err = None
+            break
+        except Exception as exc:
+            last_err = exc
+            resolved_ip = cand_ip
+            if raw_sock:
+                try:
+                    raw_sock.close()
+                except Exception:
+                    pass
+                raw_sock = None
+            if time.monotonic() >= deadline:
+                break
+
+    if raw_sock is None:
+        if isinstance(last_err, socket.timeout):
+            return {**base_fail, "serviceState": "timeout", "error": "tcp_timeout", "resolvedIp": resolved_ip}
+        if isinstance(last_err, ConnectionRefusedError):
+            return {**base_fail, "serviceState": "unreachable", "error": "connection_refused", "resolvedIp": resolved_ip}
+        errno_val = getattr(last_err, "errno", None) if isinstance(last_err, OSError) else None
+        return {**base_fail, "serviceState": "unreachable", "error": f"net_{errno_val or 'error'}", "resolvedIp": resolved_ip}
+
+    tcp_ms = max(1, round((time.monotonic() - t0) * 1000))
 
     # 3. HTTP/HTTPS check: use GET directly if URL previously failed HEAD; otherwise try HEAD first
     # and fall back to GET on unsupported status OR embedded-router HEAD drops/stalls (http_protocol / http_io_error / http_timeout).

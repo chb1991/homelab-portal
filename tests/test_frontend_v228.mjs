@@ -4346,5 +4346,34 @@ await test("v3.20.11: One-click Speedtest uses lightweight /api/internet/speedte
   assert.ok(trigFn.includes('mobSpTxt.textContent = "优选节点..."') && trigFn.includes("scheduleSpeedtestPoll(400)"), "triggerSpeedtest gives instant button feedback and starts fast polling at 400ms");
 });
 
+await test("v3.20.12: P0 adversarial audit fixes — keyed Proxy abort, Porcelain rates/counts, Site ISP preservation, BFCache & CSS dark/alias tokens", () => {
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-porcelain.js"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const clientsCss = fs.readFileSync(path.join(REPO, "html", "css", "clients-view.css"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html", "css", "qb-monitor.css"), "utf8");
+
+  // 1. Proxy Routing uses keyed per-channel abortCtrls (no Promise.all self-abort)
+  assert.ok(prJs.includes("abortCtrls: Object.create(null)") && prJs.includes('apiGet(url, "overview")') && prJs.includes('apiGet(url, "strategies")') && prJs.includes('apiGet(url, "connections")'), "Proxy Routing isolates AbortControllers per fetch channel");
+  // 2. Porcelain splits fmtCompactMbps vs fmtCompactBps & reads hc.onlineCount + tr.downMbps
+  assert.ok(porcJs.includes("function fmtCompactMbps(") && porcJs.includes("function fmtCompactBps("), "portal-porcelain.js no longer has duplicate colliding fmtCompactRate declarations");
+  assert.equal((porcJs.match(/function fmtCompactRate\s*\(/g) || []).length, 0, "Zero duplicate fmtCompactRate functions remain");
+  assert.ok(porcJs.includes("hc.onlineCount") && !/\bhc\.healthy\b/.test(porcJs), "Mobile hero uses hc.onlineCount instead of nonexistent hc.healthy");
+  assert.ok(porcJs.includes("tr.downMbps") && !porcJs.includes("tr.rxBps"), "Porcelain Timeline reads real tr.downMbps with fmtShortRate instead of dead tr.rxBps");
+  // 3. Site editor preserves ISP metadata & BFCache pagehide guards e.persisted & Proxy/Egress settings jump selects system category
+  assert.ok(APP_JS.includes("se-isp") && APP_JS.includes("dataset.ispCode"), "Site editor preserves ISP/ispCode/plan metadata");
+  assert.ok(APP_JS.includes("!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate"), "pagehide preserves Proxy Routing state across BFCache restores");
+  assert.ok((APP_JS.match(/window\.__selectSettingsCategory\("system"\)/g) || []).length >= 2, "Proxy and Egress '前往设置' links jump straight to system category");
+  // 4. Health Audit renders unmeasured dimensions honestly
+  assert.ok(haJs.includes('dim.measured === false || dim.score === null') && haJs.includes('"未检测"'), "Health Audit frontend displays unmeasured dimensions honestly without fake scores");
+  // 5. CSS canonical aliases, Porcelain motion-off specificity, Classic presence dedupe, dark clients contrast & qb-monitor tokens
+  assert.ok(CSS.includes("--bg-soft:") && CSS.includes("--surface:") && CSS.includes("--text-primary:"), "app.css defines canonical surface/text aliases for all skins");
+  assert.ok(CSS.includes(':where(body:not([data-motion="off"])) .topbar') && CSS.includes("@media (min-width: 960px) {\n  body.topo-fs-active .detail-drawer {"), "app.css avoids specificity clash on motion=off and scopes fullscreen drawer top:0 to desktop");
+  assert.ok(porcCss.includes("#view-devices:has(#porcActiveStrip:not([hidden])) #presenceSection {") && porcCss.includes("box-shadow: none;"), "porcelain-os.css deduplicates #presenceSection across skins and removes light-mode dark topbar shadow");
+  assert.ok(clientsCss.includes("@container (max-width: 960px)") && clientsCss.includes(':root[data-theme="dark"] .clients-sig-cell.sig-mid'), "clients-view.css adapts cleanly to desktop sidebar container widths and fixes dark contrast");
+  assert.equal(qbCss.includes("var(--bg-soft, var(--bg))"), false, "qb-monitor.css uses valid --surface-2 fallback instead of undefined --bg");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

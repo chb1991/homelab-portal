@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.20.12 (2026-12-28)
+
+- **全栈 P0 深度体检与 16 项高危逻辑/安全/UI 缺陷清零**（`portal/security.py`、`portal/probe.py`、`portal/internet.py`、`portal/clients.py`、`portal/qb_monitor.py`、`portal/health_audit.py`、`portal/proxy_routing.py`、`portal/server.py`、`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-proxy-routing.js`、`html/js/portal-health-audit.js`、`html/app.css`、`html/css/porcelain-os.css`、`html/css/clients-view.css`、`html/css/qb-monitor.css`、`html/css/health-audit.css`）：
+  - **后端核心数据与安全修复（7 项）**：
+    1. **双栈 IPv6→IPv4 自动故障转移**：`connect_validated_host()` 与 `probe.py` 在首地址（如容器无公网 IPv6 时返回的 AAAA 记录）建连失败后自动回退尝试所有已校验 IPv4 候选，彻底消除测速、网络质量与 HTTP 探活误超时。
+    2. **小米主路由瞬断不再清空 24H WAN 统计**：`sample_traffic()` 在已配置小米路由短暂超时时保持 `stale` 缓存，不再误回退至本机 `local:{iface}` 触发 `traffic_24h.json` 归零；同步将 RX/TX 32-bit 计数器回绕拆分为独立判定，避免单方向回绕导致另一方向暴增。
+    3. **修复「终端」页无法关联 Portal 设备图标与名称**：`_build_portal_device_index()` 修正为读取真实 `DeviceStore.get_snapshot()["devices"]` 及多地址 `urls` 字典（同时向后兼容测试桩）。
+    4. **根治 qBittorrent 滚动归档重复计数**：新增 `archived_live_hashes` 持久化追踪已归档但仍在做种的哈希（删种后自动清理），彻底杜绝超限做种导致 `累计完成` 每次轮询无限增长。
+    5. **全链路体检容器降级诚实展示**：未部署宿主机采集服务时，真实读取根目录可用磁盘，并将 7 项仅宿主机可测维度诚实标为 `未检测`（`measured: false` / `score: null`），不再伪造 `90/100` 翠绿高分。
+    6. **代理分流升级真滚动 24H 小时桶与锁内聚合**：新增 `hours`（`YYYY-MM-DDTHH`）滚动 24 小时桶并无缝迁移旧日桶数据（零点不再瞬间归零），全程持锁按时间序聚合，修复客户端自愈将局域网 IP 误当域名传入的缺陷。
+    7. **补全鉴权口令限流**：`GET /api/update/status` 与网络访问口令校验同步纳入防爆破限流计数（超限返回 `429`）。
+  - **前端逻辑与状态修复（4 项）**：
+    1. **代理分流独立通道 AbortController**：按 `overview` / `strategies` / `connections` 分通道管理并发请求，彻底修复 `Promise.all` 并发刷新时后发请求误杀侧栏 `overview` 的竞态。
+    2. **修复 `portal-porcelain.js` 同名函数覆盖与失效字段**：拆分同名 `fmtCompactRate` 为 `fmtCompactMbps` / `fmtCompactBps`（消除手机吞吐被多除 `1024` 显示成 `0 B/s`），修复手机端英雄卡在线数误读 `hc.healthy` 与网络时光机误读 `tr.rxBps`。
+    3. **站点设置保留运营商元数据 + 快捷设置直达系统分区 + BFCache 守护**：站点编辑器新增运营商输入框并完整保留 `isp/ispCode/plan`；代理与出口「前往设置」直接展开系统设置项；`pagehide` 对 `e.persisted` 放行防止移动端前进/后退杀停代理轮询。
+  - **全站样式令牌与排版修复（5 项）**：
+    1. 在 `app.css` / `porcelain-os.css` 补全 `--bg-soft` / `--surface` / `--surface-2` / `--bg-card` / `--bg-hover` / `--text-primary` / `--accent` 统一浅深别名，同步修复 `qb-monitor.css`、`clients-view.css`、`health-audit.css` 失效回退与深色模式低对比度标签。
+    2. 修复 `clients-view.css` 桌面侧栏宽度下表格挤压溢出（新增容器查询 + 横向滚动保护）、经典原版首页重复「在线终端」、Porcelain 深色顶栏误带浅色投影、设置页吸顶导航偏低与全屏拓扑抽屉移动端偏移。
+
 ## v3.20.11 (2026-12-28)
 
 - **大幅提速「一键测速」引擎与响应链路：多源并发优选国内 CDN + 4 并发流 5 秒饱和测速 + 毫秒级轻量轮询**（`portal/internet.py`、`portal/server.py`、`html/app.js`、`docs/API_CONTRACT.md`）：

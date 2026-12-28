@@ -117,6 +117,26 @@ class TestHealthAudit(unittest.TestCase):
             self.assertFalse(st["hasData"])
             self.assertEqual(st["lastError"], "agent_invalid_scheme")
 
+    def test_v32012_container_fallback_marks_unmeasured_dimensions_honestly(self):
+        with tempfile.TemporaryDirectory() as td:
+            mgr = HealthAuditManager(td, agent_url="", cooldown_sec=0.0)
+            st = mgr.run_sync()
+            self.assertTrue(st["hasData"])
+            latest = st["latest"]
+            self.assertEqual(latest["source"], "container-fallback")
+            dims = latest["dimensions"]
+            self.assertEqual(len(dims), 8)
+            by_id = {d["id"]: d for d in dims}
+            # System dimension is genuinely measured (including real root disk free)
+            self.assertTrue(by_id["system"]["measured"])
+            self.assertIsInstance(by_id["system"]["score"], int)
+            # Host-only dimensions must be marked unmeasured (never fabricated green 90s)
+            for host_dim in ("wifi", "routing", "ipv6", "dns_nikki", "qb_direct", "security", "containers"):
+                self.assertFalse(by_id[host_dim]["measured"], f"{host_dim} should be unmeasured in container-fallback")
+                self.assertIsNone(by_id[host_dim]["score"])
+                self.assertEqual(by_id[host_dim]["level"], "unmeasured")
+            self.assertEqual(latest["overallScore"], by_id["system"]["score"])
+
 
 if __name__ == "__main__":
     unittest.main()

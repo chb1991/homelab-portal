@@ -306,7 +306,7 @@
       pendingRenderTimer: null,
       lastScrollAt: 0,
       scrollBound: false,
-      abortCtrl: null,
+      abortCtrls: Object.create(null),
       shellBuilt: false
     };
 
@@ -373,10 +373,19 @@
       }
     }
 
-    function abortInflight() {
-      if (state.abortCtrl) {
-        try { state.abortCtrl.abort(); } catch (_) {}
-        state.abortCtrl = null;
+    function abortInflight(channel) {
+      if (channel) {
+        var cur = state.abortCtrls[channel];
+        if (cur) {
+          try { cur.abort(); } catch (_) {}
+          delete state.abortCtrls[channel];
+        }
+        return;
+      }
+      var keys = Object.keys(state.abortCtrls);
+      for (var i = 0; i < keys.length; i++) {
+        try { state.abortCtrls[keys[i]].abort(); } catch (_) {}
+        delete state.abortCtrls[keys[i]];
       }
     }
 
@@ -455,14 +464,18 @@
       }, intervalMs);
     }
 
-    async function apiGet(url) {
-      abortInflight();
+    async function apiGet(url, channel) {
+      var key = String(channel || "default");
+      abortInflight(key);
       var ctrl = new AbortController();
-      state.abortCtrl = ctrl;
-      var resp = await fetch(url, { cache: "no-store", signal: ctrl.signal });
-      if (state.abortCtrl === ctrl) state.abortCtrl = null;
-      if (!resp.ok) throw new Error("http_" + resp.status);
-      return resp.json();
+      state.abortCtrls[key] = ctrl;
+      try {
+        var resp = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+        if (!resp.ok) throw new Error("http_" + resp.status);
+        return await resp.json();
+      } finally {
+        if (state.abortCtrls[key] === ctrl) delete state.abortCtrls[key];
+      }
     }
 
     async function apiPost(url, bodyObj) {
@@ -1849,7 +1862,7 @@
       var hadOverview = Boolean(state.overview);
       try {
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
-        var data = await apiGet(url);
+        var data = await apiGet(url, "overview");
         state.overview = data;
         if (!force && hadOverview && shouldDeferBackgroundUpdate()) {
           renderStatusPill(data);
@@ -1862,7 +1875,9 @@
         if (err && err.name === "AbortError") return null;
         return null;
       } finally {
-        if (refs.refreshBtn) refs.refreshBtn.classList.remove("is-spinning");
+        if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {
+          refs.refreshBtn.classList.remove("is-spinning");
+        }
       }
     }
 
@@ -1870,7 +1885,7 @@
       var url = "/api/proxy-routing/strategies" + (force ? "?force=1" : "");
       try {
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
-        var data = await apiGet(url);
+        var data = await apiGet(url, "strategies");
         state.strategies = data;
         if (state.subtab === "strategies") {
           clearPendingRenderTimer();
@@ -1881,7 +1896,9 @@
         if (err && err.name === "AbortError") return null;
         return null;
       } finally {
-        if (refs.refreshBtn) refs.refreshBtn.classList.remove("is-spinning");
+        if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {
+          refs.refreshBtn.classList.remove("is-spinning");
+        }
       }
     }
 
@@ -1890,7 +1907,7 @@
       var hadConns = Boolean(state.connections);
       try {
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
-        var data = await apiGet(url);
+        var data = await apiGet(url, "connections");
         state.connections = data;
         if (state.subtab === "connections") {
           if (!force && hadConns && shouldDeferBackgroundUpdate()) {
@@ -1908,7 +1925,9 @@
         if (err && err.name === "AbortError") return null;
         return null;
       } finally {
-        if (refs.refreshBtn) refs.refreshBtn.classList.remove("is-spinning");
+        if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {
+          refs.refreshBtn.classList.remove("is-spinning");
+        }
       }
     }
 

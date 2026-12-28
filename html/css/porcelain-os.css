@@ -463,13 +463,13 @@
   color: var(--text-muted);
 }
 
-/* Deduplicate legacy #presenceSection when unified #porcActiveStrip is visible in Porcelain OS */
-:root[data-skin="porcelain-os"] #view-devices:has(#porcActiveStrip:not([hidden])) #presenceSection {
+/* Deduplicate legacy #presenceSection whenever unified #porcActiveStrip is visible across all skins */
+#view-devices:has(#porcActiveStrip:not([hidden])) #presenceSection {
   display: none;
 }
 
 /* Ensure #infraSection spans full width (never trapped in half-width ghost bento column) when #presenceSection is hidden */
-:root[data-skin="porcelain-os"] #view-devices:has(#porcActiveStrip:not([hidden])) #homeMidBento.is-bento-pair {
+#view-devices:has(#porcActiveStrip:not([hidden])) #homeMidBento.is-bento-pair {
   display: flex;
   flex-direction: column;
 }
@@ -1015,6 +1015,9 @@
   --surface: #FFFFFF;
   --surface-2: #F2F4F7;
   --surface-3: #EEF0F5;
+  --bg-soft: #F2F4F7;
+  --bg-card: #FFFFFF;
+  --bg-hover: rgba(15, 23, 42, 0.04);
   --border: #E3E7EF;
   --border-subtle: rgba(15, 23, 42, 0.068);
   --border-strong: #D4D9E2;
@@ -1044,6 +1047,9 @@
   --surface: #1B1C20;
   --surface-2: #23252B;
   --surface-3: #181A1F;
+  --bg-soft: #23252B;
+  --bg-card: #1B1C20;
+  --bg-hover: rgba(255, 255, 255, 0.05);
   --border: #2C2F38;
   --border-subtle: rgba(255, 255, 255, 0.068);
   --border-strong: #3A3F4B;
@@ -1073,7 +1079,8 @@
   background: var(--bg);
 }
 
-:root[data-skin="porcelain-os"] .topbar {
+:root[data-skin="porcelain-os"] .topbar,
+:root[data-skin="porcelain-os"][data-theme="dark"] .topbar {
   background: var(--bg);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: none;
@@ -1422,6 +1429,7 @@
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar {
     background: linear-gradient(180deg, rgba(11, 12, 15, 0.96) 0%, rgba(11, 12, 15, 0.78) 72%, rgba(11, 12, 15, 0) 100%);
+    box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar::before {
