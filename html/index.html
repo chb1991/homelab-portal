@@ -11,18 +11,19 @@
   <meta name="apple-mobile-web-app-title" content="Homelab" />
   <title>Homelab Network</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="icon.png?v=3.19.1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.19.1" />
-  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.19.1" />
-  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.19.1" />
-  <link rel="stylesheet" href="app.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/device-studio.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/rack-wiring.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/crafted-motion.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/porcelain-os.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/clients-view.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/health-audit.css?v=3.19.1" />
-  <link rel="stylesheet" href="css/proxy-routing.css?v=3.19.1" />
+  <link rel="icon" type="image/png" href="icon.png?v=3.20.0" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png?v=3.20.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png?v=3.20.0" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=3.20.0" />
+  <link rel="stylesheet" href="app.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/device-studio.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/rack-wiring.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/crafted-motion.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/porcelain-os.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/clients-view.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/health-audit.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/qb-monitor.css?v=3.20.0" />
+  <link rel="stylesheet" href="css/proxy-routing.css?v=3.20.0" />
 </head>
 <body>
   <!-- 52px Global Top Toolbar -->
@@ -30,7 +31,7 @@
     <div class="topbar-left">
       <div class="brand-group">
         <div class="brand-logo" aria-hidden="true">
-          <img class="brand-logo-img" src="icon-192.png?v=3.19.1" alt="" width="28" height="28" />
+          <img class="brand-logo-img" src="icon-192.png?v=3.20.0" alt="" width="28" height="28" />
         </div>
         <span class="brand-title" id="brandTitle">Homelab</span>
         <span class="brand-product">Network</span>
@@ -632,6 +633,35 @@
         </section>
         </div>
 
+        <!-- qBittorrent Download Status Monitor (Home Optional Module · Customizer Sortable) -->
+        <section class="qb-section" id="qbMonitorSection" data-module="qbMonitor" aria-label="qBittorrent 下载状态" hidden>
+          <div class="qb-head">
+            <div class="qb-head-left">
+              <span class="qb-head-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 19h14"/></svg>
+              </span>
+              <span class="qb-title">qBittorrent 下载</span>
+              <span class="qb-status-badge tabular is-unk" id="qbStatusBadge">
+                <span class="qb-status-dot" aria-hidden="true"></span>
+                <span id="qbStatusText">—</span>
+              </span>
+            </div>
+            <div class="qb-head-actions">
+              <span class="qb-speed-strip" id="qbSpeedStrip"></span>
+              <a class="qb-webui-btn" id="qbWebUiLink" target="_blank" rel="noopener noreferrer" hidden>WebUI ↗</a>
+              <button type="button" class="icon-btn infra-ico-btn qb-ico-btn" id="qbRefreshBtn" title="立即刷新 qBittorrent 下载状态" aria-label="刷新 qBittorrent 下载状态">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              </button>
+              <button type="button" class="icon-btn infra-ico-btn" id="qbCollapseBtn" title="展开 / 收起 qBittorrent 下载状态" aria-label="展开或收起 qBittorrent 下载状态" aria-expanded="true">
+                <svg class="qb-collapse-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="qb-body" id="qbMonitorBody">
+            <div id="qbMonitorHost"></div>
+          </div>
+        </section>
+
         <!-- Physical Rack & Patch-Cable Wiring Module (Home Optional Module · Customizer Sortable) -->
         <section class="rack-section" id="rackWiringSection" data-module="rackWiring" aria-label="物理接线">
           <div class="rack-head">
@@ -875,7 +905,7 @@
       </section>
 
       <!-- ==================== TAB 3: LINKS (PURE FULL-VIEWPORT TOPOLOGY CANVAS) ==================== -->
-      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.19.1" data-lazy-particles="js/portal-topo-particles.js?v=3.19.1">
+      <section class="view-pane" id="view-links" aria-label="链路" data-lazy-topo="js/portal-topology.js?v=3.20.0" data-lazy-particles="js/portal-topo-particles.js?v=3.20.0">
         <div class="topo-stage topo-stage-pure" id="topoStage">
           <div class="topo-canvas-wrap" id="topoCanvasWrap">
             <svg class="topo-svg" id="topoSvg" preserveAspectRatio="xMinYMin meet" aria-label="家庭网络拓扑图"></svg>
@@ -895,7 +925,7 @@
       </section>
 
       <!-- ==================== TAB 4: PROXY ROUTING & GLOBAL FLOW ==================== -->
-      <section class="view-pane" id="view-proxy" aria-label="代理分流" data-lazy-proxy="js/portal-proxy-routing.js?v=3.19.1"></section>
+      <section class="view-pane" id="view-proxy" aria-label="代理分流" data-lazy-proxy="js/portal-proxy-routing.js?v=3.20.0"></section>
 
       <!-- ==================== TAB 5: SETTINGS (macOS 2-COL DESKTOP / iOS GROUPED MOBILE + SEARCH) ==================== -->
       <section class="view-pane" id="view-settings" aria-label="设置">
@@ -1654,7 +1684,7 @@
   </div>
 
   <!-- Changelog Modal -->
-  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.19.1">
+  <div class="modal-mask" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogTitle" data-lazy-changelog="js/portal-changelog.js?v=3.20.0">
     <div class="modal-box">
       <h3 id="changelogTitle">更新日志</h3>
       <div class="kv-table" id="changelogBody"></div>
@@ -1668,7 +1698,7 @@
   <div class="modal-mask" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-box update-modal-box">
       <div class="upd-hero">
-        <img class="upd-hero-icon" src="icon-192.png?v=3.19.1" alt="" width="48" height="48" />
+        <img class="upd-hero-icon" src="icon-192.png?v=3.20.0" alt="" width="48" height="48" />
         <h3 class="upd-hero-title" id="updateModalTitle">软件更新</h3>
         <div class="upd-hero-ver mono" id="updateHeroVer"></div>
         <p class="upd-hero-sub" id="updateHeroSub"></p>
@@ -1869,13 +1899,14 @@
     <button type="button" class="ios-sheet-cancel" id="mobSheetCancelBtn">取消</button>
   </div>
 
-  <script src="js/portal-drawer.js?v=3.19.1" defer></script>
-  <script src="js/portal-infra.js?v=3.19.1" defer></script>
-  <script src="js/portal-health-audit.js?v=3.19.1" defer></script>
-  <script src="js/portal-rack.js?v=3.19.1" defer></script>
-  <script src="js/portal-clients.js?v=3.19.1" defer></script>
-  <script src="js/portal-porcelain.js?v=3.19.1" defer></script>
-  <script src="app.js?v=3.19.1" defer></script>
-  <script src="js/portal-motion.js?v=3.19.1" defer></script>
+  <script src="js/portal-drawer.js?v=3.20.0" defer></script>
+  <script src="js/portal-infra.js?v=3.20.0" defer></script>
+  <script src="js/portal-health-audit.js?v=3.20.0" defer></script>
+  <script src="js/portal-qb-monitor.js?v=3.20.0" defer></script>
+  <script src="js/portal-rack.js?v=3.20.0" defer></script>
+  <script src="js/portal-clients.js?v=3.20.0" defer></script>
+  <script src="js/portal-porcelain.js?v=3.20.0" defer></script>
+  <script src="app.js?v=3.20.0" defer></script>
+  <script src="js/portal-motion.js?v=3.20.0" defer></script>
 </body>
 </html>

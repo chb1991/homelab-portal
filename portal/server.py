@@ -35,6 +35,7 @@ from .presence import PresenceMonitor
 from .probe import ProbeEngine
 from .proxy_egress import ProxyEgressMonitor
 from .proxy_routing import ProxyRoutingCollector
+from .qb_monitor import QbittorrentMonitor
 from .rack_wiring import RackWiringStore
 from .security import (
     check_admin_token,
@@ -197,6 +198,16 @@ class PortalApp:
             self.health_audit = HealthAuditManager(data_dir=data_dir, agent_url="")
 
         try:
+            self.qb_monitor = QbittorrentMonitor(data_dir=data_dir)
+            if self.qb_monitor.degraded_reason:
+                self.degraded_modules["qb_monitor"] = self.qb_monitor.degraded_reason
+                _sec_log("module_init_degraded", f"qb_monitor={self.qb_monitor.degraded_reason}")
+        except Exception as exc:
+            self.degraded_modules["qb_monitor"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"qb_monitor={type(exc).__name__}")
+            self.qb_monitor = QbittorrentMonitor(data_dir=data_dir, api_url="")
+
+        try:
             self.activity_history = ActivityHistoryStore(data_dir, self.config)
             if self.activity_history.degraded_reason:
                 self.degraded_modules["activity_history"] = self.activity_history.degraded_reason
@@ -290,6 +301,10 @@ class PortalApp:
             pass
         try:
             self.proxy_routing.flush()
+        except Exception:
+            pass
+        try:
+            self.qb_monitor.flush()
         except Exception:
             pass
 
@@ -1095,6 +1110,10 @@ def make_handler(app: PortalApp):
                     self.send_json(200, {"ok": True, "snapshot": snap})
                 return
 
+            if path == "/api/qb/status":
+                self.send_json(200, app.qb_monitor.get_status(force=False))
+                return
+
             if path == "/api/proxy-routing/overview":
                 qs = parse_qs(parsed.query)
                 rng = (qs.get("range", ["24h"])[0] or "24h").strip()
@@ -1687,6 +1706,15 @@ def make_handler(app: PortalApp):
                     return
                 _, code, body = app.health_audit.trigger_run()
                 self.send_json(code, body)
+                return
+
+            if path == "/api/qb/refresh":
+                if not self._guard_write():
+                    return
+                if not app.allow_force_refresh("qb_refresh", min_interval=2.0):
+                    self.send_json(429, {"ok": False, "error": "cooldown", "message": "刷新过于频繁，请 2 秒后重试"})
+                    return
+                self.send_json(200, app.qb_monitor.refresh())
                 return
 
             if path == "/api/proxy-routing/mode":

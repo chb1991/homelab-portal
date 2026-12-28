@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.19.1";
+  const CLIENT_APP_VERSION = "3.20.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -137,6 +137,7 @@
     { id: "devices", label: "全部设备", visible: true },
     { id: "infra", label: "基础设施", visible: true },
     { id: "presence", label: "在线终端", visible: true },
+    { id: "qbMonitor", label: "qBittorrent 下载", visible: true },
     { id: "rackWiring", label: "物理接线", visible: true },
     { id: "overview", label: "网络概览", visible: true },
     { id: "internet", label: "Internet 状态面板", visible: true },
@@ -159,6 +160,7 @@
     devices:        { group: "top",      title: "设备",              sortable: true },
     infra:          { group: "top",      title: "基础设施",          sortable: true },
     presence:       { group: "top",      title: "在线终端",          sortable: true },
+    qbMonitor:      { group: "top",      title: "qBittorrent 下载",  sortable: true },
     rackWiring:     { group: "top",      title: "物理接线",          sortable: true },
     overview:       { group: "top",      title: "网络概览",          sortable: true },
     kpi:            { group: "overview", title: "概览指标",          sortable: true },
@@ -714,6 +716,7 @@
       devices: document.getElementById("allDevicesSection"),
       infra: document.getElementById("infraSection"),
       presence: document.getElementById("presenceSection"),
+      qbMonitor: document.getElementById("qbMonitorSection"),
       rackWiring: document.getElementById("rackWiringSection"),
       kpi: document.getElementById("modKpi"),
       donut: document.getElementById("modDonut"),
@@ -728,7 +731,7 @@
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
-      if (id === "pinned" || id === "infra" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
+      if (id === "pinned" || id === "infra" || id === "qbMonitor" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
       } else {
@@ -767,6 +770,7 @@
       const devOrd = map.get("devices") ? map.get("devices").order : 2;
       const infraOrd = map.get("infra") ? map.get("infra").order : 4;
       const presOrd = map.get("presence") ? map.get("presence").order : 5;
+      const qbOrd = map.get("qbMonitor") ? map.get("qbMonitor").order : 5.5;
       const rackOrd = map.get("rackWiring") ? map.get("rackWiring").order : 6;
       const ovOrd = map.get("overview") ? map.get("overview").order : 7;
       const infraEl = modNodes.infra;
@@ -780,6 +784,7 @@
         { id: "devices", ord: devOrd },
         { id: "infra", ord: infraOrd },
         { id: "presence", ord: presOrd },
+        { id: "qbMonitor", ord: qbOrd },
         { id: "rackWiring", ord: rackOrd },
         { id: "overview", ord: ovOrd }
       ].sort((a, b) => a.ord - b.ord).map((x) => x.id);
@@ -796,6 +801,7 @@
         { els: [modNodes.activeStrip], ord: actStripOrd },
         { els: [document.getElementById("pinnedSection")], ord: pinOrd },
         { els: [document.getElementById("allDevicesSection")], ord: devOrd },
+        { els: [modNodes.qbMonitor], ord: qbOrd },
         { els: [modNodes.rackWiring], ord: rackOrd },
         { els: [netBento], ord: ovOrd }
       ];
@@ -824,6 +830,10 @@
     }
     if (typeof rackModule !== "undefined" && rackModule) {
       rackModule.renderSection();
+    }
+    if (typeof qbMonitorModule !== "undefined" && qbMonitorModule) {
+      qbMonitorModule.renderSection();
+      qbMonitorModule.reconcilePolling();
     }
     syncHomeMidBento();
     renderHomeTopSummary();
@@ -2659,6 +2669,9 @@
       if (window.HomelabClients && typeof window.HomelabClients.stopHomeSync === "function") {
         window.HomelabClients.stopHomeSync();
       }
+      if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && typeof qbMonitorModule.suspend === "function") {
+        qbMonitorModule.suspend();
+      }
     }
     if (prevTab === "clients" && tab !== "clients" && window.HomelabClients && typeof window.HomelabClients.deactivate === "function") {
       window.HomelabClients.deactivate();
@@ -2715,6 +2728,10 @@
         if (typeof rackModule !== "undefined" && rackModule) {
           const rSec = document.getElementById("rackWiringSection");
           if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
+        }
+        if (typeof qbMonitorModule !== "undefined" && qbMonitorModule) {
+          const qSec = document.getElementById("qbMonitorSection");
+          if (!qSec || qSec.dataset.layoutHidden !== "1") qbMonitorModule.load(false);
         }
       }
       renderOverview();
@@ -4285,6 +4302,10 @@
         tasks.push(refreshStatus(true, true));
         if (typeof infraModule !== "undefined" && infraModule && infraModule.isEnabled() && !infraModule.isCollapsed()) {
           tasks.push(infraModule.fetchInfra(true, false));
+        }
+        if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && qbMonitorModule.isConfigured()) {
+          const qSec = document.getElementById("qbMonitorSection");
+          if (!qSec || qSec.dataset.layoutHidden !== "1") tasks.push(qbMonitorModule.load(false));
         }
         if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
         const tpHeroRefEl = document.getElementById("porcThroughputHero");
@@ -7123,6 +7144,33 @@
         fetchJsonWithTimeout,
         authHeaders,
         showToast,
+      })
+    : null;
+
+  const qbMonitorModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createQbMonitorModule === "function")
+    ? window.HomelabModules.createQbMonitorModule({
+        fetchJsonWithTimeout,
+        authHeaders,
+        showToast,
+        getActiveTab: () => activeTab,
+        isRemoteLowPowerMode,
+        findQbDeviceUrl: () => {
+          for (const d of (devices || [])) {
+            const nm = String(d.name || "").toLowerCase();
+            if (nm.includes("qbittorrent") || nm === "qb") {
+              const tgt = resolveDeviceTarget(d);
+              if (tgt && tgt.url) return tgt.url;
+            }
+            for (const s of (d.services || [])) {
+              const sn = String(s.name || "").toLowerCase();
+              if (sn.includes("qbittorrent") || sn === "qb") {
+                const tgt = resolveDeviceTarget(d, s);
+                if (tgt && tgt.url) return tgt.url;
+              }
+            }
+          }
+          return "";
+        }
       })
     : null;
 
@@ -12251,6 +12299,9 @@
     if (typeof healthAuditModule !== "undefined" && healthAuditModule && typeof healthAuditModule.cleanup === "function") {
       healthAuditModule.cleanup();
     }
+    if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && typeof qbMonitorModule.suspend === "function") {
+      qbMonitorModule.suspend();
+    }
     if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.suspendBackground === "function") {
       linksIntelModule.suspendBackground();
     }
@@ -12359,6 +12410,9 @@
       retryExistingDraft();
     }
     checkSwUpdateThrottled(false);
+    if (activeTab === "devices" && typeof qbMonitorModule !== "undefined" && qbMonitorModule && typeof qbMonitorModule.resume === "function") {
+      qbMonitorModule.resume();
+    }
     if (activeTab === "proxy" && typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.resume === "function") {
       proxyRoutingModule.resume();
     }
@@ -18332,6 +18386,9 @@
   if (typeof healthAuditModule !== "undefined" && healthAuditModule) {
     healthAuditModule.bindEvents();
   }
+  if (typeof qbMonitorModule !== "undefined" && qbMonitorModule) {
+    qbMonitorModule.bindEvents();
+  }
   if (typeof rackModule !== "undefined" && rackModule) {
     rackModule.bindEvents();
   }
@@ -18382,6 +18439,10 @@
     if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
       const rSec = document.getElementById("rackWiringSection");
       if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
+    }
+    if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && activeTab === "devices") {
+      const qSec = document.getElementById("qbMonitorSection");
+      if (!qSec || qSec.dataset.layoutHidden !== "1") qbMonitorModule.load(false);
     }
     const tpHeroEl = document.getElementById("porcThroughputHero");
     const hasTopThroughput = Boolean(activeTab === "devices" && tpHeroEl && tpHeroEl.dataset.layoutHidden !== "1");

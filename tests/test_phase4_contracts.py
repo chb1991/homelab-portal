@@ -97,6 +97,14 @@ class TestPhase4ApiContracts(unittest.TestCase):
                 prc = get_json("/api/proxy-routing/connections")
                 self.assertTrue(prc["ok"])
                 self.assertIn("connections", prc)
+
+                # 9. /api/qb/status contract (v3.20.0)
+                qb = get_json("/api/qb/status")
+                for k in ("ok", "configured", "online", "stale", "ageSec", "counts", "transfer", "tasks"):
+                    self.assertIn(k, qb)
+                self.assertTrue(qb["ok"])
+                for ck in ("downloading", "waiting", "completedToday", "completedTotal"):
+                    self.assertIn(ck, qb["counts"])
             finally:
                 srv.shutdown()
                 srv.server_close()

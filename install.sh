@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.19.1}"
+REF="${REF:-v3.20.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -484,6 +484,7 @@ FILES=(
   "portal/rack_wiring.py"
   "portal/infrastructure.py"
   "portal/health_audit.py"
+  "portal/qb_monitor.py"
   "portal/internet.py"
   "portal/clients.py"
   "portal/proxy_egress.py"
@@ -502,6 +503,7 @@ FILES=(
   "html/css/porcelain-os.css"
   "html/css/clients-view.css"
   "html/css/health-audit.css"
+  "html/css/qb-monitor.css"
   "html/css/proxy-routing.css"
   "html/js/portal-drawer.js"
   "html/js/portal-topology.js"
@@ -510,6 +512,7 @@ FILES=(
   "html/js/portal-changelog.js"
   "html/js/portal-infra.js"
   "html/js/portal-health-audit.js"
+  "html/js/portal-qb-monitor.js"
   "html/js/portal-rack.js"
   "html/js/portal-motion.js"
   "html/js/portal-porcelain.js"

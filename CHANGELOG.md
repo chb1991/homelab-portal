@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.20.0 (2026-12-28)
+
+- **新增首页「qBittorrent 下载状态侦测」可排序独立卡片模块（零第三方依赖、严格 CSP、低功耗、TV 端完全隔离）**（`portal/qb_monitor.py`、`portal/server.py`、`html/css/qb-monitor.css`、`html/js/portal-qb-monitor.js`、`html/index.html`、`html/app.js`、`html/sw.js`、`install.sh`、`scripts/gen-checksums.py`、`tests/test_qb_monitor.py`）：
+  - **灵活配置与自动隐藏**：通过 `portal.env` 可选注入 `QB_API_URL`（如 `http://127.0.0.1:8085`，未配置时首页自动隐藏且零网络请求）、可选 `QB_WEB_URL` 前端一键跳转地址（未设时亦自动关联已注册的 qBittorrent 设备地址）以及可选 `QB_USERNAME` / `QB_PASSWORD`（免密直连优先，403 时自动走 `/api/v2/auth/login` Cookie 鉴权，永不泄露凭据）。
+  - **4 项核心指标 + 删种不减持久化账本**：严格按状态区分 **正在下载**（`downloading`/`forcedDL`/`checkingDL`/`allocating`）与 **等待中**（`stalledDL`/`queuedDL`/`metaDL`/`pausedDL`/`stoppedDL`/`checkingResumeData`），并以 `data/qb_stats.json` 原子落盘按 `hash` 去重统计 **今日完成**（本地时区 `00:00–24:00`）与 **累计完成**（超过 2000 条自动滚动归档至 `archived_completed_count`，即使删种或 `*arr` 清理后累计计数仍永久准确，损坏自动 `.corrupt.<ts>` 隔离）。
+  - **实时速率、DHT 与可展开任务进度列表**：实时展示下载/上传总速、连接状态与 DHT 节点数；点击展开当前活跃与等待任务列表（状态胶囊、分类标签、原生 `<progress>` 进度条、单任务速度与剩余时间）；qB 离线或超时时诚实展示降级提示与上次缓存时间（SWR 15 秒缓存、3 秒请求超时、零后台轮询线程），并完整接入首页自定义布局排序与显隐，适配浅/深双主题（unifi 主题 & 经典原版）与移动端。
+  - **新增接口**：`GET /api/qb/status` 与受 `_guard_write()` 保护的 `POST /api/qb/refresh`（含 2 秒防抖冷却）。
+
 ## v3.19.1 (2026-12-28)
 
 - **「代理分流」页面字重层次与视觉排版精修（PC + 手机端）**（`html/css/proxy-routing.css`、`html/js/portal-proxy-routing.js`）：

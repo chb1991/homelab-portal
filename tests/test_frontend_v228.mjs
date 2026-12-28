@@ -4230,5 +4230,24 @@ await test("v3.19.0: Proxy Routing & Global Flow page — strict CSP, native SVG
   assert.equal(tvHtml.includes("proxy-routing"), false, "TV bundle stays completely isolated from proxy-routing assets");
 });
 
+await test("v3.20.0: qBittorrent Download Status Home card — strict CSP, native progress bars, low-power SWR, layout customizer, SW/installer registration & TV isolation", () => {
+  const qbJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-qb-monitor.js"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html", "css", "qb-monitor.css"), "utf8");
+  const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+  const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
+
+  new vm.Script(qbJs, { filename: "html/js/portal-qb-monitor.js" });
+  assert.equal(qbJs.includes(".style.") || /innerHTML/.test(qbJs), false, "portal-qb-monitor.js obeys strict CSP (zero .style.*, zero innerHTML)");
+  assert.equal(qbJs.includes("setInterval"), false, "portal-qb-monitor.js uses zero background setInterval loops");
+  assert.equal(qbCss.split("{").length, qbCss.split("}").length, "qb-monitor.css braces must be balanced");
+  assert.ok(qbJs.includes('document.createElement("progress")'), "Uses native <progress> bars instead of inline style widths");
+  assert.ok(HTML.includes('id="qbMonitorSection"') && HTML.includes(`href="css/qb-monitor.css?v=${CURRENT_VERSION}"`) && HTML.includes(`src="js/portal-qb-monitor.js?v=${CURRENT_VERSION}"`), "index.html mounts #qbMonitorSection and version-synced CSS/JS");
+  assert.ok(SW_JS.includes("`/css/qb-monitor.css?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-qb-monitor.js?v=${APP_VERSION}`"), "sw.js registers qb-monitor assets in CORE_ASSETS");
+  assert.ok(installSh.includes('"portal/qb_monitor.py"') && installSh.includes('"html/css/qb-monitor.css"') && installSh.includes('"html/js/portal-qb-monitor.js"'), "install.sh registers all qb-monitor release files");
+  assert.ok(qbCss.includes('body[data-motion="off"] .qb-ico-btn.is-spinning svg') && qbCss.includes("prefers-reduced-motion"), "qb-monitor.css respects data-motion=off and prefers-reduced-motion");
+  assert.ok(APP_JS.includes('{ id: "qbMonitor"') && APP_JS.includes("qbMonitorModule.suspend()"), "app.js wires qbMonitor into Home layout customizer and background suspension");
+  assert.equal(tvHtml.includes("qb-monitor"), false, "TV bundle stays completely isolated from qb-monitor assets");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
