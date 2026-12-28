@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.10";
+  const CLIENT_APP_VERSION = "3.20.11";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -14457,8 +14457,16 @@
     progWrap.hidden = !sp.running;
     if (sp.running) {
       const spFill = document.getElementById("inetSpeedFill");
-      if (spFill) spFill.value = Math.max(0, Math.min(100, Number(sp.progress) || 10));
-      document.getElementById("inetSpeedLiveText").textContent = `实时下载 ${sp.liveDownMbps != null ? sp.liveDownMbps + " Mbps" : "..."} (${sp.progress || 0}%)`;
+      if (spFill) spFill.value = Math.max(0, Math.min(100, Number(sp.progress) || 8));
+      const liveTxtEl = document.getElementById("inetSpeedLiveText");
+      if (liveTxtEl) {
+        if (sp.stage === "selecting") {
+          liveTxtEl.textContent = "正在优选测速节点...";
+        } else {
+          const srvTag = sp.serverLabel ? ` · ${sp.serverLabel}` : "";
+          liveTxtEl.textContent = `实时下载 ${sp.liveDownMbps != null ? sp.liveDownMbps + " Mbps" : "..."} (${sp.progress || 0}%)${srvTag}`;
+        }
+      }
     }
     const spRes = document.getElementById("inetSpeedRes");
     spRes.textContent = "";
@@ -14468,11 +14476,14 @@
       const r = sp.lastResult;
       const d = new Date(r.at);
       const tStr = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-      let srcHost = "Cloudflare";
-      const spUrl = r.url || (publicConfig && publicConfig.internetMonitor && publicConfig.internetMonitor.speedtestUrl) || "";
-      if (spUrl) {
-        try { srcHost = new URL(spUrl).hostname || srcHost; } catch {}
+      let srcHost = r.serverLabel || r.server || "智能优选";
+      if (!r.serverLabel && !r.server) {
+        const spUrl = r.url || (publicConfig && publicConfig.internetMonitor && publicConfig.internetMonitor.speedtestUrl) || "";
+        if (spUrl) {
+          try { srcHost = new URL(spUrl).hostname || srcHost; } catch {}
+        }
       }
+      const streamTag = (r.streams && r.streams > 1) ? `${r.streams}流` : "单流";
       const mbTxt = r.bytes ? `${Math.max(1, Math.round(r.bytes / 1000000))}MB` : "10MB";
       const kv = document.createElement("div");
       kv.className = "kv-table";
@@ -14481,7 +14492,7 @@
         kv.append(makeKvRow("上传", `${r.upMbps} Mbps`));
       }
       kv.append(
-        makeKvRow("测试源", `单流 · ${srcHost} (${mbTxt})`),
+        makeKvRow("测试源", `${streamTag} · ${srcHost} (${mbTxt})`),
         makeKvRow("最近", tStr)
       );
       if (sp.error) {
@@ -14489,7 +14500,7 @@
       }
       spRes.appendChild(kv);
     } else {
-      spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速（节点单流下载）";
+      spRes.textContent = sp.error ? `失败：${sp.error}` : "未测速（多流优选下载）";
     }
     const histEl = document.getElementById("inetSpeedHist");
     if (histEl && window.HomelabModules && window.HomelabModules.porcelain) {
@@ -14503,7 +14514,7 @@
     if (mobSpBtn && mobSpTxt) {
       mobSpBtn.disabled = Boolean(sp.running) || !isLocal;
       if (sp.running) {
-        mobSpTxt.textContent = `测速中 ${sp.progress || 0}%`;
+        mobSpTxt.textContent = sp.stage === "selecting" ? "优选节点..." : `测速中 ${sp.progress || 0}%`;
       } else if (!isLocal) {
         mobSpTxt.textContent = "仅本地节点支持测速";
       } else if (sp.lastResult && sp.lastResult.downMbps != null) {
@@ -14515,8 +14526,15 @@
     if (mobSpProg) {
       mobSpProg.hidden = !sp.running;
       if (sp.running) {
-        if (mobSpFill) mobSpFill.value = Math.max(0, Math.min(100, Number(sp.progress) || 10));
-        if (mobSpLive) mobSpLive.textContent = `实时下载 ${sp.liveDownMbps != null ? sp.liveDownMbps + " Mbps" : "..."}`;
+        if (mobSpFill) mobSpFill.value = Math.max(0, Math.min(100, Number(sp.progress) || 8));
+        if (mobSpLive) {
+          if (sp.stage === "selecting") {
+            mobSpLive.textContent = "正在优选测速节点...";
+          } else {
+            const srvTag = sp.serverLabel ? ` · ${sp.serverLabel}` : "";
+            mobSpLive.textContent = `实时下载 ${sp.liveDownMbps != null ? sp.liveDownMbps + " Mbps" : "..."}${srvTag}`;
+          }
+        }
       }
     }
   }
@@ -14772,7 +14790,7 @@
     }
   }
 
-  function scheduleSpeedtestPoll(delayMs = 1200) {
+  function scheduleSpeedtestPoll(delayMs = 450) {
     clearTimeout(inetSpeedPollTimer);
     inetSpeedPollTimer = null;
     if (!activeSpeedtestStartedAt || document.hidden) return;
@@ -14787,7 +14805,13 @@
       showToast("测速轮询超时，请稍后刷新查看结果");
       return;
     }
-    const data = await fetchInternetSnapshot(false, false, "speedtestPoll");
+    let data = null;
+    try {
+      const resp = await fetchJsonWithTimeout("/api/internet/speedtest", { cache: "no-store" }, 4000, "speedtestPoll", false);
+      if (resp && resp.res && resp.res.ok && resp.data && resp.data.speedtest) {
+        data = resp.data;
+      }
+    } catch {}
     if (!data || !data.speedtest) {
       speedtestPollFails += 1;
       if (speedtestPollFails >= 5) {
@@ -14795,26 +14819,37 @@
         showToast("测速状态同步失败，请稍后刷新查看");
         return;
       }
-      scheduleSpeedtestPoll(Math.min(5000, 1200 * speedtestPollFails));
+      scheduleSpeedtestPoll(Math.min(3000, 600 * speedtestPollFails));
       return;
     }
     speedtestPollFails = 0;
     const sp = data.speedtest;
+    if (!internetPayload) internetPayload = { ok: true, speedtest: sp };
+    else internetPayload.speedtest = sp;
+    renderInternetSpeedtest(isSelectedInternetSiteLocal());
     if (!sp.running) {
       activeSpeedtestStartedAt = "";
+      saveInternetCache(internetPayload, true);
       if (sp.stage === "error" || sp.error) {
         showToast(`测速失败：${sp.error || "未知错误"}`);
       } else if (sp.lastResult && sp.lastResult.downMbps != null) {
-        showToast(`测速完成：下载 ${sp.lastResult.downMbps} Mbps`);
+        const srv = sp.lastResult.serverLabel ? ` · ${sp.lastResult.serverLabel}` : "";
+        showToast(`测速完成：下载 ${sp.lastResult.downMbps} Mbps${srv}`);
       } else {
         showToast("测速已完成");
       }
       return;
     }
-    scheduleSpeedtestPoll(1200);
+    scheduleSpeedtestPoll(450);
   }
 
   async function triggerSpeedtest() {
+    const runBtn = document.getElementById("inetRunSpeedBtn");
+    const mobSpBtn = document.getElementById("mobIspSpeedBtn");
+    const mobSpTxt = document.getElementById("mobIspSpeedBtnTxt");
+    if (runBtn) { runBtn.disabled = true; runBtn.textContent = "启动中..."; }
+    if (mobSpBtn) mobSpBtn.disabled = true;
+    if (mobSpTxt) mobSpTxt.textContent = "优选节点...";
     try {
       const { res, data } = await fetchJsonWithTimeout("/api/internet/speedtest", {
         method: "POST",
@@ -14822,19 +14857,25 @@
         body: "{}"
       }, 5000);
       if (!res.ok) {
-        showToast(res.status === 409 ? "已有测速任务正在运行" : `测速启动失败：${data.error || res.status}`);
+        if (data && data.speedtest) {
+          if (!internetPayload) internetPayload = { ok: true, speedtest: data.speedtest };
+          else internetPayload.speedtest = data.speedtest;
+        }
+        renderInternetSpeedtest(isSelectedInternetSiteLocal());
+        showToast(res.status === 409 ? "已有测速任务正在运行" : `测速启动失败：${(data && data.error) || res.status}`);
         return;
       }
-      activeSpeedtestStartedAt = (data.speedtest && data.speedtest.startedAt) || new Date().toISOString();
+      const spNow = (data && data.speedtest) || { running: true, progress: 6, stage: "selecting", liveDownMbps: 0, error: "" };
+      activeSpeedtestStartedAt = spNow.startedAt || new Date().toISOString();
       speedtestPollFails = 0;
-      speedtestPollDeadline = Date.now() + 90000;
-      if (internetPayload && data.speedtest) {
-        internetPayload.speedtest = data.speedtest;
-        renderInternetSpeedtest(true);
-      }
+      speedtestPollDeadline = Date.now() + 35000;
+      if (!internetPayload) internetPayload = { ok: true, speedtest: spNow };
+      else internetPayload.speedtest = spNow;
+      renderInternetSpeedtest(true);
       showToast("已开始宽带下载测速");
-      scheduleSpeedtestPoll(1000);
+      scheduleSpeedtestPoll(400);
     } catch {
+      renderInternetSpeedtest(isSelectedInternetSiteLocal());
       showToast("测速请求失败");
     }
   }

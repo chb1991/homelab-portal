@@ -4337,5 +4337,14 @@ await test("v3.20.10: Proxy Routing uses atomic replaceChildren(), pre-swap meas
   assert.ok(prCss.includes("overflow-anchor: none;"), "proxy-routing.css disables browser scroll anchoring jump on .pr-shell");
 });
 
+await test("v3.20.11: One-click Speedtest uses lightweight /api/internet/speedtest polling, instant selecting stage & multi-stream server labels", () => {
+  const spFn = extractFn(APP_JS, "renderInternetSpeedtest");
+  const pollFn = extractFn(APP_JS, "pollSpeedtestOnce");
+  const trigFn = extractFn(APP_JS, "triggerSpeedtest");
+  assert.ok(pollFn.includes('"/api/internet/speedtest"') && pollFn.includes("scheduleSpeedtestPoll(450)"), "pollSpeedtestOnce polls lightweight /api/internet/speedtest every 450ms instead of full /api/internet");
+  assert.ok(spFn.includes('sp.stage === "selecting"') && spFn.includes("r.serverLabel") && spFn.includes("`${r.streams}流`"), "renderInternetSpeedtest shows selecting stage, winning CDN label and multi-stream count");
+  assert.ok(trigFn.includes('mobSpTxt.textContent = "优选节点..."') && trigFn.includes("scheduleSpeedtestPoll(400)"), "triggerSpeedtest gives instant button feedback and starts fast polling at 400ms");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

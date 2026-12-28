@@ -306,6 +306,118 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertEqual(app_rw.config["infrastructure"]["nodes"][0]["site"], "嘉森小区")
             app_rw.flush_state()
 
+    def test_v32011_speedtest_autorace_multistream_and_lightweight_api(self):
+        import io
+        import json
+        import time
+        from unittest import mock
+        from portal.internet import DEFAULT_SPEEDTEST_CANDIDATES, DEFAULT_SPEEDTEST_URL, InternetMonitor
+        from portal.server import PortalApp, make_handler
+
+        with tempfile.TemporaryDirectory() as td:
+            mon = InternetMonitor({}, data_dir=td)
+            # Default legacy URL triggers domestic+global auto-race pool
+            cands = mon._resolve_speedtest_candidates(DEFAULT_SPEEDTEST_URL)
+            self.assertEqual(len(cands), len(DEFAULT_SPEEDTEST_CANDIDATES))
+            self.assertGreaterEqual(len(cands), 4)
+            # Custom URL stays strictly pinned to that exact URL
+            custom = mon._resolve_speedtest_candidates("https://custom.example.org/test.bin")
+            self.assertEqual(len(custom), 1)
+            self.assertEqual(custom[0][1], "https://custom.example.org/test.bin")
+
+            # Simulate auto-race where candidate #1 fails, candidate #2 succeeds with 4 parallel streams
+            class _FastResp:
+                status = 206
+                def __init__(self, total_chunks=18):
+                    self._left = total_chunks
+                def getheader(self, k, default=""):
+                    if k.lower() == "content-length":
+                        return str(10 * 1024 * 1024)
+                    return default
+                def read(self, n=65536):
+                    if self._left <= 0:
+                        return b""
+                    self._left -= 1
+                    return b"x" * min(n, 131072)
+
+            class _FastConn:
+                def __init__(self, host):
+                    self.host = host
+                    self.sock = None
+                    self.closed = False
+                def close(self):
+                    self.closed = True
+
+            def _fake_open(url, timeout, use_range=False, tls_ctx=None, pre_resolved=None):
+                if pre_resolved is not None:
+                    return _FastConn(pre_resolved[2]), _FastResp(12), pre_resolved
+                if "qq.com" in url:
+                    raise TimeoutError("simulated_qq_timeout")
+                if "cdn-apple.com" in url:
+                    meta = (url, "https", "mensura.cdn-apple.com", "mensura.cdn-apple.com", 443, "/api/v1/gm/large", 2, "36.143.194.81")
+                    return _FastConn("mensura.cdn-apple.com"), _FastResp(18), meta
+                time.sleep(0.25)
+                raise TimeoutError("slower_candidate")
+
+            with mock.patch.object(InternetMonitor, "_open_speedtest_stream", side_effect=_fake_open):
+                ok_st, msg = mon.start_speedtest()
+                self.assertTrue(ok_st)
+                self.assertEqual(msg, "started")
+                for _ in range(150):
+                    if not mon.get_speedtest_state()["running"]:
+                        break
+                    time.sleep(0.02)
+
+            st = mon.get_speedtest_state()
+            self.assertEqual(st["stage"], "done")
+            self.assertEqual(st["error"], "")
+            self.assertEqual(st["progress"], 100)
+            res = st["lastResult"]
+            self.assertIsNotNone(res)
+            self.assertEqual(res["server"], "mensura.cdn-apple.com")
+            self.assertEqual(res["serverLabel"], "Apple CDN")
+            self.assertGreaterEqual(res["streams"], 2)
+            self.assertGreater(res["downMbps"], 0.0)
+            self.assertGreater(res["bytes"], 262144)
+
+            # Verify lightweight GET /api/internet/speedtest and immediate speedtest object on POST
+            html_dir = os.path.join(td, "html")
+            os.makedirs(html_dir, exist_ok=True)
+            app = PortalApp(
+                html_dir=html_dir,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            handler_cls = make_handler(app)
+            h = handler_cls.__new__(handler_cls)
+            h.request = None
+            h.path = "/api/internet/speedtest"
+            h.headers = {"Host": "127.0.0.1:5005"}
+            h.client_address = ("127.0.0.1", 12345)
+            out = {}
+            h.send_json = lambda code, obj: out.update({"code": code, "obj": obj})
+            h.do_GET()
+            self.assertEqual(out["code"], 200)
+            self.assertTrue(out["obj"]["ok"])
+            self.assertIn("speedtest", out["obj"])
+            self.assertEqual(out["obj"]["speedtest"]["stage"], "idle")
+
+            # POST /api/internet/speedtest returns speedtest state immediately
+            with mock.patch.object(app.internet, "start_speedtest", return_value=(True, "started")):
+                h2 = handler_cls.__new__(handler_cls)
+                h2.request = None
+                h2.path = "/api/internet/speedtest"
+                h2.headers = {"Host": "127.0.0.1:5005", "Origin": "http://127.0.0.1:5005", "Content-Length": "2"}
+                h2.rfile = io.BytesIO(b"{}")
+                h2.client_address = ("127.0.0.1", 12345)
+                out2 = {}
+                h2.send_json = lambda code, obj: out2.update({"code": code, "obj": obj})
+                h2.do_POST()
+                self.assertEqual(out2["code"], 200)
+                self.assertIn("speedtest", out2["obj"])
+            app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

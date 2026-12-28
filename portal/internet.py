@@ -51,6 +51,22 @@ DEFAULT_INTERNET_TARGETS = [
 
 ALLOWED_BRANDS = {"baidu", "alidns", "dnspod", "apple", "github", "microsoft", "google", "cloudflare", "custom"}
 DEFAULT_SPEEDTEST_URL = "https://speed.cloudflare.com/__down?bytes=10000000"
+SPEEDTEST_STREAMS = 4
+SPEEDTEST_RACE_TIMEOUT_SEC = 3.0
+SPEEDTEST_RACE_BYTES = 262_144  # 256 KiB burst race selects fastest high-throughput node
+SPEEDTEST_STREAM_TIMEOUT_SEC = 3.5
+SPEEDTEST_DURATION_SEC = 5.0
+SPEEDTEST_WARMUP_SEC = 0.5
+SPEEDTEST_MAX_BYTES = 256 * 1024 * 1024  # 256 MiB total hard ceiling
+SPEEDTEST_STREAM_RANGE_END = 67_108_863  # 64 MiB per Range stream
+# (display_label, url, use_range, headstart_delay_sec)
+DEFAULT_SPEEDTEST_CANDIDATES = (
+    ("腾讯 CDN", "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe", True, 0.0),
+    ("Apple CDN", "https://mensura.cdn-apple.com/api/v1/gm/large", True, 0.0),
+    ("阿里云镜像", "https://mirrors.aliyun.com/rockylinux/9/isos/x86_64/Rocky-9-latest-x86_64-minimal.iso", True, 0.0),
+    ("中科大镜像", "https://mirrors.ustc.edu.cn/rocky/9/isos/x86_64/Rocky-9-latest-x86_64-minimal.iso", True, 0.0),
+    ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=25000000", False, 0.35),
+)
 
 
 def _is_client_only_probe_target(t):
@@ -978,6 +994,8 @@ class InternetMonitor:
             "stage": "idle",
             "startedAt": "",
             "liveDownMbps": None,
+            "server": "",
+            "serverLabel": "",
             "lastResult": None,
             "history": [],
             "error": "",
@@ -1271,6 +1289,8 @@ class InternetMonitor:
                     "downMbps": round(float(dm), 1),
                     "upMbps": round(float(it["upMbps"]), 1) if isinstance(it.get("upMbps"), (int, float)) else None,
                     "server": str(it.get("server") or "speedtest")[:80],
+                    "serverLabel": str(it.get("serverLabel") or it.get("server") or "speedtest")[:80],
+                    "streams": max(1, min(8, int(it.get("streams") or 1))),
                     "bytes": int(it.get("bytes") or 0),
                     "durationSec": round(float(it.get("durationSec") or 0), 1),
                 })
@@ -2152,6 +2172,130 @@ class InternetMonitor:
         with self._lock:
             return True, 0, self._netcheck.copy()
 
+    def get_speedtest_state(self):
+        """Instant lock-light speedtest state read (zero network or traffic side effects)."""
+        with self._lock:
+            return {
+                **self._speedtest_state,
+                "history": list(self._speedtest_state["history"]),
+            }
+
+    @staticmethod
+    def _resolve_speedtest_candidates(configured_url):
+        u = str(configured_url or "").strip()
+        if not u or u == DEFAULT_SPEEDTEST_URL:
+            return list(DEFAULT_SPEEDTEST_CANDIDATES)
+        return [("", u, False, 0.0)]
+
+    @staticmethod
+    def _open_speedtest_stream(url, timeout, use_range=False, tls_ctx=None, pre_resolved=None):
+        """Open a validated public-policy HTTP(S) download stream, optionally reusing pre-resolved IP/TLS."""
+        conn = None
+        raw_sock = None
+        try:
+            if pre_resolved is not None:
+                final_url, scheme, host, netloc, port, path, family, resolved_ip = pre_resolved
+                raw_sock = socket.socket(family, socket.SOCK_STREAM)
+                raw_sock.settimeout(timeout)
+                try:
+                    raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except Exception:
+                    pass
+                raw_sock.connect((resolved_ip, port))
+                if scheme == "https":
+                    ctx = tls_ctx or ssl.create_default_context()
+                    tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+                    raw_sock = None
+                    conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+                    conn.sock = tls_sock
+                else:
+                    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+                    conn.sock = raw_sock
+                    raw_sock = None
+                hdrs = {
+                    "Host": netloc,
+                    "User-Agent": f"HomelabPortal/{__version__}",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close",
+                }
+                if use_range:
+                    hdrs["Range"] = f"bytes=0-{SPEEDTEST_STREAM_RANGE_END}"
+                conn.request("GET", path, headers=hdrs)
+                resp = conn.getresponse()
+                if not (200 <= resp.status < 300):
+                    raise RuntimeError(f"http_{resp.status}")
+                return conn, resp, pre_resolved
+
+            cur_url = url
+            resp = None
+            resolved_meta = None
+            for hop in range(3):
+                if not is_valid_http_url(cur_url):
+                    raise ValueError("invalid_speedtest_url")
+                parsed = urlparse(cur_url)
+                scheme = parsed.scheme.lower()
+                host = parsed.hostname or "speedtest"
+                port = parsed.port or (443 if scheme == "https" else 80)
+                path = parsed.path or "/"
+                if parsed.query:
+                    path = f"{path}?{parsed.query}"
+                family, resolved_ip, _ = resolve_and_validate_host(host, port, policy="public")
+                raw_sock = socket.socket(family, socket.SOCK_STREAM)
+                raw_sock.settimeout(timeout)
+                try:
+                    raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except Exception:
+                    pass
+                raw_sock.connect((resolved_ip, port))
+                if scheme == "https":
+                    ctx = tls_ctx or ssl.create_default_context()
+                    tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+                    raw_sock = None
+                    conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+                    conn.sock = tls_sock
+                else:
+                    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+                    conn.sock = raw_sock
+                    raw_sock = None
+                hdrs = {
+                    "Host": parsed.netloc,
+                    "User-Agent": f"HomelabPortal/{__version__}",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close",
+                }
+                if use_range:
+                    hdrs["Range"] = f"bytes=0-{SPEEDTEST_STREAM_RANGE_END}"
+                conn.request("GET", path, headers=hdrs)
+                resp = conn.getresponse()
+                if resp.status in (301, 302, 303, 307, 308):
+                    loc = resp.getheader("Location") or ""
+                    resp.read(256)
+                    conn.close()
+                    conn = None
+                    if not loc or hop >= 2:
+                        raise ValueError("too_many_redirects")
+                    cur_url = urljoin(cur_url, loc)
+                    resp = None
+                    continue
+                resolved_meta = (cur_url, scheme, host, parsed.netloc, port, path, family, resolved_ip)
+                break
+
+            if resp is None or not (200 <= resp.status < 300):
+                raise RuntimeError(f"http_{resp.status if resp else 'no_response'}")
+            return conn, resp, resolved_meta
+        except Exception:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except Exception:
+                    pass
+            raise
+
     def start_speedtest(self):
         if not self._speed_lock.acquire(blocking=False):
             return False, "speedtest_already_running"
@@ -2159,90 +2303,265 @@ class InternetMonitor:
         started_iso = _now_iso()
         with self._lock:
             url = self.speedtest_url
+            candidates = self._resolve_speedtest_candidates(url)
+            is_auto_race = len(candidates) > 1
             self._speedtest_state["running"] = True
-            self._speedtest_state["progress"] = 5
-            self._speedtest_state["stage"] = "downloading"
+            self._speedtest_state["progress"] = 6
+            self._speedtest_state["stage"] = "selecting" if is_auto_race else "downloading"
             self._speedtest_state["startedAt"] = started_iso
             self._speedtest_state["liveDownMbps"] = 0.0
+            self._speedtest_state["server"] = ""
+            self._speedtest_state["serverLabel"] = ""
             self._speedtest_state["error"] = ""
 
         def _worker():
-            conn = None
-            raw_sock = None
+            primary_conn = None
+            helper_conns = []
+            helper_conns_lock = threading.Lock()
             try:
-                cur_url = url
+                tls_ctx = ssl.create_default_context()
+                winner_label = ""
+                winner_use_range = False
+                resolved_meta = None
                 resp = None
-                host = "speedtest"
-                for hop in range(3):
-                    if not is_valid_http_url(cur_url):
-                        raise ValueError("invalid_speedtest_url")
-                    parsed = urlparse(cur_url)
-                    host = parsed.hostname or "speedtest"
-                    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-                    path = parsed.path or "/"
-                    if parsed.query:
-                        path = f"{path}?{parsed.query}"
-                    family, resolved_ip, _ = resolve_and_validate_host(host, port, policy="public")
-                    raw_sock = socket.socket(family, socket.SOCK_STREAM)
-                    raw_sock.settimeout(15.0)
-                    raw_sock.connect((resolved_ip, port))
-                    if parsed.scheme == "https":
-                        ctx = ssl.create_default_context()
-                        tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
-                        raw_sock = None
-                        conn = http.client.HTTPSConnection(host, port, timeout=15.0, context=ctx)
-                        conn.sock = tls_sock
-                    else:
-                        conn = http.client.HTTPConnection(host, port, timeout=15.0)
-                        conn.sock = raw_sock
-                        raw_sock = None
-                    conn.request("GET", path, headers={"Host": parsed.netloc, "User-Agent": f"HomelabPortal/{__version__}", "Connection": "close"})
-                    resp = conn.getresponse()
-                    if resp.status in (301, 302, 303, 307, 308):
-                        loc = resp.getheader("Location") or ""
-                        resp.read(256)
-                        conn.close()
-                        conn = None
-                        if not loc or hop >= 2:
-                            raise ValueError("too_many_redirects")
-                        cur_url = urljoin(cur_url, loc)
-                        resp = None
-                        continue
-                    break
+                first_bytes = 0
 
-                if resp is None or not (200 <= resp.status < 300):
-                    raise RuntimeError(f"http_{resp.status if resp else 'no_response'}")
+                # Phase 1: Fast concurrent race across domestic + global CDNs (or direct open for custom URL)
+                if not is_auto_race:
+                    _, c_url, c_range, _ = candidates[0]
+                    primary_conn, resp, resolved_meta = self._open_speedtest_stream(
+                        c_url,
+                        timeout=8.0,
+                        use_range=c_range,
+                        tls_ctx=tls_ctx,
+                    )
+                    first_chunk = resp.read(65536)
+                    if not first_chunk:
+                        raise ValueError("empty_speedtest_body")
+                    first_bytes = len(first_chunk)
+                    winner_label = resolved_meta[2]
+                    winner_use_range = c_range
+                else:
+                    race_lock = threading.Lock()
+                    winner_ev = threading.Event()
+                    winner_box = {}
+                    race_errors = []
 
+                    def _probe_candidate(lbl, c_url, c_range, delay_sec):
+                        if delay_sec > 0 and winner_ev.wait(delay_sec):
+                            return
+                        if winner_ev.is_set():
+                            return
+                        c_conn = None
+                        try:
+                            c_conn, c_resp, c_meta = self._open_speedtest_stream(
+                                c_url,
+                                timeout=SPEEDTEST_RACE_TIMEOUT_SEC,
+                                use_range=c_range,
+                                tls_ctx=tls_ctx,
+                            )
+                            cl_hdr = c_resp.getheader("Content-Length")
+                            if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) < 500_000:
+                                raise ValueError("speedtest_payload_too_small")
+                            got = 0
+                            while got < SPEEDTEST_RACE_BYTES and not winner_ev.is_set():
+                                ch = c_resp.read(65536)
+                                if not ch:
+                                    break
+                                got += len(ch)
+                            if winner_ev.is_set() or got <= 0:
+                                c_conn.close()
+                                c_conn = None
+                                return
+                            claimed = False
+                            with race_lock:
+                                if not winner_ev.is_set():
+                                    winner_box["conn"] = c_conn
+                                    winner_box["resp"] = c_resp
+                                    winner_box["meta"] = c_meta
+                                    winner_box["label"] = lbl
+                                    winner_box["use_range"] = c_range
+                                    winner_box["bytes"] = got
+                                    winner_ev.set()
+                                    claimed = True
+                            if not claimed:
+                                c_conn.close()
+                                c_conn = None
+                        except Exception as exc:
+                            with race_lock:
+                                race_errors.append(type(exc).__name__)
+                            if c_conn is not None:
+                                try:
+                                    c_conn.close()
+                                except Exception:
+                                    pass
+
+                    race_threads = []
+                    for cand in candidates:
+                        rt = threading.Thread(target=_probe_candidate, args=cand, name="portal-speedtest-race", daemon=True)
+                        rt.start()
+                        race_threads.append(rt)
+
+                    if not winner_ev.wait(SPEEDTEST_RACE_TIMEOUT_SEC + 1.2):
+                        winner_ev.set()
+                    with race_lock:
+                        if not winner_box:
+                            err_hint = race_errors[0] if race_errors else "TimeoutError"
+                            raise RuntimeError(f"all_speedtest_sources_failed:{err_hint}")
+                        primary_conn = winner_box["conn"]
+                        resp = winner_box["resp"]
+                        resolved_meta = winner_box["meta"]
+                        winner_label = winner_box["label"] or resolved_meta[2]
+                        winner_use_range = winner_box["use_range"]
+                        first_bytes = winner_box["bytes"]
+
+                final_url, _, host, _, _, _, _, _ = resolved_meta
+                cl_str = resp.getheader("Content-Length")
+                expected_bytes = int(cl_str) if (cl_str and cl_str.isdigit() and int(cl_str) > 0) else 0
+                use_multi = (SPEEDTEST_STREAMS > 1) and (expected_bytes == 0 or expected_bytes >= 2_000_000)
+
+                # Phase 2: Multi-stream parallel measurement (5.0s cap, warm-up excluded for true broadband capacity)
                 t0 = time.monotonic()
-                total_bytes = 0
-                expected_bytes = 10_000_000
-                cl = resp.getheader("Content-Length")
-                if cl and cl.isdigit():
-                    expected_bytes = max(1, int(cl))
-                while True:
-                    chunk = resp.read(65536)
-                    if not chunk:
-                        break
-                    total_bytes += len(chunk)
-                    dt = max(0.05, time.monotonic() - t0)
-                    live_mbps = round((total_bytes * 8.0) / (dt * 1_000_000.0), 1)
-                    pct = min(98, max(8, int((total_bytes / expected_bytes) * 100)))
-                    with self._lock:
-                        self._speedtest_state["progress"] = pct
-                        self._speedtest_state["liveDownMbps"] = live_mbps
-                    if dt > 12.0 or total_bytes >= 32_000_000:
-                        break
+                meas_lock = threading.Lock()
+                stop_ev = threading.Event()
+                counters = {
+                    "total": first_bytes,
+                    "warmup": first_bytes,
+                    "streams": 1,
+                    "last_ui": 0.0,
+                }
+                with self._lock:
+                    self._speedtest_state["stage"] = "downloading"
+                    self._speedtest_state["server"] = host
+                    self._speedtest_state["serverLabel"] = winner_label or host
+                    self._speedtest_state["progress"] = 15
+
+                def _record_bytes(n_bytes):
+                    now_m = time.monotonic()
+                    dt_now = max(0.05, now_m - t0)
+                    ui_update = None
+                    with meas_lock:
+                        counters["total"] += n_bytes
+                        if dt_now < SPEEDTEST_WARMUP_SEC:
+                            counters["warmup"] += n_bytes
+                        tot_b = counters["total"]
+                        warm_b = counters["warmup"]
+                        if dt_now >= SPEEDTEST_DURATION_SEC or tot_b >= SPEEDTEST_MAX_BYTES:
+                            stop_ev.set()
+                        if (now_m - counters["last_ui"]) >= 0.08 or stop_ev.is_set():
+                            counters["last_ui"] = now_m
+                            if dt_now >= 1.2 and tot_b > warm_b:
+                                live_mbps = round(((tot_b - warm_b) * 8.0) / ((dt_now - SPEEDTEST_WARMUP_SEC) * 1_000_000.0), 1)
+                            else:
+                                live_mbps = round((tot_b * 8.0) / (dt_now * 1_000_000.0), 1)
+                            time_pct = 15 + int((dt_now / SPEEDTEST_DURATION_SEC) * 83)
+                            byte_pct = 15 + int((tot_b / SPEEDTEST_MAX_BYTES) * 83) if tot_b > 0 else 15
+                            if not use_multi and expected_bytes > 0:
+                                byte_pct = max(byte_pct, int((tot_b / expected_bytes) * 98))
+                            pct = min(98, max(16, max(time_pct, byte_pct)))
+                            ui_update = (pct, live_mbps)
+                    if ui_update is not None:
+                        with self._lock:
+                            self._speedtest_state["progress"] = ui_update[0]
+                            self._speedtest_state["liveDownMbps"] = ui_update[1]
+
+                def _helper_stream():
+                    h_conn = None
+                    counted = False
+                    try:
+                        if stop_ev.is_set():
+                            return
+                        h_conn, h_resp, _ = self._open_speedtest_stream(
+                            final_url,
+                            timeout=SPEEDTEST_STREAM_TIMEOUT_SEC,
+                            use_range=winner_use_range,
+                            tls_ctx=tls_ctx,
+                            pre_resolved=resolved_meta,
+                        )
+                        with helper_conns_lock:
+                            helper_conns.append(h_conn)
+                        while not stop_ev.is_set():
+                            chunk = h_resp.read(131072)
+                            if not chunk:
+                                break
+                            if not counted:
+                                counted = True
+                                with meas_lock:
+                                    counters["streams"] += 1
+                            _record_bytes(len(chunk))
+                    except Exception:
+                        pass
+                    finally:
+                        if h_conn is not None:
+                            try:
+                                h_conn.close()
+                            except Exception:
+                                pass
+
+                helper_threads = []
+                if use_multi:
+                    for idx in range(SPEEDTEST_STREAMS - 1):
+                        ht = threading.Thread(
+                            target=_helper_stream,
+                            name=f"portal-speedtest-s{idx + 2}",
+                            daemon=True,
+                        )
+                        ht.start()
+                        helper_threads.append(ht)
+
+                # Stream #1 drains primary response
+                try:
+                    if primary_conn is not None and primary_conn.sock is not None:
+                        try:
+                            primary_conn.sock.settimeout(SPEEDTEST_STREAM_TIMEOUT_SEC)
+                        except Exception:
+                            pass
+                    while not stop_ev.is_set():
+                        chunk = resp.read(131072)
+                        if not chunk:
+                            break
+                        _record_bytes(len(chunk))
+                except Exception:
+                    # Tolerate late read interruption if we already collected substantial data
+                    if counters["total"] <= first_bytes and not helper_threads:
+                        raise
+
+                # Wait briefly for helper streams if primary hit EOF before target duration
+                for ht in helper_threads:
+                    rem = max(0.0, SPEEDTEST_DURATION_SEC - (time.monotonic() - t0))
+                    ht.join(timeout=min(0.4 if stop_ev.is_set() else (rem + 0.25), SPEEDTEST_DURATION_SEC + 0.5))
+                stop_ev.set()
+                with helper_conns_lock:
+                    for hc in helper_conns:
+                        try:
+                            hc.close()
+                        except Exception:
+                            pass
+                for ht in helper_threads:
+                    ht.join(timeout=0.25)
+
+                with meas_lock:
+                    total_bytes = counters["total"]
+                    warmup_bytes = counters["warmup"]
+                    actual_streams = counters["streams"]
 
                 if total_bytes <= 0:
                     raise ValueError("empty_speedtest_body")
 
                 dt = max(0.1, time.monotonic() - t0)
-                final_down = round((total_bytes * 8.0) / (dt * 1_000_000.0), 1)
+                if dt >= 1.5 and (total_bytes - warmup_bytes) > 0:
+                    final_down = round(((total_bytes - warmup_bytes) * 8.0) / ((dt - SPEEDTEST_WARMUP_SEC) * 1_000_000.0), 1)
+                else:
+                    final_down = round((total_bytes * 8.0) / (dt * 1_000_000.0), 1)
+
                 result = {
                     "at": _now_iso(),
                     "downMbps": final_down,
                     "upMbps": None,
                     "server": host,
+                    "serverLabel": winner_label or host,
+                    "url": final_url,
+                    "streams": actual_streams,
                     "bytes": total_bytes,
                     "durationSec": round(dt, 1),
                 }
@@ -2252,27 +2571,33 @@ class InternetMonitor:
                     self._speedtest_state["history"].insert(0, result)
                     self._speedtest_state["history"] = self._speedtest_state["history"][:12]
                     self._speedtest_state["progress"] = 100
+                    self._speedtest_state["liveDownMbps"] = final_down
                     self._speedtest_state["stage"] = "done"
                     self._speedtest_state["error"] = ""
                     hist_to_save = list(self._speedtest_state["history"])
                 if hist_to_save is not None:
                     self._write_speedtest_file(hist_to_save)
             except Exception as exc:
-                err_msg = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+                raw_s = str(exc)
+                if isinstance(exc, ValueError) or raw_s.startswith(("http_", "all_speedtest_sources_failed")):
+                    err_msg = raw_s[:96]
+                else:
+                    err_msg = type(exc).__name__
                 with self._lock:
                     self._speedtest_state["error"] = err_msg
                     self._speedtest_state["stage"] = "error"
             finally:
-                if conn is not None:
+                if primary_conn is not None:
                     try:
-                        conn.close()
+                        primary_conn.close()
                     except Exception:
                         pass
-                if raw_sock is not None:
-                    try:
-                        raw_sock.close()
-                    except Exception:
-                        pass
+                with helper_conns_lock:
+                    for hc in helper_conns:
+                        try:
+                            hc.close()
+                        except Exception:
+                            pass
                 with self._lock:
                     self._speedtest_state["running"] = False
                 self._speed_lock.release()

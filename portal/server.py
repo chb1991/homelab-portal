@@ -1013,6 +1013,10 @@ def make_handler(app: PortalApp):
                 self.send_json(200, {"ok": True, "traffic": app.internet.sample_traffic()})
                 return
 
+            if path == "/api/internet/speedtest":
+                self.send_json(200, {"ok": True, "speedtest": app.internet.get_speedtest_state()})
+                return
+
             if path == "/api/internet":
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
@@ -1530,10 +1534,11 @@ def make_handler(app: PortalApp):
                 if not self._guard_write():
                     return
                 started, msg = app.internet.start_speedtest()
+                sp_state = app.internet.get_speedtest_state()
                 if started:
-                    self.send_json(200, {"ok": True, "status": msg})
+                    self.send_json(200, {"ok": True, "status": msg, "speedtest": sp_state})
                 else:
-                    self.send_json(409, {"ok": False, "error": msg})
+                    self.send_json(409, {"ok": False, "error": msg, "speedtest": sp_state})
                 return
 
             if path == "/api/internet/targets":

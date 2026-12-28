@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.20.11 (2026-12-28)
+
+- **大幅提速「一键测速」引擎与响应链路：多源并发优选国内 CDN + 4 并发流 5 秒饱和测速 + 毫秒级轻量轮询**（`portal/internet.py`、`portal/server.py`、`html/app.js`、`docs/API_CONTRACT.md`）：
+  - **彻底告别默认直连海外 Cloudflare 卡顿与低速误测**：未自定义测速地址时自动并发竞速优选 5 路 HTTPS 节点（腾讯 CDN / Apple CDN / 阿里云镜像 / 中科大镜像，Cloudflare 延后 350ms 作海外兜底），3 秒短连接超时内以最快交付首段 `256 KiB` 吞吐的节点胜出并立即关闭其余探测连接，避免国内移动/联通/电信宽带直连 Cloudflare 干等 15 秒超时或仅测出几 Mbps；已配置自定义 `speedtest_url` 的环境仍严格仅测指定地址。
+  - **4 并发流 + 5 秒精准测速 + 剔除慢启动**：胜出后复用已解析边缘 IP 与共享 TLS 上下文并发开启 4 路 HTTPS Range 下载流（128 KiB 缓冲块、硬上限 `5.0s` / `256 MiB`），剔除前 `0.5s` TCP 慢启动预热期，全程约 5 秒即可真实测满百兆/千兆家宽带宽，并在卡片与提示中展示实际胜出节点名与流数（如 `4流 · 腾讯 CDN`）。
+  - **点击 0ms 响应 + 轻量状态接口**：新增零副作用 `GET /api/internet/speedtest` 接口，`POST /api/internet/speedtest` 立即返回 `speedtest` 状态对象；前端点击即切「优选节点...」并以 `450ms` 轻量轮询原地刷新测速进度条与实时 Mbps，不再每次轮询触发完整 `/api/internet` 侧栏重绘与路由器流量请求。
+
 ## v3.20.10 (2026-12-28)
 
 - **彻底修复手机端「代理分流」下滑自动跳回顶部的问题，并顺手修正 Nikki / Mihomo 真实协议统计与内置节点过滤**（`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`、`portal/proxy_routing.py`、`tests/test_proxy_routing.py`、`tests/test_frontend_v228.mjs`）：
