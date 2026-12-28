@@ -15,6 +15,7 @@ from portal.proxy_routing import (
     infer_connection_region,
     infer_region_from_ip,
     infer_region_from_node,
+    is_builtin_non_proxy,
     is_direct_leaf,
     is_public_routable_ip,
     is_reject_leaf,
@@ -129,6 +130,9 @@ def _start_mock_mihomo(state: _MockMihomoState):
                         "SG 新加坡 01": {"type": "Shadowsocks", "alive": True, "history": [{"delay": 64}]},
                         "US 圣何塞 01": {"type": "VMess", "alive": True, "history": [{"delay": 148}]},
                         "DIRECT": {"type": "Direct", "alive": True, "history": []},
+                        "PASS": {"type": "Pass", "alive": True, "history": []},
+                        "PASS-RULE": {"type": "Pass", "alive": True, "history": []},
+                        "dns-out": {"type": "Dns", "alive": True, "history": []},
                     }
                 })
             elif path == "/connections":
@@ -459,6 +463,72 @@ class TestProxyRoutingCollector(unittest.TestCase):
         # Legacy OTHER bucket should be completely drained and healed
         reg_codes = {r["code"] for r in ov["regions"]}
         self.assertNotIn("OTHER", reg_codes)
+
+    def test_v32010_destination_port_and_builtin_pass_filter(self):
+        self.assertTrue(is_builtin_non_proxy("PASS", "Pass"))
+        self.assertTrue(is_builtin_non_proxy("PASS-RULE", ""))
+        self.assertTrue(is_builtin_non_proxy("dns-out", "Dns"))
+        self.assertFalse(is_builtin_non_proxy("CHB-HY2-5G", "Hysteria2"))
+
+        # Real Mihomo /connections payload uses metadata.destinationPort (not dstPort)
+        self.state.connections = [
+            {
+                "id": "real-https-1",
+                "upload": 50_000,
+                "download": 500_000,
+                "start": "2026-12-28T12:00:00Z",
+                "chains": ["HK 香港 02", "节点选择"],
+                "rule": "DOMAIN-SUFFIX",
+                "rulePayload": "github.com",
+                "metadata": {
+                    "network": "tcp",
+                    "type": "TProxy",
+                    "sourceIP": "192.168.1.10",
+                    "destinationIP": "140.82.114.4",
+                    "destinationPort": "443",
+                    "host": "github.com",
+                },
+            },
+            {
+                "id": "real-dns-1",
+                "upload": 1_000,
+                "download": 2_000,
+                "start": "2026-12-28T12:00:01Z",
+                "chains": ["DIRECT"],
+                "rule": "MATCH",
+                "rulePayload": "",
+                "metadata": {
+                    "network": "udp",
+                    "type": "TProxy",
+                    "sourceIP": "192.168.1.10",
+                    "destinationIP": "223.5.5.5",
+                    "destinationPort": "53",
+                    "host": "",
+                },
+            },
+        ]
+        col = ProxyRoutingCollector(data_dir=self.tmp.name, config=self.cfg)
+        ov = col.get_overview(range_key="24h", force=True)
+
+        # PASS / PASS-RULE / dns-out must NEVER appear in coreNodes
+        core_names = [n["name"] for n in ov["coreNodes"]]
+        self.assertNotIn("PASS", core_names)
+        self.assertNotIn("PASS-RULE", core_names)
+        self.assertNotIn("dns-out", core_names)
+        self.assertIn("HK 香港 02", core_names)
+
+        # Protocol breakdown must recognize TCP:443 via destinationPort as HTTPS/TLS (50%) and UDP:53 as DNS (50%)
+        protos = {p["id"]: p for p in ov["protocols"]}
+        self.assertEqual(protos["https"]["count"], 1)
+        self.assertEqual(protos["https"]["pct"], 50.0)
+        self.assertEqual(protos["dns"]["count"], 1)
+        self.assertEqual(protos["other"]["count"], 0)
+
+        # Live connections endpoint also exposes dstPort from destinationPort
+        conns = col.get_connections(force=True)
+        by_id = {c["id"]: c for c in conns["connections"]}
+        self.assertEqual(by_id["real-https-1"]["dstPort"], "443")
+        self.assertEqual(by_id["real-dns-1"]["dstPort"], "53")
 
 
 if __name__ == "__main__":

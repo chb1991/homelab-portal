@@ -303,6 +303,9 @@
       loading: false,
       delayTesting: false,
       pollTimer: null,
+      pendingRenderTimer: null,
+      lastScrollAt: 0,
+      scrollBound: false,
       abortCtrl: null,
       shellBuilt: false
     };
@@ -377,16 +380,78 @@
       }
     }
 
-    function scheduleNextPoll() {
+    function clearPendingRenderTimer() {
+      if (state.pendingRenderTimer !== null) {
+        clearTimeout(state.pendingRenderTimer);
+        state.pendingRenderTimer = null;
+      }
+    }
+
+    function onUserScrollActivity() {
+      state.lastScrollAt = Date.now();
+    }
+
+    function bindScrollListeners() {
+      if (state.scrollBound) return;
+      state.scrollBound = true;
+      window.addEventListener("scroll", onUserScrollActivity, { passive: true });
+      window.addEventListener("touchstart", onUserScrollActivity, { passive: true });
+      window.addEventListener("touchmove", onUserScrollActivity, { passive: true });
+    }
+
+    function unbindScrollListeners() {
+      if (!state.scrollBound) return;
+      state.scrollBound = false;
+      window.removeEventListener("scroll", onUserScrollActivity);
+      window.removeEventListener("touchstart", onUserScrollActivity);
+      window.removeEventListener("touchmove", onUserScrollActivity);
+    }
+
+    function isUserEditingInView() {
+      var host = getHost();
+      var ae = document.activeElement;
+      if (!host || !ae || !host.contains(ae)) return false;
+      var tag = String(ae.tagName || "").toUpperCase();
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    }
+
+    function shouldDeferBackgroundUpdate() {
+      if (isUserEditingInView()) return true;
+      return (Date.now() - state.lastScrollAt) < 900;
+    }
+
+    function scheduleDeferredRender(fn) {
+      clearPendingRenderTimer();
+      state.pendingRenderTimer = setTimeout(function () {
+        state.pendingRenderTimer = null;
+        if (!state.active || document.hidden) return;
+        if (shouldDeferBackgroundUpdate()) {
+          scheduleDeferredRender(fn);
+          return;
+        }
+        fn();
+      }, 750);
+    }
+
+    function scheduleNextPoll(delayOverrideMs) {
       clearPollTimer();
       if (!state.active || document.hidden || !navigator.onLine) return;
       if (state.subtab === "connections" && state.connPaused) return;
       if (state.subtab === "strategies") return; // Strategies are manual/on-demand
-      var intervalMs = isLowPower() ? 15000 : (state.subtab === "connections" ? 4000 : 5000);
+      var intervalMs = (typeof delayOverrideMs === "number" && delayOverrideMs > 0)
+        ? delayOverrideMs
+        : (isLowPower() ? 15000 : (state.subtab === "connections" ? 4000 : 5000));
       state.pollTimer = setTimeout(function () {
         state.pollTimer = null;
         if (!state.active || document.hidden || !navigator.onLine) return;
-        fetchActiveSubtab(false).then(scheduleNextPoll, scheduleNextPoll);
+        if (shouldDeferBackgroundUpdate()) {
+          scheduleNextPoll(900);
+          return;
+        }
+        fetchActiveSubtab(false).then(
+          function () { scheduleNextPoll(); },
+          function () { scheduleNextPoll(); }
+        );
       }, intervalMs);
     }
 
@@ -432,7 +497,6 @@
     function buildShell() {
       var host = getHost();
       if (!host || state.shellBuilt) return;
-      host.textContent = "";
 
       var rootEl = el("div", "pr-shell");
 
@@ -496,12 +560,13 @@
 
       layout.append(sidebar, canvas);
       rootEl.append(headBar, refs.bannerHost, layout);
-      host.appendChild(rootEl);
+      host.replaceChildren(rootEl);
       state.shellBuilt = true;
     }
 
     function switchSubtab(nextTab) {
       if (!refs.subtabBtns || !refs.subtabBtns[nextTab]) return;
+      clearPendingRenderTimer();
       state.subtab = nextTab;
       var keys = Object.keys(refs.subtabBtns);
       for (var i = 0; i < keys.length; i++) {
@@ -510,20 +575,23 @@
         refs.subtabBtns[k].classList.toggle("active", isAct);
         refs.subtabBtns[k].setAttribute("aria-selected", isAct ? "true" : "false");
       }
-      renderCanvas();
-      fetchActiveSubtab(false).then(scheduleNextPoll, scheduleNextPoll);
+      renderCanvas({ resetScroll: true });
+      fetchActiveSubtab(false).then(
+        function () { scheduleNextPoll(); },
+        function () { scheduleNextPoll(); }
+      );
     }
 
     /* ==================== Banner (Honest Disconnected State) ==================== */
     function renderBanner(data) {
       if (!refs.bannerHost) return;
       if (!data || data.connected) {
-        refs.bannerHost.hidden = true;
-        refs.bannerHost.textContent = "";
+        if (!refs.bannerHost.hidden || refs.bannerHost.childNodes.length > 0) {
+          refs.bannerHost.hidden = true;
+          refs.bannerHost.replaceChildren();
+        }
         return;
       }
-      refs.bannerHost.hidden = false;
-      refs.bannerHost.textContent = "";
 
       var card = el("div", "pr-alert-card");
       var textWrap = el("div", "pr-alert-copy");
@@ -547,14 +615,19 @@
 
       actions.append(cfgBtn, retryBtn);
       card.append(textWrap, actions);
-      refs.bannerHost.appendChild(card);
+      refs.bannerHost.hidden = false;
+      refs.bannerHost.replaceChildren(card);
     }
 
     /* ==================== Left Sidebar Renderer ==================== */
     function renderSidebar() {
       if (!refs.sidebarHost) return;
+      var ae = document.activeElement;
+      if (ae && refs.sidebarHost.contains(ae) && String(ae.tagName || "").toUpperCase() === "SELECT") {
+        return;
+      }
       var ov = state.overview;
-      refs.sidebarHost.textContent = "";
+      var sideFrag = document.createDocumentFragment();
 
       var core = (ov && ov.core) || {};
       var cycle = (ov && ov.cycle) || {};
@@ -627,7 +700,7 @@
         : "—";
       addKv("分流规则", ruleStr, "strategies");
       secCore.appendChild(kvList);
-      refs.sidebarHost.appendChild(secCore);
+      sideFrag.appendChild(secCore);
 
       // 2. 周期流量分布
       var secCycle = el("section", "pr-side-sec");
@@ -652,7 +725,7 @@
 
       cycList.append(pRow, dRow);
       secCycle.appendChild(cycList);
-      refs.sidebarHost.appendChild(secCycle);
+      sideFrag.appendChild(secCycle);
 
       // 3. 核心节点延迟
       var secNodes = el("section", "pr-side-sec");
@@ -686,7 +759,7 @@
       } else {
         secNodes.appendChild(el("div", "pr-side-empty", connected ? "暂无节点测速记录，点击重测延迟" : "等待控制器连接"));
       }
-      refs.sidebarHost.appendChild(secNodes);
+      sideFrag.appendChild(secNodes);
 
       // 4. 实时连接协议
       var secProto = el("section", "pr-side-sec");
@@ -706,7 +779,7 @@
         prLeg.appendChild(legEl);
       }
       secProto.appendChild(prLeg);
-      refs.sidebarHost.appendChild(secProto);
+      sideFrag.appendChild(secProto);
 
       // 5. 应用流量
       var secApp = el("section", "pr-side-sec pr-side-sec-last");
@@ -728,11 +801,19 @@
       } else {
         secApp.appendChild(el("div", "pr-side-empty", "当前周期暂无应用流量样本"));
       }
-      refs.sidebarHost.appendChild(secApp);
+      sideFrag.appendChild(secApp);
+
+      var prevWinY = window.scrollY || 0;
+      var prevSideTop = refs.sidebarHost.scrollTop || 0;
+      refs.sidebarHost.replaceChildren(sideFrag);
+      if (prevSideTop > 0) refs.sidebarHost.scrollTop = prevSideTop;
+      if (prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
+        window.scrollTo(0, prevWinY);
+      }
     }
 
     /* ==================== Subtab 1: 全球流向 ==================== */
-    function renderThroughputSection(ov) {
+    function renderThroughputSection(ov, preMeasuredWidth) {
       var tp = (ov && ov.throughput) || {};
       var series = Array.isArray(tp.series) ? tp.series : [];
 
@@ -760,9 +841,11 @@
       // Mirrored bidirectional high-density needle waveform (1:1 parity with Home Network Activity)
       var chartWrap = el("div", "pr-tp-chart-wrap");
       var isMob = window.innerWidth < 768;
-      var measuredW = (refs.canvasBody && refs.canvasBody.clientWidth > 120)
-        ? Math.round(refs.canvasBody.clientWidth)
-        : (isMob ? Math.max(300, window.innerWidth - 52) : Math.max(760, Math.min(1800, window.innerWidth - 368)));
+      var measuredW = (preMeasuredWidth && preMeasuredWidth > 120)
+        ? Math.round(preMeasuredWidth)
+        : ((refs.canvasBody && refs.canvasBody.clientWidth > 120)
+          ? Math.round(refs.canvasBody.clientWidth)
+          : (isMob ? Math.max(300, window.innerWidth - 52) : Math.max(760, Math.min(1800, window.innerWidth - 368))));
       var vw = Math.max(300, measuredW);
       var vh = isMob ? 92 : 108;
       var padL = 2;
@@ -1226,7 +1309,6 @@
     }
 
     function renderRankTableBody(hostEl, colLabel) {
-      hostEl.textContent = "";
       var rngLbl = RANGE_LABELS[state.range] || "24H";
       var q = state.rankQuery.trim().toLowerCase();
       var ov = state.overview;
@@ -1243,9 +1325,10 @@
       }
 
       if (list.length === 0) {
-        hostEl.appendChild(el("div", "pr-empty-inline", q || state.selectedRegion ? "无匹配筛选结果" : "当前周期暂无排行记录"));
+        hostEl.replaceChildren(el("div", "pr-empty-inline", q || state.selectedRegion ? "无匹配筛选结果" : "当前周期暂无排行记录"));
         return;
       }
+      var rankFrag = document.createDocumentFragment();
 
       // Desktop Table
       var tableWrap = el("div", "pr-table-scroll pr-desktop-only");
@@ -1304,7 +1387,7 @@
       }
       table.appendChild(tbody);
       tableWrap.appendChild(table);
-      hostEl.appendChild(tableWrap);
+      rankFrag.appendChild(tableWrap);
 
       // Mobile Zero-Overflow Card List
       var mobList = el("div", "pr-mob-cards pr-mobile-only");
@@ -1333,7 +1416,8 @@
         card.append(r1, r2, buildSvgMiniShareBar(mPct, mi.isDirect));
         mobList.appendChild(card);
       }
-      hostEl.appendChild(mobList);
+      rankFrag.appendChild(mobList);
+      hostEl.replaceChildren(rankFrag);
     }
 
     /* ==================== Subtab 2: 分流策略 ==================== */
@@ -1453,7 +1537,6 @@
     }
 
     function renderRulesTableBody(hostEl, rules) {
-      hostEl.textContent = "";
       var q = state.ruleQuery.trim().toLowerCase();
       var list = [];
       for (var i = 0; i < rules.length; i++) {
@@ -1465,7 +1548,7 @@
         list.push(r);
       }
       if (list.length === 0) {
-        hostEl.appendChild(el("div", "pr-empty-inline", q ? "无匹配规则" : "暂无规则数据"));
+        hostEl.replaceChildren(el("div", "pr-empty-inline", q ? "无匹配规则" : "暂无规则数据"));
         return;
       }
       var wrap = el("div", "pr-table-scroll");
@@ -1489,7 +1572,7 @@
       }
       tbl.appendChild(tb);
       wrap.appendChild(tbl);
-      hostEl.appendChild(wrap);
+      hostEl.replaceChildren(wrap);
     }
 
     /* ==================== Subtab 3: 实时连接 ==================== */
@@ -1552,10 +1635,9 @@
     }
 
     function renderConnectionsBody(hostEl) {
-      hostEl.textContent = "";
       var data = state.connections;
       if (!data) {
-        hostEl.appendChild(el("div", "pr-empty-inline", "正在加载实时连接明细..."));
+        hostEl.replaceChildren(el("div", "pr-empty-inline", "正在加载实时连接明细..."));
         return;
       }
       var all = Array.isArray(data.connections) ? data.connections : [];
@@ -1573,9 +1655,10 @@
       }
 
       if (list.length === 0) {
-        hostEl.appendChild(el("div", "pr-empty-inline", q ? "无匹配连接" : "当前无活跃连接"));
+        hostEl.replaceChildren(el("div", "pr-empty-inline", q ? "无匹配连接" : "当前无活跃连接"));
         return;
       }
+      var connFrag = document.createDocumentFragment();
 
       // Desktop Table
       var deskWrap = el("div", "pr-table-scroll pr-desktop-only");
@@ -1629,7 +1712,7 @@
       }
       tbl.appendChild(tb);
       deskWrap.appendChild(tbl);
-      hostEl.appendChild(deskWrap);
+      connFrag.appendChild(deskWrap);
 
       // Mobile Cards
       var mobWrap = el("div", "pr-mob-cards pr-mobile-only");
@@ -1656,7 +1739,8 @@
           mobWrap.appendChild(card);
         })(list[m]);
       }
-      hostEl.appendChild(mobWrap);
+      connFrag.appendChild(mobWrap);
+      hostEl.replaceChildren(connFrag);
     }
 
     function closeOneConnection(cid) {
@@ -1714,37 +1798,65 @@
       refs.statusPill.setAttribute("aria-label", txt);
     }
 
-    function renderCanvas() {
+    function renderCanvas(opts) {
       if (!refs.canvasBody) return;
-      refs.canvasBody.textContent = "";
+      var resetScroll = Boolean(opts && opts.resetScroll);
+      var prevWinY = window.scrollY || 0;
+      var canvasW = (opts && opts.measuredWidth > 120)
+        ? opts.measuredWidth
+        : (refs.canvasBody.clientWidth || 0);
+      var canvFrag = document.createDocumentFragment();
 
       if (state.subtab === "flow") {
         renderBanner(state.overview);
         renderStatusPill(state.overview);
-        refs.canvasBody.appendChild(renderThroughputSection(state.overview));
-        refs.canvasBody.appendChild(renderGeoSection(state.overview));
-        refs.canvasBody.appendChild(renderRankingSection(state.overview));
+        canvFrag.appendChild(renderThroughputSection(state.overview, canvasW));
+        canvFrag.appendChild(renderGeoSection(state.overview));
+        canvFrag.appendChild(renderRankingSection(state.overview));
       } else if (state.subtab === "strategies") {
         renderBanner(state.strategies || state.overview);
         renderStatusPill(state.strategies || state.overview);
-        refs.canvasBody.appendChild(renderStrategiesView());
+        canvFrag.appendChild(renderStrategiesView());
       } else if (state.subtab === "connections") {
         renderBanner(state.connections || state.overview);
         renderStatusPill(state.connections || state.overview);
-        refs.canvasBody.appendChild(renderConnectionsView());
+        canvFrag.appendChild(renderConnectionsView());
+      }
+
+      refs.canvasBody.replaceChildren(canvFrag);
+      if (!resetScroll && prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
+        window.scrollTo(0, prevWinY);
+      }
+    }
+
+    function applyOverviewRender() {
+      clearPendingRenderTimer();
+      var prevWinY = window.scrollY || 0;
+      var canvasW = (refs.canvasBody && refs.canvasBody.clientWidth > 120)
+        ? Math.round(refs.canvasBody.clientWidth)
+        : 0;
+      renderSidebar();
+      if (state.subtab === "flow") renderCanvas({ measuredWidth: canvasW });
+      else renderStatusPill(state.overview);
+      if (prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
+        window.scrollTo(0, prevWinY);
       }
     }
 
     /* ==================== Data Fetchers ==================== */
     async function fetchOverview(force) {
       var url = "/api/proxy-routing/overview?range=" + encodeURIComponent(state.range) + (force ? "&force=1" : "");
+      var hadOverview = Boolean(state.overview);
       try {
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
         var data = await apiGet(url);
         state.overview = data;
-        renderSidebar();
-        if (state.subtab === "flow") renderCanvas();
-        else renderStatusPill(data);
+        if (!force && hadOverview && shouldDeferBackgroundUpdate()) {
+          renderStatusPill(data);
+          scheduleDeferredRender(applyOverviewRender);
+        } else {
+          applyOverviewRender();
+        }
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
@@ -1760,7 +1872,10 @@
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
         var data = await apiGet(url);
         state.strategies = data;
-        if (state.subtab === "strategies") renderCanvas();
+        if (state.subtab === "strategies") {
+          clearPendingRenderTimer();
+          renderCanvas();
+        }
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
@@ -1772,11 +1887,22 @@
 
     async function fetchConnections(force) {
       var url = "/api/proxy-routing/connections" + (force ? "?force=1" : "");
+      var hadConns = Boolean(state.connections);
       try {
         if (refs.refreshBtn) refs.refreshBtn.classList.add("is-spinning");
         var data = await apiGet(url);
         state.connections = data;
-        if (state.subtab === "connections") renderCanvas();
+        if (state.subtab === "connections") {
+          if (!force && hadConns && shouldDeferBackgroundUpdate()) {
+            renderStatusPill(data);
+            scheduleDeferredRender(function () {
+              if (state.subtab === "connections") renderCanvas();
+            });
+          } else {
+            clearPendingRenderTimer();
+            renderCanvas();
+          }
+        }
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
@@ -1806,8 +1932,10 @@
     function activate(force) {
       buildShell();
       state.active = true;
+      bindScrollListeners();
+      clearPendingRenderTimer();
       renderSidebar();
-      renderCanvas();
+      renderCanvas({ resetScroll: true });
       return fetchActiveSubtab(Boolean(force)).then(
         function () { scheduleNextPoll(); },
         function () { scheduleNextPoll(); }
@@ -1817,17 +1945,25 @@
     function deactivate() {
       state.active = false;
       clearPollTimer();
+      clearPendingRenderTimer();
+      unbindScrollListeners();
       abortInflight();
     }
 
     function suspend() {
       clearPollTimer();
+      clearPendingRenderTimer();
+      unbindScrollListeners();
       abortInflight();
     }
 
     function resume() {
       if (!state.active || document.hidden) return;
-      fetchActiveSubtab(false).then(scheduleNextPoll, scheduleNextPoll);
+      bindScrollListeners();
+      fetchActiveSubtab(false).then(
+        function () { scheduleNextPoll(); },
+        function () { scheduleNextPoll(); }
+      );
     }
 
     function refresh(force) {

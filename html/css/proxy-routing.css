@@ -53,6 +53,7 @@
   color: var(--pr-text);
   font-family: var(--font-sans);
   font-weight: 400;
+  overflow-anchor: none;
   -webkit-font-smoothing: antialiased;
 }
 

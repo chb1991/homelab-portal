@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.20.10 (2026-12-28)
+
+- **彻底修复手机端「代理分流」下滑自动跳回顶部的问题，并顺手修正 Nikki / Mihomo 真实协议统计与内置节点过滤**（`html/js/portal-proxy-routing.js`、`html/css/proxy-routing.css`、`portal/proxy_routing.py`、`tests/test_proxy_routing.py`、`tests/test_frontend_v228.mjs`）：
+  - **根治 5 秒轮询触发手机端强制跳回顶部**：`renderSidebar()` 与 `renderCanvas()` 不再先 `textContent = ""` 清空整块 DOM（此前紧随其后的 `refs.canvasBody.clientWidth` 读取会触发同步回流，使移动端页面高度瞬间塌缩、导致 iOS Safari 强制将 `window.scrollY` 归零弹回顶部）；改为先在替换前测量宽度，在离屏 `DocumentFragment` 中完整构建新子树后再通过 `replaceChildren()` 原子替换，同时记录并守护 `window.scrollY` 与桌面侧栏 `scrollTop`，并在 `.pr-shell` 增加 `overflow-anchor: none`。
+  - **滚动/触摸与输入态智能顺延更新**：仅在「分流」页激活时挂载被动 `scroll` / `touchstart` / `touchmove` 监听（切页或后台自动卸载零残留），用户滑动惯性期间或聚焦模式下拉框/搜索框时自动顺延后台轮询与重绘，不再打断手机惯性滚动或收起原生选择器/软键盘。
+  - **修复 `实时连接协议` 显示 `HTTPS / TLS 0% / 其他协议 93%`**：Mihomo 实际 `/connections` 字段为 `metadata.destinationPort`（原代码误读 `dstPort` 导致端口恒为 0），现优先读取 `destinationPort` 并兼容回退 `dstPort`（同步补齐 `sniffHost` 识别），实时连接列表也同步恢复端口显示（如 `:443`）。
+  - **过滤 `核心节点延迟` 中的 Mihomo 内置伪出站（`PASS` / `PASS-RULE` / `dns-out`）**：新增 `is_builtin_non_proxy()` 排除 `Pass` / `Dns` / `Compatible` / `Direct` / `Reject` 内置类型，左侧延迟列表与测速目标仅展示真实代理节点。
+
 ## v3.20.9 (2026-12-28)
 
 - **彻底修复 iOS Safari 手机端「链路」拓扑图设备图标全部消失/错位，并全面精修竖屏拓扑排版**（`html/js/portal-topology.js`、`html/app.css`、`html/css/porcelain-os.css`）：

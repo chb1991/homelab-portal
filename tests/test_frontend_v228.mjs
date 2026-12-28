@@ -4327,5 +4327,15 @@ await test("v3.20.9: Mobile iOS Safari topology renders native SVG hardware icon
   assert.ok(CSS.includes(".topo-svg-hw-pad {") && CSS.includes(".topo-svg-hw-dot {") && CSS.includes(".topo-hnode.is-hw.is-text-only {"), "CSS styles native SVG hardware layers and compact mobile pill typography");
 });
 
+await test("v3.20.10: Proxy Routing uses atomic replaceChildren(), pre-swap measurement & scroll-idle deferral to prevent mobile scroll-to-top jumps", () => {
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  assert.equal(/refs\.(sidebarHost|canvasBody)\.textContent\s*=\s*""/.test(prJs), false, "renderSidebar/renderCanvas never empty DOM via textContent='' before rebuilding (prevents iOS Safari scrollY clamp to 0)");
+  assert.ok(prJs.includes("refs.sidebarHost.replaceChildren(sideFrag)") && prJs.includes("refs.canvasBody.replaceChildren(canvFrag)"), "Sidebar and canvas perform atomic DocumentFragment replaceChildren swaps");
+  assert.ok(prJs.includes("function renderThroughputSection(ov, preMeasuredWidth)") && prJs.includes("shouldDeferBackgroundUpdate()"), "Throughput width is measured pre-swap and background updates defer while scrolling/editing");
+  assert.ok(prJs.includes("bindScrollListeners()") && prJs.includes("unbindScrollListeners()"), "Passive scroll/touch listeners bind only while Proxy tab is active and clean up on deactivate/suspend");
+  assert.ok(prCss.includes("overflow-anchor: none;"), "proxy-routing.css disables browser scroll anchoring jump on .pr-shell");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

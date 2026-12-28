@@ -694,6 +694,28 @@ def is_reject_leaf(leaf_name):
     return stripped in ("reject", "reject-drop", "drop", "拦截", "广告拦截")
 
 
+_BUILTIN_NON_PROXY_TYPES = frozenset({
+    "direct", "compatible", "reject", "rejectdrop", "pass", "dns",
+})
+_BUILTIN_NON_PROXY_NAMES = frozenset({
+    "pass", "pass-rule", "pass_rule", "dns", "dns-out", "dns_out", "compatible",
+})
+
+
+def is_builtin_non_proxy(name, ptype=""):
+    """Return True for Mihomo built-in pseudo-outbounds (DIRECT/REJECT/PASS/DNS/COMPATIBLE)."""
+    pl = str(ptype or "").strip().lower()
+    if pl in _BUILTIN_NON_PROXY_TYPES or pl in DIRECT_TYPES:
+        return True
+    if is_direct_leaf(name) or is_reject_leaf(name):
+        return True
+    low = str(name or "").strip().lower()
+    if low in _BUILTIN_NON_PROXY_NAMES:
+        return True
+    stripped = _NON_ALPHA_PREFIX_RE.sub("", low).strip()
+    return stripped in _BUILTIN_NON_PROXY_NAMES
+
+
 def _prune_top_map(d, limit):
     if not isinstance(d, dict) or len(d) <= limit:
         return d
@@ -1628,7 +1650,7 @@ class ProxyRoutingCollector:
                     "count": len(all_list),
                     "nodes": nodes_meta,
                 })
-            elif pl not in DIRECT_TYPES and not is_direct_leaf(name) and not is_reject_leaf(name):
+            elif not is_builtin_non_proxy(name, pl):
                 hist = entry.get("history") if isinstance(entry.get("history"), list) else []
                 delay = _safe_int(hist[-1].get("delay"), 0) if (hist and isinstance(hist[-1], dict)) else 0
                 region = infer_region_from_node(name)
@@ -1694,7 +1716,8 @@ class ProxyRoutingCollector:
             if not isinstance(c, dict):
                 continue
             m = c.get("metadata") if isinstance(c.get("metadata"), dict) else {}
-            pk = classify_protocol(m.get("network"), m.get("dstPort"), m.get("host") or "")
+            dst_port = m.get("destinationPort") if m.get("destinationPort") not in (None, "") else m.get("dstPort")
+            pk = classify_protocol(m.get("network"), dst_port, m.get("host") or m.get("sniffHost") or "")
             proto_counts[pk] += 1
         proto_total = sum(proto_counts.values())
         protocols = []
@@ -1887,7 +1910,7 @@ class ProxyRoutingCollector:
                 leaf, direct, _, full_chains = self._resolve_chain_locked(chains)
             host = str(meta.get("host") or meta.get("sniffHost") or meta.get("destinationIP") or "").strip()
             src_ip = str(meta.get("sourceIP") or "").strip()
-            dst_port = str(meta.get("dstPort") or "")
+            dst_port = str(meta.get("destinationPort") or meta.get("dstPort") or "")
             net = str(meta.get("network") or "").upper()
             rule = str(c.get("rule") or "")
             rule_payload = str(c.get("rulePayload") or "")
@@ -1992,7 +2015,8 @@ class ProxyRoutingCollector:
             all_list = proxies_raw[group].get("all") or []
             for name in all_list:
                 ce = proxies_raw.get(name) or {}
-                if str(ce.get("type") or "").lower() not in GROUP_TYPES and not is_direct_leaf(name) and not is_reject_leaf(name):
+                pt = str(ce.get("type") or "").lower()
+                if pt not in GROUP_TYPES and not is_builtin_non_proxy(name, pt):
                     targets.append(str(name))
                     if len(targets) >= 16:
                         break
