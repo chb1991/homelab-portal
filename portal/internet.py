@@ -146,6 +146,7 @@ class MiWiFiTrafficClient:
         self._static_macs_at = 0.0
         self._last_status_obj = None
         self._last_status_at = 0.0
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def configure(self, url="", password="", label="小米主路由"):
         clean_url = str(url or "").strip().rstrip("/")
@@ -183,7 +184,7 @@ class MiWiFiTrafficClient:
         req.add_header("User-Agent", "HomelabPortal-MiWiFi/1.0")
         if data is not None:
             req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+        with self._opener.open(req, timeout=self._timeout) as resp:
             return resp.read(256 * 1024).decode("utf-8", errors="replace")
 
     @staticmethod
@@ -2375,6 +2376,20 @@ class InternetMonitor:
                     winner_box = {}
                     race_errors = []
 
+                    def _abort_conn(conn):
+                        if conn is None:
+                            return
+                        try:
+                            s = getattr(conn, "sock", None)
+                            if s is not None:
+                                try:
+                                    s.shutdown(socket.SHUT_RDWR)
+                                except Exception:
+                                    pass
+                            conn.close()
+                        except Exception:
+                            pass
+
                     def _probe_candidate(lbl, c_url, c_range, delay_sec):
                         if delay_sec > 0 and winner_ev.wait(delay_sec):
                             return
@@ -2398,7 +2413,7 @@ class InternetMonitor:
                                     break
                                 got += len(ch)
                             if winner_ev.is_set() or got <= 0:
-                                c_conn.close()
+                                _abort_conn(c_conn)
                                 c_conn = None
                                 return
                             claimed = False
@@ -2413,16 +2428,13 @@ class InternetMonitor:
                                     winner_ev.set()
                                     claimed = True
                             if not claimed:
-                                c_conn.close()
+                                _abort_conn(c_conn)
                                 c_conn = None
                         except Exception as exc:
                             with race_lock:
                                 race_errors.append(type(exc).__name__)
                             if c_conn is not None:
-                                try:
-                                    c_conn.close()
-                                except Exception:
-                                    pass
+                                _abort_conn(c_conn)
 
                     race_threads = []
                     for cand in candidates:
@@ -2457,6 +2469,7 @@ class InternetMonitor:
                     "warmup": first_bytes,
                     "streams": 1,
                     "last_ui": 0.0,
+                    "end_t": t0,
                 }
                 with self._lock:
                     self._speedtest_state["stage"] = "downloading"
@@ -2470,6 +2483,8 @@ class InternetMonitor:
                     ui_update = None
                     with meas_lock:
                         counters["total"] += n_bytes
+                        if now_m > counters["end_t"]:
+                            counters["end_t"] = now_m
                         if dt_now < SPEEDTEST_WARMUP_SEC:
                             counters["warmup"] += n_bytes
                         tot_b = counters["total"]
@@ -2555,28 +2570,39 @@ class InternetMonitor:
                         raise
 
                 # Wait briefly for helper streams if primary hit EOF before target duration
-                for ht in helper_threads:
-                    rem = max(0.0, SPEEDTEST_DURATION_SEC - (time.monotonic() - t0))
-                    ht.join(timeout=min(0.4 if stop_ev.is_set() else (rem + 0.25), SPEEDTEST_DURATION_SEC + 0.5))
+                if not stop_ev.is_set():
+                    for ht in helper_threads:
+                        rem = max(0.0, SPEEDTEST_DURATION_SEC - (time.monotonic() - t0))
+                        if rem <= 0.0:
+                            break
+                        ht.join(timeout=min(rem + 0.15, SPEEDTEST_DURATION_SEC + 0.25))
                 stop_ev.set()
                 with helper_conns_lock:
                     for hc in helper_conns:
                         try:
+                            s = getattr(hc, "sock", None)
+                            if s is not None:
+                                try:
+                                    s.shutdown(socket.SHUT_RDWR)
+                                except Exception:
+                                    pass
                             hc.close()
                         except Exception:
                             pass
                 for ht in helper_threads:
-                    ht.join(timeout=0.25)
+                    ht.join(timeout=0.2)
 
                 with meas_lock:
                     total_bytes = counters["total"]
                     warmup_bytes = counters["warmup"]
                     actual_streams = counters["streams"]
+                    end_t = counters["end_t"]
 
                 if total_bytes <= 0:
                     raise ValueError("empty_speedtest_body")
 
-                dt = max(0.1, time.monotonic() - t0)
+                # Compute dt strictly from active transfer window (excluding thread join teardown time)
+                dt = max(0.1, (end_t - t0) if end_t > t0 else (time.monotonic() - t0))
                 if dt >= 1.5 and (total_bytes - warmup_bytes) > 0:
                     final_down = round(((total_bytes - warmup_bytes) * 8.0) / ((dt - SPEEDTEST_WARMUP_SEC) * 1_000_000.0), 1)
                 else:

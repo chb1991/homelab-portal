@@ -61,36 +61,36 @@
 }
 
 :root[data-theme="dark"] {
-  /* Dark Theme: Deep Slate Precision Tokens */
-  --rk-card-bg: #0F172A;
-  --rk-card-border: rgba(255, 255, 255, 0.08);
+  /* Dark Theme: Unified Surface Tokens (inherits skin graphite or deep-slate palette) */
+  --rk-card-bg: var(--surface, var(--panel, #0F172A));
+  --rk-card-border: var(--border, rgba(255, 255, 255, 0.08));
   --rk-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
-  --rk-head-bg: #162033;
-  --rk-head-border: rgba(255, 255, 255, 0.07);
-  --rk-foot-bg: #162033;
-  --rk-title: #F1F5F9;
-  --rk-sub: #94A3B8;
-  --rk-unit-fill: #1E293B;
-  --rk-unit-stroke: rgba(255, 255, 255, 0.08);
+  --rk-head-bg: var(--surface-2, var(--bg-subtle, #162033));
+  --rk-head-border: var(--border-subtle, rgba(255, 255, 255, 0.07));
+  --rk-foot-bg: var(--surface-2, var(--bg-subtle, #162033));
+  --rk-title: var(--text, #F1F5F9);
+  --rk-sub: var(--text-muted, #94A3B8);
+  --rk-unit-fill: var(--surface-2, #1E293B);
+  --rk-unit-stroke: var(--border, rgba(255, 255, 255, 0.08));
   --rk-unit-hover-fill: #243247;
   --rk-unit-hover-stroke: rgba(96, 165, 250, 0.42);
   --rk-unit-sel-fill: #22324B;
   --rk-unit-sel-stroke: #4EA1F3;
-  --rk-unit-name: #F1F5F9;
-  --rk-unit-role: #94A3B8;
+  --rk-unit-name: var(--text, #F1F5F9);
+  --rk-unit-role: var(--text-muted, #94A3B8);
   --rk-hw-stroke: #94A3B8;
   --rk-hw-fill: rgba(255, 255, 255, 0.05);
-  --rk-bay-fill: #141E30;
-  --rk-bay-stroke: rgba(255, 255, 255, 0.06);
-  --rk-port-fill: #1E293B;
+  --rk-bay-fill: var(--surface-3, #141E30);
+  --rk-bay-stroke: var(--border-subtle, rgba(255, 255, 255, 0.06));
+  --rk-port-fill: var(--surface-2, #1E293B);
   --rk-port-stroke: #475569;
   --rk-port-accent: #475569;
   --rk-port-lbl: #94A3B8;
   --rk-port-hover: #E2E8F0;
-  --rk-tag-bg: #162033;
+  --rk-tag-bg: var(--surface-2, #162033);
   --rk-tag-border: rgba(255, 255, 255, 0.12);
   --rk-tag-txt: #E2E8F0;
-  --rk-plug-core: #0F172A;
+  --rk-plug-core: var(--surface, var(--panel, #0F172A));
   --rk-btn-bg: rgba(255, 255, 255, 0.06);
   --rk-btn-border: rgba(255, 255, 255, 0.10);
   --rk-btn-txt: #CBD5E1;
@@ -908,9 +908,19 @@ body[data-motion="off"] .rk-cable-line {
   font-size: 12px;
 }
 
+#view-devices > .rack-section {
+  margin-bottom: 0;
+}
+
 @media (max-width: 959px) {
   .rack-section {
     padding: 12px;
+  }
+  .rack-ed-input,
+  .rack-ed-select {
+    height: 38px;
+    font-size: 16px;
+    padding: 0 10px;
   }
   .rack-svg-scroll {
     padding: 8px 6px 6px;

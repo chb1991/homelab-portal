@@ -25,10 +25,10 @@
 }
 
 [data-theme="dark"] #view-proxy {
-  --pr-bg: #14161B;
-  --pr-surface: #0D0E11;
-  --pr-border: rgba(255, 255, 255, 0.08);
-  --pr-border-soft: rgba(255, 255, 255, 0.055);
+  --pr-bg: var(--surface, var(--panel, #1B1C20));
+  --pr-surface: var(--bg, #0D0E11);
+  --pr-border: var(--border, rgba(255, 255, 255, 0.08));
+  --pr-border-soft: var(--border-subtle, rgba(255, 255, 255, 0.055));
   --pr-text: #E5E7EB;
   --pr-text-strong: #F9FAFB;
   --pr-text-2: #B8C0CC;
@@ -1465,6 +1465,17 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   .pr-search-box {
     width: 100%;
     min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+  }
+
+  .pr-search-input {
+    font-size: 16px;
+  }
+
+  .pr-icon-btn {
+    width: 34px;
+    height: 34px;
   }
 
   .pr-rank-pills {

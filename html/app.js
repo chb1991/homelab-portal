@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.12";
+  const CLIENT_APP_VERSION = "3.20.13";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2024,8 +2024,10 @@
     return run;
   }
 
+  const svgDomParser = typeof DOMParser !== "undefined" ? new DOMParser() : null;
   function makeSvg(innerPaths, size = 18) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -2034,7 +2036,17 @@
     svg.setAttribute("stroke-width", "1.8");
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
-    svg.innerHTML = innerPaths;
+    if (innerPaths && svgDomParser) {
+      try {
+        const parsed = svgDomParser.parseFromString(`<svg xmlns="${ns}">${innerPaths}</svg>`, "image/svg+xml");
+        const srcRoot = parsed && parsed.documentElement;
+        if (srcRoot && srcRoot.localName === "svg") {
+          for (let n = srcRoot.firstChild; n; n = n.nextSibling) {
+            if (n.nodeType === 1) svg.appendChild(document.importNode(n, true));
+          }
+        }
+      } catch { /* ignore malformed icon fragment */ }
+    }
     return svg;
   }
 
@@ -2582,9 +2594,20 @@
     });
     const icon = document.getElementById("quickThemeIcon");
     if (icon) {
-      icon.innerHTML = resolved === "dark"
-        ? `<circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.64 5.64l1.41 1.41m9.9 9.9 1.41 1.41M3 12h2m14 0h2M5.64 18.36l1.41-1.41m9.9-9.9 1.41-1.41"/>`
-        : `<path d="M20.2 13.1A8.5 8.5 0 1 1 10.9 3.8a6.6 6.6 0 0 0 9.3 9.3z"/>`;
+      const ns = "http://www.w3.org/2000/svg";
+      const nodes = [];
+      if (resolved === "dark") {
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", "12"); c.setAttribute("cy", "12"); c.setAttribute("r", "4");
+        const p = document.createElementNS(ns, "path");
+        p.setAttribute("d", "M12 3v2m0 14v2M5.64 5.64l1.41 1.41m9.9 9.9 1.41 1.41M3 12h2m14 0h2M5.64 18.36l1.41-1.41m9.9-9.9 1.41-1.41");
+        nodes.push(c, p);
+      } else {
+        const p = document.createElementNS(ns, "path");
+        p.setAttribute("d", "M20.2 13.1A8.5 8.5 0 1 1 10.9 3.8a6.6 6.6 0 0 0 9.3 9.3z");
+        nodes.push(p);
+      }
+      icon.replaceChildren(...nodes);
     }
   }
 
@@ -2793,8 +2816,15 @@
         refreshStatus(false, false);
       }
       if (spec.focus === "diag") {
-        const hero = document.getElementById("diagAbnormalCard") || document.getElementById("netDiagHero");
-        if (hero) requestAnimationFrame(() => hero.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+        const abnormalDev = devices.find((d) => {
+          const st = getServiceStatus(d);
+          return st && (st.tone === "err" || st.tone === "warn");
+        });
+        const st = document.getElementById("topoStage");
+        if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
+        if (abnormalDev) {
+          requestAnimationFrame(() => openDrawer(abnormalDev));
+        }
       } else if (spec.focus === "topo") {
         const st = document.getElementById("topoStage");
         if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
@@ -4900,11 +4930,11 @@
     const list = getFilteredDevices();
     const isMob = window.innerWidth < 960;
     const entryType = detectPortalEntry().accessType;
-    // Exclude cardSizeMode & volatile probe telemetry (latency/status) from structural sig -> zero DOM rebuilds on 30s poll!
+    // Exclude cardSizeMode, selectedDeviceId & volatile probe telemetry from structural sig -> zero DOM rebuilds on poll or drawer open!
     const sig = JSON.stringify([
       revision, editSeq, currentSite, layoutMode, sortMode ? 1 : 0,
       groupBySite ? 1 : 0, getSiteColorsSignature(),
-      selectedDeviceId || "", addrPref, entryType, isMob ? 1 : 0,
+      addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
       list.map((d) => {
         const launch = resolveDeviceAdminUrl(d);
@@ -6349,7 +6379,7 @@
     }
     const compactFlag = pinnedCompactMode && !sortMode ? 1 : 0;
     const pinSig = JSON.stringify([
-      compactFlag, revision, editSeq, sortMode ? 1 : 0, selectedDeviceId || "", addrPref, getSiteColorsSignature(),
+      compactFlag, revision, editSeq, sortMode ? 1 : 0, addrPref, getSiteColorsSignature(),
       pinned.map((d) => {
         const l = resolveDeviceAdminUrl(d);
         const st = getServiceStatus(d);
@@ -6706,7 +6736,21 @@
         getStatusPayload: () => statusPayload,
         getPublicConfig: () => publicConfig,
         getLastProbedClock: () => lastProbedClock,
-        setSelectedDeviceId: (id) => { selectedDeviceId = id; },
+        setSelectedDeviceId: (id) => {
+          selectedDeviceId = id;
+          for (const hostId of ["devicesHost", "pinnedHost"]) {
+            const h = document.getElementById(hostId);
+            if (!h) continue;
+            h.querySelectorAll("[data-dev-id].selected").forEach((el) => {
+              if (el.dataset.devId !== selectedDeviceId) el.classList.remove("selected");
+            });
+            if (selectedDeviceId) {
+              h.querySelectorAll("[data-dev-id]").forEach((el) => {
+                if (el.dataset.devId === selectedDeviceId) el.classList.add("selected");
+              });
+            }
+          }
+        },
         ICON_LABELS,
         URL_KEY_LABELS,
         MONITOR_MODE_LABELS,
@@ -8248,9 +8292,20 @@
         hitRect.classList.add("svg-hit-crosshair");
         svg.appendChild(hitRect);
 
-        hitRect.addEventListener("pointermove", (e) => {
-          const rect = svg.getBoundingClientRect();
-          const relX = ((e.clientX - rect.left) / rect.width) * W;
+        let trendSvgRect = null;
+        let trendHostRect = null;
+        let trendRaf = 0;
+        let trendClientX = 0;
+        const refreshTrendRects = () => {
+          trendSvgRect = svg.getBoundingClientRect();
+          trendHostRect = trendHost.getBoundingClientRect();
+        };
+        const applyTrendScrub = () => {
+          trendRaf = 0;
+          const rect = (trendSvgRect && trendSvgRect.width) ? trendSvgRect : svg.getBoundingClientRect();
+          const hRect = (trendHostRect && trendHostRect.width) ? trendHostRect : trendHost.getBoundingClientRect();
+          if (!rect.width) return;
+          const relX = ((trendClientX - rect.left) / rect.width) * W;
           let idx = 0;
           let bestDist = Infinity;
           for (let i = 0; i < plotHist.length; i++) {
@@ -8270,16 +8325,24 @@
 
           tip.hidden = false;
           tip.textContent = `${fmtT(pt.ts)} · TCP ${pt.avgTcpMs ?? "—"}ms · HTTP ${pt.avgHttpMs ?? "—"}ms (${pt.healthy}/${pt.total})`;
-          const leftPx = Math.min(trendHost.clientWidth - 180, Math.max(8, e.clientX - trendHost.getBoundingClientRect().left + 10));
+          const leftPx = Math.min(hRect.width - 180, Math.max(8, trendClientX - hRect.left + 10));
           tip.style.left = `${leftPx}px`;
           tip.style.top = "8px";
-        });
+        };
+        hitRect.addEventListener("pointerenter", refreshTrendRects, { passive: true });
+        hitRect.addEventListener("pointermove", (e) => {
+          trendClientX = e.clientX;
+          if (!trendRaf) trendRaf = requestAnimationFrame(applyTrendScrub);
+        }, { passive: true });
         hitRect.addEventListener("pointerleave", () => {
+          trendSvgRect = null;
+          trendHostRect = null;
+          if (trendRaf) { cancelAnimationFrame(trendRaf); trendRaf = 0; }
           crosshair.classList.add("svg-hidden");
           dotTcp.classList.add("svg-hidden");
           dotHttp.classList.add("svg-hidden");
           tip.hidden = true;
-        });
+        }, { passive: true });
       }
     }
 
@@ -10889,6 +10952,8 @@
     if (mobUpdBtn) mobUpdBtn.addEventListener("click", () => openUpdateModal());
     const mobMoreBtn = document.getElementById("mobileMoreBtn");
     if (mobMoreBtn) mobMoreBtn.addEventListener("click", openMobileMoreSheet);
+    const deskAddBtn = document.getElementById("deskAddDevBtn");
+    if (deskAddBtn) deskAddBtn.addEventListener("click", () => openDeviceModal(null));
     const mobAddBtn = document.getElementById("mobAddDevBtn");
     if (mobAddBtn) mobAddBtn.addEventListener("click", () => openDeviceModal(null));
     const mobDispBtn = document.getElementById("mobDisplayBtn");
@@ -11051,7 +11116,8 @@
         return cnt ? `已置顶 ${cnt} 台设备` : "无置顶设备时自动隐藏";
       }
       if (id === "navPinned") {
-        const cnt = bookmarks.filter((b) => b && b.pinned && isSafeHttpUrl(b.url)).length;
+        const listBm = (typeof bookmarks !== "undefined" && Array.isArray(bookmarks)) ? bookmarks : [];
+        const cnt = listBm.filter((b) => b && b.pinned && isSafeHttpUrl(b.url)).length;
         return cnt ? `已置顶 ${cnt} 个导航` : "无置顶导航时自动隐藏";
       }
       if (id === "infra") {
@@ -12370,6 +12436,9 @@
     if (typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.suspend === "function") {
       proxyRoutingModule.suspend();
     }
+    if (window.HomelabClients && typeof window.HomelabClients.suspend === "function") {
+      window.HomelabClients.suspend();
+    }
     clearTimeout(inetSpeedPollTimer); inetSpeedPollTimer = null;
     clearTimeout(updatePollTimer); updatePollTimer = null;
     clearTimeout(updateCheckFollowup); updateCheckFollowup = null;
@@ -12477,6 +12546,9 @@
     }
     if (activeTab === "proxy" && typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.resume === "function") {
       proxyRoutingModule.resume();
+    }
+    if (window.HomelabClients && typeof window.HomelabClients.resume === "function") {
+      window.HomelabClients.resume();
     }
     if (activeTab === "settings") {
       if (window.isSecureContext) refreshPwaDiagnostics(false);
@@ -12626,13 +12698,18 @@
       }, 120);
     };
 
+    window.isPortalRemoteLowPower = isRemoteLowPowerMode;
+    let lastResizeWasMobile = window.innerWidth < 960;
     window.addEventListener("resize", () => {
       syncSheetModalCapability();
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         syncInternetHostForViewport();
+        const nowMobile = window.innerWidth < 960;
+        const crossedBreakpoint = nowMobile !== lastResizeWasMobile;
+        lastResizeWasMobile = nowMobile;
         if (activeTab === "devices") {
-          renderDevices(true);
+          if (crossedBreakpoint) renderDevices(true);
           renderRecentSection();
           renderPresenceSection();
           scheduleTrendRedrawIfResized(0);
@@ -12740,7 +12817,7 @@
     window.addEventListener("offline", () => {
       isStale = true;
       oectReachable = false;
-      clearTimeout(reconnectTimer); reconnectTimer = null;
+      suspendBackgroundTasks();
       setOfflineBanner(true, `暂时无法连接服务器 · 显示上次同步数据（${lastProbedClock}）`, false, "warn");
       refreshActiveViews();
       if (activeTab === "settings") renderPwaStatus();

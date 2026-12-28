@@ -21,10 +21,24 @@
   let homeSyncActive = false;
   let inflightCtrl = null;
   let inflightPromise = null;
+  let fetchSeq = 0;
   let isActiveView = false;
   let wired = false;
   let editingMac = "";
   let savingAlias = false;
+
+  function isRemoteLowPower() {
+    return typeof window.isPortalRemoteLowPower === "function" && Boolean(window.isPortalRemoteLowPower());
+  }
+
+  function abortInflightFetch() {
+    fetchSeq += 1;
+    if (inflightCtrl) {
+      try { inflightCtrl.abort(); } catch {}
+      inflightCtrl = null;
+    }
+    inflightPromise = null;
+  }
 
   function loadCachedPayload() {
     try {
@@ -532,6 +546,8 @@
   async function saveClientAlias(mac, nextName) {
     if (savingAlias) return;
     savingAlias = true;
+    abortInflightFetch();
+    const writeSeq = ++fetchSeq;
     try {
       const headers = typeof window.getPortalAuthHeaders === "function"
         ? window.getPortalAuthHeaders()
@@ -553,7 +569,7 @@
         return;
       }
       editingMac = "";
-      if (data.snapshot && Array.isArray(data.snapshot.clients)) {
+      if (writeSeq >= fetchSeq && data.snapshot && Array.isArray(data.snapshot.clients)) {
         lastPayload = data.snapshot;
         lastFetchedAt = Date.now();
         saveCachedPayload(lastPayload);
@@ -573,6 +589,8 @@
   async function setClientHidden(mac, hidden) {
     if (!mac || savingAlias) return false;
     savingAlias = true;
+    abortInflightFetch();
+    const writeSeq = ++fetchSeq;
     try {
       const headers = typeof window.getPortalAuthHeaders === "function"
         ? window.getPortalAuthHeaders()
@@ -593,7 +611,7 @@
         }
         return false;
       }
-      if (data.snapshot && Array.isArray(data.snapshot.clients)) {
+      if (writeSeq >= fetchSeq && data.snapshot && Array.isArray(data.snapshot.clients)) {
         lastPayload = data.snapshot;
         lastFetchedAt = Date.now();
         saveCachedPayload(lastPayload);
@@ -664,12 +682,11 @@
       }
     }
 
-    listEl.textContent = "";
     if (!payload) {
       const empty = document.createElement("div");
       empty.className = "clients-empty";
       empty.textContent = "正在读取路由器终端列表...";
-      listEl.appendChild(empty);
+      listEl.replaceChildren(empty);
       return;
     }
 
@@ -678,7 +695,7 @@
       const empty = document.createElement("div");
       empty.className = "clients-empty";
       empty.textContent = searchQuery.trim() ? "没有匹配的终端设备" : "当前筛选条件下暂无终端设备";
-      listEl.appendChild(empty);
+      listEl.replaceChildren(empty);
       return;
     }
 
@@ -934,7 +951,7 @@
       row.appendChild(cumCell);
       frag.appendChild(row);
     });
-    listEl.appendChild(frag);
+    listEl.replaceChildren(frag);
   }
 
   async function fetchClients(force) {
@@ -944,6 +961,7 @@
     }
     inflightCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const ctrl = inflightCtrl;
+    const mySeq = ++fetchSeq;
     const run = (async () => {
       try {
         const url = force ? "/api/clients?force=1" : "/api/clients";
@@ -952,7 +970,9 @@
           signal: ctrl ? ctrl.signal : undefined,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        lastPayload = await res.json();
+        const json = await res.json();
+        if (mySeq !== fetchSeq) return lastPayload;
+        lastPayload = json;
         lastFetchedAt = Date.now();
         saveCachedPayload(lastPayload);
         if (isActiveView && !editingMac) render();
@@ -962,6 +982,7 @@
         return lastPayload;
       } catch (err) {
         if (err && err.name === "AbortError") return lastPayload;
+        if (mySeq !== fetchSeq) return lastPayload;
         if (!lastPayload) {
           lastPayload = { ok: false, error: "network_error", summary: {}, clients: [] };
         } else {
@@ -980,40 +1001,77 @@
 
   function stopPolling() {
     if (pollTimer !== null) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (inflightCtrl) {
-      try { inflightCtrl.abort(); } catch {}
-      inflightCtrl = null;
+    abortInflightFetch();
+  }
+
+  function scheduleNextClientsPoll() {
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
     }
+    if (!isActiveView || document.hidden || !navigator.onLine) return;
+    const delayMs = isRemoteLowPower() ? 20000 : POLL_INTERVAL_MS;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (!isActiveView || document.hidden || !navigator.onLine) return;
+      if (editingMac) {
+        scheduleNextClientsPoll();
+        return;
+      }
+      fetchClients(false).finally(() => scheduleNextClientsPoll());
+    }, delayMs);
   }
 
   function startPolling() {
     stopPolling();
-    if (!isActiveView || document.hidden) return;
-    pollTimer = setInterval(() => {
-      if (!isActiveView || document.hidden || !navigator.onLine || editingMac) return;
-      fetchClients(false);
-    }, POLL_INTERVAL_MS);
+    scheduleNextClientsPoll();
   }
 
   function stopHomeSync() {
     homeSyncActive = false;
     if (homeSyncTimer !== null) {
-      clearInterval(homeSyncTimer);
+      clearTimeout(homeSyncTimer);
       homeSyncTimer = null;
     }
+  }
+
+  function scheduleNextHomeSync() {
+    if (homeSyncTimer !== null) {
+      clearTimeout(homeSyncTimer);
+      homeSyncTimer = null;
+    }
+    if (!homeSyncActive || isActiveView || document.hidden || !navigator.onLine || isRemoteLowPower()) return;
+    homeSyncTimer = setTimeout(() => {
+      homeSyncTimer = null;
+      if (!homeSyncActive || isActiveView || document.hidden || !navigator.onLine || isRemoteLowPower()) return;
+      fetchClients(false).finally(() => scheduleNextHomeSync());
+    }, HOME_SYNC_INTERVAL_MS);
   }
 
   function startHomeSync() {
     stopHomeSync();
     homeSyncActive = true;
-    if (document.hidden) return;
-    homeSyncTimer = setInterval(() => {
-      if (!homeSyncActive || isActiveView || document.hidden || !navigator.onLine) return;
-      fetchClients(false);
-    }, HOME_SYNC_INTERVAL_MS);
+    scheduleNextHomeSync();
+  }
+
+  function suspendAll() {
+    stopPolling();
+    if (homeSyncTimer !== null) {
+      clearTimeout(homeSyncTimer);
+      homeSyncTimer = null;
+    }
+  }
+
+  function resumeAll() {
+    if (document.hidden || !navigator.onLine) return;
+    if (isActiveView) {
+      fetchClients(false).finally(() => scheduleNextClientsPoll());
+    } else if (homeSyncActive && !isRemoteLowPower()) {
+      fetchClients(false).finally(() => scheduleNextHomeSync());
+    }
   }
 
   function wireControls() {
@@ -1048,19 +1106,13 @@
 
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
-        stopPolling();
-        if (homeSyncTimer !== null) {
-          clearInterval(homeSyncTimer);
-          homeSyncTimer = null;
-        }
-      } else if (isActiveView) {
-        fetchClients(false);
-        startPolling();
-      } else if (homeSyncActive) {
-        fetchClients(false);
-        startHomeSync();
+        suspendAll();
+      } else {
+        resumeAll();
       }
     });
+    window.addEventListener("offline", suspendAll);
+    window.addEventListener("online", resumeAll);
   }
 
   window.HomelabClients = {
@@ -1078,6 +1130,12 @@
       isActiveView = false;
       editingMac = "";
       stopPolling();
+    },
+    suspend() {
+      suspendAll();
+    },
+    resume() {
+      resumeAll();
     },
     refresh(force) {
       wireControls();

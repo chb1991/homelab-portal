@@ -645,7 +645,7 @@ class ProxyEgressMonitor:
             },
             auth_header=(f"Bearer {secret}" if secret else None),
             timeout=3.0,
-            max_bytes=262144,
+            max_bytes=4 * 1024 * 1024,
             allow_redirects=False,
         )
         if status != 200:

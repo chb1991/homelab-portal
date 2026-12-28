@@ -542,6 +542,64 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertIn(429, codes)
             app.flush_state()
 
+    def test_v32013_p1_perf_proxy_isolation_backoff_and_updater(self):
+        import urllib.request
+        from unittest import mock
+        from portal.health_audit import HealthAuditManager, _NoRedirectHandler
+        from portal.infrastructure import InfrastructureMonitor
+        from portal.internet import MiWiFiTrafficClient
+        from portal.proxy_egress import ProxyEgressMonitor
+        from portal.qb_monitor import QbittorrentMonitor
+        from portal.updater import PortalUpdater
+
+        # 1. Local collectors bypass host HTTP_PROXY env vars via explicit ProxyHandler({})
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9999", "HTTPS_PROXY": "http://127.0.0.1:9999"}):
+            mi = MiWiFiTrafficClient()
+            self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in mi._opener.handlers))
+
+            with tempfile.TemporaryDirectory() as td:
+                ha = HealthAuditManager(td, agent_url="http://127.0.0.1:5006/audit", agent_token="tok")
+                self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in ha._opener.handlers))
+                self.assertTrue(any(isinstance(h, _NoRedirectHandler) for h in ha._opener.handlers))
+
+                # 2. QbittorrentMonitor bypasses host proxy and caches offline errors for swr_ttl_sec
+                qb = QbittorrentMonitor(td, api_url="http://127.0.0.1:8085", swr_ttl_sec=15.0)
+                self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in qb._opener.handlers))
+                calls = []
+
+                def fail_get(path, retry_auth=True):
+                    calls.append(path)
+                    raise TimeoutError("timed out")
+
+                with mock.patch.object(qb, "_get_json", side_effect=fail_get):
+                    st1 = qb.get_status(force=False)
+                    st2 = qb.get_status(force=False)
+                    st3 = qb.get_status(force=True)
+                self.assertFalse(st1["online"])
+                self.assertEqual(st2["error"], "timeout")
+                self.assertEqual(len(calls), 2, "Second non-forced call must hit negative cache; forced call bypasses")
+
+                # 3. InfrastructureMonitor resets backoff when an existing node's connection config changes
+                infra = InfrastructureMonitor(
+                    {"infrastructure": {"enabled": True, "nodes": [{"id": "n1", "name": "Host", "source": "ssh", "host": "192.168.1.10", "port": 22}]}},
+                    data_dir=td,
+                )
+                infra._node_cache["n1"] = {"nextDueMono": 999999999.0, "failStreak": 4, "backoffSec": 180, "error": "timeout", "errorDetail": "old"}
+                infra.update_config({"infrastructure": {"enabled": True, "nodes": [{"id": "n1", "name": "Host", "source": "ssh", "host": "192.168.1.20", "port": 22}]}})
+                self.assertEqual(infra._node_cache["n1"]["nextDueMono"], 0.0)
+                self.assertEqual(infra._node_cache["n1"]["failStreak"], 0)
+                self.assertEqual(infra._node_cache["n1"]["error"], "")
+
+                # 4. PortalUpdater honors PORTAL_UPDATE_PROXY env var
+                with mock.patch.dict(os.environ, {"PORTAL_UPDATE_PROXY": "https://mirror.example.org/"}, clear=False):
+                    upd = PortalUpdater(td, td, "3.20.12")
+                    self.assertEqual(upd.default_proxy, "https://mirror.example.org/")
+
+        # 5. ProxyEgressMonitor /proxies cap raised to 4 MiB
+        import inspect
+        src_pe = inspect.getsource(ProxyEgressMonitor._query_controller)
+        self.assertIn("4 * 1024 * 1024", src_pe)
+
 
 if __name__ == "__main__":
     unittest.main()

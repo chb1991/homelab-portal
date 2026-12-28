@@ -4375,5 +4375,38 @@ await test("v3.20.12: P0 adversarial audit fixes — keyed Proxy abort, Porcelai
   assert.equal(qbCss.includes("var(--bg-soft, var(--bg))"), false, "qb-monitor.css uses valid --surface-2 fallback instead of undefined --bg");
 });
 
+await test("v3.20.13: P1 performance, zero innerHTML, unified dark surfaces, Clients backoff/seq & mobile touch ergonomics", () => {
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-clients.js"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-porcelain.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html", "css", "health-audit.css"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html", "css", "qb-monitor.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  const rkCss = fs.readFileSync(path.join(REPO, "html", "css", "rack-wiring.css"), "utf8");
+  const cliCss = fs.readFileSync(path.join(REPO, "html", "css", "clients-view.css"), "utf8");
+
+  // 1. Zero innerHTML anywhere in app.js
+  assert.equal(/\.innerHTML\s*=/.test(APP_JS), false, "app.js has zero innerHTML assignments (pure DOMParser / createElementNS)");
+  // 2. Drawer selection toggles .selected in place without rebuilding #devicesHost or #pinnedHost
+  assert.equal(extractFn(APP_JS, "renderDevices").includes('selectedDeviceId || ""'), false, "renderDevices structural sig excludes selectedDeviceId");
+  assert.ok(APP_JS.includes("lastResizeWasMobile") && APP_JS.includes("deskAddDevBtn") && HTML.includes('id="deskAddDevBtn"'), "Breakpoint-only resize rebuild & desktop + Add Device button present");
+  assert.ok(APP_JS.includes("typeof bookmarks !== \"undefined\"") && APP_JS.includes("window.isPortalRemoteLowPower = isRemoteLowPowerMode"), "Bookmarks ReferenceError fixed and low-power state shared with Clients module");
+  // 3. Health Audit mounts svgHost before renderChart & guards historical snapshots with snapReqSeq
+  assert.ok(haJs.includes("let snapReqSeq = 0;") && haJs.includes("panel.replaceChildren(frag);") && haJs.includes("if (pendingChart) {"), "Health Audit atomic replaceChildren + post-mount chart width + seq guard");
+  // 4. Clients module uses zero setInterval, monotonic fetchSeq, low-power backoff & suspend/resume
+  assert.equal(/\bsetInterval\s*\(/.test(cliJs), false, "portal-clients.js uses chained setTimeout (zero setInterval)");
+  assert.ok(cliJs.includes("let fetchSeq = 0;") && cliJs.includes("abortInflightFetch()") && cliJs.includes("listEl.replaceChildren(frag)"), "Clients module guards write races & swaps rows atomically");
+  // 5. Chart pointermove coalesced via requestAnimationFrame in app.js & portal-porcelain.js
+  assert.ok(APP_JS.includes("trendRaf = requestAnimationFrame(applyTrendScrub)") && porcJs.includes("scrubRaf = requestAnimationFrame(applyMove)"), "Chart scrubbers coalesce pointermove via rAF with cached rects");
+  // 6. Unified dark graphite surface palette & mobile touch targets
+  assert.ok(porcCss.includes("--panel: #1B1C20;") && porcCss.includes("--infra-card-bg: #1B1C20;") && porcCss.includes("@media (max-width: 959px) and (max-height: 460px)"), "Porcelain OS unifies all dark surfaces & adds compact landscape dock");
+  assert.equal(haCss.includes("background: #14161B;"), false, "health-audit.css inherits unified dark surface token");
+  assert.equal(qbCss.includes("background: #14161B;"), false, "qb-monitor.css inherits unified dark surface token");
+  assert.equal(prCss.includes("--pr-bg: #14161B;"), false, "proxy-routing.css inherits unified dark surface token");
+  assert.equal(rkCss.includes("--rk-card-bg: #0F172A;"), false, "rack-wiring.css inherits unified dark surface token");
+  assert.ok(cliCss.includes("height: 36px;\n    font-size: 16px;") && prCss.includes("height: 38px;"), "Mobile search/rename inputs avoid iOS 16px clipping");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

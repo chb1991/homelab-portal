@@ -676,6 +676,13 @@ class InfrastructureMonitor:
             norm = copy.deepcopy(DEFAULT_INFRA_CONFIG)
 
         with self._lock:
+            prev_sigs = {
+                n["id"]: (
+                    n.get("source"), n.get("host"), n.get("port"),
+                    n.get("user"), n.get("disk_path"), n.get("interval_sec"), n.get("enabled"),
+                )
+                for n in self._effective_nodes_locked()
+            }
             self.enabled = bool(norm["enabled"])
             self.poll_sec = int(norm["poll_sec"])
             self.tv_enabled = bool(norm["tv_enabled"])
@@ -683,13 +690,28 @@ class InfrastructureMonitor:
             self.local_site = local_site
             self.configured_nodes = list(norm["nodes"])
             self._generation += 1
-            active_ids = {n["id"] for n in self._effective_nodes_locked()}
+            eff_nodes = self._effective_nodes_locked()
+            active_ids = {n["id"] for n in eff_nodes}
             for old_id in list(self._node_cache.keys()):
                 if old_id not in active_ids:
                     self._node_cache.pop(old_id, None)
                     self._sustain_state.pop(old_id, None)
                     self._history_recent.pop(old_id, None)
                     self._history_rollup.pop(old_id, None)
+            # Reset backoff/error cache immediately when an existing node's connection config changed
+            for n in eff_nodes:
+                nid = n["id"]
+                new_sig = (
+                    n.get("source"), n.get("host"), n.get("port"),
+                    n.get("user"), n.get("disk_path"), n.get("interval_sec"), n.get("enabled"),
+                )
+                if nid in prev_sigs and prev_sigs[nid] != new_sig and nid in self._node_cache:
+                    entry = self._node_cache[nid]
+                    entry["nextDueMono"] = 0.0
+                    entry["failStreak"] = 0
+                    entry["backoffSec"] = 0
+                    entry["error"] = ""
+                    entry["errorDetail"] = ""
 
     def _detect_local_lan_ip(self):
         now_m = time.monotonic()

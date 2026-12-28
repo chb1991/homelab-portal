@@ -579,6 +579,11 @@ def _collect_local_fallback():
     }
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect_blocked:{msg}", headers, fp)
+
+
 class HealthAuditManager:
     """Manual-trigger full-link health audit store with atomic JSON history and single-flight execution."""
 
@@ -590,6 +595,10 @@ class HealthAuditManager:
         self.max_records = max(10, int(max_records))
         self.cooldown_sec = max(0.0, float(cooldown_sec))
         self._lock = threading.Lock()
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _NoRedirectHandler(),
+        )
         self._running = False
         self._last_trigger_mono = 0.0
         self._last_error = ""
@@ -636,7 +645,7 @@ class HealthAuditManager:
             headers["Authorization"] = f"Bearer {self.agent_token}"
         req = urllib.request.Request(self.agent_url, headers=headers, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=DEFAULT_AGENT_TIMEOUT_SEC) as resp:
+            with self._opener.open(req, timeout=DEFAULT_AGENT_TIMEOUT_SEC) as resp:
                 raw_bytes = resp.read(512 * 1024)
             data = json.loads(raw_bytes.decode("utf-8"))
         except urllib.error.HTTPError as exc:

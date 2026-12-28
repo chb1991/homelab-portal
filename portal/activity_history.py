@@ -10,6 +10,7 @@ Stdlib only — reuses `_atomic_write_json` from `portal.storage`.
 - Corrupt-file quarantine (`.corrupt.<ts>`) and graceful read-only / ENOSPC degradation.
 """
 
+import concurrent.futures
 import copy
 import json
 import os
@@ -906,6 +907,7 @@ class ActivitySampler:
             allow_nets = parse_networks(sec_cfg.get("allow_probe_cidrs"))
             timeout = min(2.0, float(probe_cfg.get("timeout_sec", 2.0) or 2.0))
             verify_tls = bool(probe_cfg.get("verify_tls", False))
+            probe_jobs = []
             for d in devices:
                 if not isinstance(d, dict) or not d.get("id"):
                     continue
@@ -921,14 +923,45 @@ class ActivitySampler:
                 if (not is_local) and not include_remote:
                     # Low-power strict guard: NEVER actively probe remote sites (e.g. Synology NAS / Tailscale)
                     continue
-                url = str(d.get("url") or "").strip()
-                if not url:
-                    continue
-                try:
-                    res = probe_single_target(url, allow_nets, timeout=timeout, verify_tls=verify_tls)
-                    probes[did] = res
-                except Exception:
-                    pass
+                cand_urls = []
+                urls_map = d.get("urls") if isinstance(d.get("urls"), dict) else {}
+                pref_key = str(d.get("preferredUrl") or "").strip()
+                if pref_key and pref_key != "auto":
+                    pref_u = str(urls_map.get(pref_key) or "").strip()
+                    if pref_u.startswith(("http://", "https://")):
+                        cand_urls.append(pref_u)
+                main_u = str(d.get("url") or "").strip()
+                if main_u.startswith(("http://", "https://")) and main_u not in cand_urls:
+                    cand_urls.append(main_u)
+                for k in ("local", "lan", "tailscale", "remote"):
+                    su = str(urls_map.get(k) or "").strip()
+                    if su.startswith(("http://", "https://")) and su not in cand_urls:
+                        cand_urls.append(su)
+                if cand_urls:
+                    probe_jobs.append((did, cand_urls))
+
+            def _probe_dev_urls(job):
+                did_j, ulist = job
+                last_res = None
+                for u in ulist:
+                    try:
+                        res = probe_single_target(u, allow_nets, timeout=timeout, verify_tls=verify_tls)
+                        last_res = res
+                        if res and res.get("healthy"):
+                            return did_j, res
+                    except Exception:
+                        continue
+                return did_j, last_res
+
+            if len(probe_jobs) == 1:
+                did_r, res_r = _probe_dev_urls(probe_jobs[0])
+                if res_r is not None:
+                    probes[did_r] = res_r
+            elif probe_jobs:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(probe_jobs))) as pool:
+                    for did_r, res_r in pool.map(_probe_dev_urls, probe_jobs):
+                        if res_r is not None:
+                            probes[did_r] = res_r
 
         # 3. Low-power local WAN/NIC byte counter tick (zero remote/Tailscale traffic) to keep rolling 24H volume accurate 24/7
         try:

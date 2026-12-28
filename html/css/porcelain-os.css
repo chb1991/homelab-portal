@@ -1012,6 +1012,10 @@
 
 :root[data-skin="porcelain-os"] {
   --bg: #FFFFFF;
+  --panel: #FFFFFF;
+  --panel-elevated: #F8FAFC;
+  --bg-subtle: #F2F4F7;
+  --infra-card-bg: #FFFFFF;
   --surface: #FFFFFF;
   --surface-2: #F2F4F7;
   --surface-3: #EEF0F5;
@@ -1024,6 +1028,9 @@
   --text: #14161A;
   --text-secondary: #4E5665;
   --text-muted: #6B7382;
+  --brand: #006FFF;
+  --brand-hover: #005DE0;
+  --brand-soft: rgba(0, 111, 255, 0.09);
   --accent: #006FFF;
   --accent-hover: #005DE0;
   --accent-soft: rgba(0, 111, 255, 0.09);
@@ -1044,6 +1051,10 @@
 
 :root[data-skin="porcelain-os"][data-theme="dark"] {
   --bg: #0D0E11;
+  --panel: #1B1C20;
+  --panel-elevated: #23252B;
+  --bg-subtle: #23252B;
+  --infra-card-bg: #1B1C20;
   --surface: #1B1C20;
   --surface-2: #23252B;
   --surface-3: #181A1F;
@@ -1056,6 +1067,9 @@
   --text: #F2F3F5;
   --text-secondary: #989EA8;
   --text-muted: #767C87;
+  --brand: #3B8BFF;
+  --brand-hover: #4F99FF;
+  --brand-soft: rgba(59, 139, 255, 0.16);
   --accent: #3B8BFF;
   --accent-hover: #4F99FF;
   --accent-soft: rgba(59, 139, 255, 0.16);
@@ -1840,6 +1854,11 @@
     color: #4A9BFF;
   }
 
+  :root[data-skin="porcelain-os"][data-theme="dark"] .mob-isp-speed-btn:active:not(:disabled) {
+    transform: scale(0.985);
+    background: rgba(59, 139, 255, 0.20);
+  }
+
   :root[data-skin="porcelain-os"] .mob-isp-speed-prog {
     display: flex;
     flex-direction: column;
@@ -2146,7 +2165,7 @@
   }
 
   :root[data-skin="porcelain-os"] #view-links .topo-float-ctrls {
-    height: 34px;
+    height: 38px;
     padding: 0 6px;
     background: rgba(255, 255, 255, 0.86);
     backdrop-filter: blur(18px) saturate(190%);
@@ -2159,5 +2178,31 @@
     background: rgba(26, 29, 38, 0.86);
     border-color: rgba(255, 255, 255, 0.12);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* Compact landscape mobile dock so short landscape viewports keep comfortable vertical reading room */
+@media (max-width: 959px) and (max-height: 460px) {
+  :root[data-skin] .mobile-tabbar {
+    bottom: 6px;
+    min-height: 44px;
+    height: 44px;
+    padding: 3px 4px;
+  }
+
+  :root[data-skin] .mobile-tabbar .mob-tab {
+    min-height: 36px;
+    flex-direction: row;
+    gap: 5px;
+    padding: 3px 6px;
+  }
+
+  :root[data-skin] .mobile-tabbar .mob-tab-ico svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  :root[data-skin] .main-content {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 }

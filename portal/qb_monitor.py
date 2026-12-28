@@ -222,6 +222,7 @@ class QbittorrentMonitor:
         self._fetch_lock = threading.Lock()
         self._cookie_jar = http.cookiejar.CookieJar()
         self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
             urllib.request.HTTPCookieProcessor(self._cookie_jar),
             _NoRedirectHandler(),
         )
@@ -235,6 +236,7 @@ class QbittorrentMonitor:
 
         # In-memory SWR cache
         self._last_ok_mono = 0.0
+        self._last_err_mono = 0.0
         self._last_ok_iso = ""
         self._last_online = False
         self._last_error = ""
@@ -543,11 +545,15 @@ class QbittorrentMonitor:
         with self._lock:
             if not force and self._last_ok_mono > 0 and (now_m - self._last_ok_mono) < self.swr_ttl_sec and self._last_online:
                 return self._build_payload_locked()
+            if not force and self._last_err_mono > 0 and (now_m - self._last_err_mono) < self.swr_ttl_sec and not self._last_online:
+                return self._build_payload_locked()
 
         with self._fetch_lock:
             now_m = time.monotonic()
             with self._lock:
                 if not force and self._last_ok_mono > 0 and (now_m - self._last_ok_mono) < self.swr_ttl_sec and self._last_online:
+                    return self._build_payload_locked()
+                if not force and self._last_err_mono > 0 and (now_m - self._last_err_mono) < self.swr_ttl_sec and not self._last_online:
                     return self._build_payload_locked()
 
             try:
@@ -561,6 +567,7 @@ class QbittorrentMonitor:
                 with self._lock:
                     self._ingest_live_locked(torrents, transfer)
                     self._last_ok_mono = now_ok
+                    self._last_err_mono = 0.0
                     self._last_ok_iso = _now_utc_iso()
                     self._last_online = True
                     self._last_error = ""
@@ -579,6 +586,7 @@ class QbittorrentMonitor:
 
             with self._lock:
                 self._last_online = False
+                self._last_err_mono = time.monotonic()
                 self._last_error = err_code
                 return self._build_payload_locked()
 

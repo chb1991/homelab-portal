@@ -107,6 +107,7 @@
     let chartOpen = safeReadBool(STORAGE_CHART_KEY, false);
     let pollTimer = null;
     let pollDeadline = 0;
+    let snapReqSeq = 0;
     let bound = false;
 
     function stopPoll() {
@@ -173,6 +174,7 @@
           }
           return;
         }
+        snapReqSeq += 1;
         viewingSnap = null;
         if (state) state.running = true;
         render();
@@ -186,6 +188,7 @@
 
     async function loadHistoricalSnapshot(runId) {
       if (!runId) return;
+      const mySeq = ++snapReqSeq;
       if (state && state.latest && state.latest.id === runId) {
         viewingSnap = null;
         render();
@@ -197,11 +200,13 @@
           { cache: "no-store" },
           6000
         );
+        if (mySeq !== snapReqSeq) return;
         if (res.ok && data && data.ok && data.snapshot) {
           viewingSnap = data.snapshot;
           render();
         }
       } catch {
+        if (mySeq !== snapReqSeq) return;
         ctx.showToast("加载历史快照失败");
       }
     }
@@ -338,7 +343,8 @@
       const isRunning = Boolean(state && state.running);
       const history = (state && Array.isArray(state.history)) ? state.history : [];
 
-      panel.textContent = "";
+      const frag = document.createDocumentFragment();
+      let pendingChart = null;
 
       // 1. Compact Header
       const head = document.createElement("div");
@@ -413,7 +419,7 @@
       actions.appendChild(runBtn);
 
       head.append(left, actions);
-      panel.appendChild(head);
+      frag.appendChild(head);
 
       // Historical snapshot banner (only when inspecting an older run)
       if (viewingSnap) {
@@ -426,11 +432,12 @@
         backBtn.className = "ha-foot-link";
         backBtn.textContent = "回到最新";
         backBtn.addEventListener("click", () => {
+          snapReqSeq += 1;
           viewingSnap = null;
           render();
         });
         hb.append(ht, backBtn);
-        panel.appendChild(hb);
+        frag.appendChild(hb);
       }
 
       // Hard redline alert (only when triggered)
@@ -438,7 +445,7 @@
         const rb = document.createElement("div");
         rb.className = "ha-redline-banner";
         rb.textContent = `红线告警：${snap.redlines.join("；")}`;
-        panel.appendChild(rb);
+        frag.appendChild(rb);
       }
 
       // 2. Clean 2x4 Dimension Checklist (replaces redundant legend + pills + 8 big boxes)
@@ -446,7 +453,7 @@
         const empty = document.createElement("div");
         empty.className = "ha-empty";
         empty.textContent = "点击「检测」执行 8 项全链路体检（手动触发 · 零后台轮询）";
-        panel.appendChild(empty);
+        frag.appendChild(empty);
       } else {
         const miniGrid = document.createElement("div");
         miniGrid.className = "ha-mini-grid";
@@ -478,7 +485,7 @@
           });
           miniGrid.appendChild(row);
         }
-        panel.appendChild(miniGrid);
+        frag.appendChild(miniGrid);
 
         // Single clicked-dimension concise preview
         if (focusedDim && !detailsOpen) {
@@ -507,7 +514,7 @@
             : (focusedDim.summary || "");
           fd.textContent = detTxt;
           fb.append(fh, fd);
-          panel.appendChild(fb);
+          frag.appendChild(fb);
         }
 
         // 3. On-demand Expanded All-8 Summary List (collapsed by default)
@@ -538,7 +545,7 @@
             it.append(top, sum);
             listPanel.appendChild(it);
           }
-          panel.appendChild(listPanel);
+          frag.appendChild(listPanel);
         }
       }
 
@@ -569,8 +576,9 @@
 
         const svgHost = document.createElement("div");
         svgHost.className = "ha-svg-host";
-        renderChart(svgHost, readout, history, snap ? snap.id : null);
         cw.appendChild(svgHost);
+        // Defer SVG render until svgHost is mounted in DOM so clientWidth reflects real layout width
+        pendingChart = { svgHost, readout, activeId: snap ? snap.id : null };
 
         const hlist = document.createElement("div");
         hlist.className = "ha-hist-list";
@@ -599,7 +607,7 @@
           hlist.appendChild(row);
         }
         cw.appendChild(hlist);
-        panel.appendChild(cw);
+        frag.appendChild(cw);
       }
 
       // 5. Minimal Footer Strip
@@ -635,7 +643,11 @@
         });
         foot.appendChild(histBtn);
       }
-      panel.appendChild(foot);
+      frag.appendChild(foot);
+      panel.replaceChildren(frag);
+      if (pendingChart) {
+        renderChart(pendingChart.svgHost, pendingChart.readout, history, pendingChart.activeId);
+      }
     }
 
     function bindEvents() {

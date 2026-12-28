@@ -578,13 +578,20 @@
     svg._mirrorMeta = { bars: bars, vw: vw, vh: vh, padL: padL, spanX: spanX, padT: padT, padB: padB, useSec: useSec };
     if (!svg._mirrorBound) {
       svg._mirrorBound = true;
-      var onMove = function (clientX) {
+      var cachedRect = null;
+      var scrubRaf = 0;
+      var pendingX = 0;
+      var refreshRect = function () {
+        cachedRect = svg.getBoundingClientRect();
+      };
+      var applyMove = function () {
+        scrubRaf = 0;
         var meta = svg._mirrorMeta;
         var sg = svg.querySelector("[data-role='scrub']");
         if (!meta || !sg || !meta.bars || !meta.bars.length) return;
-        var rect = svg.getBoundingClientRect();
+        var rect = (cachedRect && cachedRect.width) ? cachedRect : svg.getBoundingClientRect();
         if (!rect.width) return;
-        var relX = ((clientX - rect.left) / rect.width) * meta.vw;
+        var relX = ((pendingX - rect.left) / rect.width) * meta.vw;
         var frac = Math.max(0, Math.min(1, (relX - meta.padL) / Math.max(1, meta.spanX)));
         var bIdx = Math.min(meta.bars.length - 1, Math.max(0, Math.floor(frac * meta.bars.length)));
         var item = meta.bars[bIdx];
@@ -607,12 +614,19 @@
         if (st) { st.setAttribute("x", (px + pw / 2).toFixed(1)); st.setAttribute("y", "11.5"); st.textContent = txt; }
         sg.classList.remove("svg-hidden");
       };
+      var scheduleMove = function (clientX) {
+        pendingX = clientX;
+        if (!scrubRaf) scrubRaf = requestAnimationFrame(applyMove);
+      };
       var onLeave = function () {
+        cachedRect = null;
+        if (scrubRaf) { cancelAnimationFrame(scrubRaf); scrubRaf = 0; }
         var sg = svg.querySelector("[data-role='scrub']");
         if (sg) sg.classList.add("svg-hidden");
       };
-      svg.addEventListener("pointermove", function (e) { onMove(e.clientX); }, { passive: true });
-      svg.addEventListener("pointerdown", function (e) { onMove(e.clientX); }, { passive: true });
+      svg.addEventListener("pointerenter", refreshRect, { passive: true });
+      svg.addEventListener("pointermove", function (e) { scheduleMove(e.clientX); }, { passive: true });
+      svg.addEventListener("pointerdown", function (e) { refreshRect(); scheduleMove(e.clientX); }, { passive: true });
       svg.addEventListener("pointerleave", onLeave, { passive: true });
       svg.addEventListener("pointercancel", onLeave, { passive: true });
     }

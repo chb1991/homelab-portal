@@ -566,7 +566,8 @@ class PortalApp:
             self.presence.update_config(candidate_runtime)
             self.infrastructure.update_config(candidate_runtime)
             self.activity_history.update_config(candidate_runtime)
-            self.activity_sampler.notify_config_changed()
+            if isinstance(updates, dict) and "activity_monitor" in updates:
+                self.activity_sampler.notify_config_changed()
             if not (candidate_runtime.get("_meta") or {}).get("degradedProbeFields"):
                 self.degraded_modules.pop("probe", None)
             if isinstance(updates, dict) and "sites" in updates:
@@ -1897,13 +1898,16 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         if not self._req_sem.acquire(blocking=False):
             _sec_log("concurrency_limit_reached")
             try:
+                # Non-blocking drain avoids stalling the accept thread on slow/idle clients
+                # while still preventing TCP RST when a normal client already sent request bytes.
+                if hasattr(request, "setblocking") and hasattr(request, "recv"):
+                    try:
+                        request.setblocking(False)
+                        request.recv(2048)
+                    except (BlockingIOError, OSError):
+                        pass
                 if hasattr(request, "settimeout"):
                     request.settimeout(0.15)
-                if hasattr(request, "recv"):
-                    try:
-                        request.recv(2048)
-                    except OSError:
-                        pass
                 body = b'{"ok":false,"error":"server_busy"}'
                 resp = (
                     b"HTTP/1.1 503 Service Unavailable\r\n"

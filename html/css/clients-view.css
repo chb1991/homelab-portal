@@ -682,4 +682,17 @@
   .clients-cum-cell {
     grid-area: cum;
   }
+  .clients-rename-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .clients-search-input,
+  .clients-rename-input {
+    height: 36px;
+    font-size: 16px;
+  }
+  .clients-sort-select {
+    height: 36px;
+    font-size: 13px;
+  }
 }

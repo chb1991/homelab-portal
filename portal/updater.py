@@ -126,7 +126,11 @@ class PortalUpdater:
         self.state_dir = Path(state_dir) if state_dir is not None else (self.data_dir.parent / "update-state")
         self.current_version = (current_version or "0.0.0").strip().lstrip("v")
         self.repo = repo
-        self.default_proxy = os.environ.get("GH_PROXY", "https://gh-proxy.com/").strip()
+        self.default_proxy = (
+            os.environ.get("PORTAL_UPDATE_PROXY")
+            or os.environ.get("GH_PROXY")
+            or "https://gh-proxy.com/"
+        ).strip()
 
         self._lock = threading.Lock()
         self._check_done_ev = threading.Event()
@@ -287,53 +291,76 @@ class PortalUpdater:
                         best_tag = normalize_tag(name)
             return best_tag
 
+        def _check_github_latest_release():
+            raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/releases/latest", timeout=3.5)
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return normalize_tag(str(obj.get("tag_name") or ""))
+            return ""
+
         def _check_version_url(u):
             txt = self._fetch_text(u, timeout=3.5).strip()
             return normalize_tag(txt)
 
-        # 1. Query fresh origin sources first (GitHub API tags + direct/proxied raw VERSION),
-        #    NEVER letting CDN-cached jsDelivr @main/VERSION shadow a newly pushed release!
+        # 1. Query fresh origin sources in parallel (GitHub releases/latest + tags + direct/proxied raw VERSION),
+        #    NEVER letting CDN-cached jsDelivr @main/VERSION shadow a newly pushed release,
+        #    and wake early (+0.35s grace) once the first fresh source responds instead of blocking 4s on dead mirrors.
         fresh_results = []
         fresh_errors = []
         fresh_lock = threading.Lock()
-        fresh_sources = [("tags", None)]
+        first_hit_ev = threading.Event()
+        all_done_ev = threading.Event()
+        fresh_sources = [("release", None), ("tags", None)]
         if proxy:
             fresh_sources.append(("raw_proxy", f"{proxy}https://raw.githubusercontent.com/{self.repo}/main/VERSION"))
         fresh_sources.append(("raw_direct", f"https://raw.githubusercontent.com/{self.repo}/main/VERSION"))
+        pending_count = [len(fresh_sources)]
 
         def _probe_source(kind, url):
             try:
-                tag = _check_github_tags() if kind == "tags" else _check_version_url(url)
+                if kind == "release":
+                    tag = _check_github_latest_release()
+                elif kind == "tags":
+                    tag = _check_github_tags()
+                else:
+                    tag = _check_version_url(url)
                 if tag:
                     with fresh_lock:
                         fresh_results.append(tag)
+                        first_hit_ev.set()
             except Exception as exc:
                 with fresh_lock:
                     fresh_errors.append(type(exc).__name__)
+            finally:
+                with fresh_lock:
+                    pending_count[0] -= 1
+                    if pending_count[0] <= 0:
+                        all_done_ev.set()
 
-        workers = []
         for kind, url in fresh_sources:
             try:
                 wt = threading.Thread(target=_probe_source, args=(kind, url), name=f"portal-upd-{kind}", daemon=True)
                 wt.start()
-                workers.append(wt)
             except Exception:
                 _probe_source(kind, url)
 
-        deadline = time.monotonic() + 4.0
-        for wt in workers:
-            rem = deadline - time.monotonic()
-            if rem > 0:
-                wt.join(timeout=rem)
+        if first_hit_ev.wait(timeout=3.8):
+            # Brief grace window so slightly slower fresh peers can contribute a newer tag
+            all_done_ev.wait(timeout=0.35)
+        else:
+            all_done_ev.wait(timeout=0.2)
 
         best_sv = None
-        for cand in fresh_results:
+        with fresh_lock:
+            cands_copy = list(fresh_results)
+            errs_copy = list(fresh_errors)
+        for cand in cands_copy:
             sv = parse_semver(cand)
             if sv and (best_sv is None or sv > best_sv):
                 best_sv = sv
                 latest_tag = cand
-        if not latest_tag and fresh_errors:
-            err = fresh_errors[-1]
+        if not latest_tag and errs_copy:
+            err = errs_copy[-1]
 
         # 2. Fallback to jsDelivr mirrors ONLY if all real-time origin sources failed
         if not latest_tag:

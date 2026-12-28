@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.20.13 (2026-12-28)
+
+- **全栈 P1 性能精度、深色主题统一、移动端触控与死代码/竞态专项优化**（`portal/internet.py`、`portal/proxy_egress.py`、`portal/updater.py`、`portal/qb_monitor.py`、`portal/health_audit.py`、`portal/infrastructure.py`、`portal/activity_history.py`、`portal/server.py`、`html/index.html`、`html/app.js`、`html/js/portal-health-audit.js`、`html/js/portal-clients.js`、`html/js/portal-porcelain.js`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/css/qb-monitor.css`、`html/css/proxy-routing.css`、`html/css/rack-wiring.css`、`html/css/clients-view.css`、`html/app.css`）：
+  - **后端性能、精度与抗干扰加固**：
+    1. **测速精度提升与快速停流**：按真实末字节接收时间计算传输窗口 `dt`（剔除线程 `join` 收尾耗时对 Mbps 的压低），并在胜出/结束时先 `shutdown(SHUT_RDWR)` 再 `close()` 立刻终止阻塞读流。
+    2. **本地采集彻底免疫宿主机代理环境变量**：小米路由、qBittorrent、全链路体检宿主机 Agent 均显式挂载 `ProxyHandler({})`；体检 Agent 同步禁用 HTTP 3xx 跳转（防止 `Authorization: Bearer` 凭据随跳转外泄）；qB 离线新增 15 秒负缓存避免重复请求排队超时。
+    3. **更新检测快唤醒与大订阅扩容**：`PortalUpdater` 接入 `/releases/latest` 防超 100 Tag 截断、支持 `PORTAL_UPDATE_PROXY`、首源命中即提前唤醒（仅等 `0.35s` 宽限，不再被阻断的 `raw.githubusercontent.com` 拖满 4 秒）；`proxy_egress` 控制器响应上限由 `256 KiB` 提至 `4 MiB`；基础设施节点修改主机/端口/模式后即时清空退避缓存；活跃度定时采样改用有界线程池并发探测并支持多地址回退；`server.py` 503 过载排水改为非阻塞 `recv`（零阻塞 accept 线程），且仅在变更 `activity_monitor` 时唤醒采样线程。
+  - **前端零 `innerHTML`、交互顺滑与防竞态**：
+    1. **彻底清零 `app.js` 最后 2 处 `innerHTML`**（改用 `DOMParser` + `createElementNS`）；打开/关闭设备详情抽屉改为原地切换 `.selected` 零全表重建；恢复 PC 首页「+ 添加设备」按钮；修复首页模块布局弹窗中引用已移除 `bookmarks` 的 `ReferenceError`；修复离线事件继续轮询、窗口微调反复重建设备树及异常跳转失效目标。
+    2. **图表划动 `rAF` 合帧 + 模块防竞态**：首页响应趋势与 Porcelain 双向吞吐图改用 `requestAnimationFrame` 合帧并缓存矩形坐标消除布局抖动；「终端」页全面去 `setInterval` 改链式 `setTimeout`、接入远程低功耗降频与前后台/断网生命周期、写操作前中断在途拉取并加单调序号防旧包覆盖；「全链路体检」改用先挂载后测量宽度与 `replaceChildren()` 原子替换并加快照序号防回看乱序。
+  - **全站深色石墨面板统一与移动端触控人体工学**：
+    1. 在 Porcelain OS 深色模式统一覆写 `--panel` / `--panel-elevated` / `--bg-subtle` / `--infra-card-bg` / `--brand`，并让 `health-audit`、`qb-monitor`、`proxy-routing`、`rack-wiring` 全部继承统一表面令牌，彻底告别深色模式蓝灰/黑灰/纯黑三色混拼，同步修复深色一键测速按压浅色闪屏与横屏紧凑悬浮 Dock。
+    2. 移除首页 `qb-monitor` / `rack-wiring` 多余底边距、超宽屏释放基础设施并排卡片宽度，并将移动端按钮（重命名/体检操作/分流图标/qB 跳转/拓扑浮条）与输入框全面提升至 `32–38px` + `16px` 防 iOS 缩放裁切。
+
 ## v3.20.12 (2026-12-28)
 
 - **全栈 P0 深度体检与 16 项高危逻辑/安全/UI 缺陷清零**（`portal/security.py`、`portal/probe.py`、`portal/internet.py`、`portal/clients.py`、`portal/qb_monitor.py`、`portal/health_audit.py`、`portal/proxy_routing.py`、`portal/server.py`、`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-proxy-routing.js`、`html/js/portal-health-audit.js`、`html/app.css`、`html/css/porcelain-os.css`、`html/css/clients-view.css`、`html/css/qb-monitor.css`、`html/css/health-audit.css`）：
