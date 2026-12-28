@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.20.14 (2026-12-28)
+
+- **全栈 P2 细节打磨、首页快捷筛选与全 5 页签统一刷新体验**（`html/index.html`、`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`）：
+  - **首页设备工具栏新增零请求快捷搜索框**：在「全部设备」工具栏新增紧凑胶囊搜索框（支持按设备名称、备注、站点、IP/地址与关联插件名实时过滤，支持一键清空与 `Escape` 快捷清除，移动端锁定 `36px / 16px` 防 iOS 缩放），无匹配时展示清晰空态与一键「清除筛选」。
+  - **全站中文文案收口**：统一左侧互联网侧栏标题与测速入口文案（`Internet` → `互联网`、`Internet Health` → `24H 连通健康`、`Speed Test` → `宽带测速`、`Run Now` → `一键测速`），与手机端体验完全一致。
+  - **手机端 Porcelain 视觉细节精修**：
+    1. 顶栏状态圆点光环（`#topbarSiteDot`）改为随真实网络态联动（在线绿 / TS 蓝 / 中继黄 / 异常红 / 未知灰），不再在断网异常态硬编码绿色光环；
+    2. 解除手机端 `#infraSection` 外层白盒嵌套，让 `Dell 3681` 主机卡与 `全链路体检` 卡以统一 `18px` 圆角平行呈现于柔灰画布，彻底告别白盒套白盒。
+  - **统一全部 5 个页签的手动刷新反馈**：首页手动刷新同步强制刷新 qBittorrent 状态；链路页刷新同步拉取终端速率与互联网流量并联动旋转拓扑刷新钮；终端、链路、分流、设置页刷新完成后均展示一致的轻量 Toast 反馈。
+
 ## v3.20.13 (2026-12-28)
 
 - **全栈 P1 性能精度、深色主题统一、移动端触控与死代码/竞态专项优化**（`portal/internet.py`、`portal/proxy_egress.py`、`portal/updater.py`、`portal/qb_monitor.py`、`portal/health_audit.py`、`portal/infrastructure.py`、`portal/activity_history.py`、`portal/server.py`、`html/index.html`、`html/app.js`、`html/js/portal-health-audit.js`、`html/js/portal-clients.js`、`html/js/portal-porcelain.js`、`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/css/qb-monitor.css`、`html/css/proxy-routing.css`、`html/css/rack-wiring.css`、`html/css/clients-view.css`、`html/app.css`）：

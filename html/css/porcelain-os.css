@@ -1499,7 +1499,24 @@
   :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot {
     width: 10px;
     height: 10px;
-    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+    box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.16);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot.dot-ok {
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot.dot-ts {
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot.dot-relay,
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot.dot-warn {
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.20);
+  }
+
+  :root[data-skin="porcelain-os"] .topbar-left #topbarSiteDot.dot-err {
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.20);
   }
 
   :root[data-skin="porcelain-os"] .topbar-right {
@@ -1598,7 +1615,6 @@
   :root[data-skin="porcelain-os"] .mob-isp-card,
   :root[data-skin="porcelain-os"] .porc-active-strip,
   :root[data-skin="porcelain-os"] .porc-hero-card,
-  :root[data-skin="porcelain-os"] .infra-section,
   :root[data-skin="porcelain-os"] .presence-section,
   :root[data-skin="porcelain-os"] .rack-section,
   :root[data-skin="porcelain-os"] .panel.net-metric-card,
@@ -1609,14 +1625,37 @@
     box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
   }
 
+  /* De-nest #infraSection on mobile Porcelain OS so Dell 3681 & Health Audit sit as clean peer cards */
+  :root[data-skin="porcelain-os"] .infra-section {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-head {
+    padding: 0 4px 6px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card,
+  :root[data-skin="porcelain-os"] .infra-section .ha-panel {
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 18px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+  }
+
   :root[data-skin="porcelain-os"][data-theme="dark"] .porc-throughput-hero,
   :root[data-skin="porcelain-os"][data-theme="dark"] .mob-isp-card,
   :root[data-skin="porcelain-os"][data-theme="dark"] .porc-active-strip,
-  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .porc-hero-card,
   :root[data-skin="porcelain-os"][data-theme="dark"] .presence-section,
   :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section,
   :root[data-skin="porcelain-os"][data-theme="dark"] .panel.net-metric-card,
-  :root[data-skin="porcelain-os"][data-theme="dark"] .inet-sec {
+  :root[data-skin="porcelain-os"][data-theme="dark"] .inet-sec,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-card,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .ha-panel {
     border-color: rgba(255, 255, 255, 0.08);
     box-shadow: none;
   }

@@ -4408,5 +4408,21 @@ await test("v3.20.13: P1 performance, zero innerHTML, unified dark surfaces, Cli
   assert.ok(cliCss.includes("height: 36px;\n    font-size: 16px;") && prCss.includes("height: 38px;"), "Mobile search/rename inputs avoid iOS 16px clipping");
 });
 
+await test("v3.20.14: P2 visual craft — Chinese copy consistency, dynamic topbar halo, de-nested mobile infra, Home quick search & uniform tab refresh", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  // 1. Chinese copy consistency on Internet sidebar & Speedtest button
+  assert.ok(HTML.includes("<span>互联网</span>") && HTML.includes("24H 连通健康") && HTML.includes("<span>宽带测速</span>") && HTML.includes('id="inetRunSpeedBtn">一键测速</button>'), "Internet sidebar uses consistent Chinese copy");
+  assert.equal(APP_JS.includes('"Run Now"'), false, "app.js uses 一键测速 consistently instead of Run Now");
+  // 2. Mobile Porcelain topbar dot halo adapts to network state classes
+  assert.ok(porcCss.includes("#topbarSiteDot.dot-ok") && porcCss.includes("#topbarSiteDot.dot-err") && porcCss.includes("#topbarSiteDot.dot-relay"), "Mobile Porcelain topbar dot halo matches live network state");
+  // 3. Mobile Porcelain de-nests #infraSection so host card & Health Audit sit as clean peer cards
+  assert.ok(porcCss.includes("/* De-nest #infraSection on mobile Porcelain OS") && porcCss.includes(".infra-section .ha-panel {"), "Mobile Porcelain removes outer white-box nesting around #infraSection");
+  // 4. Home quick device search input & matcher
+  assert.ok(HTML.includes('id="homeDevSearchInput"') && HTML.includes('id="homeDevSearchClear"') && APP_JS.includes("function deviceMatchesHomeQuery(") && CSS.includes(".home-dev-search {"), "Home toolbar includes zero-request quick search filtering devices, IPs & plugins");
+  // 5. Uniform context-aware refresh across all 5 tabs
+  const refFn = extractFn(APP_JS, "runContextAwareRefresh");
+  assert.ok(refFn.includes("qbMonitorModule.load(true)") && refFn.includes("topoRefreshBtn") && refFn.includes("window.HomelabClients.refresh(true)") && refFn.includes("终端列表已刷新") && refFn.includes("代理分流数据已刷新"), "Context-aware refresh covers qB force, topology clients/traffic & consistent completion toasts");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.13";
+  const CLIENT_APP_VERSION = "3.20.14";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4312,6 +4312,7 @@
     }
     const mobBtn = document.getElementById("mobileRefreshBtn");
     const deskBtn = document.getElementById("globalRefreshBtn");
+    const topoBtn = document.getElementById("topoRefreshBtn");
     const setBusyUi = (busy) => {
       if (mobBtn) {
         mobBtn.classList.toggle("is-spinning", busy);
@@ -4320,6 +4321,10 @@
       if (deskBtn) {
         deskBtn.classList.toggle("spinning", busy);
         deskBtn.setAttribute("aria-busy", busy ? "true" : "false");
+      }
+      if (topoBtn && activeTab === "links") {
+        topoBtn.classList.toggle("is-spinning", busy);
+        topoBtn.setAttribute("aria-busy", busy ? "true" : "false");
       }
     };
     globalRefreshBusy = true;
@@ -4342,7 +4347,7 @@
         }
         if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && qbMonitorModule.isConfigured()) {
           const qSec = document.getElementById("qbMonitorSection");
-          if (!qSec || qSec.dataset.layoutHidden !== "1") tasks.push(qbMonitorModule.load(false));
+          if (!qSec || qSec.dataset.layoutHidden !== "1") tasks.push(qbMonitorModule.load(true));
         }
         if (!presenceCollapsed) tasks.push(fetchPresence(true, false));
         const tpHeroRefEl = document.getElementById("porcThroughputHero");
@@ -4352,12 +4357,18 @@
           if (getProxyEgressConfig().enabled) tasks.push(fetchProxyEgress(true, false));
         }
       } else if (activeTab === "clients") {
-        if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+        if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
           tasks.push(window.HomelabClients.refresh(true));
         }
       } else if (activeTab === "links") {
-        // Refresh link snapshot only — never auto-run full diagnostics or Speedtest
+        // Refresh link snapshot; also refresh live terminal/WAN rates when visible in browser (never auto-run Speedtest)
         tasks.push(refreshStatus(true, true));
+        if (isInternetVisible()) {
+          tasks.push(fetchInternetSnapshot(true, false));
+        }
+        if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+          tasks.push(window.HomelabClients.refresh(true));
+        }
       } else if (activeTab === "proxy") {
         tasks.push(ensureProxyRoutingLoaded().then((mod) => (mod && typeof mod.refresh === "function" ? mod.refresh(true) : null)));
       } else if (activeTab === "settings") {
@@ -4369,8 +4380,10 @@
         tasks.push(refreshStatus(true, true));
       }
       await Promise.allSettled(tasks);
-      if (!timedOut && activeTab === "settings") {
-        showToast("系统与版本信息已刷新");
+      if (!timedOut) {
+        if (activeTab === "settings") showToast("系统与版本信息已刷新");
+        else if (activeTab === "clients") showToast("终端列表已刷新");
+        else if (activeTab === "proxy") showToast("代理分流数据已刷新");
       }
       return !timedOut;
     } catch {
@@ -4887,8 +4900,26 @@
     return sel.value.trim() || "默认";
   }
 
+  let homeDeviceQuery = "";
+
+  function deviceMatchesHomeQuery(dev, qLower) {
+    if (!qLower) return true;
+    if (!dev) return false;
+    const fields = [dev.name, dev.desc, dev.note, dev.site, dev.url, dev.icon];
+    if (dev.urls && typeof dev.urls === "object") {
+      for (const u of Object.values(dev.urls)) fields.push(u);
+    }
+    if (Array.isArray(dev.services)) {
+      for (const s of dev.services) {
+        if (s) fields.push(s.name, s.url);
+      }
+    }
+    return fields.some((f) => f && String(f).toLowerCase().includes(qLower));
+  }
+
   function getFilteredDevices() {
-    const list = devices.filter((d) => currentSite === "all" || d.site === currentSite);
+    const qLower = homeDeviceQuery.trim().toLowerCase();
+    const list = devices.filter((d) => (currentSite === "all" || d.site === currentSite) && deviceMatchesHomeQuery(d, qLower));
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }
 
@@ -4932,7 +4963,7 @@
     const entryType = detectPortalEntry().accessType;
     // Exclude cardSizeMode, selectedDeviceId & volatile probe telemetry from structural sig -> zero DOM rebuilds on poll or drawer open!
     const sig = JSON.stringify([
-      revision, editSeq, currentSite, layoutMode, sortMode ? 1 : 0,
+      revision, editSeq, currentSite, homeDeviceQuery.trim().toLowerCase(), layoutMode, sortMode ? 1 : 0,
       groupBySite ? 1 : 0, getSiteColorsSignature(),
       addrPref, entryType, isMob ? 1 : 0,
       visibleCols,
@@ -4957,10 +4988,28 @@
       const empty = document.createElement("div");
       empty.className = "panel empty-box";
       const h3 = document.createElement("h3");
-      h3.textContent = "暂无设备";
       const p = document.createElement("p");
-      p.textContent = "点击右上角「添加设备」开始管理家庭网络。";
-      empty.append(h3, p);
+      if (homeDeviceQuery.trim()) {
+        h3.textContent = "未找到匹配设备";
+        p.textContent = `没有符合「${homeDeviceQuery.trim()}」的设备或插件。`;
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "btn btn-secondary btn-xs";
+        clrBtn.textContent = "清除筛选";
+        clrBtn.addEventListener("click", () => {
+          homeDeviceQuery = "";
+          const inp = document.getElementById("homeDevSearchInput");
+          const clr = document.getElementById("homeDevSearchClear");
+          if (inp) inp.value = "";
+          if (clr) clr.hidden = true;
+          renderDevices(true);
+        });
+        empty.append(h3, p, clrBtn);
+      } else {
+        h3.textContent = "暂无设备";
+        p.textContent = "点击右上角「添加设备」开始管理家庭网络。";
+        empty.append(h3, p);
+      }
       host.appendChild(empty);
       return;
     }
@@ -10956,6 +11005,31 @@
     if (deskAddBtn) deskAddBtn.addEventListener("click", () => openDeviceModal(null));
     const mobAddBtn = document.getElementById("mobAddDevBtn");
     if (mobAddBtn) mobAddBtn.addEventListener("click", () => openDeviceModal(null));
+
+    const devSearchInput = document.getElementById("homeDevSearchInput");
+    const devSearchClear = document.getElementById("homeDevSearchClear");
+    if (devSearchInput) {
+      const applyHomeSearch = (val) => {
+        homeDeviceQuery = String(val || "");
+        if (devSearchClear) devSearchClear.hidden = !homeDeviceQuery.trim();
+        renderDevices();
+      };
+      devSearchInput.addEventListener("input", () => applyHomeSearch(devSearchInput.value));
+      devSearchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && devSearchInput.value) {
+          e.preventDefault();
+          devSearchInput.value = "";
+          applyHomeSearch("");
+        }
+      });
+      if (devSearchClear) {
+        devSearchClear.addEventListener("click", () => {
+          devSearchInput.value = "";
+          applyHomeSearch("");
+          devSearchInput.focus();
+        });
+      }
+    }
     const mobDispBtn = document.getElementById("mobDisplayBtn");
     if (mobDispBtn) mobDispBtn.addEventListener("click", openMobileDisplaySheet);
     const mobSheetBd = document.getElementById("mobSheetBackdrop");
@@ -14548,7 +14622,7 @@
     const sp = (internetPayload && internetPayload.speedtest) || { running: false, progress: 0, lastResult: null, history: [] };
     const runBtn = document.getElementById("inetRunSpeedBtn");
     runBtn.disabled = Boolean(sp.running) || !isLocal;
-    runBtn.textContent = sp.running ? "测速中..." : (isLocal ? "Run Now" : "仅本地");
+    runBtn.textContent = sp.running ? "测速中..." : (isLocal ? "一键测速" : "仅本地");
     const progWrap = document.getElementById("inetSpeedProgress");
     progWrap.hidden = !sp.running;
     if (sp.running) {

@@ -21958,3 +21958,92 @@ body[data-motion="light"] .act-cell:hover {
 :root[data-theme="dark"][data-skin="porcelain-os"] .pin-chip-thumb {
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* ==================== v3.20.14: Home Quick Device Search Pill ==================== */
+.home-dev-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  min-width: 152px;
+  max-width: 210px;
+  padding: 0 24px 0 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-muted);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.home-dev-search:focus-within {
+  border-color: var(--brand, var(--accent, #2563EB));
+  color: var(--text);
+}
+
+.home-dev-search-ico {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.home-dev-search-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  min-width: 0;
+}
+
+.home-dev-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.home-dev-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.home-dev-search-clear:hover {
+  background: var(--bg-hover, rgba(15, 23, 42, 0.06));
+  color: var(--text);
+}
+
+.home-dev-search-clear[hidden] {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .home-dev-search {
+    flex: 1 1 140px;
+    max-width: none;
+    height: 36px;
+    padding: 0 28px 0 30px;
+    border-radius: 10px;
+  }
+
+  .home-dev-search-input {
+    font-size: 16px;
+  }
+
+  .home-dev-search-clear {
+    width: 26px;
+    height: 26px;
+  }
+}
