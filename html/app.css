@@ -16700,8 +16700,37 @@ body.topo-fs-active #confirmModal {
   stroke-width: 1.5;
 }
 
+/* Frameless device photos: no background fill or border around hardware device icons */
+.topo-node.is-device .topo-svg-hw-pad,
+.topo-node.is-portal .topo-svg-hw-pad,
+[data-theme="dark"] .topo-node.is-device .topo-svg-hw-pad,
+[data-theme="dark"] .topo-node.is-portal .topo-svg-hw-pad,
+.topo-node.is-device.is-selected .topo-svg-hw-pad,
+.topo-node.is-portal.is-selected .topo-svg-hw-pad,
+.topo-svg .topo-node.is-device.is-diag-error .topo-svg-hw-pad,
+.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-pad {
+  fill: transparent;
+  stroke: transparent;
+}
+
+.topo-svg .topo-node.is-device.is-diag-error .topo-svg-hw-bg,
+.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-bg {
+  stroke: var(--st-err);
+  stroke-width: 1.5;
+}
+
 .topo-svg-hw-img {
   pointer-events: none;
+}
+
+.topo-node.is-device .topo-svg-hw-img,
+.topo-node.is-portal .topo-svg-hw-img {
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.16));
+}
+
+[data-theme="dark"] .topo-node.is-device .topo-svg-hw-img,
+[data-theme="dark"] .topo-node.is-portal .topo-svg-hw-img {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.52)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.22));
 }
 
 .topo-svg-hw-glyph {
@@ -16816,11 +16845,27 @@ body.topo-fs-active #confirmModal {
   justify-content: center;
   background: var(--brand);
   color: #FFFFFF;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
+  font-size: 0;
+  line-height: 0;
   cursor: pointer;
+  box-sizing: border-box;
   transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+}
+
+.topo-hpill-toggle-ico {
+  display: block;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.topo-hpill-toggle .topo-hpill-toggle-v {
+  display: none;
+}
+
+.topo-hpill-toggle.is-collapsed .topo-hpill-toggle-v {
+  display: block;
 }
 
 .topo-hpill-toggle.is-collapsed {

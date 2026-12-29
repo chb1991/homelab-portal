@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.21 (2026-12-29)
+
+- **链路拓扑细节精修（`html/js/portal-topology.js`、`html/app.css`）**：
+  1. **展开/合并圆钮（`+ / −`）像素级绝对居中**：将 `.topo-hpill-toggle` 由系统字体字符升级为 `12×12` 居中原生 SVG 矢量线条（消除跨平台字体基线偏下问题），无论浅/深色或任意缩放比例均严格正中。
+  2. **设备节点图标去底纹、去边框**：移除设备节点（含 Portal 主机实拍图）外层的浅灰底纹与细边框（`.topo-svg-hw-pad` 透明化），并略放大实拍图占比配柔和立体投影，呈现纯净无框的硬件悬空质感。
+
 ## v3.20.20 (2026-12-29)
 
 - **PC 窗口缩放响应式 UI 专项修复与「分流」侧栏分隔线全站统一**（`html/app.css`、`html/js/portal-topology.js`、`html/js/portal-rack.js`、`html/css/rack-wiring.css`、`html/css/porcelain-os.css`、`html/css/proxy-routing.css`）：

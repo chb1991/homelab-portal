@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.21", "链路拓扑细节精修（`html/js/portal-topology.js`、`html/app.css`）：① 站点/分支展开合并圆钮（`+ / −`）升级为居中原生 SVG 矢量线条，彻底解决跨系统字体基线偏下不居中的问题；② 设备实拍图标彻底去除外层底纹与边框并辅以柔和立体投影，画面更纯净。"],
         ["v3.20.20", "PC 调窗响应式 UI 修复与「分流」侧栏分隔线统一：① 修复首页并排站点（如 `金叶小区 + 5G-WiFi`）被后置 `#devicesHost .card-grid` 覆盖导致卡片挤成竖条的问题；② 修复「链路」拓扑 Portal 选中蓝框只包文字不包图标、分支胶囊右侧出线间隙、选中 Portal 整列设备发灰及垂直调窗不重适配；③ 修复「物理接线」`IPTV` 标签压住 `LAN2` 端口文字，并升级为 `980px` 容器查询消除窄窗横向截断；④ 统一「分流」页左侧两条竖线样式，使 `.pr-canvas` 左侧竖线全高贯穿整页不再半途中断。"],
         ["v3.20.19", "「代理分流」地区归因精准度修复（`portal/proxy_routing.py`）：① 将海外托管的中文字幕站（`subhd.tv / zimuku.org / assrt.net / a4k.net`）移出国内域名提示表，改按真实目标 IP GeoIP 或节点出口地区归属并自动自愈历史缓存，不再在「中国 · 代理」下误报正常字幕刮削流量；② 将 Mihomo 内置非代理出站 `PASS / PASS-RULE / DNS` 统一归入直连口径，杜绝误计入代理流量。"],
         ["v3.20.18", "三轮全栈对抗审计 P1/P2 全面收口（后端、运维脚本、SW、8 个前端 JS 模块与 7 份样式精修）：① 后端实现 IPv6/IPv4 交错容灾防饿死、`proxy_routing` `/proxies` 扩容 4MiB/连通恢复/快速失败/防 GeoIP 负缓存污染与 `_io_lock` 单调并发落盘（同步至 qB）、`ProbeEngine` 改配清退避、`ActivitySampler` 防吞唤醒、`PortalUpdater` 防过期 pending 遮蔽、机柜/基础设施草稿防污染、MiWiFi 私网白名单禁重定向及 `install.sh` 保留用户 `docker-compose.yml`；② SW 媒体异常/离线 `ignoreSearch` 回退，前端补全 qB 插件 URL 重写、带参通道中止清理、测速超时解锁、布局重开自动拉取、只读权限全面收口、体检/拓扑切回前台续轮询、链路历史排队与快照竞态防护、终端页防焦点劫持；③ 全站 7 份 CSS 升级 `.site-group-pair` 为 `@container` 容器查询彻底告别 1280px 压扁、修复深色主按钮/浅深灰字 WCAG AA 对比度、移动端全下拉 16px/36px 防 iOS 缩放、机柜 `color-mix()` 不透明底色、Porcelain 置顶卡/圆角/深色顶栏与减动效/焦点环全面收口。"],

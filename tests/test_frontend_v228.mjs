@@ -4602,5 +4602,12 @@ await test("v3.20.20: PC resize UI fixes — topology SVG root selection/pill fl
   assert.ok(prCss.includes(".pr-canvas {\n    border-left: 1px solid var(--border, var(--pr-border-soft));") && porcCss.includes(":root[data-skin=\"porcelain-os\"] .rail-items,\n  :root[data-skin=\"porcelain-os\"] .rail-collapse-btn {\n    border-right-color: var(--border-subtle);"), "Proxy Routing vertical dividers run full height and match all other modules identically");
 });
 
+await test("v3.20.21: Topology centered SVG +/- toggle icon & frameless device photos (zero pad fill/border)", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.ok(topoJs.includes("topo-hpill-toggle-ico") && topoJs.includes("topo-hpill-toggle-v"), "Topology collapse/expand pill button renders pixel-centered SVG +/- strokes");
+  assert.ok(CSS.includes(".topo-hpill-toggle .topo-hpill-toggle-v {\n  display: none;\n}") && CSS.includes(".topo-hpill-toggle.is-collapsed .topo-hpill-toggle-v {\n  display: block;\n}"), "CSS toggles SVG vertical stroke cleanly between minus and plus");
+  assert.ok(CSS.includes(".topo-node.is-device .topo-svg-hw-pad,") && CSS.includes("fill: transparent;\n  stroke: transparent;"), "Device hardware icons render frameless without background pad fill or border");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

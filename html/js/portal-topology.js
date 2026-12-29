@@ -6168,7 +6168,8 @@
       const padX = spec.x + padLeft;
       const padY = spec.y + Math.round((spec.h - padS) / 2);
       const isFallback = Boolean(spec.thumbSrc && String(spec.thumbSrc).startsWith("fallback/"));
-      const imgS = isFallback ? Math.round(padS * 0.62) : Math.round(padS * 0.78);
+      const isBareDevicePhoto = !isFallback && Boolean(spec.thumbSrc) && (spec.kind === "device" || spec.kind === "portal");
+      const imgS = isFallback ? Math.round(padS * 0.62) : Math.round(padS * (isBareDevicePhoto ? 0.88 : 0.78));
       const imgX = padX + Math.round((padS - imgS) / 2);
       const imgY = padY + Math.round((padS - imgS) / 2);
       const glyphS = isTerm ? (isCompactNode ? 15 : 16) : (isCompactNode ? 16 : 18);
@@ -6228,14 +6229,27 @@
         }
 
         if (spec.collapsible) {
-          collapseBtn = elHtml("button", "topo-collapse-btn topo-hpill-toggle", spec.collapsed ? "+" : "−");
+          collapseBtn = elHtml("button", "topo-collapse-btn topo-hpill-toggle");
           collapseBtn.setAttribute("type", "button");
+          const togSvg = elSvg("svg", {
+            class: "topo-hpill-toggle-ico",
+            viewBox: "0 0 12 12",
+            width: "10",
+            height: "10",
+            "aria-hidden": "true"
+          });
+          togSvg.append(
+            elSvg("line", { x1: "2.5", y1: "6", x2: "9.5", y2: "6", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round" }),
+            elSvg("line", { class: "topo-hpill-toggle-v", x1: "6", y1: "2.5", x2: "6", y2: "9.5", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round" })
+          );
+          collapseBtn.appendChild(togSvg);
           if (spec.collapseAttrType === "site" && spec.siteKey) {
             collapseBtn.setAttribute("data-site-key", spec.siteKey);
           } else if (spec.collapseAttrKey) {
             collapseBtn.setAttribute("data-branch-key", spec.collapseAttrKey);
             collapseBtn.setAttribute("data-branch-kind", spec.collapseAttrType || spec.kind);
           }
+          collapseBtn.classList.toggle("is-collapsed", Boolean(spec.collapsed));
           collapseBtn.setAttribute("aria-expanded", spec.collapsed ? "false" : "true");
           collapseBtn.setAttribute("aria-label", `${spec.collapsed ? "展开" : "折叠"} ${spec.title}`);
           collapseBtn.setAttribute("title", spec.collapsed ? "展开分支" : "折叠分支");
@@ -6427,7 +6441,6 @@
         ref.rootDiv.setAttribute("title", tipTxt);
       }
       if (ref.collapseBtn) {
-        setTextIfChanged(ref.collapseBtn, spec.collapsed ? "+" : "−");
         setAttrIfChanged(ref.collapseBtn, "aria-expanded", spec.collapsed ? "false" : "true");
         setAttrIfChanged(ref.collapseBtn, "aria-label", `${spec.collapsed ? "展开" : "折叠"} ${spec.title}`);
         setAttrIfChanged(ref.collapseBtn, "title", spec.collapsed ? "展开分支" : "折叠分支");
