@@ -228,8 +228,11 @@ _CN_DOMAIN_HINTS = (
     ".icloud.com.cn", ".apple-cloudkit.cn", ".aaplimg.com.cn", ".douban.com",
     ".doubanio.com", ".ctrip.com", ".pinduoduo.com", ".yangkeduo.com", ".kuaishou.com",
     ".ksyun.com", ".qcloud.com", ".tencentcloud.com", ".myqcloud.com", ".huaweicloud.com",
-    ".subhd.tv", ".zimuku.org", ".zimuku.pw", ".assrt.net", ".a4k.net", ".synology.cn",
+    ".synology.cn",
 )
+
+# Overseas-hosted Chinese subtitle sites (usually accessed via proxy; must NOT be misattributed to CN)
+_OVERSEAS_CN_SUBTITLE_HINTS = (".subhd.tv", ".zimuku.org", ".zimuku.pw", ".assrt.net", ".a4k.net")
 
 # Built-in zero-latency major public IP CIDR -> country table (Google/Cloudflare/Apple/Microsoft/AWS/Telegram/CN)
 _KNOWN_PUBLIC_CIDR_DEFS = (
@@ -1316,18 +1319,19 @@ class ProxyRoutingCollector:
             return "DIRECT", True, False, ["DIRECT"]
         proxies = self._proxies_raw if isinstance(self._proxies_raw, dict) else {}
 
-        # 1. Check real Mihomo proxy types first (never misclassify a proxy named "香港直连" as DIRECT)
+        # 1. Check real Mihomo proxy types first (never misclassify a proxy named "香港直连" as DIRECT;
+        #    also treat built-in non-proxy pseudo-outbounds PASS / DNS as direct rather than proxy)
         for nm in items:
             entry = proxies.get(nm)
             if isinstance(entry, dict):
                 pt = str(entry.get("type") or "").lower()
                 if pt in ("reject", "rejectdrop"):
                     return "REJECT", False, True, items
-                if pt in DIRECT_TYPES:
+                if pt in DIRECT_TYPES or pt in ("pass", "dns"):
                     return "DIRECT", True, False, items
             elif is_reject_leaf(nm):
                 return "REJECT", False, True, items
-            elif is_direct_leaf(nm):
+            elif is_direct_leaf(nm) or str(nm).strip().lower() in _BUILTIN_NON_PROXY_NAMES:
                 return "DIRECT", True, False, items
 
         # 2. Pick the first item that is a concrete non-group leaf proxy in /proxies
@@ -1351,11 +1355,11 @@ class ProxyRoutingCollector:
                     pt = str(entry.get("type") or "").lower()
                     if pt in ("reject", "rejectdrop"):
                         return "REJECT", False, True, expanded
-                    if pt in DIRECT_TYPES:
+                    if pt in DIRECT_TYPES or pt in ("pass", "dns"):
                         return "DIRECT", True, False, expanded
                 if is_reject_leaf(leaf):
                     return "REJECT", False, True, expanded
-                if is_direct_leaf(leaf):
+                if is_direct_leaf(leaf) or str(leaf).strip().lower() in _BUILTIN_NON_PROXY_NAMES:
                     return "DIRECT", True, False, expanded
                 if leaf:
                     return leaf, False, False, expanded
@@ -1378,33 +1382,39 @@ class ProxyRoutingCollector:
         fb_reg = self._cached_egress_region()
         reg_map = day.setdefault("regions", {})
 
-        def _shift_other_bytes(new_reg, bytes_amt, is_direct):
-            if bytes_amt <= 0 or new_reg == "OTHER":
+        def _shift_region_bytes(old_reg, new_reg, bytes_amt, is_direct):
+            if bytes_amt <= 0 or not old_reg or old_reg == new_reg:
                 return
-            other_obj = reg_map.get("OTHER")
-            if not isinstance(other_obj, dict):
+            src_obj = reg_map.get(old_reg)
+            if not isinstance(src_obj, dict):
                 return
             fld = "directBytes" if is_direct else "proxyBytes"
-            avail = int(other_obj.get(fld, 0))
+            avail = int(src_obj.get(fld, 0))
             move = min(avail, bytes_amt)
             if move <= 0:
                 return
-            other_obj[fld] = avail - move
+            src_obj[fld] = avail - move
             dst = reg_map.get(new_reg)
             if not isinstance(dst, dict):
                 dst = {"directBytes": 0, "proxyBytes": 0, "conns": 0}
                 reg_map[new_reg] = dst
             dst[fld] = int(dst.get(fld, 0)) + move
-            if int(other_obj.get("directBytes", 0)) <= 0 and int(other_obj.get("proxyBytes", 0)) <= 0:
-                reg_map.pop("OTHER", None)
+            if int(src_obj.get("directBytes", 0)) <= 0 and int(src_obj.get("proxyBytes", 0)) <= 0:
+                reg_map.pop(old_reg, None)
 
-        # Heal domains
+        # Heal domains (including legacy overseas subtitle sites previously misattributed to CN)
         unresolved_ips = []
         for host, do in (day.get("domains") or {}).items():
             if not isinstance(do, dict):
                 continue
             cur_reg = str(do.get("region") or "OTHER")
-            if cur_reg != "OTHER":
+            h_low = str(host or "").strip().lower().rstrip(".")
+            is_legacy_cn_sub = (
+                cur_reg == "CN"
+                and not bool(do.get("isDirect"))
+                and any(h_low == suf.lstrip(".") or h_low.endswith(suf) for suf in _OVERSEAS_CN_SUBTITLE_HINTS)
+            )
+            if cur_reg != "OTHER" and not is_legacy_cn_sub:
                 continue
             route = str(do.get("route") or "")
             is_dir = bool(do.get("isDirect"))
@@ -1423,11 +1433,11 @@ class ProxyRoutingCollector:
                 dest_ip=dst_ip,
                 ip_geo_cache=self._ip_geo_cache,
             )
-            if new_reg != "OTHER":
+            if (cur_reg == "OTHER" and new_reg != "OTHER") or (is_legacy_cn_sub and new_reg != "CN"):
                 do["region"] = new_reg
                 if not is_dir and leaf and leaf != route and route in self._proxies_raw:
                     do["route"] = leaf
-                _shift_other_bytes(new_reg, int(do.get("up", 0)) + int(do.get("down", 0)), is_dir)
+                _shift_region_bytes(cur_reg, new_reg, int(do.get("up", 0)) + int(do.get("down", 0)), is_dir)
                 changed = True
             else:
                 cand_ip = host if is_public_routable_ip(host) else (dst_ip if is_public_routable_ip(dst_ip) else "")

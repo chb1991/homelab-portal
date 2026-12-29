@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.19 (2026-12-29)
+
+- **「代理分流」地区归因精准度修复与非代理出站口径统一**（`portal/proxy_routing.py`、`tests/test_proxy_routing.py`）：
+  1. **移出海外部署的中文字幕站误归因**：将 `.subhd.tv`、`.zimuku.org`、`.zimuku.pw`、`.assrt.net`、`.a4k.net` 从国内域名表 `_CN_DOMAIN_HINTS` 移出，改为按真实目标 IP GeoIP 或节点出口国家归因，不再在「🇨🇳 中国 · 代理」下误报正常刮削流量，让「中国 · 代理」严格聚焦真实国内漏分流排查；同步扩展 `_heal_day_regions_locked()` 自动迁移历史缓存中既有误归入 `CN` 的字幕站代理字节数。
+  2. **内置伪出站口径收口**：`_resolve_chain_locked()` 将 Mihomo 内置 `PASS` / `PASS-RULE` / `DNS` 非代理出站统一归入直连口径，避免内部放行或 DNS 流量被误计入代理流量。
+
 ## v3.20.18 (2026-12-29)
 
 - **三轮全栈对抗审计 P1/P2 全面收口（后端容灾与并发安全、Service Worker、前端 JS 稳健性与全站 7 份样式 WCAG AA / 容器查询精修）**：

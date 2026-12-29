@@ -287,11 +287,50 @@ class TestProxyRoutingHelpers(unittest.TestCase):
         self.assertEqual(infer_connection_region("212.69.84.246", "MATCH", "", "my-vps", False, ip_geo_cache=geo_cache), "GB")
         self.assertEqual(infer_connection_region("162.198.146.138", "MATCH", "", "my-vps", False, ip_geo_cache=geo_cache), "US")
         self.assertEqual(infer_connection_region("dns.google", "MATCH", "", "my-vps", False), "US")
-        self.assertEqual(infer_connection_region("subhd.tv", "MATCH", "", "my-vps", False), "CN")
+        # Overseas-hosted Chinese subtitle sites must NOT be falsely attributed to CN proxy traffic
+        self.assertEqual(infer_connection_region("subhd.tv", "MATCH", "", "my-vps", False, fallback_proxy_region="US"), "US")
+        self.assertEqual(infer_connection_region("zimuku.org", "MATCH", "", "my-vps", False, dest_ip="104.18.32.47"), "US")
         self.assertEqual(
             infer_connection_region("unknown.example", "MATCH", "", "my-vps", False, dest_ip="212.69.84.246", ip_geo_cache=geo_cache),
             "GB",
         )
+
+    def test_v32019_pass_dns_direct_and_legacy_subtitle_cn_self_heal(self):
+        with tempfile.TemporaryDirectory() as td:
+            col = ProxyRoutingCollector(td, config={}, get_egress_region=lambda: "US")
+            col._proxies_raw = {
+                "PASS": {"type": "Pass"},
+                "PASS-RULE": {"type": "Pass"},
+                "dns-out": {"type": "Dns"},
+                "CHB-Reality-5G": {"type": "VLESS"},
+            }
+            # Built-in PASS / PASS-RULE / DNS outbounds count as direct, never proxy
+            _, is_dir1, _, _ = col._resolve_chain_locked(["PASS"])
+            _, is_dir2, _, _ = col._resolve_chain_locked(["PASS-RULE"])
+            _, is_dir3, _, _ = col._resolve_chain_locked(["dns-out"])
+            _, is_dir4, _, _ = col._resolve_chain_locked(["CHB-Reality-5G"])
+            self.assertTrue(is_dir1)
+            self.assertTrue(is_dir2)
+            self.assertTrue(is_dir3)
+            self.assertFalse(is_dir4)
+
+            # Legacy history bucket with subhd.tv / zimuku.org misattributed to CN proxy self-heals to real region
+            day = {
+                "proxyBytes": 3300000,
+                "directBytes": 136000000,
+                "regions": {
+                    "CN": {"directBytes": 136000000, "proxyBytes": 3300000, "conns": 20},
+                },
+                "domains": {
+                    "subhd.tv": {"up": 550000, "down": 2000000, "conns": 6, "region": "CN", "route": "CHB-Reality-5G", "isDirect": False},
+                    "zimuku.org": {"up": 150000, "down": 600000, "conns": 5, "region": "CN", "route": "CHB-Reality-5G", "isDirect": False},
+                },
+            }
+            col._heal_day_regions_locked(day)
+            self.assertEqual(day["domains"]["subhd.tv"]["region"], "US")
+            self.assertEqual(day["domains"]["zimuku.org"]["region"], "US")
+            self.assertEqual(day["regions"]["CN"]["proxyBytes"], 0)
+            self.assertEqual(day["regions"]["US"]["proxyBytes"], 3300000)
 
 
 class TestProxyRoutingCollector(unittest.TestCase):
