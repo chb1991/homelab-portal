@@ -856,8 +856,11 @@
 
         nameLine.appendChild(nameSpan);
         nameLine.appendChild(dot);
-        nameLine.appendChild(renameBtn);
-        nameLine.appendChild(hideBtn);
+        const isRo = typeof window !== "undefined" && typeof window.isPortalReadOnly === "function" && window.isPortalReadOnly();
+        if (!isRo) {
+          nameLine.appendChild(renameBtn);
+          nameLine.appendChild(hideBtn);
+        }
       }
 
       const sub = document.createElement("div");
@@ -1088,6 +1091,7 @@
       seg.addEventListener("click", (e) => {
         const btn = e.target.closest(".clients-filter-pill");
         if (!btn) return;
+        editingMac = "";
         activeFilter = btn.dataset.cfilter || "all";
         render();
       });
@@ -1096,6 +1100,7 @@
     const search = document.getElementById("clientsSearchInput");
     if (search) {
       search.addEventListener("input", () => {
+        editingMac = "";
         searchQuery = search.value || "";
         render();
       });
@@ -1104,6 +1109,7 @@
     const sortSel = document.getElementById("clientsSortSelect");
     if (sortSel) {
       sortSel.addEventListener("change", () => {
+        editingMac = "";
         sortBy = sortSel.value || "traffic";
         render();
       });

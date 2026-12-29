@@ -851,6 +851,126 @@ class TestPhase1SecurityStability(unittest.TestCase):
             self.assertEqual(err, "malformed JSON")
             app.flush_state()
 
+    def test_v32018_round3_p1_p2_interleave_proxy_updater_and_validation(self):
+        import json
+        import pathlib
+        import socket
+        import time
+        from datetime import datetime, timezone
+        from unittest import mock
+        from portal.internet import MiWiFiTrafficClient
+        from portal.probe import ProbeEngine
+        from portal.proxy_egress import sanitize_cidrs, validate_internal_service_url, validate_public_ip
+        from portal.proxy_routing import ProxyRoutingCollector
+        from portal.security import _build_connect_candidates
+        from portal.updater import PortalUpdater
+
+        # 1. Dual-stack IPv6/IPv4 interleaving so 3+ dead AAAA records never starve IPv4 failover
+        cands = _build_connect_candidates(
+            socket.AF_INET6,
+            "2001:db8::1",
+            ["2001:db8::1", "2001:db8::2", "2001:db8::3", "192.168.1.10", "192.168.1.11"],
+        )
+        ips = [ip for _, ip in cands]
+        self.assertEqual(ips[:4], ["2001:db8::1", "192.168.1.10", "2001:db8::2", "192.168.1.11"])
+        self.assertEqual(ips[4], "2001:db8::3")
+
+        # 2. ProbeEngine.invalidate() & update_config() immediately clear offline backoff nextDueMono
+        pe = ProbeEngine({})
+        pe._history[("d1", "http://192.168.1.9")] = {"fails": 3, "lastState": "service_unreachable", "nextDueMono": time.monotonic() + 300.0}
+        pe.invalidate(new_revision=2)
+        self.assertEqual(pe._history[("d1", "http://192.168.1.9")]["nextDueMono"], 0.0)
+        pe._history[("d1", "http://192.168.1.9")]["nextDueMono"] = time.monotonic() + 300.0
+        pe.update_config({"probe": {"timeout_sec": 2.0}})
+        self.assertEqual(pe._history[("d1", "http://192.168.1.9")]["nextDueMono"], 0.0)
+
+        # 3. ProxyRoutingCollector: /proxies recovers connected flag, rejects invalid 200 payload, and get_strategies fails fast
+        with tempfile.TemporaryDirectory() as td:
+            prc = ProxyRoutingCollector(td, config={})
+            prc._last_connected = False
+            prc._last_error = "unreachable:TimeoutError"
+            with mock.patch.object(prc, "_api_request", return_value=(200, {"proxies": {"DIRECT": {"type": "Direct"}}}, "http://127.0.0.1:9090", "loopback")):
+                self.assertTrue(prc._refresh_proxies_if_needed(force=True))
+                self.assertTrue(prc._last_connected)
+                self.assertEqual(prc._last_error, "")
+
+            with mock.patch.object(prc, "_api_request", return_value=(200, None, "http://127.0.0.1:9090", "loopback")):
+                self.assertFalse(prc._refresh_proxies_if_needed(force=True))
+                self.assertFalse(prc._last_connected)
+                self.assertEqual(prc._last_error, "proxies_parse_error")
+
+            calls = []
+            def _fail_api(path, *a, **kw):
+                calls.append(path)
+                raise OSError("refused")
+
+            with mock.patch.object(prc, "_api_request", side_effect=_fail_api):
+                out = prc.get_strategies(force=True)
+                self.assertFalse(out["connected"])
+                self.assertEqual(calls, ["/proxies"])
+
+            # GeoIP transport failure must NOT poison _ip_geo_cache with negative ""
+            with mock.patch("portal.proxy_routing.safe_http_request", side_effect=OSError("offline")):
+                prc._maybe_schedule_ip_geo_batch(["1.1.1.1", "8.8.8.8"])
+                deadline = time.monotonic() + 2.0
+                while prc._geo_job_running and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertNotIn("1.1.1.1", prc._ip_geo_cache)
+                self.assertNotIn("8.8.8.8", prc._ip_geo_cache)
+
+        # 4. PortalUpdater.get_status(): stale orphaned pending file cannot shadow newer completed authoritative status
+        from datetime import timedelta
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            state_dir = td_p / "state"
+            state_dir.mkdir()
+            u = PortalUpdater(td_p, td_p, "3.20.18", state_dir=state_dir)
+            now_dt = datetime.now(timezone.utc)
+            auth_start = (now_dt - timedelta(minutes=10)).isoformat(timespec="seconds").replace("+00:00", "Z")
+            auth_fin = (now_dt - timedelta(minutes=9)).isoformat(timespec="seconds").replace("+00:00", "Z")
+            old_pend = (now_dt - timedelta(hours=2)).isoformat(timespec="seconds").replace("+00:00", "Z")
+            (state_dir / "update_status.json").write_text(json.dumps({
+                "taskId": "new_task",
+                "state": "done",
+                "outcome": "succeeded",
+                "startedAt": auth_start,
+                "finishedAt": auth_fin,
+            }), encoding="utf-8")
+            (td_p / "update_pending.json").write_text(json.dumps({
+                "taskId": "old_orphan",
+                "state": "error",
+                "startedAt": old_pend,
+            }), encoding="utf-8")
+            st = u.get_status()
+            self.assertEqual(st["taskId"], "new_task")
+            self.assertTrue(st["authoritative"])
+
+            now_iso = now_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+            (td_p / "update_pending.json").write_text(json.dumps({
+                "taskId": "fresh_handoff",
+                "state": "running",
+                "startedAt": now_iso,
+            }), encoding="utf-8")
+            st2 = u.get_status()
+            self.assertEqual(st2["taskId"], "fresh_handoff")
+            self.assertFalse(st2["authoritative"])
+
+        # 5. proxy_egress non-string type guards + MiWiFiTrafficClient private-only SSRF guard
+        with self.assertRaises(ValueError):
+            validate_internal_service_url(12345)
+        with self.assertRaises(ValueError):
+            validate_public_ip(["1.1.1.1"])
+        with self.assertRaises(ValueError):
+            sanitize_cidrs(42)
+
+        mw = MiWiFiTrafficClient()
+        mw.configure("http://169.254.169.254", "secret")
+        self.assertFalse(mw.is_enabled())
+        mw.configure("http://8.8.8.8", "secret")
+        self.assertFalse(mw.is_enabled())
+        mw.configure("http://192.168.31.1", "secret")
+        self.assertTrue(mw.is_enabled())
+
 
 if __name__ == "__main__":
     unittest.main()

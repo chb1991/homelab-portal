@@ -331,10 +331,18 @@ class PortalApp:
         try:
             for item in (self.config.get("lan_clients") or []):
                 if isinstance(item, dict):
-                    ip = str(item.get("ip") or "").strip()
                     nm = str(item.get("name") or "").strip()
-                    if ip and nm:
-                        names[ip] = nm
+                    if not nm:
+                        continue
+                    raw_ips = []
+                    if item.get("ip"):
+                        raw_ips.append(item.get("ip"))
+                    if isinstance(item.get("ips"), list):
+                        raw_ips.extend(item.get("ips"))
+                    for raw_ip in raw_ips:
+                        ip = str(raw_ip or "").strip()
+                        if ip:
+                            names.setdefault(ip, nm)
         except Exception:
             pass
         try:

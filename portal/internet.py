@@ -147,7 +147,12 @@ class MiWiFiTrafficClient:
         self._static_macs_at = 0.0
         self._last_status_obj = None
         self._last_status_at = 0.0
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                raise urllib.error.HTTPError(req.full_url, code, "redirect_blocked", headers, fp)
+
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def configure(self, url="", password="", label="小米主路由"):
         clean_url = str(url or "").strip().rstrip("/")
@@ -157,7 +162,7 @@ class MiWiFiTrafficClient:
             try:
                 parsed = urlparse(clean_url)
                 host = parsed.hostname or ""
-                if not host or not is_valid_http_url(clean_url) or is_ip_allowed_for_policy(host, "public"):
+                if not host or not is_valid_http_url(clean_url) or not is_ip_allowed_for_policy(host, "private"):
                     clean_url = ""
             except Exception:
                 clean_url = ""

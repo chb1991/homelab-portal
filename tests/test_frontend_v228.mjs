@@ -4555,5 +4555,36 @@ await test("v3.20.17: Round 3 P0 fixes — lazy script retry cleanup, proxy fetc
   assert.ok(hostUpd.includes("manifest_is_complete") && hostUpd.includes("distinct-provider unanimous quorum") && hostUpd.includes("chmod -R a+rX"), "Docker host updater enforces distinct-provider unanimous SHA256SUMS quorum, path containment & release permissions");
 });
 
+await test("v3.20.18: Round 3 P1/P2 SW fallback, JS concurrency/readOnly/polling & WCAG AA / container-query CSS", () => {
+  const swJs = fs.readFileSync(path.join(REPO, "html/sw.js"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html/js/portal-health-audit.js"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const liJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html/js/portal-clients.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
+  const cliCss = fs.readFileSync(path.join(REPO, "html/css/clients-view.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html/css/health-audit.css"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html/css/qb-monitor.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html/css/proxy-routing.css"), "utf8");
+  const rkCss = fs.readFileSync(path.join(REPO, "html/css/rack-wiring.css"), "utf8");
+  const instSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
+
+  assert.ok(swJs.includes("mediaCache.match(url.pathname, { ignoreSearch: true })") && swJs.includes("net.status >= 500"), "SW IMAGE_RE falls back via ignoreSearch on >=500 and offline catch");
+  assert.ok(APP_JS.includes("resolveServiceLaunchUrl(d, s)") && APP_JS.includes("k.startsWith(prefix)"), "app.js resolves qB plugin URL via resolveServiceLaunchUrl and evicts keyed inflightReadPromises");
+  assert.ok(APP_JS.includes("healthAuditModule.fetchState(false)") && APP_JS.includes("renderNetworkTimeline({\n        devices,"), "Context refresh updates Health Audit and Porcelain timeline receives devices");
+  assert.ok(APP_JS.includes("reenabledModules") && APP_JS.includes("window.isPortalReadOnly") && APP_JS.includes("只读模式禁止修改检测目标"), "Layout customizer hydrates re-enabled Home modules and readOnly hides/guards mutating controls");
+  assert.ok(APP_JS.includes("internetPayload.speedtest = { ...internetPayload.speedtest, running: false }") && APP_JS.includes("{ passive: false }"), "Speedtest poll exhaustion unlocks UI and swipe-to-close prevents passive scroll bleed");
+  assert.ok(haJs.includes("interruptedByOffline") && topoJs.includes("schedulePingPoll(activePingTask.taskId, activePingScope)") && topoJs.includes("netcheckPollCount >= 6"), "Health Audit and Topology diagnostics recover cleanly when returning to foreground");
+  assert.ok(liJs.includes("liveTs.available === false") && liJs.includes("pendingHistoryReset") && liJs.includes("mySeq !== snapViewSeq"), "Links intel uses real tailscale.available flag and guards concurrent history/snapshot loads");
+  assert.ok(porcJs.includes("lastPresenceCtx.openTrueModal") && cliJs.includes("window.isPortalReadOnly") && qbJs.includes("fellBackToCache"), "Porcelain modal uses true modal trap, Clients honors readOnly/editingMac reset & qB preserves auth-fallback toast");
+  assert.ok(instSh.includes('"UPDATE_STATE_DIR"') && instSh.includes('[ ! -f "${INSTALL_DIR}/docker-compose.yml" ]'), "install.sh excludes UPDATE_STATE_DIR from env migration and preserves existing docker-compose.yml");
+  assert.ok(cliCss.includes(".clients-search-input:focus-visible") && cliCss.includes("font-size: 16px;") && cliCss.includes(".clients-rename-act"), "Clients CSS adds search focus ring, wraps mobile totals & sets 16px/36px mobile controls");
+  assert.ok(porcCss.includes("--text-muted: #8E95A2;") && porcCss.includes(":root[data-skin=\"porcelain-os\"][data-theme=\"dark\"] .btn-primary {\n  background: #2563EB;") && porcCss.includes(":root[data-skin=\"porcelain-os\"] #pinnedHost .u-card"), "Porcelain CSS meets dark WCAG AA contrast and styles #pinnedHost cards identically");
+  assert.ok(CSS.includes("@container (min-width: 1020px)") && CSS.includes(".pin-chip.selected") && CSS.includes(".mob-dev-row.selected") && CSS.includes("top: calc(100% + 2px);") && CSS.includes("--mobile-header-height: 40px;"), "app.css uses container queries for site-group-pair, adds selected states, responsive field-grid & landscape topbar height");
+  assert.ok(haCss.includes(":root[data-theme=\"dark\"] .ha-foot-meta.is-stale") && qbCss.includes("--qb-green: #15803D;") && prCss.includes(".pr-mode-select") && rkCss.includes("color-mix("), "Sub-module CSS fixes dark stale contrast, light AA status inks, mobile 16px select & opaque SVG fills");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

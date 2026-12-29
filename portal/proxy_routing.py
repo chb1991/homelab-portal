@@ -754,6 +754,9 @@ class ProxyRoutingCollector:
         self._get_egress_region = get_egress_region
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
+        self._io_lock = threading.Lock()
+        self._flush_seq = 0
+        self._saved_seq = 0
         self._cfg = {}
         self._allow_nets = list(DEFAULT_PRIVATE_NETS)
 
@@ -937,15 +940,22 @@ class ProxyRoutingCollector:
             }
             self._dirty = False
             self._last_save_mono = now_m
+            self._flush_seq += 1
+            flush_seq = self._flush_seq
 
+        payload = {
+            "version": 1,
+            "updatedAt": _now_iso(),
+            "days": snap_days,
+            "hours": snap_hours,
+            "ipGeoCache": snap_geo,
+        }
         try:
-            _atomic_write_json(self.history_file, {
-                "version": 1,
-                "updatedAt": _now_iso(),
-                "days": snap_days,
-                "hours": snap_hours,
-                "ipGeoCache": snap_geo,
-            })
+            with self._io_lock:
+                if flush_seq <= self._saved_seq:
+                    return
+                _atomic_write_json(self.history_file, payload)
+                self._saved_seq = flush_seq
         except OSError:
             with self._lock:
                 self._dirty = True
@@ -1055,12 +1065,16 @@ class ProxyRoutingCollector:
             if not force and self._last_err_at > 0 and (now_m - self._last_err_at) < 5.0 and not self._last_connected:
                 return False
         try:
-            st, d, ctrl_url, source = self._api_request("/proxies", timeout=2.0, max_bytes=2097152)
+            st, d, ctrl_url, source = self._api_request("/proxies", timeout=2.0, max_bytes=4194304)
             if st == 200 and isinstance(d, dict) and isinstance(d.get("proxies"), dict):
                 with self._lock:
                     self._proxies_raw = d["proxies"]
                     self._proxies_at = time.monotonic()
+                    self._last_connected = True
+                    self._last_error = ""
                     self._last_err_at = 0.0
+                    self._last_ctrl_url = ctrl_url
+                    self._last_ctrl_source = source
                 return True
             if st in (401, 403):
                 with self._lock:
@@ -1070,7 +1084,13 @@ class ProxyRoutingCollector:
                     self._last_ctrl_url = ctrl_url
                     self._last_ctrl_source = source
                 return False
-            return True
+            with self._lock:
+                self._last_connected = False
+                self._last_error = "proxies_parse_error" if st == 200 else f"http_{st}"
+                self._last_err_at = time.monotonic()
+                self._last_ctrl_url = ctrl_url
+                self._last_ctrl_source = source
+            return False
         except Exception as exc:
             ctrl_url, _, source, _ = self._resolve_controller()
             with self._lock:
@@ -1546,19 +1566,19 @@ class ProxyRoutingCollector:
                             pass
 
                 ts_done = time.time()
-                with self._lock:
-                    for ip in batch_ips:
-                        cc = resolved.get(ip, "")
-                        self._ip_geo_cache[ip] = (cc, ts_done)
-                    while len(self._ip_geo_cache) > MAX_IP_GEO_CACHE:
-                        oldest_k = next(iter(self._ip_geo_cache))
-                        self._ip_geo_cache.pop(oldest_k, None)
-                    if any(resolved.values()):
-                        for dv in self._days.values():
-                            self._heal_day_regions_locked(dv)
-                        for hv in self._hours.values():
-                            self._heal_day_regions_locked(hv)
-                    self._dirty = True
+                if resolved:
+                    with self._lock:
+                        for ip, cc in resolved.items():
+                            self._ip_geo_cache[ip] = (cc, ts_done)
+                        while len(self._ip_geo_cache) > MAX_IP_GEO_CACHE:
+                            oldest_k = next(iter(self._ip_geo_cache))
+                            self._ip_geo_cache.pop(oldest_k, None)
+                        if any(resolved.values()):
+                            for dv in self._days.values():
+                                self._heal_day_regions_locked(dv)
+                            for hv in self._hours.values():
+                                self._heal_day_regions_locked(hv)
+                        self._dirty = True
             finally:
                 with self._lock:
                     self._geo_job_running = False
@@ -1960,10 +1980,11 @@ class ProxyRoutingCollector:
         }
 
     def get_strategies(self, force=False):
-        self._refresh_connections_if_needed(force=False, ttl=PROXIES_TTL_SEC)
-        if self._last_connected or force:
-            self._refresh_meta_if_needed(force=force)
-            self._refresh_proxies_if_needed(force=force)
+        self._refresh_proxies_if_needed(force=force)
+        if self._last_connected:
+            self._refresh_connections_if_needed(force=False, ttl=PROXIES_TTL_SEC)
+            if self._last_connected:
+                self._refresh_meta_if_needed(force=force)
         with self._lock:
             connected = self._last_connected
             last_err = self._last_error

@@ -108,6 +108,7 @@
     let pollTimer = null;
     let pollDeadline = 0;
     let pollFailStreak = 0;
+    let interruptedByOffline = false;
     let snapReqSeq = 0;
     let bound = false;
 
@@ -189,6 +190,7 @@
           pollFailStreak += 1;
           if (pollFailStreak >= 3 || !navigator.onLine) {
             stopPoll();
+            interruptedByOffline = true;
             if (state && state.running) {
               state.running = false;
               render();
@@ -709,16 +711,22 @@
       fetchState(false);
       global.addEventListener("pagehide", stopPoll);
       global.addEventListener("online", () => {
-        if (!document.hidden && state && state.running && Date.now() < pollDeadline) {
+        if (document.hidden) return;
+        if ((state && state.running) || interruptedByOffline) {
+          interruptedByOffline = false;
           pollFailStreak = 0;
-          schedulePoll();
+          if (Date.now() < pollDeadline) schedulePoll();
+          else fetchState(false);
         }
       });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
           stopPoll();
-        } else if (state && state.running && Date.now() < pollDeadline) {
-          schedulePoll();
+        } else if ((state && state.running) || interruptedByOffline) {
+          interruptedByOffline = false;
+          pollFailStreak = 0;
+          if (Date.now() < pollDeadline) schedulePoll();
+          else fetchState(false);
         }
       });
     }

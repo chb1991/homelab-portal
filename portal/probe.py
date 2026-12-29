@@ -150,7 +150,8 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
     if not infos:
         return {**base_fail, "error": "dns_empty"}
 
-    candidates = []
+    cand_buckets = {}
+    cand_fams = []
     seen_ips = set()
     for family, _, _, _, sockaddr in infos:
         candidate_ip = sockaddr[0]
@@ -158,7 +159,22 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
             return {**base_fail, "serviceState": "policy_blocked", "error": "blocked_by_ssrf_policy"}
         if candidate_ip not in seen_ips:
             seen_ips.add(candidate_ip)
-            candidates.append((family, candidate_ip))
+            if family not in cand_buckets:
+                cand_buckets[family] = []
+                cand_fams.append(family)
+            cand_buckets[family].append((family, candidate_ip))
+    candidates = []
+    b_idx = 0
+    while True:
+        pushed = False
+        for fam in cand_fams:
+            lst = cand_buckets[fam]
+            if b_idx < len(lst):
+                candidates.append(lst[b_idx])
+                pushed = True
+        if not pushed:
+            break
+        b_idx += 1
 
     # 2. TCP connect directly to validated IP(s) with automatic IPv6->IPv4 failover
     deadline = time.monotonic() + timeout
@@ -385,6 +401,9 @@ class ProbeEngine:
             self._generation += 1
             self._cached_key = None
             self._cached_at = 0.0
+            for h_entry in self._history.values():
+                if isinstance(h_entry, dict):
+                    h_entry["nextDueMono"] = 0.0
             old_ev = self._inflight_event
             self._inflight_event = None
             self._inflight_key = None
@@ -399,6 +418,9 @@ class ProbeEngine:
                 self._min_revision = new_revision
             self._cached_key = None
             self._cached_at = 0.0
+            for h_entry in self._history.values():
+                if isinstance(h_entry, dict):
+                    h_entry["nextDueMono"] = 0.0
             old_ev = self._inflight_event
             self._inflight_event = None
             self._inflight_key = None

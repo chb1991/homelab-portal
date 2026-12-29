@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.20.17}"
+REF="${REF:-v3.20.18}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -1152,13 +1152,17 @@ if [ "$MODE" = "docker" ]; then
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet homelab-portal.service; then
     systemctl disable --now homelab-portal.service || true
   fi
-  cp -a "${INSTALL_DIR}/current/docker-compose.yml" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s|./server.py:|./current/server.py:|g" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s|./portal:|./current/portal:|g" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s|./html:|./current/html:|g" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s|./devices.example.json:|./current/devices.example.json:|g" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s/PORT=5005/PORT=${PORT}/g" "${INSTALL_DIR}/docker-compose.yml"
-  sed -i "s|127.0.0.1:5005|127.0.0.1:${PORT}|g" "${INSTALL_DIR}/docker-compose.yml"
+  if [ ! -f "${INSTALL_DIR}/docker-compose.yml" ]; then
+    cp -a "${INSTALL_DIR}/current/docker-compose.yml" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s|./server.py:|./current/server.py:|g" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s|./portal:|./current/portal:|g" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s|./html:|./current/html:|g" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s|./devices.example.json:|./current/devices.example.json:|g" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s/PORT=5005/PORT=${PORT}/g" "${INSTALL_DIR}/docker-compose.yml"
+    sed -i "s|127.0.0.1:5005|127.0.0.1:${PORT}|g" "${INSTALL_DIR}/docker-compose.yml"
+  else
+    info "保留现有 ${INSTALL_DIR}/docker-compose.yml（避免覆盖自定义挂载与环境变量）"
+  fi
   chown -R 10001:10001 "${INSTALL_DIR}/data"
   info "启动非 root Docker 容器..."
   (cd "$INSTALL_DIR" && docker compose up -d --force-recreate)
@@ -1183,7 +1187,7 @@ else
 import os, re, shlex, sys
 
 unit_path, env_path, svc_user = sys.argv[1], sys.argv[2], sys.argv[3]
-managed_keys = {"PORT", "HTML_DIR", "DATA_FILE", "CONFIG_FILE", "TS_SOCK"}
+managed_keys = {"PORT", "HTML_DIR", "DATA_FILE", "CONFIG_FILE", "TS_SOCK", "UPDATE_STATE_DIR"}
 migrated = []
 extra_env_files = []
 

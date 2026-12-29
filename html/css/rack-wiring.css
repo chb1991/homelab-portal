@@ -72,9 +72,9 @@
   --rk-sub: var(--text-muted, #94A3B8);
   --rk-unit-fill: var(--surface-2, #1E293B);
   --rk-unit-stroke: var(--border, rgba(255, 255, 255, 0.08));
-  --rk-unit-hover-fill: var(--bg-hover, #243247);
+  --rk-unit-hover-fill: color-mix(in srgb, var(--surface-2, #23252B) 90%, #FFFFFF);
   --rk-unit-hover-stroke: rgba(96, 165, 250, 0.42);
-  --rk-unit-sel-fill: var(--brand-soft, #22324B);
+  --rk-unit-sel-fill: color-mix(in srgb, var(--surface-2, #23252B) 82%, var(--brand, #3B8BFF));
   --rk-unit-sel-stroke: #4EA1F3;
   --rk-unit-name: var(--text, #F1F5F9);
   --rk-unit-role: var(--text-muted, #94A3B8);

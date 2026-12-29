@@ -1006,6 +1006,7 @@ class ActivitySampler:
         if self._stop_ev.wait(15.0):
             return
         while not self._stop_ev.is_set():
+            self._wake_ev.clear()
             cfg = self._app.activity_history.public_settings()
             if cfg.get("enabled", True):
                 try:
@@ -1015,5 +1016,6 @@ class ActivitySampler:
                 wait_sec = max(300.0, float(cfg.get("intervalMin", 15)) * 60.0)
             else:
                 wait_sec = 300.0
-            self._wake_ev.clear()
+            if self._stop_ev.is_set():
+                break
             self._wake_ev.wait(wait_sec)

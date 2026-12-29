@@ -15,9 +15,9 @@
   --pr-muted: var(--text-muted, #86909C);
   --pr-blue: #2563EB;
   --pr-blue-soft: rgba(37, 99, 235, 0.09);
-  --pr-green: #16A34A;
+  --pr-green: #15803D;
   --pr-green-soft: rgba(22, 163, 74, 0.10);
-  --pr-amber: #D97706;
+  --pr-amber: #B45309;
   --pr-red: #DC2626;
   --pr-land: #EDF1F6;
   --pr-land-active: #D5E5FD;
@@ -1426,6 +1426,23 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   .pr-section:last-child {
     border-bottom: 1px solid var(--pr-border-soft);
     padding-bottom: 12px;
+  }
+
+  .pr-mode-select {
+    font-size: 16px;
+    min-height: 36px;
+  }
+
+  [data-theme="dark"] .pr-subbar,
+  [data-theme="dark"] .pr-side-sec,
+  [data-theme="dark"] .pr-section {
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .pr-subbar,
+  :root[data-skin="porcelain-os"] .pr-side-sec,
+  :root[data-skin="porcelain-os"] .pr-section {
+    border-radius: 20px;
   }
 
   .pr-alert-card {

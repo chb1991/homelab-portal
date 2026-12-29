@@ -498,12 +498,33 @@ class PortalUpdater:
         legacy_data = self._read_json_dict(self._status_file) if auth_data is None else None
 
         # Merge local submission state with authoritative root-owned status by taskId.
-        # Authoritative root state ALWAYS supersedes non-root pending state for the same taskId.
+        # Authoritative root state ALWAYS supersedes non-root pending state for the same taskId,
+        # and an older/expired orphaned pending file must never shadow a newer completed auth_data.
         if auth_data is not None:
             auth_tid = str(auth_data.get("taskId") or "")
             pend_tid = str((pending_data or {}).get("taskId") or "")
             pend_state = str((pending_data or {}).get("state") or "")
+            use_pending = False
             if pending_data and pend_tid and pend_tid != auth_tid and pend_state in ("running", "unknown_pending", "error"):
+                def _parse_iso_epoch(raw_s):
+                    s = str(raw_s or "").strip()
+                    if not s:
+                        return None
+                    try:
+                        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+                    except Exception:
+                        return None
+
+                pend_ts = _parse_iso_epoch(pending_data.get("startedAt") or pending_data.get("finishedAt"))
+                auth_ts = _parse_iso_epoch(auth_data.get("finishedAt") or auth_data.get("startedAt"))
+                newer_than_auth = (pend_ts is None or auth_ts is None) or (pend_ts > auth_ts)
+                within_handoff = (
+                    pend_state != "running"
+                    or pend_ts is None
+                    or (time.time() - pend_ts) <= 300.0
+                )
+                use_pending = newer_than_auth and within_handoff
+            if use_pending:
                 # Newly submitted task whose root runner hasn't written its first status yet
                 status.update(pending_data)
                 status["authoritative"] = False

@@ -193,6 +193,7 @@
       setSpinning(true);
       try {
         var resObj;
+        var fellBackToCache = false;
         if (forcePost) {
           var postOpts = {
             method: "POST",
@@ -201,6 +202,7 @@
           };
           resObj = await ctx.fetchJsonWithTimeout("/api/qb/refresh", postOpts, 6000);
           if (resObj && resObj.res && (resObj.res.status === 401 || resObj.res.status === 403)) {
+            fellBackToCache = true;
             if (ctx && typeof ctx.showToast === "function") {
               ctx.showToast("强制刷新需管理员口令，已为您读取最新缓存状态");
             }
@@ -218,7 +220,7 @@
           payload = resObj.data;
           loaded = true;
           renderSection();
-          if (forcePost && ctx && typeof ctx.showToast === "function") {
+          if (forcePost && !fellBackToCache && ctx && typeof ctx.showToast === "function") {
             ctx.showToast(payload.online ? "qBittorrent 状态已更新" : "qBittorrent 暂不可达，已保留缓存");
           }
         }

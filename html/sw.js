@@ -1,4 +1,4 @@
-const APP_VERSION = "3.20.17";
+const APP_VERSION = "3.20.18";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -289,7 +289,7 @@ self.addEventListener("install", (event) => {
     const optStart = Date.now();
     const imgTasks = runWithConcurrency(OPTIONAL_IMAGES, INSTALL_CONCURRENCY, async (imgPath) => {
       try {
-        const existing = await mediaCache.match(imgPath);
+        const existing = (await mediaCache.match(imgPath)) || (await mediaCache.match(imgPath, { ignoreSearch: true }));
         if (existing) return;
       } catch {}
       const elapsed = Date.now() - optStart;
@@ -384,13 +384,17 @@ self.addEventListener("fetch", (event) => {
               .then(() => (hasV ? pruneStaleMediaPathKeys(mediaCache, url.pathname, mediaKey) : undefined))
               .then(() => pruneMediaCache(mediaCache))
           );
+          return net;
+        }
+        if (net && net.status >= 500) {
+          const staleImg = await mediaCache.match(url.pathname, { ignoreSearch: true });
+          if (staleImg) return staleImg;
         }
         return net;
       } catch {
-        if (hasV) {
-          const fallback = await mediaCache.match(url.pathname);
-          if (fallback) return fallback;
-        }
+        const fallback = (hasV ? await mediaCache.match(url.pathname) : null)
+          || (await mediaCache.match(url.pathname, { ignoreSearch: true }));
+        if (fallback) return fallback;
         return new Response("", { status: 503, statusText: "Offline" });
       }
     })());

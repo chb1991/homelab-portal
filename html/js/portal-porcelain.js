@@ -1148,6 +1148,15 @@
     var seenStr = fmtHM(it.lastSeen || it.updatedAt || it.changedAt);
     addRow("最近活跃", it.online ? (seenStr ? "当前在线 · " + seenStr : "当前在线") : (seenStr || "暂未记录"));
 
+    var isReadOnly = Boolean(lastPresenceCtx && lastPresenceCtx.readOnly);
+    var closeModalSafely = function () {
+      if (lastPresenceCtx && typeof lastPresenceCtx.closeTrueModal === "function") {
+        lastPresenceCtx.closeTrueModal(modal);
+      } else {
+        modal.classList.remove("open");
+      }
+    };
+
     // Dynamic "隐藏此终端" button (synced with Clients tab) when MAC is known
     var hideBtn = document.getElementById("porcTermModalHideBtn");
     if (!hideBtn && manageBtn && manageBtn.parentNode) {
@@ -1159,7 +1168,7 @@
       manageBtn.parentNode.insertBefore(hideBtn, manageBtn);
     }
     if (hideBtn) {
-      hideBtn.hidden = !it.mac;
+      hideBtn.hidden = isReadOnly || !it.mac;
       hideBtn.dataset.mac = it.mac ? String(it.mac).toUpperCase() : "";
       if (!hideBtn.dataset.bound) {
         hideBtn.dataset.bound = "1";
@@ -1169,27 +1178,34 @@
           var api = typeof window !== "undefined" ? window.HomelabClients : null;
           if (api && typeof api.setHidden === "function") {
             api.setHidden(m, true).then(function (ok) {
-              if (ok) modal.classList.remove("open");
+              if (ok) closeModalSafely();
             });
           }
         });
       }
     }
+    if (manageBtn) {
+      manageBtn.hidden = isReadOnly;
+    }
 
     if (!modal.dataset.bound) {
       modal.dataset.bound = "1";
-      var doClose = function () { modal.classList.remove("open"); };
+      var doClose = function () { closeModalSafely(); };
       if (closeBtn) closeBtn.addEventListener("click", doClose);
       modal.addEventListener("click", function (e) { if (e.target === modal) doClose(); });
       if (manageBtn) {
         manageBtn.addEventListener("click", function () {
           doClose();
           var mBtn = document.getElementById("presenceManageBtn");
-          if (mBtn) mBtn.click();
+          if (mBtn && !mBtn.hidden) mBtn.click();
         });
       }
     }
-    modal.classList.add("open");
+    if (lastPresenceCtx && typeof lastPresenceCtx.openTrueModal === "function") {
+      lastPresenceCtx.openTrueModal(modal);
+    } else {
+      modal.classList.add("open");
+    }
   }
 
   var clientsStripBound = false;

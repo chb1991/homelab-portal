@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.17";
+  const CLIENT_APP_VERSION = "3.20.18";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -727,13 +727,16 @@
       context: document.getElementById("modContext"),
       abnormal: document.getElementById("ovAbnormalPanel")
     };
+    const reenabledModules = new Set();
     for (const [id, el] of Object.entries(modNodes)) {
       if (!el) continue;
       const cfg = map.get(id);
       if (!cfg) continue;
       if (id === "pinned" || id === "infra" || id === "qbMonitor" || id === "rackWiring" || id === "throughputHero" || id === "activeStrip") {
+        const wasHidden = el.dataset.layoutHidden === "1";
         el.dataset.layoutHidden = cfg.visible ? "0" : "1";
         if (!cfg.visible) el.hidden = true;
+        else if (wasHidden) reenabledModules.add(id);
       } else {
         el.hidden = !cfg.visible;
       }
@@ -830,10 +833,19 @@
     }
     if (typeof rackModule !== "undefined" && rackModule) {
       rackModule.renderSection();
+      if (reenabledModules.has("rackWiring") && typeof rackModule.load === "function") {
+        rackModule.load(false);
+      }
     }
     if (typeof qbMonitorModule !== "undefined" && qbMonitorModule) {
       qbMonitorModule.renderSection();
       qbMonitorModule.reconcilePolling();
+      if (reenabledModules.has("qbMonitor") && typeof qbMonitorModule.load === "function") {
+        qbMonitorModule.load(false);
+      }
+    }
+    if (reenabledModules.has("throughputHero") || reenabledModules.has("activeStrip")) {
+      syncPorcelainModules();
     }
     syncHomeMidBento();
     renderHomeTopSummary();
@@ -1954,6 +1966,10 @@
         inflightCtrls.delete(ch);
       }
       inflightReadPromises.delete(ch);
+      const prefix = `${ch}|`;
+      for (const k of Array.from(inflightReadPromises.keys())) {
+        if (k.startsWith(prefix)) inflightReadPromises.delete(k);
+      }
     }
   }
 
@@ -4110,12 +4126,21 @@
         renderTopbarVersionBtn(false);
         checkServerVersionDrift(publicConfig.version);
         const roFlag = Boolean(publicConfig.readOnly);
+        if (typeof window !== "undefined") {
+          window.isPortalReadOnly = () => Boolean(publicConfig && publicConfig.readOnly);
+        }
         const deskAdd = document.getElementById("deskAddDevBtn");
         if (deskAdd) deskAdd.hidden = roFlag;
         const mobAdd = document.getElementById("mobAddDevBtn");
         if (mobAdd) mobAdd.hidden = roFlag;
         const sortBtn = document.getElementById("sortModeBtn");
         if (sortBtn) sortBtn.hidden = roFlag;
+        const presMgr = document.getElementById("presenceManageBtn");
+        if (presMgr) presMgr.hidden = roFlag;
+        const presMenuMgr = document.getElementById("presenceMenuManageBtn");
+        if (presMenuMgr) presMenuMgr.hidden = roFlag;
+        const inetEditBtn = document.getElementById("inetEditTargetsBtn");
+        if (inetEditBtn && roFlag) inetEditBtn.hidden = true;
         if (publicConfig.configCorrupted) {
           setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false, "warn");
         } else if (publicConfig.storageReadOnly) {
@@ -4347,6 +4372,9 @@
         tasks.push(refreshStatus(true, true));
         if (typeof infraModule !== "undefined" && infraModule && infraModule.isEnabled() && !infraModule.isCollapsed()) {
           tasks.push(infraModule.fetchInfra(true, false));
+        }
+        if (typeof healthAuditModule !== "undefined" && healthAuditModule && typeof healthAuditModule.fetchState === "function") {
+          tasks.push(healthAuditModule.fetchState(false));
         }
         if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && qbMonitorModule.isConfigured()) {
           const qSec = document.getElementById("qbMonitorSection");
@@ -7299,13 +7327,13 @@
             const nm = String(d.name || "").toLowerCase();
             if (nm.includes("qbittorrent") || nm === "qb") {
               const tgt = resolveDeviceTarget(d);
-              if (tgt && tgt.url) return tgt.url;
+              if (tgt && isSafeHttpUrl(tgt.url)) return tgt.url;
             }
             for (const s of (d.services || [])) {
               const sn = String(s.name || "").toLowerCase();
               if (sn.includes("qbittorrent") || sn === "qb") {
-                const tgt = resolveDeviceTarget(d, s);
-                if (tgt && tgt.url) return tgt.url;
+                const tgt = resolveServiceLaunchUrl(d, s);
+                if (tgt && isSafeHttpUrl(tgt.url)) return tgt.url;
               }
             }
           }
@@ -7348,6 +7376,11 @@
   }
 
   function closeDrawer() {
+    const dEl = document.getElementById("detailDrawer");
+    if (dEl) {
+      dEl.style.transition = "";
+      dEl.style.transform = "";
+    }
     if (drawerModule) drawerModule.closeDrawer();
   }
 
@@ -12887,9 +12920,10 @@
           return;
         }
         deltaY = dy;
+        if (dy > 0 && e.cancelable) e.preventDefault();
         sheetEl.style.transition = "none";
         sheetEl.style.transform = `translateY(${Math.min(dy, 220)}px)`;
-      }, { passive: true });
+      }, { passive: false });
       const finish = () => {
         if (!active) return;
         active = false;
@@ -13010,7 +13044,11 @@
     inetMobileOpen = false;
     document.body.classList.remove("inet-open", "drawer-lock");
     const sb = document.getElementById("internetSidebar");
-    if (sb) sb.classList.remove("open");
+    if (sb) {
+      sb.classList.remove("open");
+      sb.style.transition = "";
+      sb.style.transform = "";
+    }
     if (open && window.innerWidth < 960) {
       switchTab("devices", { focus: "overview" });
     }
@@ -14312,7 +14350,8 @@
 
   function renderInternetTargets(isLocal, targets, remoteData) {
     lastInetTargetsArgs = { isLocal, targets, remoteData };
-    document.getElementById("inetEditTargetsBtn").hidden = !isLocal;
+    const roFlag = Boolean(publicConfig && publicConfig.readOnly);
+    document.getElementById("inetEditTargetsBtn").hidden = !isLocal || roFlag;
     const tList = document.getElementById("inetTargetsList");
     const mobTList = document.getElementById("mobIspTargets");
     const tTip = document.getElementById("inetTargetTip");
@@ -14983,11 +15022,15 @@
     if (typeof porc.renderActiveTerminalsStrip === "function") {
       porc.renderActiveTerminalsStrip({
         presence: presencePayload,
-        sites: (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : []
+        sites: (publicConfig && Array.isArray(publicConfig.sites)) ? publicConfig.sites : [],
+        openTrueModal,
+        closeTrueModal,
+        readOnly: Boolean(publicConfig && publicConfig.readOnly)
       });
     }
     if (typeof porc.renderNetworkTimeline === "function") {
       porc.renderNetworkTimeline({
+        devices,
         internet: internetPayload,
         status: statusPayload,
         activity: activityPayload,
@@ -15008,6 +15051,10 @@
     if (!activeSpeedtestStartedAt || document.hidden) return;
     if (Date.now() > speedtestPollDeadline) {
       activeSpeedtestStartedAt = "";
+      if (internetPayload && internetPayload.speedtest) {
+        internetPayload.speedtest = { ...internetPayload.speedtest, running: false };
+      }
+      renderInternetSpeedtest(isSelectedInternetSiteLocal());
       showToast("测速轮询超时，请稍后刷新查看结果");
       return;
     }
@@ -15022,6 +15069,10 @@
       speedtestPollFails += 1;
       if (speedtestPollFails >= 5) {
         activeSpeedtestStartedAt = "";
+        if (internetPayload && internetPayload.speedtest) {
+          internetPayload.speedtest = { ...internetPayload.speedtest, running: false };
+        }
+        renderInternetSpeedtest(isSelectedInternetSiteLocal());
         showToast("测速状态同步失败，请稍后刷新查看");
         return;
       }
@@ -15147,6 +15198,10 @@
   }
 
   function openInetTargetsModal() {
+    if (publicConfig && publicConfig.readOnly) {
+      showToast("只读模式禁止修改检测目标");
+      return;
+    }
     const ed = document.getElementById("inetTargetsEditor");
     ed.textContent = "";
     inetTargetsBaseRev = publicConfig && typeof publicConfig.configRevision === "number" ? publicConfig.configRevision : null;
@@ -15595,7 +15650,8 @@
       if (!res.ok || !data.ok) {
         applyBtn.disabled = false;
         applyBtn.textContent = upgradeOrigBtnText;
-        if (chkBtn) chkBtn.disabled = false;
+        if (chkBtn) { chkBtn.disabled = false; chkBtn.hidden = false; }
+        renderUpdateModalContent();
         const msg = data.error === "admin_token_required_for_update"
           ? "服务器未配置管理员口令，网页一键升级已禁用"
           : (data.error === "auth_rate_limited"
@@ -15603,6 +15659,7 @@
             : (res.status === 401
               ? (getAdminToken() ? "管理员口令不匹配，请在设置中核对后重试" : "请先在设置中填写管理员口令")
               : `升级启动失败：${data.error || res.status}`));
+        progWrap.hidden = false;
         stepTxt.textContent = msg;
         showToast(msg);
         return;
@@ -15615,7 +15672,9 @@
     } catch {
       applyBtn.disabled = false;
       applyBtn.textContent = upgradeOrigBtnText;
-      if (chkBtn) chkBtn.disabled = false;
+      if (chkBtn) { chkBtn.disabled = false; chkBtn.hidden = false; }
+      renderUpdateModalContent();
+      progWrap.hidden = false;
       stepTxt.textContent = "升级请求失败，请检查网络连接。";
     }
   }
@@ -16214,6 +16273,10 @@
 
     try {
       for (const [url, label] of endpoints) {
+        if (document.hidden || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+          errMsg = "网络离线或页面已切后台";
+          break;
+        }
         const t0 = performance.now();
         try {
           const { res, data } = await fetchJsonWithTimeout(url, { cache: "no-store", mode: "cors" }, 5000, "clientEgressIp");
@@ -16229,6 +16292,10 @@
             break;
           }
         } catch (e) {
+          if (e && e.name === "AbortError" && (document.hidden || (typeof navigator !== "undefined" && navigator.onLine === false))) {
+            errMsg = "网络离线或页面已切后台";
+            break;
+          }
           errMsg = (e && e.name === "AbortError") ? "查询超时 (5s)" : "网络请求失败";
         }
       }
@@ -18339,6 +18406,10 @@
   }
 
   function openPresenceModal() {
+    if (publicConfig && publicConfig.readOnly) {
+      showToast("只读模式禁止修改终端列表");
+      return;
+    }
     const listEl = document.getElementById("presenceEditorList");
     const batchEl = document.getElementById("presenceBatchInput");
     if (!listEl) return;

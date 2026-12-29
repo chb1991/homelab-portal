@@ -1620,6 +1620,7 @@
     // Phase 07: Lazy history & snapshot state (zero reads until expanded!)
     let historyLoaded = false;
     let historyLoading = false;
+    let pendingHistoryReset = false;
     let historyItems = [];
     let historyTotal = 0;
     let historyHasMore = false;
@@ -1627,6 +1628,7 @@
     let snapshotsLoading = false;
     let snapshotItems = [];
     let activeSnapshot = null;
+    let snapViewSeq = 0;
     let reportLevel = "brief";
     let reportFormat = "markdown";
     let reportRedact = true;
@@ -2598,7 +2600,7 @@
           return sl && (sl.state === "device_offline" || sl.state === "offline" || sl.state === "ts_down");
         });
         const liveTs = livePayload && livePayload.tailscale;
-        const tsDownNow = Boolean(liveTs && liveTs.running === false && (task.suspectedCauses || []).some((c) => c && c.layer === "tailscale"));
+        const tsDownNow = Boolean(liveTs && liveTs.available === false && (task.suspectedCauses || []).some((c) => c && c.layer === "tailscale"));
         const hasClientOnlyCause = aff.length === 0 && (task.suspectedCauses || []).some((c) => c && c.layer === "client");
         if ((aff.length > 0 || checkedSites.length > 0) && !hasClientOnlyCause && !stillBadDev && !stillBadSite && !tsDownNow) {
           listEl.appendChild(el("div", "li-recovered-banner", "当前实时状态已恢复（拓扑仍保留本轮异常标记，可点击「清除结果」或复检）。"));
@@ -2759,7 +2761,11 @@
 
     /* -------------------- Phase 07: Lazy History, Snapshots & Report Modal -------------------- */
     async function loadHistory(reset = false) {
-      if (historyLoading || typeof fetch !== "function" || typeof document === "undefined") return;
+      if (typeof fetch !== "function" || typeof document === "undefined") return;
+      if (historyLoading) {
+        if (reset) pendingHistoryReset = true;
+        return;
+      }
       const listEl = document.getElementById("linkHistoryList");
       const metaEl = document.getElementById("linkHistoryMeta");
       const moreBtn = document.getElementById("linkHistoryMoreBtn");
@@ -2800,6 +2806,10 @@
         }
       } finally {
         historyLoading = false;
+        if (pendingHistoryReset) {
+          pendingHistoryReset = false;
+          loadHistory(true);
+        }
       }
     }
 
@@ -2955,12 +2965,14 @@
       const viewer = document.getElementById("linkSnapshotViewer");
       const cmpOut = document.getElementById("linkSnapshotCompareOut");
       if (!viewer) return;
+      const mySeq = ++snapViewSeq;
       if (cmpOut) { cmpOut.hidden = true; cmpOut.textContent = ""; }
       viewer.textContent = "";
       viewer.appendChild(el("div", "setting-desc", "正在加载快照..."));
       try {
         const resp = await fetch(`/api/links/snapshots/${encodeURIComponent(snapId)}`, { cache: "no-store" });
         const data = await resp.json();
+        if (mySeq !== snapViewSeq) return;
         if (!resp.ok || !data || !data.ok || !data.snapshot) throw new Error((data && data.error) || "not_found");
         activeSnapshot = data.snapshot;
         // Read-only viewer: NEVER touches topologyModule or live statusPayload!
@@ -3005,6 +3017,7 @@
         if (listEl) renderSnapshotList(listEl);
         syncSnapshotCompareSelect();
       } catch (err) {
+        if (mySeq !== snapViewSeq) return;
         viewer.textContent = "";
         viewer.appendChild(el("div", "setting-desc", `加载快照失败：${(err && err.message) || "不存在"}`));
       }

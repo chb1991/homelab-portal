@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from .security import (
     is_ip_allowed_for_policy,
@@ -29,6 +29,7 @@ from .security import (
     parse_networks,
     redact_url_userinfo,
     safe_http_request,
+    sanitize_text,
 )
 
 NODE_TTL_SEC = 30.0
@@ -58,7 +59,11 @@ def country_code_to_flag(code):
 
 def validate_internal_service_url(raw_url, allowed_schemes=("http", "https"), allow_nets=None, allow_userinfo=False):
     """Validate that a controller or proxy URL targets an allowed private/Tailscale IP only."""
-    u = (raw_url or "").strip()
+    if raw_url is None:
+        return ""
+    if not isinstance(raw_url, str):
+        raise ValueError("invalid_url_type")
+    u = raw_url.strip()
     if not u:
         return ""
     if any(ch in u for ch in ("\r", "\n", "\x00", " ")):
@@ -97,7 +102,11 @@ def validate_internal_service_url(raw_url, allowed_schemes=("http", "https"), al
 
 def validate_public_ip(raw_ip):
     """Validate that raw_ip is a globally routable public IPv4/IPv6 address."""
-    s = (raw_ip or "").strip()
+    if raw_ip is None:
+        return ""
+    if not isinstance(raw_ip, str):
+        raise ValueError("invalid_ip_type")
+    s = raw_ip.strip()
     if not s:
         return ""
     try:
@@ -113,10 +122,16 @@ def validate_public_ip(raw_ip):
 
 def sanitize_cidrs(cidrs):
     out = []
+    if cidrs is None:
+        return out
     if isinstance(cidrs, str):
         cidrs = [x.strip() for x in cidrs.split(",") if x.strip()]
-    for raw in (cidrs or []):
-        s = str(raw).strip()
+    elif not isinstance(cidrs, (list, tuple, set)):
+        raise ValueError("invalid_cidrs_type")
+    for raw in cidrs:
+        if not isinstance(raw, str):
+            raise ValueError("invalid_cidr_entry")
+        s = raw.strip()
         if not s:
             continue
         net = ipaddress.ip_network(s, strict=False)
@@ -308,8 +323,8 @@ def _socks5_https_get(proxy_url, target_url, timeout=4.5):
             raise RuntimeError("socks5_invalid_greeting")
         method = resp[1]
         if method == 0x02:
-            u = (p.username or "").encode("utf-8")[:255]
-            pw = (p.password or "").encode("utf-8")[:255]
+            u = unquote(p.username or "").encode("utf-8")[:255]
+            pw = unquote(p.password or "").encode("utf-8")[:255]
             raw_sock.sendall(bytes([1, len(u)]) + u + bytes([len(pw)]) + pw)
             auth_resp = _recv_exact(raw_sock, 2)
             if auth_resp[1] != 0:
@@ -505,7 +520,7 @@ class ProxyEgressMonitor:
             "name": str(raw.get("name") or "OpenWrt 代理").strip()[:40],
             "clientCidrs": [],
             "controllerUrl": "",
-            "controllerSecret": str(raw.get("controllerSecret") or "").strip(),
+            "controllerSecret": sanitize_text(raw.get("controllerSecret") or "", 256),
             "selectorGroup": str(raw.get("selectorGroup") or "").strip()[:60],
             "proxyUrl": "",
         }

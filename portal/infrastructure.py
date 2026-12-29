@@ -1496,9 +1496,22 @@ class InfrastructureMonitor:
         node = sanitize_infra_node(raw_node, idx=0, strict=True)
         res = self._collect_node(node)
         if res.get("ok"):
-            # Warm cache if this node ID matches an active configured node
+            # Warm cache only if this test matches BOTH the saved node ID and its connection identity
+            # (prevents testing an unsaved draft host/port from polluting live cards & 24h history)
+            def _conn_ident(n):
+                return (
+                    str(n.get("source") or ""),
+                    str(n.get("host") or ""),
+                    int(n.get("port") or 0),
+                    str(n.get("user") or ""),
+                )
+
+            node_ident = _conn_ident(node)
             with self._lock:
-                if any(n["id"] == node["id"] for n in self._effective_nodes_locked()):
+                if any(
+                    n["id"] == node["id"] and _conn_ident(n) == node_ident
+                    for n in self._effective_nodes_locked()
+                ):
                     self._apply_node_result_locked(node, res, time.monotonic(), _now_iso())
         return {
             "ok": bool(res.get("ok")),

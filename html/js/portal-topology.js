@@ -4936,8 +4936,12 @@
 
     function scheduleNetcheckPoll() {
       if (netcheckPollTimer) clearTimeout(netcheckPollTimer);
-      if (destroyed || (typeof document !== "undefined" && document.hidden) || netcheckPollCount >= 6) {
+      if (destroyed || (typeof document !== "undefined" && document.hidden)) {
+        return;
+      }
+      if (netcheckPollCount >= 6) {
         netcheckLoading = false;
+        renderSelectionDetails();
         return;
       }
       netcheckPollTimer = setTimeout(async () => {
@@ -7092,7 +7096,16 @@
         if (cidr) applySelectionState("route", `route_${cidr}`, null, { locate: false });
       });
       on(document, "visibilitychange", () => {
-        if (document.hidden) stopDiagPollers();
+        if (document.hidden) {
+          stopDiagPollers();
+        } else if (!destroyed) {
+          if (activePingTask && activePingTask.status === "running" && activePingTask.taskId) {
+            schedulePingPoll(activePingTask.taskId, activePingScope);
+          }
+          if (netcheckLoading) {
+            scheduleNetcheckPoll();
+          }
+        }
         if (particleFlow) particleFlow.reconcileLoop();
       });
       on(document.getElementById("topoStripDetailBtn"), "click", () => {

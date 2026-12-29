@@ -544,8 +544,8 @@ def validate_and_merge_config(current_config, updates, expected_config_revision=
 
         if upe.get("clearSecret"):
             pe["controllerSecret"] = ""
-        elif "controllerSecret" in upe and str(upe["controllerSecret"] or "").strip():
-            pe["controllerSecret"] = str(upe["controllerSecret"]).strip()[:256]
+        elif "controllerSecret" in upe and isinstance(upe["controllerSecret"], str) and upe["controllerSecret"].strip():
+            pe["controllerSecret"] = sanitize_text(upe["controllerSecret"], 256)
         elif ctrl_changed:
             # Never forward an old controllerSecret to a newly changed controller host/port
             pe["controllerSecret"] = ""

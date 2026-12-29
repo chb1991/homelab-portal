@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.20.18 (2026-12-29)
+
+- **三轮全栈对抗审计 P1/P2 全面收口（后端容灾与并发安全、Service Worker、前端 JS 稳健性与全站 7 份样式 WCAG AA / 容器查询精修）**：
+  - **后端与运维脚本（12 项）**：
+    1. **双栈 IPv6/IPv4 交错容灾**：`portal/security.py` (`_build_connect_candidates`) 与 `portal/probe.py` (`probe_single_target`) 按地址族交替排序（`v6, v4, v6, v4...`），杜绝 3+ 条黑洞 AAAA 记录饿死 IPv4 故障转移。
+    2. **代理分流采集器高可靠加固（`portal/proxy_routing.py`）**：`/proxies` 限额扩容至 `4 MiB`，解析成功主动恢复 `_last_connected = True`、非法/截断响应诚实返回 `False` + `proxies_parse_error` 杜绝死循环；`get_strategies()` 改为先拉 `/proxies` 再按连通态条件拉取，控制器离线快速失败不再雪崩超时；GeoIP 批量查询传输失败不再用空值污染 24H 负缓存；补齐 `_io_lock` + 单调 `_flush_seq` / `_saved_seq`（同步应用至 `portal/qb_monitor.py`）杜绝并发落盘覆写。
+    3. **探测、采样、更新与边界加固**：`ProbeEngine.update_config()` / `invalidate()` 立即清零离线退避 `nextDueMono`；`ActivitySampler._loop()` 前置 `_wake_ev.clear()` 并二次检查 `_stop_ev` 杜绝吞没关机/改配唤醒；`PortalUpdater.get_status()` 按时间戳与 300s 交接窗防止残留 `update_pending.json` 永久遮蔽更新的权威完成态；`InfrastructureMonitor.test_node()` 仅在连接五元组与已存节点一致时写入缓存；`proxy_egress.py` / `storage.py` 补全非字符串类型守卫、SOCKS5 凭据 `unquote()` 与 `controllerSecret` 控制字符清洗；`MiWiFiTrafficClient` 严格执行私网白名单与禁重定向；`server.py` `_get_ip_name_map()` 遍历 `ips` 并优先保留终端别名；`scripts/remote-agent.py` 隔离宿主机代理并设 5s Socket 超时；`install.sh` 升级保留用户自定义 `docker-compose.yml` 并将 `UPDATE_STATE_DIR` 纳入 `managed_keys`。
+  - **Service Worker 与 8 个前端 JS 模块稳健化**：
+    1. **`html/sw.js`**：图片请求遇 `>=500` 或断网异常时以 `{ ignoreSearch: true }` 命中已缓存版本化图标，安装期跳过已存在版本化媒体避免升级重复下载。
+    2. **`html/app.js`**：qB 跳转改为 `resolveServiceLaunchUrl()` + `isSafeHttpUrl()` 校验；`abortReadChannels()` 同步清理带参数后缀的并发读 Promise；测速轮询超时/失败自动解锁按钮状态；首页刷新补齐 `healthAuditModule.fetchState(false)`；Porcelain 时光机补传 `devices`；布局弹窗重新开启隐藏模块时按需立即拉取数据；完整收口只读模式（暴露 `window.isPortalReadOnly` 并隐藏/拦截终端管理与检测目标编辑）；`startWebUpgrade()` 失败恢复检查按钮与标题文案；客户端出口检测切后台/断网即时跳出；抽屉手势改 `{ passive: false }` 并在编程关闭时复位 `transform`。
+    3. **子模块收口**：体检模块断网中断后切回前台/重连自动续轮询或同步终态；拓扑诊断切回前台自动续轮询并在轮询上限时刷新详情；链路历史支持筛选防丢排队、快照查看补齐单调序号并修正 `tailscale.available === false` 字段；Porcelain 终端弹窗改用标准焦点陷阱并隐藏只读按钮；终端页搜索/筛选/排序自动退出重命名防焦点劫持且只读隐藏改名/隐藏按钮；qB 强制刷新回退缓存后不再误盖口令提示 Toast。
+  - **全站 7 份 CSS 对比度、容器查询与交互精修**：
+    1. **容器查询与移动端防缩放/零溢出**：`app.css` 将 `.site-group-pair` 由视口断点升级为 `#devicesHost` `@container` 断点（`820 / 1020 / 1220 / 1260px`），彻底解决 1280px 笔记本卡片被压窄；`.field-grid` 在 `<640px` 自动退化为单列；终端页/代理模式/活跃度/筛选/设置全部移动端原生 `<select>` 与操作按钮统一至 `16px / 36px` 杜绝 iOS Safari 自动放大，并补齐终端工具栏换行。
+    2. **WCAG AA 对比度与视觉一致**：提升 Porcelain 深色 `--text-muted` 至 `#8E95A2`、Classic 浅色 `--text-muted` 至 `#5F6D80`，深色 `.btn-primary` 统一为 `#2563EB`（5.17:1），加深浅色绿/琥珀语义墨水与深色过时态/在线胶囊对比度；修复 Porcelain 深色移动顶栏多余底边线、补齐 `#pinnedHost .u-card` 与 `.pin-chip.selected` / `.mob-dev-row.selected` 视觉态、统一 Porcelain 移动端 `20px` 圆角与暗色无投影规范；机柜 SVG 悬停/选中改用 `color-mix()` 不透明底色防遮挡背线；补全 `prefers-reduced-motion` / `data-motion="off"` 悬停禁止、键盘焦点环、`.col-popover` 相对定位与经典横屏 `--mobile-header-height: 40px`。
+
 ## v3.20.17 (2026-12-29)
 
 - **三轮全栈对抗审计 P0 紧急修复发布（8 项阻断级回归、死锁、层叠与安全缺陷清零）**（`html/app.js`、`html/js/portal-proxy-routing.js`、`html/app.css`、`html/css/porcelain-os.css`、`html/css/rack-wiring.css`、`scripts/docker-host-updater.sh`）：

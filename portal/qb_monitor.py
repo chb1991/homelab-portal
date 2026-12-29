@@ -220,6 +220,9 @@ class QbittorrentMonitor:
 
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
+        self._io_lock = threading.Lock()
+        self._flush_seq = 0
+        self._saved_seq = 0
         self._cookie_jar = http.cookiejar.CookieJar()
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
@@ -320,8 +323,14 @@ class QbittorrentMonitor:
                 "completed": {k: dict(v) for k, v in self._ledger.items()},
             }
             self._ledger_dirty = False
+            self._flush_seq += 1
+            flush_seq = self._flush_seq
         try:
-            _atomic_write_json(self.stats_file, payload)
+            with self._io_lock:
+                if flush_seq <= self._saved_seq:
+                    return
+                _atomic_write_json(self.stats_file, payload)
+                self._saved_seq = flush_seq
         except OSError:
             with self._lock:
                 self._ledger_dirty = True

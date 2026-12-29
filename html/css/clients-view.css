@@ -119,6 +119,10 @@
   background: var(--surface, var(--panel, #ffffff));
 }
 
+.clients-search-input:focus-visible {
+  box-shadow: 0 0 0 3px var(--brand-soft, rgba(37, 99, 235, 0.16));
+}
+
 .clients-toolbar-right {
   display: flex;
   align-items: center;
@@ -656,6 +660,12 @@
   .clients-toolbar-right {
     width: 100%;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .clients-totals {
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .clients-table-head {
     display: none;
@@ -704,8 +714,14 @@
     height: 36px;
     font-size: 16px;
   }
-  .clients-sort-select {
+  .clients-rename-act {
     height: 36px;
+    padding: 0 10px;
     font-size: 13px;
+  }
+  .clients-sort-select {
+    min-height: 36px;
+    height: 36px;
+    font-size: 16px;
   }
 }

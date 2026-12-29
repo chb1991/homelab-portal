@@ -572,6 +572,11 @@
   color: #16866A;
 }
 
+:root[data-theme="dark"] .porc-term-modal-status.is-on {
+  background: rgba(52, 211, 153, 0.16);
+  color: #34D399;
+}
+
 .porc-term-modal-status.is-off {
   background: var(--surface-2);
   color: var(--text-muted);
@@ -1076,7 +1081,7 @@
   --border-strong: #3A3F4B;
   --text: #F2F3F5;
   --text-secondary: #989EA8;
-  --text-muted: #767C87;
+  --text-muted: #8E95A2;
   --brand: #3B8BFF;
   --brand-hover: #4F99FF;
   --brand-soft: rgba(59, 139, 255, 0.16);
@@ -1144,6 +1149,15 @@
   background: var(--accent-hover);
   box-shadow: none;
   transform: none;
+}
+
+:root[data-skin="porcelain-os"][data-theme="dark"] .btn-primary {
+  background: #2563EB;
+  color: #FFFFFF;
+}
+
+:root[data-skin="porcelain-os"][data-theme="dark"] .btn-primary:hover {
+  background: #1D4ED8;
 }
 
 /* Desktop Left Rail & Seamless Internet Column */
@@ -1277,6 +1291,18 @@
   :root[data-skin="porcelain-os"] .infra-card {
     border-radius: 14px;
     border-color: var(--border-subtle, rgba(15, 23, 42, 0.08));
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .ios-set-group {
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] body.rail-collapsed .rail-items,
+  :root[data-skin="porcelain-os"] body.rail-collapsed .rail-collapse-btn,
+  :root[data-skin="porcelain-os"] body.tab-proxy .rail-items,
+  :root[data-skin="porcelain-os"] body.tab-proxy .rail-collapse-btn {
+    border-right-color: transparent;
   }
 
   :root[data-skin="porcelain-os"] .panel.net-metric-card,
@@ -1355,7 +1381,8 @@
 :root[data-skin="porcelain-os"] .health-slot.nodata { background: var(--surface-3); }
 
 /* Porcelain Device Cards — Crisp Hairline, Clean White/Graphite Surface, No Heavy Backdrop */
-:root[data-skin="porcelain-os"] .u-card {
+:root[data-skin="porcelain-os"] .u-card,
+:root[data-skin="porcelain-os"] #pinnedHost .u-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--dev-card-radius, 10px);
@@ -1364,24 +1391,30 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-skin="porcelain-os"] .u-card:hover {
+  :root[data-skin="porcelain-os"] .u-card:hover,
+  :root[data-skin="porcelain-os"] #pinnedHost .u-card:hover {
     border-color: var(--border-strong);
     background: var(--surface);
     transform: translateY(-2px);
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
   }
 
-  :root[data-skin="porcelain-os"][data-theme="dark"] .u-card:hover {
+  :root[data-skin="porcelain-os"][data-theme="dark"] .u-card:hover,
+  :root[data-skin="porcelain-os"][data-theme="dark"] #pinnedHost .u-card:hover {
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
   }
 }
 
-:root[data-skin="porcelain-os"] .u-card.selected {
+:root[data-skin="porcelain-os"] .u-card.selected,
+:root[data-skin="porcelain-os"] #pinnedHost .u-card.selected,
+:root[data-skin="porcelain-os"] .pin-chip.selected {
   background: #EDF5FF;
   border-color: rgba(0, 111, 255, 0.35);
 }
 
-:root[data-skin="porcelain-os"][data-theme="dark"] .u-card.selected {
+:root[data-skin="porcelain-os"][data-theme="dark"] .u-card.selected,
+:root[data-skin="porcelain-os"][data-theme="dark"] #pinnedHost .u-card.selected,
+:root[data-skin="porcelain-os"][data-theme="dark"] .pin-chip.selected {
   background: rgba(59, 139, 255, 0.14);
   border-color: rgba(59, 139, 255, 0.42);
 }
@@ -1468,6 +1501,7 @@
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .topbar {
     background: linear-gradient(180deg, rgba(11, 12, 15, 0.96) 0%, rgba(11, 12, 15, 0.78) 72%, rgba(11, 12, 15, 0) 100%);
+    border-bottom: 0;
     box-shadow: none;
   }
 
@@ -1963,7 +1997,7 @@
     background: var(--surface);
     border: 1px solid rgba(15, 23, 42, 0.055);
     border-bottom: 1px solid var(--border-subtle);
-    border-radius: 22px 22px 0 0;
+    border-radius: 20px 20px 0 0;
     box-shadow: none;
     position: relative;
     z-index: 1;
@@ -1999,7 +2033,7 @@
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetIpEgressSec,
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec {
     border-top: 0;
-    border-radius: 0 0 22px 22px;
+    border-radius: 0 0 20px 20px;
     padding-top: 10px;
   }
 
@@ -2295,7 +2329,11 @@
 /* Respect motion-off & prefers-reduced-motion on Porcelain hover/active transforms */
 body[data-motion="off"] .porc-stat-cell:active,
 body[data-motion="off"] .mobile-tabbar .mob-tab:active,
-body[data-motion="off"] .mob-isp-speed-btn:active {
+body[data-motion="off"] .mob-isp-speed-btn:active,
+:root[data-skin="porcelain-os"] body[data-motion="off"] .u-card:hover,
+:root[data-skin="porcelain-os"] body[data-motion="off"] #pinnedHost .u-card:hover,
+body[data-motion="off"] .porc-hero-media:hover .porc-hero-img,
+body[data-motion="off"] .porc-active-tile:hover {
   transform: none !important;
   transition: none !important;
 }
@@ -2303,6 +2341,10 @@ body[data-motion="off"] .mob-isp-speed-btn:active {
 @media (prefers-reduced-motion: reduce) {
   :root[data-skin] .mobile-tabbar .mob-tab,
   :root[data-skin] .mobile-tabbar .mob-tab:active,
+  :root[data-skin="porcelain-os"] .u-card:hover,
+  :root[data-skin="porcelain-os"] #pinnedHost .u-card:hover,
+  .porc-hero-media:hover .porc-hero-img,
+  .porc-active-tile:hover,
   .porc-stat-cell:active,
   .mob-isp-speed-btn:active {
     transform: none !important;

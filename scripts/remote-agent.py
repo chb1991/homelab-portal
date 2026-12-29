@@ -85,11 +85,14 @@ def _read_nic(preferred=""):
     return "", None, None
 
 
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _fetch_ip(urls, expected_ver, timeout=3.0):
     for u in urls:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "curl/8.0.1"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
                 tok = resp.read(128).decode("utf-8", errors="ignore").strip().split()[0]
                 ip = ipaddress.ip_address(tok)
                 if ip.version == expected_ver:
@@ -233,6 +236,10 @@ def main():
     expected_auth = f"Bearer {args.token}".encode("utf-8") if args.token else b""
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(5.0)
+            super().setup()
+
         def do_GET(self):
             if expected_auth:
                 supplied = (self.headers.get("Authorization") or "").strip().encode("utf-8")

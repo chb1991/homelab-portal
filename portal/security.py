@@ -476,8 +476,9 @@ def resolve_and_validate_host(host, port, policy, allow_nets=None):
 
 
 def _build_connect_candidates(chosen_family, resolved_ip, all_ips):
-    """Build ordered deduplicated (family, ip) connect targets supporting IPv6->IPv4 failover."""
-    targets = []
+    """Build ordered deduplicated (family, ip) connect targets interleaving IPv6/IPv4 for fast failover."""
+    buckets = {}
+    fam_order = []
     seen = set()
     raw_list = list(all_ips) if all_ips else ([resolved_ip] if resolved_ip else [])
     for ip_s in raw_list:
@@ -490,7 +491,22 @@ def _build_connect_candidates(chosen_family, resolved_ip, all_ips):
             fam = socket.AF_INET6 if isinstance(ip_obj, ipaddress.IPv6Address) else socket.AF_INET
         except ValueError:
             pass
-        targets.append((fam, ip_s))
+        if fam not in buckets:
+            buckets[fam] = []
+            fam_order.append(fam)
+        buckets[fam].append((fam, ip_s))
+    targets = []
+    idx = 0
+    while True:
+        added = False
+        for fam in fam_order:
+            lst = buckets[fam]
+            if idx < len(lst):
+                targets.append(lst[idx])
+                added = True
+        if not added:
+            break
+        idx += 1
     if not targets and resolved_ip:
         targets.append((chosen_family, resolved_ip))
     return targets
