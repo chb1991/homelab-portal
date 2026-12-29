@@ -1858,17 +1858,14 @@
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
-        if (!state.strategies) {
-          state.strategies = {
+        if (!state.overview) {
+          state.overview = {
             ok: false,
             connected: false,
-            error: (err && err.message) ? err.message : "fetch_failed",
-            groups: []
+            error: (err && err.message) ? err.message : "fetch_failed"
           };
-          if (state.subtab === "strategies") {
-            clearPendingRenderTimer();
-            renderCanvas();
-          }
+          clearPendingRenderTimer();
+          applyOverviewRender();
         }
         return null;
       } finally {
@@ -1932,14 +1929,14 @@
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
-        if (!state.strategies) {
-          state.strategies = {
+        if (!state.connections) {
+          state.connections = {
             ok: false,
             connected: false,
             error: (err && err.message) ? err.message : "fetch_failed",
-            groups: []
+            connections: []
           };
-          if (state.subtab === "strategies") {
+          if (state.subtab === "connections") {
             clearPendingRenderTimer();
             renderCanvas();
           }

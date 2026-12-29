@@ -4525,12 +4525,34 @@ await test("v3.20.16: Round 2 P1/P2 SW timeouts, JS read-only/search/poll harden
   assert.ok(motJs.includes("const scheduledPanes = new WeakSet()"), "Blur-reveal deduplicates rapid classList mutations per frame");
 
   // 4. CSS dark unification, focus rings, motion guards, rack port cascade & mobile polish
-  assert.ok(porcCss.includes("--rail-bg: #0D0E11;") && porcCss.includes("bottom: calc(84px + env(safe-area-inset-bottom, 0px))"), "Porcelain defines complete dark surface tokens and lifts mobile toast above floating dock");
+  assert.ok(porcCss.includes("--rail-bg: #0D0E11;") && !porcCss.includes(":root[data-skin] .toast {\n    bottom: calc(84px"), "Porcelain defines complete dark surface tokens without breaking mobile M-10 top toast");
   assert.ok(CSS.includes('background: var(--surface-3, rgba(16, 20, 27') && CSS.includes('[data-theme="dark"] .toast-action { color: #0055CC; }'), "app.css removes hardcoded dark navy blocks and fixes dark toast action contrast");
   assert.ok(dsCss.includes(".u-card-thumb.is-fallback-icon > svg"), "device-studio.css guards fallback SVG transforms under reduced motion");
   assert.ok(cmCss.includes('body[data-motion="off"] .hl-nav-pill-ghost') && !cmCss.includes('data-tab="nav"'), "crafted-motion.css hides glide ghost when motion=off and updates [data-tab=proxy]");
   assert.ok(rkCss.indexOf(".rk-port.c-slate") < rkCss.indexOf(".rk-port:hover .rk-port-shape"), "rack-wiring.css places port hover/selected rules after .c-* color tints");
   assert.ok(prCss.includes(".pr-search-box:focus-within") && cliCss.includes(".clients-rename-input:focus-visible") && cliCss.includes(':root[data-theme="dark"] .clients-hide-btn.is-restore'), "Proxy & Clients add visible focus rings and dark hide/restore contrast");
+});
+
+await test("v3.20.17: Round 3 P0 fixes — lazy script retry cleanup, proxy fetcher catch isolation, mobile top toast, dark liquid dock, fullscreen modal/toast z-index, landscape dock height & mobile rack sheet", () => {
+  const loadFn = extractFn(APP_JS, "loadScriptOnce");
+  assert.ok(loadFn.includes("s.parentNode.removeChild(s)") && loadFn.includes("existing.parentNode.removeChild(existing)"), "loadScriptOnce removes failed <script> tags so offline/503 retries never deadlock");
+
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const ovFn = extractFn(prJs, "fetchOverview");
+  const connFn = extractFn(prJs, "fetchConnections");
+  assert.ok(ovFn.includes("if (!state.overview)") && !ovFn.includes("state.strategies ="), "fetchOverview error path updates state.overview without poisoning state.strategies");
+  assert.ok(connFn.includes("if (!state.connections)") && !connFn.includes("state.strategies ="), "fetchConnections error path updates state.connections without poisoning state.strategies");
+
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const rkCss = fs.readFileSync(path.join(REPO, "html", "css", "rack-wiring.css"), "utf8");
+  const hostUpd = fs.readFileSync(path.join(REPO, "scripts", "docker-host-updater.sh"), "utf8");
+
+  assert.ok(CSS.includes(":where([data-theme=\"dark\"] body:not([data-motion=\"off\"])) .mobile-tabbar"), "app.css lowers mobile-tabbar dark frost specificity via :where() so Liquid Glass dark dock wins");
+  assert.ok(porcCss.includes(":root[data-skin] .mobile-tabbar,\n  :root[data-skin][data-theme=\"dark\"] .mobile-tabbar"), "Porcelain dark mobile dock preserves Liquid Glass background and specular shadow");
+  assert.ok(CSS.includes("z-index: 320;") && CSS.includes("body.topo-fs-active .modal-mask {\n  z-index: 270;"), "Fullscreen topology keeps modals and toasts visibly above canvas and drawer");
+  assert.ok(porcCss.includes("bottom: max(6px, env(safe-area-inset-bottom, 0px));") && porcCss.includes("height: 36px;\n    min-height: 36px;"), "Landscape mobile dock preserves safe-area bottom and locks 36px tab height");
+  assert.ok(CSS.includes("html.modal-sheet-mode #rackWiringModal.open") && rkCss.includes("html.modal-sheet-mode #rackWiringModal .modal-form-head"), "Rack wiring editor renders cleanly as interactive bottom sheet on mobile");
+  assert.ok(hostUpd.includes("manifest_is_complete") && hostUpd.includes("distinct-provider unanimous quorum") && hostUpd.includes("chmod -R a+rX"), "Docker host updater enforces distinct-provider unanimous SHA256SUMS quorum, path containment & release permissions");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

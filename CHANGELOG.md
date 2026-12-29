@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.20.17 (2026-12-29)
+
+- **三轮全栈对抗审计 P0 紧急修复发布（8 项阻断级回归、死锁、层叠与安全缺陷清零）**（`html/app.js`、`html/js/portal-proxy-routing.js`、`html/app.css`、`html/css/porcelain-os.css`、`html/css/rack-wiring.css`、`scripts/docker-host-updater.sh`）：
+  - **修复 3 项 `v3.20.15–v3.20.16` 严重回归**：
+    1. **修复移动端 `.toast` 被纵向拉满全屏（~650px 竖柱）**：移除 `porcelain-os.css` 中覆盖 `bottom: auto` 却未重置 `top` 的冲突规则，恢复安全无遮挡的 M-10 顶栏下方轻量胶囊提示。
+    2. **修复深色模式手机端液态玻璃悬浮 Dock 被 `app.css` 蓝灰底色覆写**：将 `app.css` 的 `.mobile-tabbar` 磨砂回退包裹于 `:where(...)` 并恢复 Porcelain 深色选择器，完整保留多边镜面折射与悬浮投影。
+    3. **修复 `portal-proxy-routing.js` 的 `fetchOverview()` 与 `fetchConnections()` 失败分支误污染 `state.strategies`**：三路 fetcher 各自独立写入自身错误态并立即刷新 UI，不再将流向/连接页永久卡在加载中。
+  - **修复 5 项深层阻断级缺陷**：
+    1. **修复 `loadScriptOnce()` 离线/503 失败后残留 `<script>` 节点导致懒加载页签永久死锁**：失败时立即移除 DOM 中的失效 `<script>` 标签，恢复网络后点击「链路 / 代理分流 / 更新日志」可正常重试加载。
+    2. **修复全屏拓扑（`z-index: 260`）遮挡编辑/删除确认弹窗与全部 Toast**：将 `.toast` 提升至 `z-index: 320`，全屏态下 `.modal-mask` / `#conflictModal` / `#confirmModal` 提升至 `270–278`。
+    3. **修复横屏手机悬浮 Dock 按钮高度溢出（`48px > 44px`）与缺少安全区底距**：补齐 `.mob-tab { height: 36px; }` 及 `bottom: max(6px, env(safe-area-inset-bottom, 0px))`。
+    4. **修复手机端「编辑接线」弹窗（`#rackWiringModal`）关闭按钮不可点与圆角错位**：完整纳入 `html.modal-sheet-mode` 底部抽屉规范并恢复标题栏与底栏交互。
+    5. **加固宿主机 Docker 升级器（`scripts/docker-host-updater.sh`）**：升级为真正跨独立提供商（jsDelivr 折叠为 1 票 + `gh-proxy` / `ghfast` / `statically`）100% 一致性仲裁（出现分歧立即中止），校验核心文件清单与路径防穿越，补充发布目录 `chmod -R a+rX` 与异常中止 `EXIT` 清理防卡死。
+
 ## v3.20.16 (2026-12-29)
 
 - **二轮全栈对抗审计 P1/P2 全面收口（后端并发与低功耗、Service Worker 离线健壮性、全前端逻辑与 8 份样式精修）**：

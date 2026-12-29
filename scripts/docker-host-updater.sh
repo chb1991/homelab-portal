@@ -109,9 +109,28 @@ check_health_exact() {
   return 0
 }
 
+manifest_is_complete() {
+  mf="$1"
+  [ -s "$mf" ] || return 1
+  grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$mf" || return 1
+  grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+server\.py$' "$mf" || return 1
+  grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+portal/server\.py$' "$mf" || return 1
+  # Reject any absolute path, leading '-', or '..' traversal segment
+  if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+(/|-|(.*(^|/)\.\.(/|$)))' "$mf"; then
+    return 1
+  fi
+  cnt="$(grep -Ec '^[0-9a-fA-F]{64}[[:space:]]+[A-Za-z0-9._/-]+$' "$mf" 2>/dev/null || echo 0)"
+  [ "$cnt" -ge 10 ] || return 1
+  return 0
+}
+
 verify_manifest_files() {
   src_dir="$1"
   manifest="$2"
+  manifest_is_complete "$manifest" || {
+    log_line "[ERR] SHA256SUMS manifest incomplete or contains unsafe paths"
+    return 1
+  }
   if command -v sha256sum >/dev/null 2>&1; then
     (cd "$src_dir" && sha256sum -c "$manifest") >> "$LOG_FILE" 2>&1
     return $?
@@ -122,18 +141,25 @@ verify_manifest_files() {
     -v "${manifest}:/manifest:ro" \
     python:3.12-alpine python3 -c '
 import hashlib, pathlib, sys
-root = pathlib.Path("/check")
+root = pathlib.Path("/check").resolve()
 ok = 0
 for ln in pathlib.Path("/manifest").read_text(encoding="utf-8").splitlines():
     parts = ln.strip().split()
     if len(parts) != 2 or len(parts[0]) != 64:
         continue
-    p = root / parts[1]
+    rel = parts[1]
+    if rel.startswith("/") or ".." in pathlib.PurePosixPath(rel).parts:
+        print("UNSAFE_PATH:", rel); sys.exit(1)
+    p = (root / rel).resolve()
+    try:
+        p.relative_to(root)
+    except ValueError:
+        print("PATH_ESCAPE:", rel); sys.exit(1)
     if not p.is_file():
-        print("MISSING:", parts[1]); sys.exit(1)
+        print("MISSING:", rel); sys.exit(1)
     got = hashlib.sha256(p.read_bytes()).hexdigest()
     if got != parts[0].lower():
-        print("MISMATCH:", parts[1]); sys.exit(1)
+        print("MISMATCH:", rel); sys.exit(1)
     ok += 1
 if ok < 10:
     print("EMPTY_MANIFEST"); sys.exit(1)
@@ -196,6 +222,15 @@ process_request() {
   stage="/tmp/hp-host-upd.$$"
   rm -rf "$stage"
   mkdir -p "$stage"
+  task_finished=0
+  on_abort_cleanup() {
+    rm -rf "$stage" 2>/dev/null || true
+    if [ "$task_finished" -ne 1 ]; then
+      log_line "[ERR] Unexpected abort during update task ${req_tid}"
+      write_status "$req_tid" "error" "not_switched" "$req_ver" "宿主机升级任务意外中止，请查看日志" "$started_iso" "$(now_iso)" "unexpected_abort"
+    fi
+  }
+  trap on_abort_cleanup EXIT
 
   # 1. Download release tarball (direct GitHub first, optional host GH_PROXY fallback)
   tar_ok=0
@@ -214,61 +249,77 @@ process_request() {
     fi
   done
   if [ "$tar_ok" -ne 1 ]; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] Failed to download tarball for ${req_ver}"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "下载发布包失败（未发生版本切换）" "$started_iso" "$(now_iso)" "download_tarball_failed"
     return 0
   fi
 
-  # 2. Download canonical SHA256SUMS manifest (primary raw.githubusercontent.com; else >=2 unanimous mirror quorum)
+  # 2. Download canonical SHA256SUMS manifest (primary raw.githubusercontent.com; else >=2 DISTINCT providers 100% unanimous)
   man_ok=0
   primary_mu="https://raw.githubusercontent.com/${REPO}/${req_ver}/SHA256SUMS"
   log_line "[INFO] Downloading SHA256SUMS (canonical): ${primary_mu}"
   if curl_https -fsSL --connect-timeout 6 --max-time 25 "$primary_mu" -o "${stage}/SHA256SUMS" >> "$LOG_FILE" 2>&1; then
-    if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "${stage}/SHA256SUMS"; then
+    if manifest_is_complete "${stage}/SHA256SUMS"; then
       man_ok=1
     fi
   fi
   if [ "$man_ok" -ne 1 ]; then
     rm -f "${stage}/SHA256SUMS"
-    q_idx=0
-    q_valid=0
+    q_votes=0
+    q_conflict=0
+    q_ref=""
+
+    # Provider 1: jsDelivr (all *.jsdelivr.net subdomains count as 1 single vote)
+    p1_file="${stage}/SHA256SUMS.p_jsdelivr"
     for mu in \
       "https://cdn.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS" \
       "https://gcore.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS" \
       "https://fastly.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS"; do
-      q_idx=$(( q_idx + 1 ))
-      q_file="${stage}/SHA256SUMS.m${q_idx}"
-      log_line "[INFO] Downloading SHA256SUMS (quorum mirror #${q_idx}): ${mu}"
-      if curl_https -fsSL --connect-timeout 6 --max-time 25 "$mu" -o "$q_file" >> "$LOG_FILE" 2>&1; then
-        if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$q_file"; then
-          q_valid=$(( q_valid + 1 ))
+      log_line "[INFO] Downloading SHA256SUMS (provider=jsdelivr): ${mu}"
+      if curl_https -fsSL --connect-timeout 6 --max-time 25 "$mu" -o "$p1_file" >> "$LOG_FILE" 2>&1 && manifest_is_complete "$p1_file"; then
+        q_votes=$(( q_votes + 1 ))
+        q_ref="$p1_file"
+        break
+      fi
+      rm -f "$p1_file"
+    done
+
+    # Independent Providers 2..4 (gh-proxy / ghfast / statically)
+    p_idx=1
+    for p_url in \
+      "https://gh-proxy.com/https://raw.githubusercontent.com/${REPO}/${req_ver}/SHA256SUMS" \
+      "https://ghfast.top/https://raw.githubusercontent.com/${REPO}/${req_ver}/SHA256SUMS" \
+      "https://cdn.statically.io/gh/${REPO}/${req_ver}/SHA256SUMS"; do
+      p_idx=$(( p_idx + 1 ))
+      pf="${stage}/SHA256SUMS.p_${p_idx}"
+      log_line "[INFO] Downloading SHA256SUMS (provider #${p_idx}): ${p_url}"
+      if curl_https -fsSL --connect-timeout 6 --max-time 25 "$p_url" -o "$pf" >> "$LOG_FILE" 2>&1 && manifest_is_complete "$pf"; then
+        if [ -z "$q_ref" ]; then
+          q_ref="$pf"
+          q_votes=1
+        elif cmp -s "$q_ref" "$pf"; then
+          q_votes=$(( q_votes + 1 ))
         else
-          rm -f "$q_file"
+          q_conflict=1
+          log_line "[ERR] SHA256SUMS mismatch between independent providers! Aborting for safety."
+          break
         fi
       else
-        rm -f "$q_file"
+        rm -f "$pf"
       fi
     done
-    # Require at least 2 independent mirrors to return byte-identical manifests
-    for a in "${stage}/SHA256SUMS.m1" "${stage}/SHA256SUMS.m2" "${stage}/SHA256SUMS.m3"; do
-      [ -f "$a" ] || continue
-      for b in "${stage}/SHA256SUMS.m2" "${stage}/SHA256SUMS.m3"; do
-        [ -f "$b" ] || continue
-        [ "$a" = "$b" ] && continue
-        if cmp -s "$a" "$b"; then
-          cp -f "$a" "${stage}/SHA256SUMS"
-          man_ok=1
-          log_line "[OK] SHA256SUMS mirror quorum reached (${q_valid} valid, unanimous match)"
-          break 2
-        fi
-      done
-    done
+
+    if [ "$q_conflict" -eq 0 ] && [ "$q_votes" -ge 2 ] && [ -n "$q_ref" ]; then
+      cp -f "$q_ref" "${stage}/SHA256SUMS"
+      man_ok=1
+      log_line "[OK] SHA256SUMS distinct-provider unanimous quorum reached (${q_votes} providers)"
+    fi
   fi
   if [ "$man_ok" -ne 1 ]; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] Missing trusted SHA256SUMS manifest for ${req_ver}"
-    write_status "$req_tid" "error" "not_switched" "$req_ver" "获取可信 SHA256SUMS 清单失败（未发生版本切换）" "$started_iso" "$(now_iso)" "missing_sha256sums"
+    write_status "$req_tid" "error" "not_switched" "$req_ver" "获取可信 SHA256SUMS 清单失败或镜像源不一致（未发生版本切换）" "$started_iso" "$(now_iso)" "missing_sha256sums"
     return 0
   fi
 
@@ -276,7 +327,7 @@ process_request() {
   write_status "$req_tid" "running" "" "$req_ver" "正在校验 ${req_ver} 全部文件 SHA-256 完整性..." "$started_iso" "" ""
   mkdir -p "${stage}/extract"
   if ! tar -xzf "${stage}/src.tar.gz" -C "${stage}/extract" >> "$LOG_FILE" 2>&1; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] Failed to extract tarball"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "解压发布包失败（未发生版本切换）" "$started_iso" "$(now_iso)" "extract_failed"
     return 0
@@ -284,7 +335,7 @@ process_request() {
 
   src_dir="$(ls -1d "${stage}/extract"/homelab-portal-* 2>/dev/null | head -n1 || true)"
   if [ -z "$src_dir" ] || [ ! -f "${src_dir}/VERSION" ]; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] Invalid release archive layout"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "发布包结构异常（未发生版本切换）" "$started_iso" "$(now_iso)" "invalid_archive_layout"
     return 0
@@ -292,14 +343,14 @@ process_request() {
 
   got_ver="$(tr -d ' \r\n' < "${src_dir}/VERSION")"
   if [ "$got_ver" != "$want_num" ]; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] VERSION mismatch: got=${got_ver} want=${want_num}"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "发布包版本号与目标不一致（未发生版本切换）" "$started_iso" "$(now_iso)" "version_mismatch"
     return 0
   fi
 
   if ! verify_manifest_files "$src_dir" "${stage}/SHA256SUMS"; then
-    rm -rf "$stage"
+    task_finished=1
     log_line "[ERR] SHA256SUMS verification failed"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "SHA-256 完整性校验未通过（已安全中止，未发生切换）" "$started_iso" "$(now_iso)" "checksum_mismatch"
     return 0
@@ -325,14 +376,18 @@ process_request() {
     target_dir="${BASE_DIR}/releases/${rel_name}"
   fi
   if ! mv "$src_dir" "$target_dir" >> "$LOG_FILE" 2>&1; then
-    rm -rf "$stage" "$target_dir" 2>/dev/null || true
+    rm -rf "$target_dir" 2>/dev/null || true
+    task_finished=1
     log_line "[ERR] Failed to move release directory into ${target_dir}"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "安装目录写入失败（未发生版本切换）" "$started_iso" "$(now_iso)" "install_move_failed"
     return 0
   fi
+  chmod 755 "$target_dir" 2>/dev/null || true
+  chmod -R a+rX "$target_dir" 2>/dev/null || true
   rm -rf "$stage"
 
   if ! switch_current_link "$target_dir" >> "$LOG_FILE" 2>&1; then
+    task_finished=1
     log_line "[ERR] Failed to switch current symlink to ${target_dir}"
     write_status "$req_tid" "error" "not_switched" "$req_ver" "切换版本软链接失败（未发生版本切换）" "$started_iso" "$(now_iso)" "symlink_switch_failed"
     return 0
@@ -356,6 +411,7 @@ process_request() {
   done
 
   if [ "$healthy" -eq 1 ]; then
+    task_finished=1
     log_line "[OK] Upgrade to ${req_ver} succeeded and passed health check"
     prune_old_releases "$rel_name" "$prev_base"
     write_status "$req_tid" "done" "succeeded" "$req_ver" "已成功升级至 ${req_ver} 并通过健康检查" "$started_iso" "$(now_iso)" ""
@@ -379,6 +435,7 @@ process_request() {
     done
   fi
 
+  task_finished=1
   if [ "$rb_ok" -eq 1 ]; then
     log_line "[OK] Rolled back cleanly to v${prev_ver}"
     write_status "$req_tid" "error" "rolled_back" "$req_ver" "新版本健康检查未通过，已自动回滚至 v${prev_ver}" "$started_iso" "$(now_iso)" "healthcheck_failed_rolled_back"
