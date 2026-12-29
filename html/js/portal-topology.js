@@ -2665,7 +2665,24 @@
         elSvg("path", { d: "M8.53 16.11a6 6 0 0 1 6.95 0" }),
         elSvg("circle", { cx: 12, cy: 19.5, r: 1, fill: "currentColor" })
       );
-    } else if (kind === "portal") {
+    } else if (kind === "client_band") {
+      if (iconHint === "wired") {
+        svg.append(
+          elSvg("rect", { x: 4, y: 4, width: 16, height: 11, rx: 2 }),
+          elSvg("line", { x1: 8, y1: 8, x2: 8, y2: 11 }),
+          elSvg("line", { x1: 12, y1: 8, x2: 12, y2: 11 }),
+          elSvg("line", { x1: 16, y1: 8, x2: 16, y2: 11 }),
+          elSvg("line", { x1: 12, y1: 15, x2: 12, y2: 20 }),
+          elSvg("line", { x1: 8, y1: 20, x2: 16, y2: 20 })
+        );
+      } else {
+        svg.append(
+          elSvg("path", { d: "M5 12.55a11 11 0 0 1 14.08 0" }),
+          elSvg("path", { d: "M8.53 16.11a6 6 0 0 1 6.95 0" }),
+          elSvg("circle", { cx: 12, cy: 19.5, r: 1, fill: "currentColor" })
+        );
+      }
+    } else if (kind === "portal" || kind === "gateway_root") {
       svg.append(
         elSvg("rect", { x: 3, y: 4, width: 18, height: 6, rx: 1.5 }),
         elSvg("rect", { x: 3, y: 14, width: 18, height: 6, rx: 1.5 }),
@@ -2880,6 +2897,7 @@
     const expandedBranchIds = new Set();
     const collapsedSubnetIds = new Set();
     let lastLocalClientGroupPresent = false;
+    let lastClientsOnlineSig = "";
     let lastResolvedTraffic = null;
 
     function getParticleCanvas() { return document.getElementById("topoParticleCanvas"); }
@@ -2938,7 +2956,7 @@
      * Patches ONLY live throughput text spans inside existing HTML nodes & live-flow edge classes.
      * NEVER rebuilds layout or SVG/HTML tree structure!
      */
-    function patchNodeTrafficDisplays(nodeTraffic, edgeTraffic) {
+    function patchNodeTrafficDisplays(nodeTraffic, edgeTraffic, heartbeatEdges) {
       const animActive = !isAnimBlocked();
       for (const [nid, ref] of nodeRefs.entries()) {
         if (!ref.rateRowEl || !ref.upRateEl || !ref.dnRateEl) continue;
@@ -2958,8 +2976,21 @@
       }
       for (const [eid, ref] of edgeRefs.entries()) {
         const hasFlow = Boolean(animActive && edgeTraffic && edgeTraffic.has(eid));
+        const hasHb = Boolean(animActive && !hasFlow && heartbeatEdges && heartbeatEdges.has(eid));
         ref.lineG.classList.toggle("has-live-flow", hasFlow);
+        ref.lineG.classList.toggle("has-hb-flow", hasHb);
       }
+    }
+
+    function computeClientsOnlineSig(clientsPayload) {
+      if (!clientsPayload || !clientsPayload.ok || !Array.isArray(clientsPayload.clients)) return "";
+      const items = [];
+      for (const c of clientsPayload.clients) {
+        if (!c || !c.online || c.hidden) continue;
+        items.push(`${String(c.mac || c.ip || "").toUpperCase()}:${c.band || ""}:${c.portalDeviceId || ""}:${c.name || ""}`);
+      }
+      items.sort();
+      return items.join("|");
     }
 
     function syncParticleData() {
@@ -2969,11 +3000,11 @@
       const clients = typeof ctx.getClientsPayload === "function" ? ctx.getClientsPayload() : null;
       const infra = typeof ctx.getInfraPayload === "function" ? ctx.getInfraPayload() : null;
 
-      // One-time structural insertion if /api/clients arrives after initial topology render
-      if (lastModel && !lastLocalClientGroupPresent && topoPerspective !== "client" && clients && clients.ok && Array.isArray(clients.clients)) {
-        const hasExtra = clients.clients.some((c) => c && c.online && !c.hidden && !c.portalDeviceId);
-        if (hasExtra) {
-          lastLocalClientGroupPresent = true;
+      // Structural sync when /api/clients arrives or the set of online terminals changes (never on pure rate ticks!)
+      if (lastModel && topoPerspective !== "client" && clients && clients.ok && Array.isArray(clients.clients)) {
+        const curClientSig = computeClientsOnlineSig(clients);
+        if (curClientSig && curClientSig !== lastClientsOnlineSig) {
+          lastClientsOnlineSig = curClientSig;
           renderTopology({ reason: "clients_init" });
           return;
         }
@@ -2991,7 +3022,7 @@
       }
       lastResolvedTraffic = resolved;
       if (resolved) {
-        patchNodeTrafficDisplays(resolved.nodeTraffic, resolved.edgeTraffic);
+        patchNodeTrafficDisplays(resolved.nodeTraffic, resolved.edgeTraffic, resolved.heartbeatEdges);
       }
     }
 
@@ -3444,6 +3475,8 @@
       const termInset = 4;
 
       const siteList = netModel.siteOrder.slice();
+      const internetPayload = typeof ctx.getInternetPayload === "function" ? ctx.getInternetPayload() : null;
+      const detectedGwIp = String((internetPayload && internetPayload.gatewayDetected) || "").trim();
 
       // Match portal thumbnail from role-tagged device or local host name match
       let portalThumb = "";
@@ -3460,6 +3493,60 @@
       }
       if (!portalThumb) {
         portalThumb = ctx.getDeviceThumbSrc({ name: selfName, icon: "server" });
+      }
+
+      // Identify local site, primary gateway device (network entry), and local Portal/Tailscale hub device
+      let localSiteKey = "";
+      let localSiteEntity = null;
+      for (const sk of siteList) {
+        const se = netModel.siteByKey.get(sk);
+        if (se && se.isLocal) {
+          localSiteKey = sk;
+          localSiteEntity = se;
+          break;
+        }
+      }
+      const localSiteDevsAll = localSiteEntity
+        ? devices.filter((d) => String(d.site || orderedFallbackSite(siteList, netModel)) === localSiteEntity.siteName)
+        : [];
+
+      const findLocalPrimaryGateway = () => {
+        if (!localSiteEntity || !localSiteDevsAll.length) return null;
+        const primaryCidrPrefix = localSiteEntity.cidrs && localSiteEntity.cidrs[0]
+          ? String(localSiteEntity.cidrs[0]).split(".").slice(0, 3).join(".") + "."
+          : "";
+        let byRole = null;
+        let byGwIp = null;
+        let byDotOne = null;
+        for (const d of localSiteDevsAll) {
+          const dn = netModel.nodes.get(`dev_${d.id}`);
+          if (!dn) continue;
+          const roles = dn.roles || [];
+          const own = dn.ownership || {};
+          const ph = String(own.primaryHost || "").trim();
+          const allHosts = Array.isArray(own.allAddresses) ? own.allAddresses.map((a) => String((a && a.host) || "").trim()) : [];
+          if (!byRole && roles.includes("configured_gateway")) byRole = d;
+          if (!byGwIp && ((localSiteEntity.gatewayIp && ph === localSiteEntity.gatewayIp) || (detectedGwIp && (ph === detectedGwIp || allHosts.includes(detectedGwIp))))) {
+            byGwIp = d;
+          }
+          if (!byDotOne && String(d.icon || "").toLowerCase() === "router" && ph.endsWith(".1") && (!primaryCidrPrefix || ph.startsWith(primaryCidrPrefix))) {
+            byDotOne = d;
+          }
+        }
+        return byRole || byGwIp || byDotOne || null;
+      };
+
+      const primaryGwDev = (!isLogical && !isClient) ? findLocalPrimaryGateway() : null;
+      const useGatewayRoot = Boolean(!isLogical && !isClient && localSiteKey && localSiteEntity && primaryGwDev);
+
+      let portalHostDev = null;
+      if (useGatewayRoot) {
+        const lowerSelf = String(selfName || "").trim().toLowerCase();
+        portalHostDev = localSiteDevsAll.find((d) => {
+          if (d.id === primaryGwDev.id) return false;
+          const dn = netModel.nodes.get(`dev_${d.id}`);
+          return Boolean(dn && Array.isArray(dn.roles) && dn.roles.includes("portal_host"));
+        }) || (lowerSelf && lowerSelf.length >= 3 ? localSiteDevsAll.find((d) => d.id !== primaryGwDev.id && String(d.name || "").toLowerCase().includes(lowerSelf)) : null) || null;
       }
 
       let rootTree;
@@ -3499,6 +3586,27 @@
             ["到 Portal 入口", ac.entryRelation.meta.label || ac.entry.badge]
           ])
         };
+      } else if (useGatewayRoot) {
+        const gwDn = netModel.nodes.get(`dev_${primaryGwDev.id}`);
+        const gwLat = ctx.getLatencyText(primaryGwDev);
+        const gwSubParts = compact
+          ? ["主网关", (gwLat && gwLat !== "—") ? gwLat : ""]
+          : ["主网关", localSiteEntity.siteName, (gwLat && gwLat !== "—") ? gwLat : ""];
+        rootTree = {
+          id: `dev_${primaryGwDev.id}`,
+          kind: "gateway_root",
+          deviceId: primaryGwDev.id,
+          siteKey: localSiteKey,
+          siteName: localSiteEntity.siteName,
+          w: rootW, h: rootH, anchorOffsetY: rootAnchorY, anchorLeftInset: rootInset, anchorRightInset: rootInset,
+          title: primaryGwDev.name,
+          sub: gwSubParts.filter(Boolean).join(" · "),
+          dotTone: gwDn ? gwDn.svc.tone : "ok",
+          thumbSrc: ctx.getDeviceThumbSrc(primaryGwDev),
+          children: [],
+          meta: { devNode: gwDn, siteEntity: localSiteEntity, isGatewayRoot: true },
+          onOpenDrawer: () => ctx.openDeviceDrawer(primaryGwDev)
+        };
       } else {
         rootTree = {
           id: "portal", kind: "portal",
@@ -3520,6 +3628,9 @@
 
       const clientsPayload = typeof ctx.getClientsPayload === "function" ? ctx.getClientsPayload() : null;
       const hasLiveClients = Boolean(!isClient && clientsPayload && clientsPayload.ok && Array.isArray(clientsPayload.clients));
+      if (hasLiveClients) {
+        lastClientsOnlineSig = computeClientsOnlineSig(clientsPayload);
+      }
       const liveClientByDevId = new Map();
       const liveClientByIp = new Map();
       if (hasLiveClients) {
@@ -3531,7 +3642,7 @@
       }
       let hasLocalClientGroup = false;
 
-      const makeDeviceTreeNode = (dev, siteKey, siteName, parentId) => {
+      const makeDeviceTreeNode = (dev, siteKey, siteName, parentId, extraOpts = {}) => {
         const devId = `dev_${dev.id}`;
         const dn = netModel.nodes.get(devId);
         const own = dn.ownership;
@@ -3577,12 +3688,16 @@
             }
             if (matchedClient && matchedClient.band === "5g") wifiTag = "5G Wi-Fi";
             else if (matchedClient && matchedClient.band === "2.4g") wifiTag = "2.4G Wi-Fi";
+            else if (matchedClient && matchedClient.band === "wired") wifiTag = "有线";
           }
+          const prefixTags = [];
+          if (extraOpts.isPortalHub) prefixTags.push("Portal");
+          if (wifiTag && dn.svc.tone === "ok") prefixTags.push(wifiTag);
           if (dn.svc.tone === "ok" && lat && lat !== "—") {
-            subTxt = wifiTag ? `${wifiTag} · ${lat}` : lat;
+            subTxt = [...prefixTags, lat].join(" · ");
           } else {
             const base = (lat && lat !== "—") ? `${dn.svc.label} · ${lat}` : dn.svc.label;
-            subTxt = (wifiTag && dn.svc.tone === "ok") ? `${wifiTag} · ${base}` : base;
+            subTxt = [...prefixTags, base].join(" · ");
           }
         }
         if (own.status === "conflict") subTxt += " · 冲突";
@@ -3596,14 +3711,192 @@
           dotTone,
           thumbSrc: ctx.getDeviceThumbSrc(dev),
           children: [],
-          meta: { devNode: dn, relation: dRel },
+          meta: { devNode: dn, relation: dRel, isPortalHub: Boolean(extraOpts.isPortalHub) },
           onOpenDrawer: () => ctx.openDeviceDrawer(dev)
         };
       };
 
-      siteList.forEach((siteKey) => {
+      const makeTerminalTreeNode = (c, siteKey, siteName, parentId, showBandInSub) => {
+        const macKey = String(c.mac || c.ip || c.name).replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+        const tid = `term_${macKey}`;
+        pushEdgeSpec({
+          id: `e_term_${parentId}_${tid}`, fromId: parentId, toId: tid,
+          relationType: RELATION_TYPES.MEMBERSHIP,
+          tone: "ok", dashed: false, flowKind: "lan",
+          groupId: null, relation: null
+        });
+        const bandLbl = c.band === "5g" ? "5G Wi-Fi" : (c.band === "2.4g" ? "2.4G Wi-Fi" : (c.band === "wired" ? "有线" : "无线"));
+        const subLine = showBandInSub ? bandLbl : (c.ip || bandLbl);
+        return {
+          id: tid, kind: "terminal", siteKey, siteName,
+          w: termW, h: termH, anchorOffsetY: termAnchorY, anchorLeftInset: termInset, anchorRightInset: termInset,
+          title: c.name || c.ip || c.mac,
+          sub: subLine,
+          iconHint: c.kind || "generic",
+          dotTone: "ok",
+          thumbSrc: c.portalImage || "",
+          children: [],
+          meta: {
+            mac: c.mac,
+            ip: c.ip,
+            band: c.band,
+            bandLbl,
+            uplinkName: c.uplinkName || "",
+            uplinkMedium: c.uplinkMedium || "",
+            egressMode: c.egressMode || "",
+            totalUpBytes: c.totalUpBytes || 0,
+            totalDownBytes: c.totalDownBytes || 0,
+            onlineSec: c.onlineSec || 0,
+            client: c
+          },
+          onOpenDrawer: () => ctx.openGenericNodeDrawer(`终端 · ${c.name || c.ip || c.mac}`, "主路由实时观测终端（非推测物理拓扑）", [
+            ["IP 地址", c.ip || "—"],
+            ["MAC 地址", c.mac || "—"],
+            ["接入方式", `${c.uplinkName || "主路由"} · ${bandLbl}`],
+            ["代理出口", c.egressMode || "主路由直连"]
+          ])
+        };
+      };
+
+      const buildLocalClientGroupBranch = (siteKey, siteName, parentId, allSiteDevs, edgeLabel) => {
+        if (!hasLiveClients) return null;
+        const siteDevIds = new Set(allSiteDevs.map((d) => d.id));
+        const siteDevIps = new Set();
+        for (const d of allSiteDevs) {
+          const dn = netModel.nodes.get(`dev_${d.id}`);
+          if (dn && dn.ownership) {
+            if (dn.ownership.primaryHost) siteDevIps.add(dn.ownership.primaryHost);
+            if (Array.isArray(dn.ownership.allAddresses)) {
+              for (const a of dn.ownership.allAddresses) {
+                if (a && a.host) siteDevIps.add(a.host);
+              }
+            }
+          }
+        }
+        const extraClients = clientsPayload.clients
+          .filter((c) => c && c.online && !c.hidden && (!c.portalDeviceId || !siteDevIds.has(c.portalDeviceId)) && (!c.ip || !siteDevIps.has(String(c.ip).trim())))
+          .sort((a, b) => {
+            const ra = (a.upBps || 0) + (a.downBps || 0);
+            const rb = (b.upBps || 0) + (b.downBps || 0);
+            if (rb !== ra) return rb - ra;
+            const ta = (a.totalUpBytes || 0) + (a.totalDownBytes || 0);
+            const tb = (b.totalUpBytes || 0) + (b.totalDownBytes || 0);
+            if (tb !== ta) return tb - ta;
+            return String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
+          });
+        if (!extraClients.length) return null;
+
+        hasLocalClientGroup = true;
+        const cgId = `client_grp_${siteKey}`;
+        const cgExpanded = expandedBranchIds.has(cgId);
+
+        pushEdgeSpec({
+          id: `e_cg_${parentId}_${cgId}`, fromId: parentId, toId: cgId,
+          relationType: RELATION_TYPES.MEMBERSHIP,
+          tone: "ok", dashed: false, flowKind: "lan",
+          label: edgeLabel || "",
+          groupId: null, relation: null
+        });
+
+        const bandDefs = [
+          { key: "wired", title: "有线", iconHint: "wired", list: [] },
+          { key: "5g", title: "5G Wi-Fi", iconHint: "5g", list: [] },
+          { key: "2.4g", title: "2.4G Wi-Fi", iconHint: "2.4g", list: [] },
+          { key: "other", title: "其他无线", iconHint: "wifi", list: [] }
+        ];
+        const bandMap = new Map(bandDefs.map((b) => [b.key, b]));
+        for (const c of extraClients) {
+          const bk = c.band === "wired" ? "wired" : (c.band === "5g" ? "5g" : (c.band === "2.4g" ? "2.4g" : "other"));
+          bandMap.get(bk).list.push(c);
+        }
+        const nonEmptyBands = bandDefs.filter((b) => b.list.length > 0);
+        const useBandGroups = nonEmptyBands.length >= 2;
+
+        const cgNode = {
+          id: cgId, kind: "client_group", siteKey, siteName,
+          w: pillW, h: pillH, anchorOffsetY: pillAnchorY, anchorLeftInset: pillInset, anchorRightInset: pillInset,
+          title: "在线终端",
+          sub: cgExpanded ? `全部 ${extraClients.length} 台在线` : "",
+          countText: String(extraClients.length),
+          collapsible: true,
+          collapsed: !cgExpanded,
+          collapseAttrKey: cgId,
+          collapseAttrType: "client_group",
+          dotTone: "ok", thumbSrc: "",
+          children: [],
+          meta: {
+            siteName,
+            siteKey,
+            totalOnline: extraClients.length,
+            shownCount: extraClients.length,
+            bandCounts: nonEmptyBands.map((b) => `${b.title} ${b.list.length}`).join(" · "),
+            members: extraClients.map((c) => ({ mac: c.mac, name: c.name, ip: c.ip, band: c.band }))
+          },
+          onOpenDrawer: () => ctx.openGenericNodeDrawer(`在线终端 · ${siteName}`, "来自主路由实时观测的全部在线 LAN 终端（已去重核心设备，按接入方式分组展示）", [
+            ["所属站点", siteName],
+            ["在线终端总数", `${extraClients.length} 台`],
+            ["接入分布", nonEmptyBands.map((b) => `${b.title} ${b.list.length} 台`).join(" · ") || "—"],
+            ["展示策略", cgExpanded ? `已全量展示全部 ${extraClients.length} 台在线终端` : "默认折叠，点击 + 展开全部"]
+          ])
+        };
+
+        if (cgExpanded) {
+          if (useBandGroups) {
+            for (const b of nonEmptyBands) {
+              const bandId = `client_band_${siteKey}_${b.key}`;
+              const bandCollapsed = collapsedSubnetIds.has(bandId);
+              pushEdgeSpec({
+                id: `e_cb_${cgId}_${bandId}`, fromId: cgId, toId: bandId,
+                relationType: RELATION_TYPES.MEMBERSHIP,
+                tone: "ok", dashed: false, flowKind: "lan",
+                groupId: null, relation: null
+              });
+              const bandNode = {
+                id: bandId, kind: "client_band", siteKey, siteName,
+                w: pillW, h: pillH, anchorOffsetY: pillAnchorY, anchorLeftInset: pillInset, anchorRightInset: pillInset,
+                title: b.title,
+                sub: "",
+                countText: String(b.list.length),
+                iconHint: b.iconHint,
+                collapsible: true,
+                collapsed: bandCollapsed,
+                collapseAttrKey: bandId,
+                collapseAttrType: "client_band",
+                dotTone: "ok", thumbSrc: "",
+                children: [],
+                meta: {
+                  siteName,
+                  siteKey,
+                  bandKey: b.key,
+                  bandTitle: b.title,
+                  totalOnline: b.list.length,
+                  members: b.list.map((c) => ({ mac: c.mac, name: c.name, ip: c.ip, band: c.band }))
+                },
+                onOpenDrawer: () => ctx.openGenericNodeDrawer(`${b.title} 终端 · ${siteName}`, `当前经由 ${b.title} 接入主路由的全部在线终端`, [
+                  ["所属站点", siteName],
+                  ["接入方式", b.title],
+                  ["在线终端数", `${b.list.length} 台`]
+                ])
+              };
+              if (!bandCollapsed) {
+                for (const c of b.list) {
+                  bandNode.children.push(makeTerminalTreeNode(c, siteKey, siteName, bandId, false));
+                }
+              }
+              cgNode.children.push(bandNode);
+            }
+          } else {
+            for (const c of extraClients) {
+              cgNode.children.push(makeTerminalTreeNode(c, siteKey, siteName, cgId, true));
+            }
+          }
+        }
+        return cgNode;
+      };
+
+      const buildSiteTreeNode = (siteKey, parentId, opts = {}) => {
         const siteEntity = netModel.siteByKey.get(siteKey);
-        if (!siteEntity) return;
+        if (!siteEntity) return null;
         const siteName = siteEntity.siteName;
         const siteId = siteEntity.id;
         const isCollapsed = selection.collapsedSiteIds.has(siteKey);
@@ -3623,14 +3916,25 @@
         const edgeLabel = isLogical && !siteEntity.isLocal && !sl ? "配置关联" : fmt.label;
 
         pushEdgeSpec({
-          id: relId, fromId: rootTree.id, toId: siteId,
+          id: relId, fromId: parentId, toId: siteId,
           relationType: rel ? rel.relationType : RELATION_TYPES.UNKNOWN_RELATION,
           tone: edgeTone, dashed: isDashed, flowKind,
           label: edgeLabel,
           groupId: null, relation: rel
         });
 
-        const siteDevs = devices.filter((d) => String(d.site || orderedFallbackSite(siteList, netModel)) === siteName);
+        const allSiteDevs = devices.filter((d) => String(d.site || orderedFallbackSite(siteList, netModel)) === siteName);
+        const excludeDevId = opts.excludeDeviceId || "";
+        let siteDevs = excludeDevId ? allSiteDevs.filter((d) => d.id !== excludeDevId) : allSiteDevs.slice();
+        if (opts.hubDeviceId && siteDevs.length > 1) {
+          // Place Tailscale/Portal hub device at the bottom so cross-site branches fan out cleanly without crossings
+          const hubIdx = siteDevs.findIndex((d) => d.id === opts.hubDeviceId);
+          if (hubIdx >= 0 && hubIdx !== siteDevs.length - 1) {
+            const [hubItem] = siteDevs.splice(hubIdx, 1);
+            siteDevs.push(hubItem);
+          }
+        }
+
         const allCidrs = siteEntity.cidrs;
         const gwTxt = siteEntity.gatewayIp;
         let siteSub = "";
@@ -3652,14 +3956,20 @@
           sub: siteSub,
           countText: String(siteDevs.length),
           badgeText: `${siteDevs.length} 台 ${isCollapsed ? "+" : "−"}`,
-          collapsible: siteDevs.length > 0 || Boolean(siteEntity.isLocal && hasLiveClients),
+          collapsible: siteDevs.length > 0 || Boolean(siteEntity.isLocal && hasLiveClients && !useGatewayRoot),
           collapsed: isCollapsed,
           collapseAttrKey: siteKey,
           collapseAttrType: "site",
           dotTone: isClient ? (fmt.tone || "unk") : (siteEntity.siteLinkFmt.tone || "unk"),
           thumbSrc: "",
           children: [],
-          meta: { siteEntity, relation: rel, deviceCount: siteDevs.length },
+          meta: {
+            siteEntity,
+            relation: rel,
+            deviceCount: siteDevs.length,
+            deviceNodeIds: siteDevs.map((d) => `dev_${d.id}`),
+            isGatewayScoped: Boolean(useGatewayRoot && siteEntity.isLocal)
+          },
           onOpenDrawer: () => ctx.openGenericNodeDrawer(`站点：${siteName}`, "站点配置与关联汇总（层级视图，非物理布线）", [
             ["配置网段", allCidrs.join(", ") || "未配置"],
             ["已配置网关", gwTxt || "未配置"],
@@ -3731,129 +4041,60 @@
             }
           } else {
             for (const d of siteDevs) {
-              siteTreeNode.children.push(makeDeviceTreeNode(d, siteKey, siteName, siteId));
+              const isHub = Boolean(opts.hubDeviceId && d.id === opts.hubDeviceId);
+              const devNode = makeDeviceTreeNode(d, siteKey, siteName, siteId, { isPortalHub: isHub });
+              if (isHub && Array.isArray(opts.attachRemoteSiteKeys) && opts.attachRemoteSiteKeys.length) {
+                for (const rKey of opts.attachRemoteSiteKeys) {
+                  const remNode = buildSiteTreeNode(rKey, devNode.id);
+                  if (remNode) devNode.children.push(remNode);
+                }
+              }
+              siteTreeNode.children.push(devNode);
             }
           }
 
-          // Optional collapsible "在线终端" branch under local site (strictly non-portal online LAN clients; collapsed by default!)
-          if (siteEntity.isLocal && hasLiveClients) {
-            const siteDevIds = new Set(siteDevs.map((d) => d.id));
-            const siteDevIps = new Set();
-            for (const d of siteDevs) {
-              const dn = netModel.nodes.get(`dev_${d.id}`);
-              if (dn && dn.ownership) {
-                if (dn.ownership.primaryHost) siteDevIps.add(dn.ownership.primaryHost);
-                if (Array.isArray(dn.ownership.allAddresses)) {
-                  for (const a of dn.ownership.allAddresses) {
-                    if (a && a.host) siteDevIps.add(a.host);
-                  }
-                }
-              }
-            }
-            const extraClients = clientsPayload.clients
-              .filter((c) => c && c.online && !c.hidden && (!c.portalDeviceId || !siteDevIds.has(c.portalDeviceId)) && (!c.ip || !siteDevIps.has(String(c.ip).trim())))
-              .sort((a, b) => {
-                const ra = (a.upBps || 0) + (a.downBps || 0);
-                const rb = (b.upBps || 0) + (b.downBps || 0);
-                if (rb !== ra) return rb - ra;
-                return ((b.totalUpBytes || 0) + (b.totalDownBytes || 0)) - ((a.totalUpBytes || 0) + (a.totalDownBytes || 0));
-              });
-            if (extraClients.length > 0) {
-              hasLocalClientGroup = true;
-              const cgId = `client_grp_${siteKey}`;
-              const cgExpanded = expandedBranchIds.has(cgId);
-              const MAX_SHOWN_TERMS = compact ? 6 : 10;
-              const shownClients = extraClients.slice(0, MAX_SHOWN_TERMS);
-              const hiddenMore = Math.max(0, extraClients.length - shownClients.length);
+          if (!useGatewayRoot && siteEntity.isLocal && hasLiveClients) {
+            const cgNode = buildLocalClientGroupBranch(siteKey, siteName, siteId, allSiteDevs, "");
+            if (cgNode) siteTreeNode.children.push(cgNode);
+          }
+        }
+        return siteTreeNode;
+      };
 
-              pushEdgeSpec({
-                id: `e_cg_${siteId}_${cgId}`, fromId: siteId, toId: cgId,
-                relationType: RELATION_TYPES.MEMBERSHIP,
-                tone: "ok", dashed: false, flowKind: "lan",
-                groupId: null, relation: null
-              });
+      if (useGatewayRoot) {
+        const remoteSiteKeys = siteList.filter((sk) => sk !== localSiteKey);
+        const localCollapsed = selection.collapsedSiteIds.has(localSiteKey);
+        const attachRemotesUnderHub = Boolean(portalHostDev && !localCollapsed);
+        const localSiteNode = buildSiteTreeNode(localSiteKey, rootTree.id, {
+          excludeDeviceId: primaryGwDev.id,
+          hubDeviceId: portalHostDev ? portalHostDev.id : "",
+          attachRemoteSiteKeys: attachRemotesUnderHub ? remoteSiteKeys : []
+        });
+        if (localSiteNode) rootTree.children.push(localSiteNode);
 
-              const cgNode = {
-                id: cgId, kind: "client_group", siteKey, siteName,
-                w: pillW, h: pillH, anchorOffsetY: pillAnchorY, anchorLeftInset: pillInset, anchorRightInset: pillInset,
-                title: "在线终端",
-                sub: hiddenMore > 0 && cgExpanded ? `展示前 ${shownClients.length} 台` : "",
-                countText: String(extraClients.length),
-                collapsible: true,
-                collapsed: !cgExpanded,
-                collapseAttrKey: cgId,
-                collapseAttrType: "client_group",
-                dotTone: "ok", thumbSrc: "",
-                children: [],
-                meta: {
-                  siteName,
-                  siteKey,
-                  totalOnline: extraClients.length,
-                  shownCount: shownClients.length,
-                  members: extraClients.map((c) => ({ mac: c.mac, name: c.name, ip: c.ip, band: c.band }))
-                },
-                onOpenDrawer: () => ctx.openGenericNodeDrawer(`在线终端 · ${siteName}`, "来自小米主路由实时观测的 LAN 终端（仅展示未注册为 Portal 核心设备的在线终端，避免与站点 WAN 重复统计）", [
-                  ["所属站点", siteName],
-                  ["在线终端数", `${extraClients.length} 台`],
-                  ["展示策略", cgExpanded ? `已展开前 ${shownClients.length} 台活跃终端` : "默认折叠，点击 + 展开"]
-                ])
-              };
-
-              if (cgExpanded) {
-                for (const c of shownClients) {
-                  const macKey = String(c.mac || c.ip || c.name).replace(/[^A-Za-z0-9]/g, "").toLowerCase();
-                  const tid = `term_${macKey}`;
-                  pushEdgeSpec({
-                    id: `e_term_${cgId}_${tid}`, fromId: cgId, toId: tid,
-                    relationType: RELATION_TYPES.MEMBERSHIP,
-                    tone: "ok", dashed: false, flowKind: "lan",
-                    groupId: null, relation: null
-                  });
-                  const bandLbl = c.band === "5g" ? "5G Wi-Fi" : (c.band === "2.4g" ? "2.4G Wi-Fi" : (c.band === "wired" ? "有线" : "无线"));
-                  cgNode.children.push({
-                    id: tid, kind: "terminal", siteKey, siteName,
-                    w: termW, h: termH, anchorOffsetY: termAnchorY, anchorLeftInset: termInset, anchorRightInset: termInset,
-                    title: c.name || c.ip || c.mac,
-                    sub: bandLbl,
-                    iconHint: c.kind || "generic",
-                    dotTone: "ok",
-                    thumbSrc: c.portalImage || "",
-                    children: [],
-                    meta: {
-                      mac: c.mac,
-                      ip: c.ip,
-                      band: c.band,
-                      bandLbl,
-                      uplinkName: c.uplinkName || "",
-                      uplinkMedium: c.uplinkMedium || "",
-                      egressMode: c.egressMode || "",
-                      totalUpBytes: c.totalUpBytes || 0,
-                      totalDownBytes: c.totalDownBytes || 0,
-                      onlineSec: c.onlineSec || 0,
-                      client: c
-                    },
-                    onOpenDrawer: () => ctx.openGenericNodeDrawer(`终端 · ${c.name || c.ip || c.mac}`, "主路由实时观测终端（非推测物理拓扑）", [
-                      ["IP 地址", c.ip || "—"],
-                      ["MAC 地址", c.mac || "—"],
-                      ["接入方式", `${c.uplinkName || "主路由"} · ${bandLbl}`],
-                      ["代理出口", c.egressMode || "主路由直连"]
-                    ])
-                  });
-                }
-              }
-              siteTreeNode.children.push(cgNode);
-            }
+        // If local site is collapsed or Portal host isn't registered as a local device, keep remote sites reachable
+        if (!attachRemotesUnderHub) {
+          for (const rKey of remoteSiteKeys) {
+            const remNode = buildSiteTreeNode(rKey, rootTree.id);
+            if (remNode) rootTree.children.push(remNode);
           }
         }
 
-        rootTree.children.push(siteTreeNode);
-      });
+        // Attach ALL online non-portal LAN clients directly under the primary gateway root
+        const cgNode = buildLocalClientGroupBranch(localSiteKey, localSiteEntity.siteName, rootTree.id, localSiteDevsAll, "终端接入");
+        if (cgNode) rootTree.children.push(cgNode);
+      } else {
+        siteList.forEach((siteKey) => {
+          const siteNode = buildSiteTreeNode(siteKey, rootTree.id);
+          if (siteNode) rootTree.children.push(siteNode);
+        });
+      }
 
       lastLocalClientGroupPresent = hasLocalClientGroup;
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 44 : 168,
+        colGap: compact ? 64 : 156,
         colGaps: compact ? [66, 32] : null,
         siblingGap: compact ? 11 : 9,
         branchGap: compact ? 24 : 24
@@ -4027,12 +4268,15 @@
       hNodes.add(node.id);
       if (node.groupId) hGroups.add(node.groupId);
 
-      if (type === "device" || type === "terminal") {
-        addAncestors(node.id);
-      } else if (type === "subnet" || type === "site" || type === "client_group") {
+      if (type === "device") {
         addAncestors(node.id);
         addDescendants(node.id);
-      } else if (type === "portal" || type === "root" || type === "client") {
+      } else if (type === "terminal") {
+        addAncestors(node.id);
+      } else if (type === "subnet" || type === "site" || type === "client_group" || type === "client_band") {
+        addAncestors(node.id);
+        addDescendants(node.id);
+      } else if (type === "portal" || type === "root" || type === "client" || type === "gateway_root") {
         addAncestors(node.id);
         addDescendants(node.id);
       }
@@ -5349,7 +5593,7 @@
           return;
         }
 
-        if (node.kind === "device" && node.meta && node.meta.devNode) {
+        if ((node.kind === "device" || node.kind === "gateway_root") && node.meta && node.meta.devNode) {
           const dn = node.meta.devNode;
           const dev = dn.device;
           const own = dn.ownership;
@@ -5688,6 +5932,30 @@
             makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
           );
           frag.appendChild(acts);
+        } else if (node.kind === "client_band" && node.meta) {
+          const isBandCollapsed = collapsedSubnetIds.has(node.id);
+          const nt = lastResolvedTraffic && lastResolvedTraffic.nodeTraffic && lastResolvedTraffic.nodeTraffic.get(node.id);
+          headTitle = `${node.meta.bandTitle || node.title} 终端分组`;
+          headTag = isBandCollapsed ? "已折叠" : "已展开";
+          summaryTitle = `${node.meta.bandTitle || node.title} · ${node.siteName}`;
+          summarySub = `${node.meta.totalOnline} 台在线终端`;
+          const kv = document.createElement("div");
+          kv.className = "kv-table";
+          kv.append(
+            makeKvRow("所属站点", node.siteName),
+            makeKvRow("接入方式", node.meta.bandTitle || node.title),
+            makeKvRow("在线终端数", `${node.meta.totalOnline} 台（全量展示）`),
+            makeKvRow("实时聚合流量", nt && nt.available ? `↑ ${formatTopoRate(nt.upMbps)} · ↓ ${formatTopoRate(nt.downMbps)}` : "暂无实时数据")
+          );
+          frag.appendChild(kv);
+          const acts = document.createElement("div");
+          acts.className = "topo-detail-acts";
+          acts.append(
+            makeActionBtn(isBandCollapsed ? "展开分组" : "折叠分组", "toggle-branch", "btn btn-secondary btn-compact-26", { data: { branchKey: node.id, branchKind: "client_band" } }),
+            makeActionBtn("定位节点", "locate", "btn btn-secondary btn-compact-26", { id: "topoDetailLocateBtn" }),
+            makeActionBtn("清除选择", "clear", "btn btn-ghost btn-compact-26", { id: "topoDetailClearBtn" })
+          );
+          frag.appendChild(acts);
         } else if (node.kind === "terminal" && node.meta) {
           const nt = lastResolvedTraffic && lastResolvedTraffic.nodeTraffic && lastResolvedTraffic.nodeTraffic.get(node.id);
           headTitle = "在线终端详情";
@@ -6007,7 +6275,7 @@
         if (!isAnimBlocked() && lastModel) syncParticleData();
       }
       if (lastResolvedTraffic) {
-        patchNodeTrafficDisplays(lastResolvedTraffic.nodeTraffic, lastResolvedTraffic.edgeTraffic);
+        patchNodeTrafficDisplays(lastResolvedTraffic.nodeTraffic, lastResolvedTraffic.edgeTraffic, lastResolvedTraffic.heartbeatEdges);
       }
       return topoAnimPaused;
     }
@@ -6156,19 +6424,19 @@
     }
 
     function isBranchPillKind(kind) {
-      return kind === "site" || kind === "subnet" || kind === "client_group";
+      return kind === "site" || kind === "subnet" || kind === "client_group" || kind === "client_band";
     }
 
     function computeHwSvgLayout(spec) {
       const isCompactNode = Boolean(spec.compact);
-      const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client";
+      const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client" || spec.kind === "gateway_root";
       const isTerm = spec.kind === "terminal";
       const padS = isTerm ? (isCompactNode ? 30 : 36) : (isCompactNode ? 34 : 42);
       const padLeft = isRootCard ? (isCompactNode ? 6 : 8) : (isCompactNode ? 4 : 6);
       const padX = spec.x + padLeft;
       const padY = spec.y + Math.round((spec.h - padS) / 2);
       const isFallback = Boolean(spec.thumbSrc && String(spec.thumbSrc).startsWith("fallback/"));
-      const isBareDevicePhoto = !isFallback && Boolean(spec.thumbSrc) && (spec.kind === "device" || spec.kind === "portal");
+      const isBareDevicePhoto = !isFallback && Boolean(spec.thumbSrc) && (spec.kind === "device" || spec.kind === "portal" || spec.kind === "gateway_root");
       const imgS = isFallback ? Math.round(padS * 0.62) : Math.round(padS * (isBareDevicePhoto ? 0.88 : 0.78));
       const imgX = padX + Math.round((padS - imgS) / 2);
       const imgY = padY + Math.round((padS - imgS) / 2);
@@ -6421,7 +6689,7 @@
       ref.deviceId = spec.deviceId || null;
       const toneCls = `is-tone-${spec.dotTone || "unk"}`;
       if (ref.dotEl) {
-        const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client";
+        const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client" || spec.kind === "gateway_root";
         const nextCls = `topo-svg-hw-dot${isRootCard ? " is-root-dot" : ""} ${toneCls}`;
         setAttrIfChanged(ref.dotEl, "class", nextCls);
       }
@@ -6429,7 +6697,10 @@
         setAttrIfChanged(ref.glyphSvg, "class", `topo-svg-hw-glyph ${toneCls}`);
       }
       if (ref.icoWrap) {
-        const nextCls = `topo-hpill-ico ${toneCls}`;
+        const bandCls = spec.kind === "client_band"
+          ? ` is-band-${spec.iconHint === "2.4g" ? "24g" : (spec.iconHint || "wifi")}`
+          : "";
+        const nextCls = `topo-hpill-ico ${toneCls}${bandCls}`;
         if (ref.icoWrap.className !== nextCls) ref.icoWrap.className = nextCls;
       }
       setTextIfChanged(ref.titleEl, spec.title || "");
@@ -6736,6 +7007,10 @@
       }
       if (targetId === "portal" && topoMode === "access" && topoPerspective !== "server") {
         setTopoPerspective("server", false);
+      }
+      if (targetId === "portal" && lastModel && !lastModel.nodeById.has("portal")) {
+        const hub = lastModel.nodes.find((n) => n.meta && n.meta.isPortalHub) || lastModel.nodes[0];
+        if (hub) targetId = hub.id;
       }
       if (targetId.startsWith("dev_")) {
         selectTargetDevice(targetId.slice(4), { locate: true, smooth: true });

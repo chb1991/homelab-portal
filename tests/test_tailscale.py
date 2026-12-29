@@ -73,6 +73,82 @@ class TestTailscale(unittest.TestCase):
             self.assertEqual(res_r["clientToServer"]["state"], "ts_derp_relay")
             self.assertEqual(res_r["clientToServer"]["relay"], "tok")
 
+    def test_peer_traffic_delta_computation(self):
+        cfg = {
+            "local_site": "site-local",
+            "sites": [
+                {"id": "site-local", "name": "LocalSite", "cidrs": ["192.168.31.0/24"]},
+                {"id": "site-remote", "name": "RemoteSite", "cidrs": ["192.168.2.0/24"]},
+            ],
+        }
+        raw1 = {
+            "BackendState": "Running",
+            "Self": {"HostName": "portal-host", "TailscaleIPs": ["100.64.0.2"], "PrimaryRoutes": ["192.168.31.0/24"]},
+            "Peer": {
+                "p1": {
+                    "ID": "peer-rem-1",
+                    "HostName": "remote-nas",
+                    "Online": True,
+                    "Active": True,
+                    "CurAddr": "203.0.113.10:41641",
+                    "TailscaleIPs": ["100.64.0.10"],
+                    "PrimaryRoutes": ["192.168.2.0/24"],
+                    "TxBytes": 100000,
+                    "RxBytes": 200000,
+                },
+                "p2": {
+                    "ID": "peer-off-1",
+                    "HostName": "offline-cpe",
+                    "Online": False,
+                    "Active": False,
+                    "TailscaleIPs": ["100.64.0.20"],
+                    "TxBytes": 5000,
+                    "RxBytes": 5000,
+                },
+            },
+        }
+        raw2 = {
+            "BackendState": "Running",
+            "Self": raw1["Self"],
+            "Peer": {
+                "p1": {**raw1["Peer"]["p1"], "TxBytes": 225000, "RxBytes": 700000},
+                "p2": {**raw1["Peer"]["p2"], "TxBytes": 9000, "RxBytes": 9000},
+            },
+        }
+        raw3_reset = {
+            "BackendState": "Running",
+            "Self": raw1["Self"],
+            "Peer": {
+                "p1": {**raw1["Peer"]["p1"], "TxBytes": 1024, "RxBytes": 2048},
+                "p2": raw1["Peer"]["p2"],
+            },
+        }
+
+        collector = TailscaleCollector(sock_path="/nonexistent")
+        t_val = [1000.0]
+        with patch("portal.tailscale.time.monotonic", side_effect=lambda: t_val[0]):
+            with patch.object(collector, "fetch_raw_status", return_value=(raw1, "", "2026-12-29T00:00:00Z")):
+                r1 = collector.analyze("192.168.31.50", cfg)
+                self.assertFalse(r1["siteLinks"]["RemoteSite"]["trafficAvailable"])
+                self.assertIsNone(r1["siteLinks"]["RemoteSite"]["txBps"])
+
+            t_val[0] = 1010.0
+            with patch.object(collector, "fetch_raw_status", return_value=(raw2, "", "2026-12-29T00:00:10Z")):
+                r2 = collector.analyze("192.168.31.50", cfg)
+                sl = r2["siteLinks"]["RemoteSite"]
+                self.assertTrue(sl["trafficAvailable"])
+                self.assertEqual(sl["txBps"], 12500.0)
+                self.assertEqual(sl["rxBps"], 50000.0)
+                off_peer = next(p for p in r2["peers"] if p["hostname"] == "offline-cpe")
+                self.assertFalse(off_peer["trafficAvailable"])
+                self.assertIsNone(off_peer["txBps"])
+
+            t_val[0] = 1020.0
+            with patch.object(collector, "fetch_raw_status", return_value=(raw3_reset, "", "2026-12-29T00:00:20Z")):
+                r3 = collector.analyze("192.168.31.50", cfg)
+                self.assertFalse(r3["siteLinks"]["RemoteSite"]["trafficAvailable"])
+                self.assertIsNone(r3["siteLinks"]["RemoteSite"]["txBps"])
+
 
 if __name__ == "__main__":
     unittest.main()

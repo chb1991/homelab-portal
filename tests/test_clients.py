@@ -190,6 +190,38 @@ class TestNetworkClientsCollector(unittest.TestCase):
             with self.assertRaises(ValueError):
                 col2.set_alias("not-a-mac", "bad")
 
+    def test_secondary_router_hardware_family_match(self):
+        payload = {
+            "ok": True,
+            "enabled": True,
+            "routerLabel": "小米路由器",
+            "wanUpBps": 50000,
+            "wanDownBps": 200000,
+            "bandMap": {"5g": "Home"},
+            "staticMacs": [],
+            "cumByMac": {},
+            "rawList": [
+                {
+                    "mac": "AA:11:22:33:44:55",
+                    "name": "亚瑟openwrt",
+                    "oname": "JDCloud-AX1800",
+                    "online": 1,
+                    "type": 1,
+                    "authority": {"wan": 1},
+                    "pctlv2": 0,
+                    "ip": [{"ip": "192.168.31.22", "downspeed": "4800", "upspeed": "1200", "online": "3600"}],
+                    "statistics": {"downspeed": "4800", "upspeed": "1200", "online": "3600"},
+                }
+            ],
+        }
+        store = _FakeStore([
+            {"id": "dev-jdcloud", "name": "京东云 AX1800 Pro", "url": "http://192.168.10.1", "icon": "router"}
+        ])
+        col = NetworkClientsCollector(_FakeInternet(payload), store)
+        snap = col.get_snapshot(force=True)
+        self.assertEqual(snap["clients"][0]["portalDeviceId"], "dev-jdcloud")
+        self.assertEqual(snap["clients"][0]["downBps"], 4800)
+
 
 if __name__ == "__main__":
     unittest.main()

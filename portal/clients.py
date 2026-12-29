@@ -162,6 +162,24 @@ def _extract_ip_from_url(url):
     return m.group(1) if m else ""
 
 
+def _infer_hardware_family(text):
+    """Map public hardware model aliases so multi-interface secondary routers link cleanly to their Portal device."""
+    s = str(text or "").strip().lower()
+    if not s:
+        return ""
+    if "亚瑟" in s or "re-ss-01" in s or (("jdcloud" in s or "京东云" in s) and "ax1800" in s):
+        return "jdcloud_ax1800"
+    if "3681" in s or "vostro" in s or "homelab-router" in s:
+        return "dell_vostro_3681"
+    if "oect" in s or "飞牛" in s:
+        return "fnos_oect"
+    if "dcp-1519" in s or "dcp1519" in s or ("1519" in s and ("brother" in s or "兄弟" in s)):
+        return "brother_dcp1519"
+    if "ds220" in s or "群晖" in s:
+        return "synology_ds220"
+    return ""
+
+
 def _sanitize_alias_name(raw):
     s = "".join(ch for ch in str(raw or "") if ord(ch) >= 32 and ord(ch) != 127).strip()
     return s[:48]
@@ -322,8 +340,10 @@ class NetworkClientsCollector:
                     by_mac[rm] = entry
         return by_ip, by_mac
 
-    def _build_portal_device_index(self):
+    def _build_portal_device_catalog(self):
         by_ip = {}
+        by_mac = {}
+        entries = []
         try:
             devices = []
             if self._store:
@@ -339,6 +359,18 @@ class NetworkClientsCollector:
         for dev in devices:
             if not isinstance(dev, dict):
                 continue
+            entry = {
+                "id": str(dev.get("id") or ""),
+                "name": str(dev.get("name") or ""),
+                "nameLow": str(dev.get("name") or "").strip().lower(),
+                "image": str(dev.get("image") or dev.get("customImage") or ""),
+                "assetKey": str(dev.get("assetKey") or ""),
+                "icon": str(dev.get("icon") or ""),
+                "type": str(dev.get("icon") or dev.get("type") or ""),
+                "family": _infer_hardware_family(f"{dev.get('name') or ''} {dev.get('note') or ''} {dev.get('desc') or ''}"),
+            }
+            if entry["id"]:
+                entries.append(entry)
             ips = set()
             cand_urls = [dev.get("url"), dev.get("localUrl"), dev.get("tailscaleUrl"), dev.get("probeHost")]
             urls_map = dev.get("urls")
@@ -349,15 +381,14 @@ class NetworkClientsCollector:
                 if ip:
                     ips.add(ip)
             for ip in ips:
-                by_ip[ip] = {
-                    "id": str(dev.get("id") or ""),
-                    "name": str(dev.get("name") or ""),
-                    "image": str(dev.get("image") or dev.get("customImage") or ""),
-                    "assetKey": str(dev.get("assetKey") or ""),
-                    "icon": str(dev.get("icon") or ""),
-                    "type": str(dev.get("icon") or dev.get("type") or ""),
-                }
-        return by_ip
+                by_ip[ip] = entry
+            raw_mac = str(dev.get("mac") or "").strip().upper().replace("-", ":")
+            if _MAC_RE.match(raw_mac):
+                by_mac[raw_mac] = entry
+        return by_ip, by_mac, entries
+
+    def _build_portal_device_index(self):
+        return self._build_portal_device_catalog()[0]
 
     def _record_rate_sample(self, mac, up_bps, down_bps):
         if not mac:
@@ -376,7 +407,7 @@ class NetworkClientsCollector:
 
     def _collect_fresh(self):
         mi = self._internet.fetch_miwifi_clients() if self._internet else {"ok": False, "enabled": False, "error": "no_monitor"}
-        portal_by_ip = self._build_portal_device_index()
+        portal_by_ip, portal_by_mac, portal_entries = self._build_portal_device_catalog()
         pres_by_ip, pres_by_mac = self._build_presence_alias_index()
         with self._lock:
             aliases_map = dict(self._aliases)
@@ -449,7 +480,7 @@ class NetworkClientsCollector:
                 else:
                     subtitle = mac
 
-                portal_match = portal_by_ip.get(ip_addr) if ip_addr else None
+                portal_match = (portal_by_ip.get(ip_addr) if ip_addr else None) or portal_by_mac.get(mac)
                 portal_type = portal_match["type"] if portal_match else ""
                 kind = _infer_device_kind(name, f"{raw_name} {oname}", portal_type)
 
@@ -496,6 +527,45 @@ class NetworkClientsCollector:
                     "portalImage": portal_match["image"] if portal_match else "",
                     "source": "miwifi",
                 })
+
+            # Secondary pass: match remaining online clients (e.g. secondary router WAN interface)
+            # to unclaimed Portal devices via exact normalized name or unique hardware product family
+            claimed_ids = {c["portalDeviceId"] for c in clients if c.get("portalDeviceId")}
+            unclaimed = [e for e in portal_entries if e["id"] and e["id"] not in claimed_ids]
+            if unclaimed:
+                by_name = {}
+                by_fam = {}
+                for e in unclaimed:
+                    if e["nameLow"]:
+                        by_name.setdefault(e["nameLow"], []).append(e)
+                    if e["family"]:
+                        by_fam.setdefault(e["family"], []).append(e)
+                for c in clients:
+                    if c.get("portalDeviceId"):
+                        continue
+                    c_names = {
+                        str(c.get("name") or "").strip().lower(),
+                        str(c.get("rawName") or "").strip().lower(),
+                        str(c.get("oname") or "").strip().lower(),
+                    }
+                    c_names.discard("")
+                    matched_entry = None
+                    for cn in c_names:
+                        cands = [e for e in by_name.get(cn, []) if e["id"] not in claimed_ids]
+                        if len(cands) == 1:
+                            matched_entry = cands[0]
+                            break
+                    if matched_entry is None:
+                        c_fam = _infer_hardware_family(f"{c.get('name') or ''} {c.get('rawName') or ''} {c.get('oname') or ''}")
+                        if c_fam:
+                            cands = [e for e in by_fam.get(c_fam, []) if e["id"] not in claimed_ids]
+                            if len(cands) == 1:
+                                matched_entry = cands[0]
+                    if matched_entry is not None:
+                        c["portalDeviceId"] = matched_entry["id"]
+                        if matched_entry["image"] and not c.get("portalImage"):
+                            c["portalImage"] = matched_entry["image"]
+                        claimed_ids.add(matched_entry["id"])
 
             total_up_bps = _safe_int(mi.get("wanUpBps")) or sum(c["upBps"] for c in clients)
             total_down_bps = _safe_int(mi.get("wanDownBps")) or sum(c["downBps"] for c in clients)

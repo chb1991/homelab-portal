@@ -52,8 +52,10 @@
 
   const CHANNEL_FILL_LIGHT = "rgba(59, 130, 246, 0.095)";
   const CHANNEL_FILL_LIGHT_DIM = "rgba(59, 130, 246, 0.032)";
+  const CHANNEL_FILL_HB_LIGHT = "rgba(59, 130, 246, 0.040)";
   const CHANNEL_FILL_DARK = "rgba(96, 165, 250, 0.115)";
   const CHANNEL_FILL_DARK_DIM = "rgba(96, 165, 250, 0.036)";
+  const CHANNEL_FILL_HB_DARK = "rgba(96, 165, 250, 0.048)";
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
@@ -82,16 +84,18 @@
   }
 
   /**
-   * Logarithmic perceptual throughput normalizer:
-   * - <= 0 / invalid -> strictly 0 (NEVER fabricates particles without valid traffic)
-   * - 50 Kbps (0.05 Mbps) -> ~0.12 (delicate trickle)
-   * - 10 Mbps -> ~0.59 (steady dense stream)
-   * - 100+ Mbps -> ~0.83–1.00 (rich high-density packet river)
+   * 6-decade logarithmic perceptual throughput normalizer:
+   * - <= 0 / invalid -> strictly 0 (NEVER fabricates real traffic metrics)
+   * - 1 Kbps (0.001 Mbps) -> ~0.08 (very slow, sparse trickle)
+   * - 100 Kbps (0.1 Mbps) -> ~0.38 (gentle steady flow)
+   * - 1 Mbps -> ~0.55 (medium active stream)
+   * - 10 Mbps -> ~0.72 (brisk dense stream)
+   * - 100+ Mbps -> ~0.88–1.00 (fast high-density packet river)
    */
   function normThroughput(mbps) {
     if (typeof mbps !== "number" || !Number.isFinite(mbps) || mbps <= 0) return 0;
-    const raw = Math.log10(1 + mbps * 25) / Math.log10(1 + 500 * 25);
-    return clamp(raw, 0.12, 1.0);
+    const raw = Math.log10(1 + mbps * 2000) / Math.log10(1 + 500 * 2000);
+    return clamp(raw, 0.03, 1.0);
   }
 
   /**
@@ -101,7 +105,8 @@
   function computeChannelWidthPx(totalMbps, topoScale, isTrunk) {
     const norm = normThroughput(totalMbps);
     if (norm <= 0) return 0;
-    const base = isTrunk ? (11.5 + 12.5 * norm) : (10.0 + 9.0 * norm);
+    const curve = Math.pow(norm, 1.15);
+    const base = isTrunk ? (10.5 + 13.5 * curve) : (10.0 + 10.5 * curve);
     const zoomFactor = clamp(typeof topoScale === "number" && Number.isFinite(topoScale) ? topoScale : 1, 0.78, 1.18);
     return clamp(base * zoomFactor, CHANNEL_MIN_PX, CHANNEL_MAX_PX);
   }
@@ -311,14 +316,15 @@
   function resolveTopologyTraffic(model, internetPayload, isStale, clientsPayload, infraPayload) {
     const edgeTraffic = new Map();
     const nodeTraffic = new Map();
+    const heartbeatEdges = new Set();
     if (!model || !Array.isArray(model.edges) || !Array.isArray(model.nodes)) {
-      return { edgeTraffic, nodeTraffic };
+      return { edgeTraffic, nodeTraffic, heartbeatEdges };
     }
-    if (isStale) return { edgeTraffic, nodeTraffic };
+    if (isStale) return { edgeTraffic, nodeTraffic, heartbeatEdges };
 
     // Client perspective reflects unverified browser-origin inference -> never paint WAN particles on it
     if (model.perspective === "client" || (model.nodes[0] && model.nodes[0].kind === "client")) {
-      return { edgeTraffic, nodeTraffic };
+      return { edgeTraffic, nodeTraffic, heartbeatEdges };
     }
 
     const ac = (model.netModel && model.netModel.accessContexts) || {};
@@ -368,11 +374,52 @@
       }
     }
 
-    // Helper: authoritative WAN traffic for a site (NEVER derived by summing child devices!)
+    // Index fresh real per-peer delta rates from /api/status tailscale.peers & siteLinks (bytes/sec -> Mbps)
+    const tsPeerByIp = new Map();
+    const tsPeerByHost = new Map();
+    const tsSiteTraffic = new Map();
+    const tsSnap = model.statusPayload && model.statusPayload.tailscale;
+    if (tsSnap && tsSnap.available && !tsSnap.stale) {
+      if (Array.isArray(tsSnap.peers)) {
+        for (const p of tsSnap.peers) {
+          if (!p || !p.online || !p.trafficAvailable) continue;
+          const txB = nonNegNum(Number(p.txBps));
+          const rxB = nonNegNum(Number(p.rxBps));
+          if (txB === null && rxB === null) continue;
+          const rec = {
+            upMbps: (txB || 0) * 8 / 1e6,
+            downMbps: (rxB || 0) * 8 / 1e6,
+            source: "tailscale_peer"
+          };
+          const hLow = String(p.hostname || "").trim().toLowerCase();
+          if (hLow) tsPeerByHost.set(hLow, rec);
+          if (Array.isArray(p.ips)) {
+            for (const ip of p.ips) {
+              const cip = String(ip || "").trim();
+              if (cip) tsPeerByIp.set(cip, rec);
+            }
+          }
+        }
+      }
+      if (tsSnap.siteLinks && typeof tsSnap.siteLinks === "object") {
+        for (const [sName, sl] of Object.entries(tsSnap.siteLinks)) {
+          if (!sl || sl.isLocal || !sl.online || !sl.trafficAvailable) continue;
+          const txB = nonNegNum(Number(sl.txBps));
+          const rxB = nonNegNum(Number(sl.rxBps));
+          if (txB === null && rxB === null) continue;
+          tsSiteTraffic.set(sName, {
+            upMbps: (txB || 0) * 8 / 1e6,
+            downMbps: (rxB || 0) * 8 / 1e6,
+            source: "tailscale_peer"
+          });
+        }
+      }
+    }
+
+    // Helper: authoritative WAN or Tailscale tunnel traffic for a site (NEVER derived by summing child devices!)
     const getSiteWanRates = (siteName, siteKey, isLocal) => {
-      if (!internetPayload) return { available: false, upMbps: 0, downMbps: 0, source: "" };
       if (isLocal || (localSiteName && siteName === localSiteName) || (localSiteKey && siteKey === localSiteKey)) {
-        const tf = internetPayload.traffic;
+        const tf = internetPayload && internetPayload.traffic;
         if (!tf || tf.available !== true || tf.calibrating) {
           return { available: false, upMbps: 0, downMbps: 0, source: "" };
         }
@@ -383,60 +430,48 @@
           source: String(tf.source || "wan")
         };
       }
-      const rem = internetPayload.remoteSites && internetPayload.remoteSites[siteName];
-      if (!rem || !rem.ok || rem.stale || !rem.traffic || rem.traffic.available !== true || rem.traffic.calibrating) {
-        return { available: false, upMbps: 0, downMbps: 0, source: "" };
+      const rem = internetPayload && internetPayload.remoteSites && internetPayload.remoteSites[siteName];
+      if (rem && rem.ok && !rem.stale && rem.traffic && rem.traffic.available === true && !rem.traffic.calibrating) {
+        return {
+          available: true,
+          upMbps: posNum(rem.traffic.upMbps),
+          downMbps: posNum(rem.traffic.downMbps),
+          source: "remote_agent"
+        };
       }
-      return {
-        available: true,
-        upMbps: posNum(rem.traffic.upMbps),
-        downMbps: posNum(rem.traffic.downMbps),
-        source: "remote_agent"
-      };
+      const tsSite = tsSiteTraffic.get(siteName);
+      if (tsSite) {
+        return {
+          available: true,
+          upMbps: tsSite.upMbps,
+          downMbps: tsSite.downMbps,
+          source: "tailscale_peer"
+        };
+      }
+      return { available: false, upMbps: 0, downMbps: 0, source: "" };
     };
 
     const localWan = getSiteWanRates(localSiteName, localSiteKey, true);
+    const gatewayRootNode = model.nodes.find((n) => n.kind === "gateway_root") || null;
 
-    // 1. Resolve authoritative Site nodes & Site trunk edges
-    let rootUpSum = 0;
-    let rootDnSum = 0;
-    let rootHasAny = false;
-    const siteWanById = new Map();
-
-    for (const node of model.nodes) {
-      if (node.kind !== "site") continue;
-      const se = node.meta && node.meta.siteEntity;
-      const isLocal = Boolean(se && se.isLocal);
-      const rates = getSiteWanRates(node.siteName || "", node.siteKey || "", isLocal);
-      if (rates.available) {
-        siteWanById.set(node.id, rates);
-        nodeTraffic.set(node.id, {
-          upMbps: rates.upMbps,
-          downMbps: rates.downMbps,
-          source: rates.source,
-          available: true
-        });
-        // Root sums ONLY top-level site trunks (never children -> zero double counting!)
-        rootUpSum += rates.upMbps;
-        rootDnSum += rates.downMbps;
-        rootHasAny = true;
-      }
-    }
-
-    // Root node aggregate (sum of unique top-level sites with authoritative WAN only)
-    const rootNode = model.nodes.find((n) => n.kind === "portal" || n.kind === "root");
-    if (rootNode && rootHasAny) {
-      nodeTraffic.set(rootNode.id, {
-        upMbps: rootUpSum,
-        downMbps: rootDnSum,
-        source: "site_trunk_sum",
-        available: true
-      });
-    }
-
-    // 2. Resolve individual leaf Devices & Terminals (strictly per-entity real data, zero fake splits)
+    // 1. Resolve individual leaf Devices & Terminals FIRST (strictly per-entity real data, zero fake splits)
     const deviceTrafficById = new Map();
     for (const node of model.nodes) {
+      if (node.kind === "gateway_root") {
+        if (localWan.available) {
+          const gwRec = {
+            upMbps: localWan.upMbps,
+            downMbps: localWan.downMbps,
+            source: "wan_gateway",
+            available: true,
+            isGatewayMirror: true
+          };
+          deviceTrafficById.set(node.id, gwRec);
+          nodeTraffic.set(node.id, gwRec);
+        }
+        continue;
+      }
+
       if (node.kind === "terminal") {
         const mac = String((node.meta && node.meta.mac) || "").toUpperCase();
         const live = (mac && clientByMac.get(mac)) || null;
@@ -463,7 +498,7 @@
         : null;
       const isLocalDev = Boolean(siteEntity && siteEntity.isLocal);
 
-      // (a) Local WAN gateway router: its WAN throughput IS the local WAN counter (never summed back into site!)
+      // (a) Local WAN gateway router (when rendered inside local site): mirrors authoritative local WAN
       const devIcon = String((dn && dn.device && dn.device.icon) || "").toLowerCase();
       const isMiwifiPrimaryGw = Boolean(
         localWan.source === "miwifi" &&
@@ -474,6 +509,7 @@
         primaryHost.startsWith(String(siteEntity.cidrs[0]).split(".").slice(0, 3).join(".") + ".")
       );
       const isLocalGateway = Boolean(
+        !gatewayRootNode &&
         isLocalDev &&
         localWan.available &&
         (roles.includes("configured_gateway") || (siteEntity && siteEntity.gatewayIp && primaryHost === siteEntity.gatewayIp) || isMiwifiPrimaryGw)
@@ -526,14 +562,103 @@
         };
         deviceTrafficById.set(node.id, rec);
         nodeTraffic.set(node.id, rec);
+        continue;
       }
-      // (d) Otherwise: no real per-device traffic telemetry -> stays absent (static line only!)
+
+      // (d) Direct Tailscale peer byte-delta counter (for remote Tailscale subnet routers / peers)
+      let tsMatch = (primaryHost && tsPeerByIp.get(primaryHost)) || null;
+      if (!tsMatch && dn && dn.ownership && Array.isArray(dn.ownership.allAddresses)) {
+        for (const a of dn.ownership.allAddresses) {
+          if (!a || !a.host) continue;
+          const h = String(a.host).trim();
+          tsMatch = tsPeerByIp.get(h) || tsPeerByHost.get(h.toLowerCase()) || null;
+          if (tsMatch) break;
+        }
+      }
+      if (!tsMatch && dn && dn.ownership && dn.ownership.matchedRouter && dn.ownership.matchedRouter.hostname && roles.includes("subnet_router")) {
+        tsMatch = tsPeerByHost.get(String(dn.ownership.matchedRouter.hostname).toLowerCase()) || null;
+      }
+      if (tsMatch) {
+        const rec = {
+          upMbps: tsMatch.upMbps,
+          downMbps: tsMatch.downMbps,
+          source: "tailscale_peer",
+          available: true,
+          isGatewayMirror: false
+        };
+        deviceTrafficById.set(node.id, rec);
+        nodeTraffic.set(node.id, rec);
+      }
+      // (e) Otherwise: no real per-device traffic telemetry -> stays absent in nodeTraffic
     }
 
-    // 3. Resolve collapsible Branch nodes (`client_group` & `subnet`) without double counting
+    // 2. Resolve authoritative Site nodes & Root aggregate (zero parent/child double counting)
+    let rootUpSum = 0;
+    let rootDnSum = 0;
+    let rootHasAny = false;
+
     for (const node of model.nodes) {
-      if (node.kind === "client_group") {
-        // Deduplicated sum over non-portal online terminal MACs belonging to this group
+      if (node.kind !== "site") continue;
+      const se = node.meta && node.meta.siteEntity;
+      const isLocal = Boolean(se && se.isLocal);
+
+      if (gatewayRootNode && isLocal && node.meta && node.meta.isGatewayScoped) {
+        // Under gateway_root, local site branch holds the core LAN devices -> sum their unique real rates, fallback to localWan
+        const devIds = Array.isArray(node.meta.deviceNodeIds) ? node.meta.deviceNodeIds : [];
+        const seen = new Set();
+        let upSum = 0;
+        let dnSum = 0;
+        let anyReal = false;
+        for (const dnid of devIds) {
+          if (seen.has(dnid)) continue;
+          seen.add(dnid);
+          const rec = deviceTrafficById.get(dnid);
+          if (rec && rec.available && !rec.isGatewayMirror) {
+            upSum += rec.upMbps;
+            dnSum += rec.downMbps;
+            anyReal = true;
+          }
+        }
+        if (anyReal && (upSum > 0 || dnSum > 0)) {
+          nodeTraffic.set(node.id, {
+            upMbps: upSum,
+            downMbps: dnSum,
+            source: "site_core_sum",
+            available: true
+          });
+          continue;
+        }
+      }
+
+      const rates = getSiteWanRates(node.siteName || "", node.siteKey || "", isLocal);
+      if (rates.available) {
+        nodeTraffic.set(node.id, {
+          upMbps: rates.upMbps,
+          downMbps: rates.downMbps,
+          source: rates.source,
+          available: true
+        });
+        rootUpSum += rates.upMbps;
+        rootDnSum += rates.downMbps;
+        rootHasAny = true;
+      }
+    }
+
+    // Legacy Portal / Mesh Root aggregate (sum of unique top-level sites with authoritative WAN only)
+    const rootNode = !gatewayRootNode ? model.nodes.find((n) => n.kind === "portal" || n.kind === "root") : null;
+    if (rootNode && rootHasAny) {
+      nodeTraffic.set(rootNode.id, {
+        upMbps: rootUpSum,
+        downMbps: rootDnSum,
+        source: "site_trunk_sum",
+        available: true
+      });
+    }
+
+    // 3. Resolve collapsible Branch nodes (`client_group`, `client_band` & `subnet`) without double counting
+    for (const node of model.nodes) {
+      if (node.kind === "client_group" || node.kind === "client_band") {
+        // Deduplicated sum over non-portal online terminal MACs belonging to this group/band
         const members = (node.meta && Array.isArray(node.meta.members)) ? node.meta.members : [];
         if (clientsOk && members.length) {
           const seenMac = new Set();
@@ -555,7 +680,7 @@
             nodeTraffic.set(node.id, {
               upMbps: upSum,
               downMbps: dnSum,
-              source: "clients_group_sum",
+              source: node.kind === "client_band" ? "clients_band_sum" : "clients_group_sum",
               available: true
             });
           }
@@ -589,24 +714,34 @@
     }
 
     // 4. Bind Edge traffic strictly from each edge's child node's real measured throughput
-    //    Zero throughput (up === 0 && down === 0) or error/unknown link -> excluded from active particle edges!
+    //    Zero throughput (up === 0 && down === 0) or error/unknown link -> excluded from edgeTraffic!
     for (const e of model.edges) {
       if (e.tone === "err") continue;
       const toNode = model.nodeById && model.nodeById.get(e.toId);
       if (!toNode) continue;
       const nt = nodeTraffic.get(toNode.id);
-      if (!nt || !nt.available) continue;
-      if (nt.upMbps <= 0 && nt.downMbps <= 0) continue;
-      edgeTraffic.set(e.id, {
-        upMbps: nt.upMbps,
-        downMbps: nt.downMbps,
-        isTrunk: toNode.kind === "site",
-        source: nt.source,
-        available: true
-      });
+      if (nt && nt.available && (nt.upMbps > 0 || nt.downMbps > 0)) {
+        edgeTraffic.set(e.id, {
+          upMbps: nt.upMbps,
+          downMbps: nt.downMbps,
+          isTrunk: toNode.kind === "site" || toNode.kind === "client_group",
+          source: nt.source,
+          available: true
+        });
+        continue;
+      }
+
+      // 5. Verified online edge with 0 B/s or no byte sensor -> subtle online keepalive heartbeat only
+      //    Offline / error / unknown / unconfirmed links remain strictly static with zero particles!
+      if (e.tone === "unk") continue;
+      const fromNode = model.nodeById && model.nodeById.get(e.fromId);
+      if (!fromNode) continue;
+      if (toNode.dotTone === "err" || toNode.dotTone === "unk") continue;
+      if (fromNode.dotTone === "err" || fromNode.dotTone === "unk") continue;
+      heartbeatEdges.add(e.id);
     }
 
-    return { edgeTraffic, nodeTraffic };
+    return { edgeTraffic, nodeTraffic, heartbeatEdges };
   }
 
   /**
@@ -723,6 +858,8 @@
     function spawnOnEdge(edgeIdx, dir, initialFrac) {
       const e = activeEdges[edgeIdx];
       if (!e || !e.lut) return false;
+      // Reserve >= 20% headroom for real high-throughput links before allocating sparse keepalive slots
+      if (e.isHeartbeat && activeParticleCount >= effectivePoolCap * 0.80) return false;
       const slot = allocSlot();
       if (slot < 0) return false;
       pActive[slot] = 1;
@@ -735,43 +872,70 @@
         pS[slot] = dir > 0 ? 0 : len;
       }
       const baseSpd = dir > 0 ? e.dnSpeed : e.upSpeed;
-      pSpeed[slot] = baseSpd * (0.85 + Math.random() * 0.30);
-      pOffsetU[slot] = (Math.random() * 2 - 1) * 0.92;
-      pSize[slot] = PARTICLE_MIN_PX + Math.random() * (PARTICLE_MAX_PX - PARTICLE_MIN_PX);
-      const alphaTier = (Math.random() * ALPHA_LEVELS.length) | 0;
-      pBucket[slot] = (dir < 0 ? 0 : 4) + (alphaTier & 3);
+      pSpeed[slot] = baseSpd * (0.86 + Math.random() * 0.28);
+      pOffsetU[slot] = (Math.random() * 2 - 1) * (e.isHeartbeat ? 0.62 : 0.92);
+      if (e.isHeartbeat) {
+        pSize[slot] = PARTICLE_MIN_PX + Math.random() * 0.55;
+        const softTier = (Math.random() * 2) | 0; // 38%-54% soft alpha for calm standby keepalive
+        pBucket[slot] = (dir < 0 ? 0 : 4) + softTier;
+      } else {
+        const dirNorm = normThroughput(dir > 0 ? e.smoothDown : e.smoothUp);
+        const sizeBias = PARTICLE_MIN_PX + 0.45 * dirNorm;
+        pSize[slot] = clamp(sizeBias + Math.random() * (PARTICLE_MAX_PX - sizeBias), PARTICLE_MIN_PX, PARTICLE_MAX_PX);
+        const alphaTier = (Math.random() * ALPHA_LEVELS.length) | 0;
+        pBucket[slot] = (dir < 0 ? 0 : 4) + (alphaTier & 3);
+      }
       return true;
     }
 
     function applyEdgeKinematics(e) {
+      if (e.isHeartbeat) {
+        e.upRate = 0.26 * effectiveDensityMul;
+        e.dnRate = 0.40 * effectiveDensityMul;
+        e.upSpeed = 11;
+        e.dnSpeed = 12;
+        e.screenWidth = CHANNEL_MIN_PX;
+        return;
+      }
       const upNorm = normThroughput(e.smoothUp);
       const dnNorm = normThroughput(e.smoothDown);
-      const scaleFactor = e.isTrunk ? 1.0 : 0.72;
-      e.upRate = upNorm > 0 ? (3.2 + 30.0 * upNorm) * scaleFactor * effectiveDensityMul : 0;
-      e.dnRate = dnNorm > 0 ? (3.2 + 30.0 * dnNorm) * scaleFactor * effectiveDensityMul : 0;
-      e.upSpeed = 34 + 48 * upNorm;
-      e.dnSpeed = 34 + 48 * dnNorm;
+      const scaleFactor = e.isTrunk ? 1.0 : 0.78;
+      // Wide nonlinear dynamic range: tiny (<10 Kbps) = slow sparse trickle; heavy (10-500+ Mbps) = brisk dense river
+      e.upRate = upNorm > 0 ? (0.7 + 58.0 * Math.pow(upNorm, 2.0)) * scaleFactor * effectiveDensityMul : 0;
+      e.dnRate = dnNorm > 0 ? (0.7 + 58.0 * Math.pow(dnNorm, 2.0)) * scaleFactor * effectiveDensityMul : 0;
+      e.upSpeed = 15 + 155 * Math.pow(upNorm, 1.65);
+      e.dnSpeed = 15 + 155 * Math.pow(dnNorm, 1.65);
       e.screenWidth = computeChannelWidthPx(e.smoothUp + e.smoothDown, viewScale, e.isTrunk);
     }
 
     function preseedEdges() {
       clearPool();
       if (!activeEdges.length) return;
-      for (let ei = 0; ei < activeEdges.length; ei++) {
-        const e = activeEdges[ei];
-        const len = e.lut.totalLen;
-        if (e.dnRate > 0) {
-          const avgTravelSec = len / Math.max(24, e.dnSpeed);
-          const cnt = Math.min(isCoarsePointer() ? 20 : 42, Math.max(2, Math.round(e.dnRate * avgTravelSec * 0.68)));
-          for (let k = 0; k < cnt; k++) {
-            spawnOnEdge(ei, 1, (k + Math.random() * 0.85) / cnt);
+      // Seed real-traffic edges first so heavy links always receive full visual density before sparse heartbeat slots
+      for (let pass = 0; pass < 2; pass++) {
+        const wantHb = pass === 1;
+        for (let ei = 0; ei < activeEdges.length; ei++) {
+          const e = activeEdges[ei];
+          if (Boolean(e.isHeartbeat) !== wantHb) continue;
+          const len = e.lut.totalLen;
+          if (e.isHeartbeat) {
+            spawnOnEdge(ei, 1, 0.18 + Math.random() * 0.64);
+            if (Math.random() < 0.65) spawnOnEdge(ei, -1, 0.18 + Math.random() * 0.64);
+            continue;
           }
-        }
-        if (e.upRate > 0) {
-          const avgTravelSec = len / Math.max(24, e.upSpeed);
-          const cnt = Math.min(isCoarsePointer() ? 20 : 42, Math.max(2, Math.round(e.upRate * avgTravelSec * 0.68)));
-          for (let k = 0; k < cnt; k++) {
-            spawnOnEdge(ei, -1, (k + Math.random() * 0.85) / cnt);
+          if (e.dnRate > 0) {
+            const avgTravelSec = len / Math.max(15, e.dnSpeed);
+            const cnt = Math.min(isCoarsePointer() ? 22 : 48, Math.max(1, Math.round(e.dnRate * avgTravelSec * 0.66)));
+            for (let k = 0; k < cnt; k++) {
+              spawnOnEdge(ei, 1, (k + Math.random() * 0.85) / cnt);
+            }
+          }
+          if (e.upRate > 0) {
+            const avgTravelSec = len / Math.max(15, e.upSpeed);
+            const cnt = Math.min(isCoarsePointer() ? 22 : 48, Math.max(1, Math.round(e.upRate * avgTravelSec * 0.66)));
+            for (let k = 0; k < cnt; k++) {
+              spawnOnEdge(ei, -1, (k + Math.random() * 0.85) / cnt);
+            }
           }
         }
       }
@@ -780,7 +944,9 @@
     function updateScreenWidths() {
       for (let i = 0; i < activeEdges.length; i++) {
         const e = activeEdges[i];
-        e.screenWidth = computeChannelWidthPx(e.smoothUp + e.smoothDown, viewScale, e.isTrunk);
+        e.screenWidth = e.isHeartbeat
+          ? CHANNEL_MIN_PX
+          : computeChannelWidthPx(e.smoothUp + e.smoothDown, viewScale, e.isTrunk);
       }
     }
 
@@ -799,10 +965,14 @@
       }
       for (let i = 0; i < edgesList.length; i++) {
         const ne = edgesList[i];
+        if (ne.isHeartbeat) continue;
         const parents = byTo.get(ne.fromId);
-        if (parents && parents.length) ne.parentIdx = parents[0];
-        const kids = byFrom.get(ne.toId);
-        if (kids && kids.length) {
+        if (parents && parents.length) {
+          const realParent = parents.find((pi) => !edgesList[pi].isHeartbeat);
+          if (realParent !== undefined) ne.parentIdx = realParent;
+        }
+        const kids = (byFrom.get(ne.toId) || []).filter((ki) => !edgesList[ki].isHeartbeat);
+        if (kids.length) {
           ne.childIdxs = kids;
           let sumW = 0;
           for (const ki of kids) sumW += Math.max(0.005, edgesList[ki].targetDown + edgesList[ki].targetUp);
@@ -820,11 +990,12 @@
      * Smoothly transitions existing edges via EMA without tearing down or resetting particles!
      */
     function syncData(model, internetPayload, isStale, highlightInfo, clientsPayload, infraPayload) {
-      if (destroyed) return { edgeTraffic: new Map(), nodeTraffic: new Map() };
+      if (destroyed) return { edgeTraffic: new Map(), nodeTraffic: new Map(), heartbeatEdges: new Set() };
       refreshPowerProfile();
 
       const resolved = resolveTopologyTraffic(model, internetPayload, isStale, clientsPayload, infraPayload);
       const trafficMap = resolved.edgeTraffic;
+      const hbSet = resolved.heartbeatEdges || new Set();
 
       const geomSig = (model && model.structSig) || "";
       const geomChanged = geomSig !== lastGeomSig;
@@ -839,8 +1010,8 @@
         lastGeomSig = geomSig;
       }
 
-      if (!trafficMap.size) {
-        // Gracefully stop: if no real traffic anywhere, zero all targets & clear canvas
+      if (!trafficMap.size && !hbSet.size) {
+        // Gracefully stop: if no real traffic or online keepalive edge anywhere, zero all targets & clear canvas
         activeEdges = [];
         hasActiveTraffic = false;
         clearPool();
@@ -856,7 +1027,8 @@
       let topologyEdgesChanged = geomChanged;
       for (const e of model.edges) {
         const tf = trafficMap.get(e.id);
-        if (!tf) continue;
+        const isHb = !tf && hbSet.has(e.id);
+        if (!tf && !isHb) continue;
         let cached = lutCacheByEdgeId.get(e.id);
         if (!cached || cached.dPath !== e.dPath) {
           const lut = sampleSvgPathToLut(e.dPath, 4);
@@ -865,7 +1037,7 @@
           lutCacheByEdgeId.set(e.id, cached);
         }
         const prev = oldById.get(e.id);
-        if (!prev) topologyEdgesChanged = true;
+        if (!prev || Boolean(prev.isHeartbeat) !== isHb) topologyEdgesChanged = true;
         const dimmed = Boolean(highlightInfo && highlightInfo.useDim && highlightInfo.hEdges && !highlightInfo.hEdges.has(e.id));
 
         const item = {
@@ -874,17 +1046,18 @@
           fromId: e.fromId,
           toId: e.toId,
           lut: cached.lut,
-          targetUp: tf.upMbps,
-          targetDown: tf.downMbps,
-          smoothUp: prev ? prev.smoothUp : tf.upMbps,
-          smoothDown: prev ? prev.smoothDown : tf.downMbps,
-          isTrunk: tf.isTrunk,
+          isHeartbeat: isHb,
+          targetUp: tf ? tf.upMbps : 0,
+          targetDown: tf ? tf.downMbps : 0,
+          smoothUp: isHb ? 0 : (prev && !prev.isHeartbeat ? prev.smoothUp : tf.upMbps),
+          smoothDown: isHb ? 0 : (prev && !prev.isHeartbeat ? prev.smoothDown : tf.downMbps),
+          isTrunk: tf ? tf.isTrunk : false,
           upRate: 0,
           dnRate: 0,
-          upAcc: prev ? prev.upAcc : 0,
-          dnAcc: prev ? prev.dnAcc : 0,
-          upSpeed: 40,
-          dnSpeed: 40,
+          upAcc: prev && Boolean(prev.isHeartbeat) === isHb ? prev.upAcc : 0,
+          dnAcc: prev && Boolean(prev.isHeartbeat) === isHb ? prev.dnAcc : 0,
+          upSpeed: 20,
+          dnSpeed: 20,
           parentIdx: -1,
           childIdxs: [],
           childCumW: [],
@@ -963,6 +1136,11 @@
       let anyRunning = false;
       for (let ei = 0; ei < activeEdges.length; ei++) {
         const e = activeEdges[ei];
+        if (e.isHeartbeat) {
+          applyEdgeKinematics(e);
+          anyRunning = true;
+          continue;
+        }
         e.smoothUp = smoothRateStep(e.smoothUp, e.targetUp, dtSec);
         e.smoothDown = smoothRateStep(e.smoothDown, e.targetDown, dtSec);
         applyEdgeKinematics(e);
@@ -976,30 +1154,33 @@
       }
 
       // 1. Spawn particles independently for Upload (blue, R->L) and Download (green, L->R)
-      for (let ei = 0; ei < activeEdges.length; ei++) {
-        const e = activeEdges[ei];
-        // Download enters at top-level roots, or on child edges whose parent isn't handing off sufficient particles
-        const dnParentHandoff = e.parentIdx >= 0 && activeEdges[e.parentIdx] && activeEdges[e.parentIdx].dnRate > 0;
-        if (e.dnRate > 0) {
-          const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.28) : e.dnRate;
-          if (spawnRate > 0) {
-            e.dnAcc += spawnRate * dtSec;
-            let count = e.dnAcc | 0;
-            if (count > 4) count = 4;
-            e.dnAcc -= count;
-            for (let k = 0; k < count; k++) spawnOnEdge(ei, 1);
+      //    Real-traffic edges spawn first so heavy links always get pool priority over calm keepalive ticks
+      for (let pass = 0; pass < 2; pass++) {
+        const wantHb = pass === 1;
+        for (let ei = 0; ei < activeEdges.length; ei++) {
+          const e = activeEdges[ei];
+          if (Boolean(e.isHeartbeat) !== wantHb) continue;
+          const dnParentHandoff = !e.isHeartbeat && e.parentIdx >= 0 && activeEdges[e.parentIdx] && activeEdges[e.parentIdx].dnRate > 0;
+          if (e.dnRate > 0) {
+            const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.28) : e.dnRate;
+            if (spawnRate > 0) {
+              e.dnAcc += spawnRate * dtSec;
+              let count = e.dnAcc | 0;
+              if (count > 5) count = 5;
+              e.dnAcc -= count;
+              for (let k = 0; k < count; k++) spawnOnEdge(ei, 1);
+            }
           }
-        }
-        // Upload enters at leaf edges (or branches without active children handing off)
-        const upChildHandoff = e.childIdxs.length > 0;
-        if (e.upRate > 0) {
-          const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.28) : e.upRate;
-          if (spawnRate > 0) {
-            e.upAcc += spawnRate * dtSec;
-            let count = e.upAcc | 0;
-            if (count > 4) count = 4;
-            e.upAcc -= count;
-            for (let k = 0; k < count; k++) spawnOnEdge(ei, -1);
+          const upChildHandoff = !e.isHeartbeat && e.childIdxs.length > 0;
+          if (e.upRate > 0) {
+            const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.28) : e.upRate;
+            if (spawnRate > 0) {
+              e.upAcc += spawnRate * dtSec;
+              let count = e.upAcc | 0;
+              if (count > 5) count = 5;
+              e.upAcc -= count;
+              for (let k = 0; k < count; k++) spawnOnEdge(ei, -1);
+            }
           }
         }
       }
@@ -1014,8 +1195,8 @@
           continue;
         }
         const dir = pDir[i];
-        // Stop particle if its direction has hit real zero
-        if ((dir > 0 && e.smoothDown <= 0) || (dir < 0 && e.smoothUp <= 0)) {
+        // Stop real-traffic particle if its direction has hit real zero
+        if (!e.isHeartbeat && ((dir > 0 && e.smoothDown <= 0) || (dir < 0 && e.smoothUp <= 0))) {
           releaseSlot(i);
           continue;
         }
@@ -1081,6 +1262,7 @@
       const palette = isDark ? PALETTE_DARK : PALETTE_LIGHT;
       const chanFill = isDark ? CHANNEL_FILL_DARK : CHANNEL_FILL_LIGHT;
       const chanFillDim = isDark ? CHANNEL_FILL_DARK_DIM : CHANNEL_FILL_LIGHT_DIM;
+      const chanFillHb = isDark ? CHANNEL_FILL_HB_DARK : CHANNEL_FILL_HB_LIGHT;
 
       // Pass 1: 10–24px semi-transparent horizontal Bezier traffic channels (underneath SVG/HTML nodes)
       ctx2d.lineCap = "round";
@@ -1094,7 +1276,7 @@
         for (let k = 1; k < lut.count; k++) {
           ctx2d.lineTo(viewPanX + lut.xs[k] * viewScale, viewPanY + lut.ys[k] * viewScale);
         }
-        ctx2d.strokeStyle = e.dimmed ? chanFillDim : chanFill;
+        ctx2d.strokeStyle = e.dimmed ? chanFillDim : (e.isHeartbeat ? chanFillHb : chanFill);
         ctx2d.lineWidth = e.screenWidth;
         ctx2d.stroke();
       }

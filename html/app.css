@@ -16634,9 +16634,11 @@ body.topo-fs-active #confirmModal {
 
 /* Native SVG Hardware Icon Pad, Capsule & Status Dot (100% immune to iOS Safari WebKit foreignObject bugs) */
 .topo-hnode.is-hw.is-text-only.is-portal,
+.topo-hnode.is-hw.is-text-only.is-gateway_root,
 .topo-hnode.is-hw.is-text-only.is-root,
 .topo-hnode.is-hw.is-text-only.is-client,
 [data-theme="dark"] .topo-hnode.is-hw.is-text-only.is-portal,
+[data-theme="dark"] .topo-hnode.is-hw.is-text-only.is-gateway_root,
 [data-theme="dark"] .topo-hnode.is-hw.is-text-only.is-root,
 [data-theme="dark"] .topo-hnode.is-hw.is-text-only.is-client,
 .topo-hnode.is-hw.is-text-only {
@@ -16703,18 +16705,23 @@ body.topo-fs-active #confirmModal {
 /* Frameless device photos: no background fill or border around hardware device icons */
 .topo-node.is-device .topo-svg-hw-pad,
 .topo-node.is-portal .topo-svg-hw-pad,
+.topo-node.is-gateway_root .topo-svg-hw-pad,
 [data-theme="dark"] .topo-node.is-device .topo-svg-hw-pad,
 [data-theme="dark"] .topo-node.is-portal .topo-svg-hw-pad,
+[data-theme="dark"] .topo-node.is-gateway_root .topo-svg-hw-pad,
 .topo-node.is-device.is-selected .topo-svg-hw-pad,
 .topo-node.is-portal.is-selected .topo-svg-hw-pad,
+.topo-node.is-gateway_root.is-selected .topo-svg-hw-pad,
 .topo-svg .topo-node.is-device.is-diag-error .topo-svg-hw-pad,
-.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-pad {
+.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-pad,
+.topo-svg .topo-node.is-gateway_root.is-diag-error .topo-svg-hw-pad {
   fill: transparent;
   stroke: transparent;
 }
 
 .topo-svg .topo-node.is-device.is-diag-error .topo-svg-hw-bg,
-.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-bg {
+.topo-svg .topo-node.is-portal.is-diag-error .topo-svg-hw-bg,
+.topo-svg .topo-node.is-gateway_root.is-diag-error .topo-svg-hw-bg {
   stroke: var(--st-err);
   stroke-width: 1.5;
 }
@@ -16724,12 +16731,14 @@ body.topo-fs-active #confirmModal {
 }
 
 .topo-node.is-device .topo-svg-hw-img,
-.topo-node.is-portal .topo-svg-hw-img {
+.topo-node.is-portal .topo-svg-hw-img,
+.topo-node.is-gateway_root .topo-svg-hw-img {
   filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.16));
 }
 
 [data-theme="dark"] .topo-node.is-device .topo-svg-hw-img,
-[data-theme="dark"] .topo-node.is-portal .topo-svg-hw-img {
+[data-theme="dark"] .topo-node.is-portal .topo-svg-hw-img,
+[data-theme="dark"] .topo-node.is-gateway_root .topo-svg-hw-img {
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.52)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.22));
 }
 
@@ -16810,6 +16819,10 @@ body.topo-fs-active #confirmModal {
 .topo-hpill-ico.is-tone-err { background: #DC2626; }
 .topo-hpill-ico.is-tone-unk { background: #64748B; }
 .topo-hnode.is-client_group .topo-hpill-ico { background: #0EA5E9; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-wired { background: #475569; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-5g { background: #0284C7; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-24g { background: #0D9488; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-wifi { background: #0EA5E9; }
 .topo-hnode.is-subnet .topo-hpill-ico { background: #2563EB; }
 
 .topo-hpill-title {
@@ -17009,9 +17022,17 @@ body.topo-fs-active #confirmModal {
   stroke-width: 1.15;
 }
 
+.topo-edge.has-hb-flow .topo-edge-path {
+  stroke-opacity: 0.56;
+  stroke-width: 1.35;
+}
+
 .topo-edge.has-live-flow:hover .topo-edge-path,
 .topo-edge.has-live-flow.topo-highlighted .topo-edge-path,
-.topo-edge.has-live-flow.is-edge-selected .topo-edge-path {
+.topo-edge.has-live-flow.is-edge-selected .topo-edge-path,
+.topo-edge.has-hb-flow:hover .topo-edge-path,
+.topo-edge.has-hb-flow.topo-highlighted .topo-edge-path,
+.topo-edge.has-hb-flow.is-edge-selected .topo-edge-path {
   stroke-opacity: 0.92;
 }
 

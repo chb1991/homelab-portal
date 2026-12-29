@@ -100,6 +100,16 @@ def _is_real_timestamp(val):
     return len(s) >= 10
 
 
+def _safe_nonneg_int(val):
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        iv = int(val)
+        return iv if iv >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _stable_peer_id(peer, ips, hostname):
     if isinstance(peer, dict):
         for key in ("ID", "PublicKey", "NodeKey"):
@@ -205,6 +215,11 @@ def classify_peer_link(peer):
             "lastHandshake": "",
             "exitNode": False,
             "exitNodeOption": False,
+            "txBytes": None,
+            "rxBytes": None,
+            "txBps": None,
+            "rxBps": None,
+            "trafficAvailable": False,
         }
 
     has_online = "Online" in peer and peer.get("Online") is not None
@@ -249,6 +264,8 @@ def classify_peer_link(peer):
     ips = [normalize_ip(x) for x in (peer.get("TailscaleIPs") or []) if normalize_ip(x)]
     hostname = str(peer.get("HostName") or "").strip()
     adv_routes, adv_known = _extract_advertised_routes(peer)
+    tx_bytes = _safe_nonneg_int(peer.get("TxBytes"))
+    rx_bytes = _safe_nonneg_int(peer.get("RxBytes"))
 
     return {
         "peerId": _stable_peer_id(peer, ips, hostname),
@@ -276,6 +293,11 @@ def classify_peer_link(peer):
         "lastHandshake": last_hs if _is_real_timestamp(last_hs) else "",
         "exitNode": bool(peer.get("ExitNode", False)),
         "exitNodeOption": bool(peer.get("ExitNodeOption", False)),
+        "txBytes": tx_bytes,
+        "rxBytes": rx_bytes,
+        "txBps": None,
+        "rxBps": None,
+        "trafficAvailable": False,
     }
 
 
@@ -358,6 +380,8 @@ class TailscaleCollector:
         self._cached_raw = None
         self._last_error = ""
         self._last_active_links = {}  # peer_key -> dict
+        self._peer_byte_samples = {}  # peer_key -> {ts, txBytes, rxBytes, txBps, rxBps, available}
+        self._last_traffic_obs_key = None
 
         # Optional cached LocalAPI secondary reads (never fatal, strictly projected)
         self._prefs_lock = threading.Lock()
@@ -445,6 +469,8 @@ class TailscaleCollector:
                     self._cached_raw = raw
                     self._cached_ok_at = now_done
                     self._cached_ok_iso = fetched_iso
+                    self._update_peer_traffic_samples_locked(raw, now_done)
+                    self._last_traffic_obs_key = (id(raw), now_done, fetched_iso)
                 elif err:
                     if self._cached_ok_at > 0 and (now_done - self._cached_ok_at) > 300.0:
                         self._cached_raw = None
@@ -524,6 +550,56 @@ class TailscaleCollector:
             self._derp_err = err
             return self._derp_data, self._derp_err
 
+    def _update_peer_traffic_samples_locked(self, raw, sample_ts):
+        """Compute real per-peer byte/s throughput from consecutive LocalAPI TxBytes/RxBytes samples."""
+        if not isinstance(raw, dict):
+            return
+        peers = raw.get("Peer")
+        if not isinstance(peers, dict):
+            return
+        for raw_key, peer in peers.items():
+            if not isinstance(peer, dict):
+                continue
+            tx_b = _safe_nonneg_int(peer.get("TxBytes"))
+            rx_b = _safe_nonneg_int(peer.get("RxBytes"))
+            if tx_b is None and rx_b is None:
+                continue
+            ips = [normalize_ip(x) for x in (peer.get("TailscaleIPs") or []) if normalize_ip(x)]
+            hostname = str(peer.get("HostName") or "").strip()
+            pkey = _stable_peer_id(peer, ips, hostname) or str(raw_key)[:128]
+            if not pkey:
+                continue
+            tx_val = tx_b if tx_b is not None else 0
+            rx_val = rx_b if rx_b is not None else 0
+            prev = self._peer_byte_samples.get(pkey)
+            tx_bps = None
+            rx_bps = None
+            avail = False
+            if prev is not None:
+                dt = sample_ts - prev["ts"]
+                if 0.2 <= dt <= 180.0:
+                    d_tx = tx_val - prev["txBytes"]
+                    d_rx = rx_val - prev["rxBytes"]
+                    if d_tx >= 0 and d_rx >= 0:
+                        tx_bps = round(d_tx / dt, 1)
+                        rx_bps = round(d_rx / dt, 1)
+                        avail = True
+                elif dt < 0.2:
+                    tx_bps = prev.get("txBps")
+                    rx_bps = prev.get("rxBps")
+                    avail = bool(prev.get("available"))
+            if len(self._peer_byte_samples) >= 128 and pkey not in self._peer_byte_samples:
+                oldest = min(self._peer_byte_samples.keys(), key=lambda k: self._peer_byte_samples[k].get("ts", 0.0))
+                self._peer_byte_samples.pop(oldest, None)
+            self._peer_byte_samples[pkey] = {
+                "ts": sample_ts,
+                "txBytes": tx_val,
+                "rxBytes": rx_val,
+                "txBps": tx_bps,
+                "rxBps": rx_bps,
+                "available": avail,
+            }
+
     def _put_last_active_locked(self, pkey, entry):
         if len(self._last_active_links) >= 128 and pkey not in self._last_active_links:
             oldest_key = min(
@@ -556,7 +632,7 @@ class TailscaleCollector:
         with self._lock:
             self._put_last_active_locked(pkey, entry)
 
-    def _enrich_peer_link(self, peer, info, now_iso, derp_by_code=None, observer=""):
+    def _enrich_peer_link(self, peer, info, now_iso, derp_by_code=None, observer="", now_m=None):
         """Record last active link type (direct/derp/peer-relay) without faking live direct when idle."""
         if not isinstance(info, dict):
             return info
@@ -570,6 +646,7 @@ class TailscaleCollector:
             info["derpRegionName"] = derp_by_code.get(info["derpRegion"], "")
 
         st = info.get("state") or ""
+        sample_now = now_m if isinstance(now_m, (int, float)) else time.monotonic()
         with self._lock:
             if pkey and st in ("ts_direct", "ts_derp_relay", "ts_peer_relay"):
                 self._put_last_active_locked(pkey, {
@@ -586,6 +663,20 @@ class TailscaleCollector:
             # Also allow fallback lookup by legacy hostname key if seeded prior to peerId normalization
             if prev is None and info.get("hostname"):
                 prev = self._last_active_links.get(info["hostname"])
+            traffic_sample = self._peer_byte_samples.get(pkey) if pkey else None
+        if (
+            traffic_sample is not None
+            and info.get("online")
+            and traffic_sample.get("available")
+            and (sample_now - traffic_sample.get("ts", 0.0)) <= 120.0
+        ):
+            info["txBps"] = traffic_sample.get("txBps")
+            info["rxBps"] = traffic_sample.get("rxBps")
+            info["trafficAvailable"] = True
+        else:
+            info["txBps"] = None
+            info["rxBps"] = None
+            info["trafficAvailable"] = False
         if prev:
             prev_state = prev.get("state") or ""
             prev_ttype = prev.get("transportType") or _state_to_transport(prev_state)
@@ -616,6 +707,11 @@ class TailscaleCollector:
         with self._lock:
             ok_at = self._cached_ok_at
             ok_iso = self._cached_ok_iso
+            if raw is not None:
+                obs_key = (id(raw), ok_at, fetched_iso)
+                if obs_key != self._last_traffic_obs_key:
+                    self._update_peer_traffic_samples_locked(raw, now_m)
+                    self._last_traffic_obs_key = obs_key
         age_sec = max(0, int(now_m - ok_at)) if ok_at > 0 else None
         stale = bool(raw is not None and (bool(err) or (age_sec is not None and age_sec > max(60.0, self.cache_ttl * 6))))
         peers = (raw.get("Peer") or {}) if raw else {}
@@ -651,6 +747,7 @@ class TailscaleCollector:
                 obs_iso,
                 derp_by_code=derp_by_code,
                 observer=self_host,
+                now_m=now_m,
             )
             if not info.get("peerId") and raw_key:
                 info["peerId"] = str(raw_key)[:128]
@@ -709,6 +806,7 @@ class TailscaleCollector:
                     obs_iso,
                     derp_by_code=derp_by_code,
                     observer=self_host,
+                    now_m=now_m,
                 )
                 info["isLocal"] = False
                 site_links[sname] = info
@@ -812,6 +910,9 @@ class TailscaleCollector:
                     "lastActiveAt": info.get("lastActiveAt", ""),
                     "lastTransportObservedAt": info.get("lastTransportObservedAt", ""),
                     "lastTransportSource": info.get("lastTransportSource", ""),
+                    "txBps": info.get("txBps"),
+                    "rxBps": info.get("rxBps"),
+                    "trafficAvailable": bool(info.get("trafficAvailable")),
                     "routes": routes,
                 })
 

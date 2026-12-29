@@ -4609,5 +4609,119 @@ await test("v3.20.21: Topology centered SVG +/- toggle icon & frameless device p
   assert.ok(CSS.includes(".topo-node.is-device .topo-svg-hw-pad,") && CSS.includes("fill: transparent;\n  stroke: transparent;"), "Device hardware icons render frameless without background pad fill or border");
 });
 
+await test("v3.20.22: Gateway-rooted topology tree, full all-device client bands, Tailscale peer throughput & high-contrast particle flow", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+
+  // 1. Structural contracts: gateway_root, remote sites under Portal hub, zero 10-device cap, band groups
+  assert.equal(topoJs.includes("MAX_SHOWN_TERMS"), false, "Online terminal list removes legacy 10-device truncation cap");
+  assert.ok(topoJs.includes('kind: "gateway_root"') && topoJs.includes('kind: "client_band"') && topoJs.includes("attachRemoteSiteKeys"), "Topology supports primary gateway root, Portal-hosted remote Tailscale sites & access-band terminal groups");
+  assert.ok(CSS.includes(".topo-node.is-gateway_root .topo-svg-hw-pad") && CSS.includes(".topo-hnode.is-client_band .topo-hpill-ico.is-band-5g") && CSS.includes(".topo-edge.has-hb-flow .topo-edge-path"), "CSS styles gateway_root frameless icon, band icons & calm heartbeat edges");
+
+  // 2. VM verification of 6-decade particle contrast, Tailscale peer real traffic & online-only heartbeat gating
+  const sandbox = { window: {}, Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  const PU = sandbox.window.HomelabModules.TopoParticleUtils;
+
+  // Wide contrast between tiny 1 Kbps vs medium 1 Mbps vs heavy 100 Mbps
+  const n1k = PU.normThroughput(0.001);
+  const n100k = PU.normThroughput(0.1);
+  const n10m = PU.normThroughput(10);
+  const n100m = PU.normThroughput(100);
+  assert.ok(n1k > 0.03 && n1k < 0.12, `1 Kbps normalizes to slow trickle (${n1k})`);
+  assert.ok(n100k > n1k * 3 && n10m > n100k * 1.6 && n100m > n10m, "Multi-decade log scale separates small, medium & heavy throughput cleanly");
+
+  // Gateway-rooted model with Tailscale peer real traffic + online idle + offline nodes
+  const gwModel = {
+    perspective: "server",
+    structSig: "v32022_gw",
+    statusPayload: {
+      tailscale: {
+        available: true,
+        stale: false,
+        peers: [
+          { hostname: "chb-nas", online: true, ips: ["100.64.0.10"], txBps: 25000, rxBps: 125000, trafficAvailable: true }
+        ],
+        siteLinks: {
+          "金叶小区": { isLocal: false, online: true, txBps: 25000, rxBps: 125000, trafficAvailable: true },
+          "5G-WiFi": { isLocal: false, online: false, txBps: null, rxBps: null, trafficAvailable: false }
+        }
+      }
+    },
+    netModel: {
+      accessContexts: { localSiteName: "嘉森小区", localSiteKey: "s_loc" },
+      siteByKey: new Map([
+        ["s_loc", { isLocal: true, gatewayIp: "192.168.31.1" }],
+        ["s_rem", { isLocal: false, gatewayIp: "" }],
+        ["s_5g", { isLocal: false, gatewayIp: "" }]
+      ])
+    },
+    nodes: [
+      { id: "dev_gw", kind: "gateway_root", deviceId: "gw", siteKey: "s_loc", dotTone: "ok" },
+      { id: "site_s_loc", kind: "site", siteName: "嘉森小区", siteKey: "s_loc", dotTone: "ok", meta: { siteEntity: { isLocal: true }, isGatewayScoped: true, deviceNodeIds: ["dev_hub", "dev_oect"] } },
+      { id: "dev_hub", kind: "device", deviceId: "hub", siteKey: "s_loc", dotTone: "ok", meta: { devNode: { deviceId: "hub", roles: ["portal_host"], ownership: { primaryHost: "192.168.31.34" } } } },
+      { id: "dev_oect", kind: "device", deviceId: "oect", siteKey: "s_loc", dotTone: "ok", meta: { devNode: { deviceId: "oect", roles: [], ownership: { primaryHost: "192.168.31.20" } } } },
+      { id: "site_s_rem", kind: "site", siteName: "金叶小区", siteKey: "s_rem", dotTone: "ts", meta: { siteEntity: { isLocal: false } } },
+      { id: "dev_nas", kind: "device", deviceId: "nas", siteKey: "s_rem", dotTone: "ok", meta: { devNode: { deviceId: "nas", roles: ["subnet_router"], ownership: { primaryHost: "192.168.2.2", allAddresses: [{ host: "100.64.0.10" }] } } } },
+      { id: "dev_ax", kind: "device", deviceId: "ax", siteKey: "s_rem", dotTone: "ok", meta: { devNode: { deviceId: "ax", roles: [], ownership: { primaryHost: "192.168.2.1" } } } },
+      { id: "site_s_5g", kind: "site", siteName: "5G-WiFi", siteKey: "s_5g", dotTone: "unk", meta: { siteEntity: { isLocal: false } } },
+      { id: "dev_f50", kind: "device", deviceId: "f50", siteKey: "s_5g", dotTone: "err", meta: { devNode: { deviceId: "f50", roles: [], ownership: { primaryHost: "100.64.0.30" } } } },
+      { id: "cg_loc", kind: "client_group", siteKey: "s_loc", dotTone: "ok", meta: { members: [{ mac: "AA:00:00:00:00:01" }, { mac: "AA:00:00:00:00:02" }] } },
+      { id: "cb_5g", kind: "client_band", siteKey: "s_loc", dotTone: "ok", meta: { members: [{ mac: "AA:00:00:00:00:01" }] } },
+      { id: "cb_24g", kind: "client_band", siteKey: "s_loc", dotTone: "ok", meta: { members: [{ mac: "AA:00:00:00:00:02" }] } },
+      { id: "t1", kind: "terminal", siteKey: "s_loc", dotTone: "ok", meta: { mac: "AA:00:00:00:00:01" } },
+      { id: "t2", kind: "terminal", siteKey: "s_loc", dotTone: "ok", meta: { mac: "AA:00:00:00:00:02" } }
+    ],
+    nodeById: new Map(),
+    edges: [
+      { id: "e_loc", fromId: "dev_gw", toId: "site_s_loc", tone: "ok" },
+      { id: "e_hub", fromId: "site_s_loc", toId: "dev_hub", tone: "ok" },
+      { id: "e_oect", fromId: "site_s_loc", toId: "dev_oect", tone: "ok" },
+      { id: "e_rem", fromId: "dev_hub", toId: "site_s_rem", tone: "ts" },
+      { id: "e_nas", fromId: "site_s_rem", toId: "dev_nas", tone: "ok" },
+      { id: "e_ax", fromId: "site_s_rem", toId: "dev_ax", tone: "ok" },
+      { id: "e_5g", fromId: "dev_hub", toId: "site_s_5g", tone: "unk" },
+      { id: "e_f50", fromId: "site_s_5g", toId: "dev_f50", tone: "err" },
+      { id: "e_cg", fromId: "dev_gw", toId: "cg_loc", tone: "ok" },
+      { id: "e_cb5", fromId: "cg_loc", toId: "cb_5g", tone: "ok" },
+      { id: "e_cb24", fromId: "cg_loc", toId: "cb_24g", tone: "ok" },
+      { id: "e_t1", fromId: "cb_5g", toId: "t1", tone: "ok" },
+      { id: "e_t2", fromId: "cb_24g", toId: "t2", tone: "ok" }
+    ]
+  };
+  for (const n of gwModel.nodes) gwModel.nodeById.set(n.id, n);
+
+  const res = PU.resolveTopologyTraffic(
+    gwModel,
+    { traffic: { available: true, upMbps: 5.0, downMbps: 50.0, source: "miwifi" } },
+    false,
+    {
+      ok: true, stale: false,
+      clients: [
+        { mac: "00:00:00:00:00:34", portalDeviceId: "hub", ip: "192.168.31.34", online: true, upBps: 50000, downBps: 500000 }, // 0.4 / 4.0 Mbps
+        { mac: "00:00:00:00:00:20", portalDeviceId: "oect", ip: "192.168.31.20", online: true, upBps: 12500, downBps: 25000 }, // 0.1 / 0.2 Mbps
+        { mac: "AA:00:00:00:00:01", portalDeviceId: "", ip: "192.168.31.80", online: true, upBps: 10000, downBps: 100000 }, // 0.08 / 0.8 Mbps
+        { mac: "AA:00:00:00:00:02", portalDeviceId: "", ip: "192.168.31.81", online: true, upBps: 0, downBps: 0 } // idle online plug
+      ]
+    },
+    null
+  );
+
+  // Authoritative WAN on gateway root, core device sum on local site, band sums on client_band
+  assert.ok(Math.abs(res.nodeTraffic.get("dev_gw").downMbps - 50.0) < 1e-6, "Gateway root displays authoritative WAN throughput");
+  assert.ok(Math.abs(res.nodeTraffic.get("site_s_loc").downMbps - 4.2) < 1e-6, "Gateway-scoped local site sums unique core devices (4.0 + 0.2 = 4.2 Mbps)");
+  assert.ok(Math.abs(res.nodeTraffic.get("cb_5g").downMbps - 0.8) < 1e-6, "5G Wi-Fi band pill sums its band members cleanly");
+  // Real Tailscale peer delta traffic unlocks particles on remote site & NAS!
+  assert.ok(Math.abs(res.nodeTraffic.get("site_s_rem").downMbps - 1.0) < 1e-6 && res.edgeTraffic.has("e_rem"), "Remote Tailscale site receives real peer rxBps/txBps throughput");
+  assert.ok(Math.abs(res.nodeTraffic.get("dev_nas").downMbps - 1.0) < 1e-6 && res.edgeTraffic.has("e_nas"), "Remote Tailscale NAS node receives real peer rxBps/txBps throughput");
+  // Online unmeasured / idle links get calm heartbeat only; offline/unknown stay strictly static!
+  assert.equal(res.edgeTraffic.has("e_ax"), false, "Unmeasured online remote router stays absent from real edgeTraffic");
+  assert.equal(res.heartbeatEdges.has("e_ax"), true, "Unmeasured online remote router gets subtle online heartbeat");
+  assert.equal(res.heartbeatEdges.has("e_t2"), true, "Online 0 B/s idle terminal gets subtle online heartbeat");
+  assert.equal(res.edgeTraffic.has("e_5g") || res.heartbeatEdges.has("e_5g"), false, "Unconfirmed 5G-WiFi site stays strictly static (zero particles)");
+  assert.equal(res.edgeTraffic.has("e_f50") || res.heartbeatEdges.has("e_f50"), false, "Offline/timeout F50 stays strictly static (zero particles)");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
