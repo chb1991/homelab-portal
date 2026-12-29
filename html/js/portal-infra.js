@@ -1090,8 +1090,7 @@
           patchCardHandle(h, node, th);
           frag.appendChild(h.el);
         }
-        host.textContent = "";
-        host.appendChild(frag);
+        host.replaceChildren(frag);
         mountedOrderKey = orderKey;
         triggerInfraScrollReveal(host);
       } else {

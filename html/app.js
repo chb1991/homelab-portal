@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.25";
+  const CLIENT_APP_VERSION = "3.20.26";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -4673,13 +4673,55 @@
 
   const _dirtyViews = { summary: false, devices: false, presence: false, services: false, overview: false, topology: false, diagnostics: false, internet: false, drawer: false };
   let _dirtyRaf = 0;
+  let _homeDeferTimer = 0;
+  let _homeTouchActive = false;
+  let _homeLastScrollAt = 0;
+  let _homeScrollGuardBound = false;
+
+  function ensureHomeScrollGuard() {
+    if (_homeScrollGuardBound || typeof window === "undefined") return;
+    _homeScrollGuardBound = true;
+    window.addEventListener("scroll", () => {
+      if (activeTab === "devices" && window.innerWidth < 960) _homeLastScrollAt = Date.now();
+    }, { passive: true });
+    window.addEventListener("touchstart", () => {
+      if (activeTab === "devices" && window.innerWidth < 960) _homeTouchActive = true;
+    }, { passive: true });
+    const endTouch = () => {
+      if (!_homeTouchActive) return;
+      _homeTouchActive = false;
+      _homeLastScrollAt = Date.now();
+    };
+    window.addEventListener("touchend", endTouch, { passive: true });
+    window.addEventListener("touchcancel", endTouch, { passive: true });
+  }
+
+  function isMobileHomeScrolling() {
+    if (activeTab !== "devices" || window.innerWidth >= 960) return false;
+    if (_homeTouchActive) return true;
+    return (Date.now() - _homeLastScrollAt) < 280;
+  }
 
   let _inFlushDirtyViews = false;
 
   function flushDirtyViews() {
     _dirtyRaf = 0;
+    if (_homeDeferTimer) {
+      clearTimeout(_homeDeferTimer);
+      _homeDeferTimer = 0;
+    }
+    if (isMobileHomeScrolling() && !_dirtyViews.drawer) {
+      _homeDeferTimer = setTimeout(() => {
+        _homeDeferTimer = 0;
+        if (!_dirtyRaf) _dirtyRaf = requestAnimationFrame(flushDirtyViews);
+      }, 300);
+      return;
+    }
     const d = { ..._dirtyViews };
     for (const k of Object.keys(_dirtyViews)) _dirtyViews[k] = false;
+
+    const shouldKeepScroll = activeTab === "devices" && window.innerWidth < 960 && !document.querySelector(".modal-mask.open");
+    const prevScrollY = shouldKeepScroll ? (window.scrollY || 0) : 0;
 
     _inFlushDirtyViews = true;
     try {
@@ -4713,9 +4755,13 @@
     if (d.summary || d.devices || d.presence || d.internet || d.overview) {
       syncPorcelainModules();
     }
+    if (shouldKeepScroll && prevScrollY > 24 && Math.abs((window.scrollY || 0) - prevScrollY) > 6) {
+      try { window.scrollTo(0, prevScrollY); } catch {}
+    }
   }
 
   function scheduleViewRefresh(flags) {
+    ensureHomeScrollGuard();
     for (const [k, v] of Object.entries(flags || {})) {
       if (v && Object.prototype.hasOwnProperty.call(_dirtyViews, k)) _dirtyViews[k] = true;
     }
@@ -4865,30 +4911,34 @@
     const sites = getOrderedSites();
     if (currentSite !== "all" && !sites.includes(currentSite)) currentSite = "all";
     const host = document.getElementById("siteTabs");
-    host.textContent = "";
+    const tabSig = `${currentSite}|${devices.length}|${sites.map((s) => `${s}:${devices.filter((d) => d.site === s).length}:${getSiteColorKey(s)}`).join(",")}`;
+    if (host && host.dataset.sig !== tabSig) {
+      host.dataset.sig = tabSig;
+      const frag = document.createDocumentFragment();
+      const addTab = (val, label, siteColorKey = "") => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "site-tab" + (currentSite === val ? " active" : "") + (siteColorKey ? ` site-c-${siteColorKey}` : "");
+        if (siteColorKey) {
+          const dot = document.createElement("span");
+          dot.className = "site-dot";
+          dot.setAttribute("aria-hidden", "true");
+          btn.appendChild(dot);
+        }
+        btn.appendChild(document.createTextNode(label));
+        btn.addEventListener("click", () => {
+          currentSite = val;
+          renderSiteTabs();
+          renderDevices();
+        });
+        frag.appendChild(btn);
+      };
 
-    const addTab = (val, label, siteColorKey = "") => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "site-tab" + (currentSite === val ? " active" : "") + (siteColorKey ? ` site-c-${siteColorKey}` : "");
-      if (siteColorKey) {
-        const dot = document.createElement("span");
-        dot.className = "site-dot";
-        dot.setAttribute("aria-hidden", "true");
-        btn.appendChild(dot);
+      addTab("all", `全部 (${devices.length})`);
+      for (const s of sites) {
+        addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`, getSiteColorKey(s));
       }
-      btn.appendChild(document.createTextNode(label));
-      btn.addEventListener("click", () => {
-        currentSite = val;
-        renderSiteTabs();
-        renderDevices();
-      });
-      host.appendChild(btn);
-    };
-
-    addTab("all", `全部 (${devices.length})`);
-    for (const s of sites) {
-      addTab(s, `${s} (${devices.filter((d) => d.site === s).length})`, getSiteColorKey(s));
+      host.replaceChildren(frag);
     }
 
     populateDeviceSiteSelect();
@@ -7166,9 +7216,12 @@
     }
     // RC Item 3: Never silently hide anomalies when cache is stale / Portal disconnected!
     if (staleNow) {
+      const staleSig = `stale|${abnormal.length}|${abnormal.slice(0, 3).map((d) => `${d.id}:${d.name}:${d.site || ""}`).join(",")}`;
+      if (bar.dataset.sig === staleSig && !bar.hidden) return;
+      bar.dataset.sig = staleSig;
       bar.hidden = false;
       bar.classList.add("is-stale");
-      bar.textContent = "";
+      const frag = document.createDocumentFragment();
       const head = document.createElement("div");
       head.className = "home-anom-head";
       const title = document.createElement("span");
@@ -7182,7 +7235,7 @@
       retryBtn.textContent = "重新同步 ›";
       retryBtn.addEventListener("click", () => refreshStatus(true, true));
       head.append(title, retryBtn);
-      bar.appendChild(head);
+      frag.appendChild(head);
       if (abnormal.length > 0) {
         const list = document.createElement("div");
         list.className = "home-anom-list";
@@ -7202,21 +7255,35 @@
           item.addEventListener("click", () => openDeviceDrawer(d));
           list.appendChild(item);
         }
-        bar.appendChild(list);
+        frag.appendChild(list);
       }
+      bar.replaceChildren(frag);
       return;
     }
     bar.classList.remove("is-stale");
     if (!abnormal.length && !flappers.length) {
+      bar.dataset.sig = "";
       bar.hidden = true;
-      bar.textContent = "";
+      bar.replaceChildren();
       return;
     }
-    bar.hidden = false;
-    bar.textContent = "";
     const probes = (statusPayload && statusPayload.probes) || {};
     const maxInline = _homeAnomExpanded ? abnormal.length : 3;
     const visible = abnormal.slice(0, maxInline);
+    const anomSig = [
+      _homeAnomExpanded ? 1 : 0,
+      abnormal.length,
+      visible.map((d) => {
+        const st = getServiceStatus(d);
+        const p = probes[d.id] || {};
+        return `${d.id}:${d.name}:${d.site || ""}:${st.label}:${formatHonestFaultDuration(p)}`;
+      }).join(","),
+      flappers.slice(0, 2).map((f) => `${f.name}:${f.transitions}`).join(",")
+    ].join("|");
+    if (bar.dataset.sig === anomSig && !bar.hidden) return;
+    bar.dataset.sig = anomSig;
+    bar.hidden = false;
+    const frag = document.createDocumentFragment();
 
     const head = document.createElement("div");
     head.className = "home-anom-head";
@@ -7275,12 +7342,14 @@
       moreBtn.textContent = _homeAnomExpanded ? "收起" : `+${abnormal.length - 3} 项展开`;
       moreBtn.addEventListener("click", () => {
         _homeAnomExpanded = !_homeAnomExpanded;
+        bar.dataset.sig = "";
         renderHomeAnomalyStrip(abnormal, staleNow);
       });
       list.appendChild(moreBtn);
     }
 
-    bar.append(head, list);
+    frag.append(head, list);
+    bar.replaceChildren(frag);
   }
 
   const infraModule = (typeof window !== "undefined" && window.HomelabModules && typeof window.HomelabModules.createInfraModule === "function")
@@ -7993,24 +8062,33 @@
     kpiTsEl.appendChild(tsWrap);
     document.getElementById("kpiProbedTime").textContent = isStale ? `缓存于 ${lastProbedClock}` : `${lastProbedClock} 更新`;
 
-    // Context & Subnets (honest Local/Remote/Unknown + Portal origin + Auto address mode)
+    // Context & Subnets (honest Local/Remote/Unknown + Portal origin + Auto address mode — atomic swap)
     const entry = detectPortalEntry();
     const ctxKv = document.getElementById("ovContextKv");
-    ctxKv.textContent = "";
-    ctxKv.append(
-      makeKvRow("访问入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
-      makeKvRow("当前 Portal 地址", entry.portalOrigin),
-      makeKvRow("地址选择策略", getAddrModeSummary()),
-      makeKvRow("当前访问来源 IP", ts.clientIp || "未知"),
-      makeKvRow("识别位置", ts.location || "未知"),
-      makeKvRow("Tailscale 组网", isStale ? "未连接（缓存过期）" : (ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入"))
-    );
     const cfgSites = (publicConfig && publicConfig.sites) || [];
-    for (const s of cfgSites) {
+    const tsStateTxt = isStale ? "未连接（缓存过期）" : (ts.available ? (ts.backendState === "Running" ? "运行中" : (ts.backendState || "运行中")) : "未接入");
+    const siteRowsData = cfgSites.map((s) => {
       const sl = (ts.siteLinks && ts.siteLinks[s.name]) || null;
       const peerLabel = sl && (sl.hostname || sl.peerHost);
       const linkInfo = sl ? `${formatLink(sl).label}${peerLabel ? ` (${peerLabel})` : ""}` : (s.name === ts.localSite ? "本地站点" : "链路待确认");
-      ctxKv.appendChild(makeKvRow(`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo));
+      return [`${s.name} · ${(s.cidrs || []).join(", ") || "未配置网段"}`, linkInfo];
+    });
+    const ctxSig = [entry.accessType, entry.badge, entry.portalOrigin, getAddrModeSummary(), ts.clientIp || "", ts.location || "", tsStateTxt, siteRowsData.map((r) => r.join("=")).join(";")].join("|");
+    if (ctxKv && ctxKv.dataset.sig !== ctxSig) {
+      ctxKv.dataset.sig = ctxSig;
+      const ctxFrag = document.createDocumentFragment();
+      ctxFrag.append(
+        makeKvRow("访问入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
+        makeKvRow("当前 Portal 地址", entry.portalOrigin),
+        makeKvRow("地址选择策略", getAddrModeSummary()),
+        makeKvRow("当前访问来源 IP", ts.clientIp || "未知"),
+        makeKvRow("识别位置", ts.location || "未知"),
+        makeKvRow("Tailscale 组网", tsStateTxt)
+      );
+      for (const [kTxt, vTxt] of siteRowsData) {
+        ctxFrag.appendChild(makeKvRow(kTxt, vTxt));
+      }
+      ctxKv.replaceChildren(ctxFrag);
     }
 
     // Abnormal panel (compact when empty; when healthy & confirmed, fold cleanly into header green pill)
@@ -8036,25 +8114,33 @@
       fetchActivityHeatmap(false);
     }
     if (bentoOkPill) bentoOkPill.hidden = !isHealthyEmpty;
-    abBody.textContent = "";
-    if (!statusPayload) {
-      abPanel.classList.add("ov-abnormal-compact");
-      abBody.textContent = "等待首次检测完成...";
-    } else if (isStale) {
-      abPanel.classList.add("ov-abnormal-compact");
-      abBody.appendChild(makeStatusInline("unk", `服务端未连接，历史探测状态已过期（上次 ${lastProbedClock}）`));
-    } else if (!abnormal.length) {
-      abPanel.classList.add("ov-abnormal-compact");
-      abBody.appendChild(makeStatusInline("ok", "无异常"));
-    } else {
-      abPanel.classList.remove("ov-abnormal-compact");
-      const kv = document.createElement("div");
-      kv.className = "kv-table";
-      for (const d of abnormal) {
+    const abSig = !statusPayload
+      ? "wait"
+      : (isStale ? `stale:${lastProbedClock}` : (!abnormal.length ? "ok" : abnormal.map((d) => {
         const p = probes[d.id] || {};
-        kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${formatServiceStateZh(p.serviceState, p.httpStatus)}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`)));
+        return `${d.id}:${d.name}:${d.site}:${p.serviceState || ""}:${p.httpStatus || ""}:${p.error || ""}`;
+      }).join("|")));
+    if (abBody && abBody.dataset.sig !== abSig) {
+      abBody.dataset.sig = abSig;
+      if (!statusPayload) {
+        abPanel.classList.add("ov-abnormal-compact");
+        abBody.textContent = "等待首次检测完成...";
+      } else if (isStale) {
+        abPanel.classList.add("ov-abnormal-compact");
+        abBody.replaceChildren(makeStatusInline("unk", `服务端未连接，历史探测状态已过期（上次 ${lastProbedClock}）`));
+      } else if (!abnormal.length) {
+        abPanel.classList.add("ov-abnormal-compact");
+        abBody.replaceChildren(makeStatusInline("ok", "无异常"));
+      } else {
+        abPanel.classList.remove("ov-abnormal-compact");
+        const kv = document.createElement("div");
+        kv.className = "kv-table";
+        for (const d of abnormal) {
+          const p = probes[d.id] || {};
+          kv.appendChild(makeKvRow(`${d.name} (${d.site})`, makeStatusInline("err", `${formatServiceStateZh(p.serviceState, p.httpStatus)}${p.error ? ` · ${explainErrorZh(p.error)}` : ""}`)));
+        }
+        abBody.replaceChildren(kv);
       }
-      abBody.appendChild(kv);
     }
 
     // 1. Service Health Donut SVG (in-place update when already mounted — zero destroy/recreate flicker)
@@ -8172,7 +8258,6 @@
     const trendWidthChanged = lastTrendContentW === 0 || Math.abs(effectiveContentW - lastTrendContentW) >= 16;
 
     if (trendSig !== lastTrendRenderSig || trendWidthChanged || !trendHost.firstElementChild) {
-      trendHost.textContent = "";
       lastTrendRenderSig = trendSig;
       if (measuredContentW > 40) lastTrendContentW = measuredContentW;
 
@@ -8180,7 +8265,7 @@
         const hint = document.createElement("div");
         hint.className = "setting-desc";
         hint.textContent = `当前时间范围内共有 ${validHist.length} 个真实采样点，至少 2 次探测后自动绘制响应趋势图。`;
-        trendHost.appendChild(hint);
+        trendHost.replaceChildren(hint);
       } else {
         const ns = "http://www.w3.org/2000/svg";
         const W = Math.max(240, Math.min(1800, effectiveContentW));
@@ -8377,7 +8462,7 @@
         const tip = document.createElement("div");
         tip.className = "chart-tooltip";
         tip.hidden = true;
-        trendHost.append(svg, tip);
+        trendHost.replaceChildren(svg, tip);
 
         const hitRect = document.createElementNS(ns, "rect");
         hitRect.setAttribute("x", String(padL)); hitRect.setAttribute("y", String(padT));
@@ -8440,16 +8525,16 @@
       }
     }
 
-    // 3. Elevated UniFi Hero Metrics for Trend (latest + explicit window/sample/average metadata)
+    // 3. Elevated UniFi Hero Metrics for Trend (latest + explicit window/sample/average metadata — atomic swap)
     const trendCur = document.getElementById("trendCurrentVal");
     if (trendCur) {
       const lastPt = validHist.length ? validHist[validHist.length - 1] : null;
-      trendCur.textContent = "";
+      const curFrag = document.createDocumentFragment();
       if (!lastPt) {
         const waitEl = document.createElement("span");
         waitEl.className = "setting-desc";
         waitEl.textContent = "等待采样...";
-        trendCur.appendChild(waitEl);
+        curFrag.appendChild(waitEl);
       } else {
         const mkHeroMetric = (lbl, val, toneCls) => {
           const item = document.createElement("span");
@@ -8488,12 +8573,13 @@
         const capNote = trendClamped ? ` · 上限 ${trendMaxV}ms（峰值 ${Math.round(trendRawMax)}ms）` : "";
         metaSpan.textContent = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}${capNote}`;
         metaSpan.title = metaSpan.textContent;
-        trendCur.append(
+        curFrag.append(
           mkHeroMetric("TCP", lastPt.avgTcpMs, "dot-ts"),
           mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok"),
           metaSpan
         );
       }
+      trendCur.replaceChildren(curFrag);
     }
     // P1-06: Compact tabular latency comparison with P95 outlier clamping & honest unprobed/error badges
     const allLatVals = [];
@@ -8586,7 +8672,6 @@
         row.classList.toggle("has-no-latency", Boolean(st.badgeTxt));
       }
     } else {
-      barHost.textContent = "";
       const barWrap = document.createElement("div");
       barWrap.className = "bar-chart" + (isMobBar ? " is-mobile" : " is-tabular");
       barWrap.dataset.barSig = barSig;
@@ -8664,7 +8749,7 @@
         }
         barWrap.appendChild(item);
       }
-      barHost.appendChild(barWrap);
+      barHost.replaceChildren(barWrap);
     }
     overviewChartAnimated = true;
 
@@ -14355,22 +14440,22 @@
     const tList = document.getElementById("inetTargetsList");
     const mobTList = document.getElementById("mobIspTargets");
     const tTip = document.getElementById("inetTargetTip");
-    tList.textContent = "";
-    if (mobTList) mobTList.textContent = "";
+    const dFrag = document.createDocumentFragment();
+    const mFrag = mobTList ? document.createDocumentFragment() : null;
     const hasRemote = Boolean(remoteData && (remoteData.ok || remoteData.stale));
     const activeTargets = isLocal ? targets : (hasRemote ? (remoteData.targets || []) : []);
     if (!isLocal && !hasRemote) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
       note.textContent = remoteData && remoteData.lastError ? `远端节点异常：${remoteData.lastError}` : "远端未配置采集节点";
-      tList.appendChild(note);
-      if (mobTList) mobTList.appendChild(note.cloneNode(true));
+      dFrag.appendChild(note);
+      if (mFrag) mFrag.appendChild(note.cloneNode(true));
     } else if (!activeTargets.length) {
       const note = document.createElement("div");
       note.className = "inet-source-note";
       note.textContent = "探测中...";
-      tList.appendChild(note);
-      if (mobTList) mobTList.appendChild(note.cloneNode(true));
+      dFrag.appendChild(note);
+      if (mFrag) mFrag.appendChild(note.cloneNode(true));
     } else {
       for (const t of activeTargets) {
         const item = document.createElement("button");
@@ -14472,15 +14557,17 @@
         });
         item.addEventListener("pointerleave", () => { if (tTip) tTip.hidden = true; });
         item.addEventListener("click", onChipClick);
-        tList.appendChild(item);
+        dFrag.appendChild(item);
 
-        if (mobTList) {
+        if (mFrag) {
           const mItem = item.cloneNode(true);
           mItem.addEventListener("click", onChipClick);
-          mobTList.appendChild(mItem);
+          mFrag.appendChild(mItem);
         }
       }
     }
+    tList.replaceChildren(dFrag);
+    if (mobTList && mFrag) mobTList.replaceChildren(mFrag);
   }
 
   let healthSlotsReady = false;
@@ -14788,12 +14875,10 @@
     const nc = (internetPayload && internetPayload.netcheck) || {};
     const tsHeadSt = document.getElementById("inetTsHeadStatus");
     if (tsHeadSt) {
-      tsHeadSt.textContent = "";
-      tsHeadSt.appendChild(makeStatusInline(ts.available ? "ok" : "err", ts.available ? (ts.backendState || "Running") : "未接入"));
+      tsHeadSt.replaceChildren(makeStatusInline(ts.available ? "ok" : "err", ts.available ? (ts.backendState || "Running") : "未接入"));
     }
     document.getElementById("inetTsChecked").textContent = nc.checkedAt ? new Date(nc.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
     const tsKv = document.getElementById("inetTsKv");
-    tsKv.textContent = "";
     const peerLinksSummary = Object.entries(ts.siteLinks || {})
       .filter(([name]) => name !== ts.localSite)
       .map(([name, info]) => `${name} · ${formatLink(info).label}`)
@@ -14838,7 +14923,7 @@
       }
     }
 
-    tsKv.append(
+    tsKv.replaceChildren(
       makeKvRow("本地站点", ts.localSite || "未配置"),
       makeKvRow("跨地链路", peerLinksSummary || "无远端站点"),
       makeKvRow("UDP", udpVal),
@@ -14847,40 +14932,45 @@
 
     const routesWrap = document.getElementById("inetTsRoutesWrap");
     if (routesWrap) {
-      routesWrap.textContent = "";
       const routeItems = [];
       for (const r of (ts.subnetRouters || [])) {
         for (const cidr of (r.routes || [])) {
           routeItems.push({ cidr, peer: r.hostname || "节点" });
         }
       }
-      if (routeItems.length) {
-        const det = document.createElement("details");
-        det.className = "inet-routes-details";
-        const folds = window.__inetFoldsStore ? window.__inetFoldsStore.load() : {};
-        det.open = Boolean(folds.tsRoutes);
-        det.addEventListener("toggle", () => {
-          if (window.__inetFoldsStore) window.__inetFoldsStore.save("tsRoutes", det.open);
-        });
-        const sum = document.createElement("summary");
-        sum.textContent = `子网路由 (${routeItems.length})`;
-        const list = document.createElement("div");
-        list.className = "inet-routes-list";
-        for (const it of routeItems) {
-          const row = document.createElement("div");
-          row.className = "inet-route-item";
-          const c = document.createElement("span");
-          c.className = "inet-route-cidr";
-          c.textContent = it.cidr;
-          const p = document.createElement("span");
-          p.className = "inet-route-peer";
-          p.title = it.peer;
-          p.textContent = it.peer;
-          row.append(c, p);
-          list.appendChild(row);
+      const routesSig = routeItems.map((it) => `${it.cidr}:${it.peer}`).join("|");
+      if (routesWrap.dataset.sig !== routesSig) {
+        routesWrap.dataset.sig = routesSig;
+        if (routeItems.length) {
+          const det = document.createElement("details");
+          det.className = "inet-routes-details";
+          const folds = window.__inetFoldsStore ? window.__inetFoldsStore.load() : {};
+          det.open = Boolean(folds.tsRoutes);
+          det.addEventListener("toggle", () => {
+            if (window.__inetFoldsStore) window.__inetFoldsStore.save("tsRoutes", det.open);
+          });
+          const sum = document.createElement("summary");
+          sum.textContent = `子网路由 (${routeItems.length})`;
+          const list = document.createElement("div");
+          list.className = "inet-routes-list";
+          for (const it of routeItems) {
+            const row = document.createElement("div");
+            row.className = "inet-route-item";
+            const c = document.createElement("span");
+            c.className = "inet-route-cidr";
+            c.textContent = it.cidr;
+            const p = document.createElement("span");
+            p.className = "inet-route-peer";
+            p.title = it.peer;
+            p.textContent = it.peer;
+            row.append(c, p);
+            list.appendChild(row);
+          }
+          det.append(sum, list);
+          routesWrap.replaceChildren(det);
+        } else {
+          routesWrap.replaceChildren();
         }
-        det.append(sum, list);
-        routesWrap.appendChild(det);
       }
     }
   }

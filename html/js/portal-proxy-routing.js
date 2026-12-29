@@ -555,6 +555,7 @@
 
       headMeta.append(refs.statusPill, refs.refreshBtn);
       headBar.append(tabsWrap, headMeta);
+      refs.subbarEl = headBar;
 
       // 2-column Workspace (Left Sidebar + Right Fluid Canvas)
       var layout = el("div", "pr-layout");
@@ -577,10 +578,33 @@
       state.shellBuilt = true;
     }
 
+    function scrollToCanvasTarget() {
+      if (!refs.canvasBody) return;
+      var targetEl = refs.canvasBody.firstElementChild || refs.canvasBody;
+      var rect = targetEl && targetEl.getBoundingClientRect ? targetEl.getBoundingClientRect() : null;
+      if (!rect) return;
+      var isMob = window.innerWidth < 960;
+      var topbar = document.querySelector(".topbar");
+      var tbH = (topbar && topbar.offsetHeight) ? topbar.offsetHeight : (isMob ? 56 : 52);
+      var subH = (refs.subbarEl && refs.subbarEl.offsetHeight) ? refs.subbarEl.offsetHeight : 44;
+      var offset = tbH + subH + (isMob ? 10 : 8);
+      var curY = window.scrollY || 0;
+      var targetY = Math.max(0, Math.round(curY + rect.top - offset));
+      if (Math.abs(targetY - curY) < 10) return;
+      var reduceMotion = (document.body && document.body.getAttribute("data-motion") === "off")
+        || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      try {
+        window.scrollTo({ top: targetY, behavior: reduceMotion ? "auto" : "smooth" });
+      } catch (_e) {
+        window.scrollTo(0, targetY);
+      }
+    }
+
     function switchSubtab(nextTab) {
       if (!refs.subtabBtns || !refs.subtabBtns[nextTab]) return;
       clearPendingRenderTimer();
       state.subtab = nextTab;
+      state.subtabJumpUntil = Date.now() + 650;
       var keys = Object.keys(refs.subtabBtns);
       for (var i = 0; i < keys.length; i++) {
         var k = keys[i];
@@ -589,6 +613,11 @@
         refs.subtabBtns[k].setAttribute("aria-selected", isAct ? "true" : "false");
       }
       renderCanvas({ resetScroll: true });
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(scrollToCanvasTarget);
+      } else {
+        scrollToCanvasTarget();
+      }
       fetchActiveSubtab(false).then(
         function () { scheduleNextPoll(); },
         function () { scheduleNextPoll(); }
@@ -1822,7 +1851,8 @@
       }
 
       refs.canvasBody.replaceChildren(canvFrag);
-      if (!resetScroll && prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
+      var jumping = Date.now() < (state.subtabJumpUntil || 0);
+      if (!resetScroll && !jumping && prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
         window.scrollTo(0, prevWinY);
       }
     }
@@ -1836,7 +1866,8 @@
       renderSidebar();
       if (state.subtab === "flow") renderCanvas({ measuredWidth: canvasW });
       else renderStatusPill(state.overview);
-      if (prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
+      var jumping = Date.now() < (state.subtabJumpUntil || 0);
+      if (!jumping && prevWinY > 0 && Math.abs((window.scrollY || 0) - prevWinY) > 8) {
         window.scrollTo(0, prevWinY);
       }
     }

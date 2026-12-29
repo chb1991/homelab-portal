@@ -1352,8 +1352,9 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   }
 
   .pr-subbar {
-    position: relative;
-    top: 0;
+    position: sticky;
+    top: calc(var(--topbar-h, 56px) + env(safe-area-inset-top, 0px) + 4px);
+    z-index: 25;
     height: 44px;
     padding: 0 8px 0 14px;
     gap: 8px;
@@ -1361,7 +1362,17 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
     border-radius: 14px;
     border: 1px solid var(--pr-border-soft);
     background: var(--pr-bg);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.035);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.055);
+  }
+
+  :root[data-skin="porcelain-os"] .pr-subbar {
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .pr-subbar {
+    background: rgba(27, 28, 32, 0.90);
   }
 
   .pr-subtab-btn.active::after {

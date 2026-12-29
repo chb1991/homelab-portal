@@ -505,14 +505,32 @@ body[data-motion="off"] .qb-ico-btn.is-spinning svg {
     font-weight: 500;
   }
 
-  :root[data-skin="porcelain-os"] .qb-kpi-card {
+  :root[data-skin="porcelain-os"] .qb-kpi-tile {
     border: 0;
     border-radius: 14px;
     background: #F4F5F8;
+    padding: 10px 12px;
   }
 
-  :root[data-skin="porcelain-os"][data-theme="dark"] .qb-kpi-card {
+  :root[data-skin="porcelain-os"][data-theme="dark"] .qb-kpi-tile {
     background: rgba(255, 255, 255, 0.05);
+  }
+
+  :root[data-skin="porcelain-os"] .qb-kpi-label {
+    font-size: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-kpi-val {
+    font-size: 20px;
+    font-weight: 650;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-tasks-toggle {
+    font-size: 13px;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-tasks-toggle-right {
+    font-size: 13px;
   }
 
   .qb-head-actions {
@@ -524,6 +542,11 @@ body[data-motion="off"] .qb-ico-btn.is-spinning svg {
     min-height: 34px;
     padding: 0 12px;
   }
+
+  :root[data-skin="porcelain-os"] .qb-webui-btn {
+    min-height: 30px;
+    padding: 0 4px;
+  }
 }
 
 @media (max-width: 639px) {
@@ -533,11 +556,11 @@ body[data-motion="off"] .qb-ico-btn.is-spinning svg {
   }
 
   .qb-kpi-val {
-    font-size: 18px;
+    font-size: 20px;
   }
 
   .qb-speed-strip {
-    font-size: 11.5px;
+    font-size: 12px;
     gap: 8px;
     padding: 3px 8px;
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.20.26 (2026-12-30)
+
+- **手机端首页间距均分、字阶严格统一、下滑防回跳与「代理分流」子标签自动跳转（`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/css/qb-monitor.css`、`html/css/proxy-routing.css`、`html/app.css`、`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-qb-monitor.js`、`html/js/portal-infra.js`、`html/js/portal-proxy-routing.js`）**：
+  1. **像素级均分手机端首页全部模块间隙（统一 `12px`）**：清零 `#homeOverviewSection` 残留的 `24px + 18px` 顶部间隔与横线（原 `54px` 断层）、清零 `#homeMidBento > #infraSection` 残留的 `18px` 底距（原 `30px`）、清零 `#devicesHost .site-group-pair` 内 `14px + 12px` 叠加间隙（原 `26px`）及空槽占位 `#netMobInetSlot:empty`，确保首页自顶到底相邻模块缝隙完全均分。
+  2. **严格统一全首页 5 级单调字号体系**：按大标题 `17px/700` → 次级标题 `15px/650` → 正文/设备名/事件与蓝字操作 `14px/500-600` → 副标题/计数/键名/筛选器 `13px/450-500` → IP/延迟/时间/徽标 `12px/450-500`（Hero 关键数字统一 `20px/650`）贯通首页全部卡片，并顺手修正 `qb-monitor.css` 移动端 `.qb-kpi-card` 拼写错位为真实 `.qb-kpi-tile`。
+  3. **根治手机端首页向下滑动偶发自动前跳**：为 `#view-devices.active` 与 `#homeOverviewSection` 启用 `overflow-anchor: none`；在 `app.js` 新增被动滚动/触摸状态守卫（手指滑动或惯性滚屏期间自动顺延非抽屉后台重绘 `300ms` 并守护 `window.scrollY` 防突跳）；全面将首页周期渲染器（异常条 / 站点标签 / 概览上下文 / 异常设备 / 响应趋势 / 耗时柱 / 互联网靶标 / Tailscale / 活跃终端带 / 网络时光机 / qB / 基础设施）由先 `.textContent = ""` 塌缩高度升级为签名跳过 + 离屏 `DocumentFragment` 原子 `replaceChildren()` 替换。
+  4. **「代理分流」点击子标签自动平滑跳转对应区域**：点击 `全球流向` / `分流策略` / `实时连接` 后自动计算顶栏与子栏高度偏移并平滑滚动定位到对应主画布内容（兼顾 `data-motion="off"` / `prefers-reduced-motion` 及 650ms 跳转期防快速回包打断），同步将手机端 `.pr-subbar` 升级为磨砂吸顶子导航栏方便随时切换。
+
 ## v3.20.25 (2026-12-29)
 
 - **手机端三项实机体验与视觉缺陷专项修复（`html/js/portal-topology.js`、`html/js/portal-porcelain.js`、`html/css/porcelain-os.css`、`html/app.css`、`html/app.js`）**：

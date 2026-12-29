@@ -21061,6 +21061,7 @@ body[data-motion="light"] .mobile-tabbar {
   display: flex;
   flex-direction: column;
   gap: var(--home-section-gap);
+  overflow-anchor: none;
 }
 
 #view-devices > #devBriefBar,

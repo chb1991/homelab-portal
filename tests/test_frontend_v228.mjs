@@ -4776,7 +4776,7 @@ await test("v3.20.25: Mobile topology full zoom-out/dock-clear/untruncated label
   // 2. Equal 12px vertical spacing across Home & Overview + zero red-text / timeline truncation
   assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
   assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
-  assert.ok(porcCss.includes('#homeOverviewSection:not([hidden]) {\n    display: flex;\n    flex-direction: column;\n    gap: 12px;\n  }'), "Overview modules stack with uniform 12px gap regardless of order");
+  assert.ok(porcCss.includes('#homeOverviewSection:not([hidden]) {\n    display: flex;\n    flex-direction: column;\n    gap: 12px;'), "Overview modules stack with uniform 12px gap regardless of order");
   assert.ok(porcCss.includes('#ovAbnormalBody .kv-row {\n    flex-direction: column;') && porcCss.includes('#ovAbnormalBody .status-inline {\n    display: inline-flex;') && CSS.includes('#ovAbnormalBody .kv-row {\n    flex-direction: column;'), "Abnormal devices stack cleanly on mobile without right-edge red-text clipping");
   assert.ok(porcCss.includes('#modTimeline .porc-tl-row {\n    display: grid;') && porcCss.includes('grid-column: 1 / -1;\n    grid-row: 2;\n    white-space: normal;'), "Network Timeline uses 2-row unwrapped layout on mobile so messages are never truncated");
 
@@ -4813,6 +4813,90 @@ await test("v3.20.25: Mobile topology full zoom-out/dock-clear/untruncated label
   assert.equal(bars5m.filter((b) => b.empty).length, 0, "5-minute continuous session fills full width seamlessly");
   const ceil5m = porc.computeThroughputCeiling(bars5m);
   assert.ok(ceil5m.maxDn > 50 && ceil5m.maxUp > 2.5, "Active bursts auto-scale ceiling above real peaks");
+});
+
+await test("v3.20.26: Uniform 12px mobile Home gaps, strict monotonic type scale, scroll-jump immunity & Proxy Routing sub-tab jump", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html/css/health-audit.css"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html/css/qb-monitor.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html/css/proxy-routing.css"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html/js/portal-proxy-routing.js"), "utf8");
+
+  // 1. Balanced braces across all modified stylesheets
+  for (const [name, content] of [
+    ["app.css", CSS],
+    ["porcelain-os.css", porcCss],
+    ["health-audit.css", haCss],
+    ["qb-monitor.css", qbCss],
+    ["proxy-routing.css", prCss],
+  ]) {
+    assert.equal(content.split("{").length, content.split("}").length, `${name} braces must stay balanced`);
+  }
+
+  // 2. Uniform 12px mobile Home spacing resets (zero hidden 54px/30px/26px legacy gaps)
+  assert.ok(
+    porcCss.includes("#homeOverviewSection:not([hidden]) {\n    display: flex;\n    flex-direction: column;\n    gap: 12px;\n    margin-top: 0;\n    margin-bottom: 0;\n    padding-top: 0;\n    border-top: 0;\n    overflow-anchor: none;"),
+    "Mobile #homeOverviewSection zeroes legacy 24px margin-top + 18px padding-top + border-top"
+  );
+  assert.ok(
+    porcCss.includes(':root[data-skin="porcelain-os"] #homeMidBento > #infraSection,') &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #devicesHost .site-group-pair {') &&
+    porcCss.includes(".net-mob-inet-slot:empty"),
+    "Mobile Home zeroes #infraSection bottom margin, .site-group-pair double gap & empty .net-mob-inet-slot gap"
+  );
+
+  // 3. Strict monotonic typography scale (17 -> 15 -> 14 -> 13 -> 12, Hero KPI 20) & real .qb-kpi-tile selector
+  assert.equal(qbCss.includes(".qb-kpi-card"), false, "qb-monitor.css fixes typo .qb-kpi-card -> .qb-kpi-tile");
+  assert.ok(
+    qbCss.includes(':root[data-skin="porcelain-os"] .qb-kpi-tile {') &&
+    qbCss.includes(':root[data-skin="porcelain-os"] .qb-kpi-val {\n    font-size: 20px;'),
+    "Mobile qBittorrent targets real .qb-kpi-tile and aligns KPI value to 20px"
+  );
+  assert.ok(
+    haCss.includes(':root[data-skin="porcelain-os"] .ha-mini-row {\n    padding: 5px 4px;\n    min-height: 32px;\n    font-size: 14px;') &&
+    haCss.includes(':root[data-skin="porcelain-os"] .ha-foot {\n    border-top-color: rgba(15, 23, 42, 0.055);\n    padding-top: 12px;\n    font-size: 12px;'),
+    "Mobile Health Audit aligns body rows to 14px and footer metadata to 12px"
+  );
+  assert.ok(
+    porcCss.includes('#homeOverviewSection .kpi-box .kpi-val {\n    font-size: 20px;') &&
+    porcCss.includes('#modBar .bar-name {\n    font-size: 14px;'),
+    "Mobile Overview KPIs & bar rows align to unified 20px / 14px / 12px scale"
+  );
+
+  // 4. Mobile Home scroll-jump immunity (overflow-anchor: none, scroll deferral, atomic replaceChildren)
+  assert.ok(CSS.includes("#view-devices.active {\n  display: flex;\n  flex-direction: column;\n  gap: var(--home-section-gap);\n  overflow-anchor: none;"), "app.css disables scroll anchoring on #view-devices.active");
+  assert.ok(
+    APP_JS.includes("function ensureHomeScrollGuard()") &&
+    APP_JS.includes("function isMobileHomeScrolling()") &&
+    APP_JS.includes("if (isMobileHomeScrolling() && !_dirtyViews.drawer)") &&
+    APP_JS.includes("if (shouldKeepScroll && prevScrollY > 24 && Math.abs((window.scrollY || 0) - prevScrollY) > 6)"),
+    "app.js defers background Home DOM flushes while scrolling/touching and guards window.scrollY"
+  );
+  assert.ok(
+    APP_JS.includes("ctxKv.replaceChildren(ctxFrag);") &&
+    APP_JS.includes("trendCur.replaceChildren(curFrag);") &&
+    APP_JS.includes("barHost.replaceChildren(barWrap);") &&
+    porcJs.includes("row.replaceChildren(rowFrag);") &&
+    porcJs.includes("listEl.replaceChildren(lFrag);") &&
+    qbJs.includes("host.replaceChildren(bodyFrag);") &&
+    infraJs.includes("host.replaceChildren(frag);"),
+    "Periodic Home renderers swap DOM atomically via DocumentFragment + replaceChildren without height collapse"
+  );
+
+  // 5. Proxy Routing sub-tab click jumps cleanly to active canvas section & sticky mobile subbar
+  assert.ok(
+    prJs.includes("function scrollToCanvasTarget()") &&
+    prJs.includes("requestAnimationFrame(scrollToCanvasTarget);") &&
+    prJs.includes("state.subtabJumpUntil = Date.now() + 650;"),
+    "Proxy Routing switchSubtab scrolls smoothly to target canvas section and protects mid-flight scroll"
+  );
+  assert.ok(
+    prCss.includes("position: sticky;\n    top: calc(var(--topbar-h, 56px) + env(safe-area-inset-top, 0px) + 4px);\n    z-index: 25;"),
+    "Mobile Proxy Routing .pr-subbar stays sticky below topbar for instant sub-tab switching"
+  );
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

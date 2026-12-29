@@ -678,7 +678,7 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
     padding: 0 4px;
     background: transparent;
     border: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text-muted);
   }
@@ -719,7 +719,7 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
   :root[data-skin="porcelain-os"] .ha-mini-row {
     padding: 5px 4px;
     min-height: 32px;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 450;
   }
 
@@ -732,7 +732,7 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
   :root[data-skin="porcelain-os"] .ha-foot {
     border-top-color: rgba(15, 23, 42, 0.055);
     padding-top: 12px;
-    font-size: 12.5px;
+    font-size: 12px;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .ha-foot {

@@ -1634,13 +1634,23 @@
     padding: 2px 4px 0;
   }
 
-  /* Equal 12px rhythm across every top-level Home module + Image-1 style anomaly strip */
+  /* Equal 12px rhythm across every top-level Home module + strict scroll stability + Image-1 style anomaly strip */
   :root[data-skin="porcelain-os"] #view-devices.active {
     gap: 12px;
+    overflow-anchor: none;
   }
 
   :root[data-skin="porcelain-os"] #homeMidBento:not([hidden]) {
     gap: 12px;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #homeMidBento > #infraSection,
+  :root[data-skin="porcelain-os"] #homeMidBento > #presenceSection,
+  :root[data-skin="porcelain-os"] #view-devices > #pinnedSection,
+  :root[data-skin="porcelain-os"] #view-devices > #qbMonitorSection,
+  :root[data-skin="porcelain-os"] #view-devices > #rackWiringSection {
     margin-top: 0;
     margin-bottom: 0;
   }
@@ -1673,13 +1683,13 @@
   }
 
   :root[data-skin="porcelain-os"] #homeAnomBar .home-anom-title {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 650;
     letter-spacing: -0.01em;
   }
 
   :root[data-skin="porcelain-os"] #homeAnomBar .home-anom-diag-btn {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 500;
     padding: 0;
     color: var(--accent, #006FFF);
@@ -1693,7 +1703,7 @@
     border: 0;
     border-radius: 13px;
     background: var(--surface);
-    font-size: 13px;
+    font-size: 14px;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   }
 
@@ -1874,7 +1884,7 @@
   }
 
   :root[data-skin="porcelain-os"] .porc-tp-right {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -1914,7 +1924,7 @@
     border: 0;
     background: transparent;
     padding: 0;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 450;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
@@ -1949,7 +1959,7 @@
 
   :root[data-skin="porcelain-os"] .mob-isp-name {
     font-size: 15px;
-    font-weight: 550;
+    font-weight: 600;
     color: var(--text);
   }
 
@@ -2019,7 +2029,7 @@
   }
 
   :root[data-skin="porcelain-os"] .mob-isp-targets .inet-target-ms {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 550;
   }
 
@@ -2034,7 +2044,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 600;
     cursor: pointer;
     transition: background 140ms ease, transform 120ms ease;
@@ -2092,7 +2102,7 @@
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn {
     height: 34px;
     border-radius: 11px;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-muted);
     background: transparent;
@@ -2156,22 +2166,40 @@
   }
 
   :root[data-skin="porcelain-os"] .porc-active-manage-btn {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 450;
     padding: 0;
     color: var(--text-muted);
   }
 
+  :root[data-skin="porcelain-os"] .porc-active-name {
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  :root[data-skin="porcelain-os"] .porc-active-sub,
+  :root[data-skin="porcelain-os"] .porc-active-traffic {
+    font-size: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] #pinnedSection .section-label {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
   /* ==========================================================================
-     Unified iOS 26 Porcelain OS Mobile Redesign (v3.20.24)
-     Aligns Devices, Infrastructure, Physical Rack, Egress/IP & Network Info
-     to the exact card geometry (20px radius, 18px pad, 17px/700 title, 13px
-     muted meta, borderless blue links & #F1F3F7 soft pill buttons) of Card 1-3.
+     Unified iOS 26 Porcelain OS Mobile Redesign (v3.20.24–v3.20.26)
+     Strict monotonic mobile type hierarchy across EVERY Home module:
+       L1 17px/700 (Card/Section Title) -> L2 15px/650 (Sub-card/Site/Host) ->
+       L3 14px/500-600 (Body/Item/Action) -> L4 13px/450-500 (Sub/Count/Key) ->
+       L5 12px/450-500 (IP/Time/Chip/Caption), Hero KPIs 20px/650 tabular.
      ========================================================================== */
 
   /* --- Screen 2: Devices Section (#allDevicesSection) --- */
   :root[data-skin="porcelain-os"] #allDevicesSection .view-head {
-    padding: 2px 4px 10px;
+    padding: 0 4px 8px;
     margin-bottom: 0;
     align-items: center;
   }
@@ -2184,7 +2212,7 @@
   }
 
   :root[data-skin="porcelain-os"] #allDevicesSection #lastProbedLabel {
-    font-size: 12.5px !important;
+    font-size: 12px !important;
     font-weight: 450;
     color: var(--text-muted);
     opacity: 1;
@@ -2198,7 +2226,7 @@
     border-radius: 999px;
     background: rgba(0, 111, 255, 0.10);
     color: #006FFF;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     gap: 4px;
     box-shadow: none;
@@ -2286,18 +2314,27 @@
     box-shadow: none;
   }
 
-  /* Unified 20px Floating White Site Cards with Embedded Card Header */
+  /* Unified 20px Floating White Site Cards with Strict Equal 12px Gaps (zero doubled gap in .site-group-pair) */
+  :root[data-skin="porcelain-os"] #devicesHost {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-pair {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+  }
+
   :root[data-skin="porcelain-os"] #devicesHost .site-group-sec {
     background: var(--surface);
     border: 1px solid rgba(15, 23, 42, 0.055);
     border-radius: 20px;
     box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
     padding: 16px 18px 6px;
-    margin-bottom: 12px;
-  }
-
-  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec:last-child {
-    margin-bottom: 0;
+    margin: 0;
   }
 
   :root[data-skin="porcelain-os"] #devicesHost .site-group-sec.is-collapsed {
@@ -2333,9 +2370,9 @@
   }
 
   :root[data-skin="porcelain-os"] #devicesHost .site-group-name {
-    font-size: 16.5px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
     color: var(--text);
   }
 
@@ -2416,18 +2453,18 @@
   }
 
   :root[data-skin="porcelain-os"] #devicesHost .mob-dev-name {
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: -0.015em;
-    line-height: 1.3;
+    letter-spacing: -0.01em;
+    line-height: 1.35;
     color: var(--text);
   }
 
   :root[data-skin="porcelain-os"] #devicesHost .mob-dev-ip {
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
-    font-size: 12.5px;
-    font-weight: 400;
+    font-size: 12px;
+    font-weight: 450;
     color: var(--text-muted);
     margin-top: 2px;
   }
@@ -2443,7 +2480,7 @@
     padding: 3px 8px;
     background: rgba(0, 111, 255, 0.08);
     color: #006FFF;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     box-shadow: none;
   }
@@ -2454,7 +2491,7 @@
   }
 
   :root[data-skin="porcelain-os"] #devicesHost .mob-dev-st-lbl {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 550;
   }
 
@@ -2468,7 +2505,8 @@
 
   /* --- Screen 3A: Infrastructure Section & Host Card (#infraSection) --- */
   :root[data-skin="porcelain-os"] .infra-section .infra-head {
-    padding: 2px 4px 8px;
+    padding: 0 4px 8px;
+    margin-bottom: 0;
     align-items: center;
   }
 
@@ -2519,7 +2557,7 @@
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-body {
-    margin-top: 2px;
+    margin-top: 0;
     gap: 12px;
   }
 
@@ -2536,15 +2574,15 @@
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-card-name {
-    font-size: 16.5px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
     color: var(--text);
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-card-status-row,
   :root[data-skin="porcelain-os"] .infra-section .infra-card-sub {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 450;
   }
 
@@ -2579,12 +2617,12 @@
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-m-num {
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 650;
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-m-lbl {
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -2676,7 +2714,7 @@
     height: 28px;
     padding: 0 10px;
     border-radius: 9px;
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-muted);
     white-space: nowrap;
@@ -2740,8 +2778,9 @@
   }
 
   :root[data-skin="porcelain-os"] .rack-section .rack-card-name {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
     color: var(--text);
   }
 
@@ -2764,9 +2803,11 @@
   /* Remove redundant outer loose titles ('网络概览' + '• 互联网 👁 ↻') so cards lead cleanly like Image 1 */
   :root[data-skin="porcelain-os"] #homeNetBento:not([hidden]) {
     margin-top: 0;
+    margin-bottom: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
+    overflow-anchor: none;
   }
 
   :root[data-skin="porcelain-os"] #homeNetBento > .home-bento-head {
@@ -2774,7 +2815,12 @@
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot {
+    margin-top: 0;
     margin-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot:empty {
+    display: none;
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .inet-head {
@@ -2839,21 +2885,21 @@
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-title {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 650;
     letter-spacing: -0.015em;
     color: var(--text);
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-state {
-    font-size: 11px;
-    font-weight: 550;
+    font-size: 12px;
+    font-weight: 500;
     padding: 2px 7px;
     border-radius: 999px;
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-source-txt {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text-muted);
   }
 
@@ -2870,13 +2916,13 @@
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-ip {
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
-    font-size: clamp(12px, 3.2vw, 13.5px);
+    font-size: clamp(12.5px, 3.3vw, 14px);
     font-weight: 650;
     letter-spacing: -0.02em;
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-loc-txt {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -2887,7 +2933,7 @@
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-k {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--text-muted);
   }
 
@@ -2910,7 +2956,7 @@
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-time {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-muted);
   }
 
@@ -2920,7 +2966,7 @@
     border-radius: 11px;
     background: var(--surface);
     color: #006FFF;
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.045);
   }
@@ -2962,11 +3008,16 @@
   }
 
   /* Network Info (#modContext) & All Overview Cards (.panel.net-metric-card) */
-  /* Guarantee 100% identical 12px vertical gaps between every pair of Overview modules regardless of sort order */
+  /* Guarantee 100% identical 12px vertical gaps (zero legacy 24px margin-top + 18px padding-top + border-top) */
   :root[data-skin="porcelain-os"] #homeOverviewSection:not([hidden]) {
     display: flex;
     flex-direction: column;
     gap: 12px;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    border-top: 0;
+    overflow-anchor: none;
   }
 
   :root[data-skin="porcelain-os"] #homeOverviewSection > .ov-grid,
@@ -3086,9 +3137,9 @@
 
   :root[data-skin="porcelain-os"] #ovAbnormalBody .kv-k {
     color: var(--text);
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.01em;
     line-height: 1.35;
     flex-shrink: 1;
     white-space: normal;
@@ -3154,7 +3205,7 @@
   :root[data-skin="porcelain-os"] #modTimeline #porcTlFilterSeg button {
     height: 28px;
     border-radius: 9px;
-    font-size: 12.5px;
+    font-size: 13px;
   }
 
   :root[data-skin="porcelain-os"] #modTimeline .porc-daily-summary {
@@ -3228,7 +3279,7 @@
     grid-row: 1;
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--text-muted);
   }
 
@@ -3236,7 +3287,7 @@
     grid-column: 3;
     grid-row: 1;
     justify-self: end;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 550;
     padding: 2px 9px;
   }
@@ -3248,7 +3299,7 @@
     overflow: visible;
     text-overflow: clip;
     word-break: break-word;
-    font-size: 13.5px;
+    font-size: 14px;
     line-height: 1.45;
     color: var(--text);
   }
@@ -3274,7 +3325,7 @@
   :root[data-skin="porcelain-os"] #modTrend .trend-hero-num {
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 650;
     letter-spacing: -0.02em;
   }
@@ -3335,14 +3386,14 @@
   }
 
   :root[data-skin="porcelain-os"] #modContext .kv-k {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 450;
     color: var(--text-muted);
   }
 
   :root[data-skin="porcelain-os"] #modContext .kv-v {
-    font-size: 13.5px;
-    font-weight: 550;
+    font-size: 14px;
+    font-weight: 500;
     color: var(--text);
   }
 
@@ -3358,9 +3409,24 @@
   }
 
   :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-val {
-    font-size: 22px;
-    font-weight: 700;
+    font-size: 20px;
+    font-weight: 650;
     letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-sub {
+    font-size: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] #modBar .bar-name {
+    font-size: 14px;
+    font-weight: 550;
+  }
+
+  :root[data-skin="porcelain-os"] #modBar .bar-val-txt,
+  :root[data-skin="porcelain-os"] #modBar #barSortHint,
+  :root[data-skin="porcelain-os"] #modActivity .act-foot-summary {
+    font-size: 12px;
   }
 
   /* ==========================================================================

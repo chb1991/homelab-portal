@@ -287,11 +287,10 @@
       // Live Transfer Speeds
       var speedEl = document.getElementById("qbSpeedStrip");
       if (speedEl) {
-        speedEl.textContent = "";
         speedEl.classList.toggle("is-stale", !payload.online);
         var dlSpan = el("span", "qb-spd-dl tabular", "↓ " + fmtSpeed(tr.dlSpeedBps));
         var upSpan = el("span", "qb-spd-up tabular", "↑ " + fmtSpeed(tr.upSpeedBps));
-        speedEl.append(dlSpan, upSpan);
+        speedEl.replaceChildren(dlSpan, upSpan);
       }
 
       // WebUI Link
@@ -309,10 +308,10 @@
 
       if (collapsed) return;
 
-      // Render card body content
+      // Render card body content atomically (never collapse height mid-scroll)
       var host = document.getElementById("qbMonitorHost");
       if (!host) return;
-      host.textContent = "";
+      var bodyFrag = document.createDocumentFragment();
 
       // Honest offline / degraded notice
       if (!payload.online) {
@@ -322,7 +321,7 @@
         var noteMsg = ageStr
           ? ("qBittorrent 暂时不可达（" + errReason + "），显示 " + ageStr + " 的缓存与本地累计账本")
           : ("qBittorrent 暂时不可达（" + errReason + "），已保留本地累计完成账本");
-        host.appendChild(el("div", "qb-degraded-note", noteMsg));
+        bodyFrag.appendChild(el("div", "qb-degraded-note", noteMsg));
       }
 
       var counts = payload.counts || {};
@@ -361,7 +360,7 @@
           kpiGrid.appendChild(card);
         })(tiles[i]);
       }
-      host.appendChild(kpiGrid);
+      bodyFrag.appendChild(kpiGrid);
 
       // Expandable Active & Waiting Tasks Strip
       var tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
@@ -445,7 +444,8 @@
         taskWrap.appendChild(list);
       }
 
-      host.appendChild(taskWrap);
+      bodyFrag.appendChild(taskWrap);
+      host.replaceChildren(bodyFrag);
     }
 
     function bindEvents() {

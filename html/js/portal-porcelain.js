@@ -1510,15 +1510,15 @@
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
 
-    row.textContent = "";
     if (!shown.length) {
       var emp = document.createElement("div");
       emp.className = "porc-active-empty";
       emp.textContent = "该分类下暂无在线终端";
-      row.appendChild(emp);
+      row.replaceChildren(emp);
       return;
     }
 
+    var rowFrag = document.createDocumentFragment();
     for (var i = 0; i < shown.length; i++) {
       (function (it) {
         var tr = it._clientRec || lookupTerminalTraffic(it, trafficMap);
@@ -1562,9 +1562,10 @@
 
         tile.append(ico, nameSp, subSp);
         tile.addEventListener("click", function () { openTerminalDetailModal(it); });
-        row.appendChild(tile);
+        rowFrag.appendChild(tile);
       })(shown[i]);
     }
+    row.replaceChildren(rowFrag);
   }
 
   /* ==================== 4. Lightweight Network Timeline (网络时光机) ==================== */
@@ -1792,29 +1793,35 @@
     var health = inet.health || {};
     var bins48 = Array.isArray(health.bins48) && health.bins48.length === 48 ? health.bins48 : [];
 
-    // Render 48-slot interactive mini scrubber
-    scrubber.textContent = "";
-    if (bins48.length === 48) {
-      scrubber.hidden = false;
-      for (var i = 0; i < 48; i++) {
-        var b = bins48[i];
-        var st = (b && b.status) || "nodata";
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "porc-tl-bin " + st + (selectedTimelineBinIdx === i ? " selected" : "");
-        var spanTxt = (fmtHM(b && b.startTs) && fmtHM(b && b.endTs)) ? (fmtHM(b.startTs) + "–" + fmtHM(b.endTs)) : ("时段 " + (i + 1));
-        btn.title = spanTxt + " · " + (st === "ok" ? "正常" : (st === "nodata" ? "未采样" : st));
-        btn.dataset.binIdx = String(i);
-        btn.addEventListener("click", (function (idx) {
-          return function () {
-            selectedTimelineBinIdx = (selectedTimelineBinIdx === idx) ? -1 : idx;
-            renderNetworkTimeline(lastTimelineCtx);
-          };
-        })(i));
-        scrubber.appendChild(btn);
+    // Render 48-slot interactive mini scrubber (atomic + signature skip to prevent mobile scroll jump)
+    var scrubSig = selectedTimelineBinIdx + "|" + (bins48.length === 48 ? bins48.map(function (b) { return (b && b.status) || "n"; }).join("") : "");
+    if (scrubber.dataset.sig !== scrubSig) {
+      scrubber.dataset.sig = scrubSig;
+      if (bins48.length === 48) {
+        scrubber.hidden = false;
+        var sFrag = document.createDocumentFragment();
+        for (var i = 0; i < 48; i++) {
+          var b = bins48[i];
+          var st = (b && b.status) || "nodata";
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "porc-tl-bin " + st + (selectedTimelineBinIdx === i ? " selected" : "");
+          var spanTxt = (fmtHM(b && b.startTs) && fmtHM(b && b.endTs)) ? (fmtHM(b.startTs) + "–" + fmtHM(b.endTs)) : ("时段 " + (i + 1));
+          btn.title = spanTxt + " · " + (st === "ok" ? "正常" : (st === "nodata" ? "未采样" : st));
+          btn.dataset.binIdx = String(i);
+          btn.addEventListener("click", (function (idx) {
+            return function () {
+              selectedTimelineBinIdx = (selectedTimelineBinIdx === idx) ? -1 : idx;
+              renderNetworkTimeline(lastTimelineCtx);
+            };
+          })(i));
+          sFrag.appendChild(btn);
+        }
+        scrubber.replaceChildren(sFrag);
+      } else {
+        scrubber.hidden = true;
+        scrubber.replaceChildren();
       }
-    } else {
-      scrubber.hidden = true;
     }
 
     // Selected bin detail banner
@@ -1824,7 +1831,6 @@
         var sSpan = (fmtHM(sb.startTs) && fmtHM(sb.endTs)) ? (fmtHM(sb.startTs) + "–" + fmtHM(sb.endTs)) : "该时段";
         var stMap = { ok: "正常", minor: "轻微波动", degraded: "网络降级", down: "严重异常", nodata: "未采样" };
         inspectBar.hidden = false;
-        inspectBar.textContent = "";
         var txtSp = document.createElement("span");
         txtSp.textContent = sSpan + " · " + (stMap[sb.status] || "未知") + (sb.samples ? ("（" + sb.samples + " 次采样，成功 " + (sb.okCount || 0) + "/" + (sb.totalCount || 0) + "）") : "（无采样数据）");
         var clrBtn = document.createElement("button");
@@ -1835,7 +1841,7 @@
           selectedTimelineBinIdx = -1;
           renderNetworkTimeline(lastTimelineCtx);
         });
-        inspectBar.append(txtSp, clrBtn);
+        inspectBar.replaceChildren(txtSp, clrBtn);
       } else {
         inspectBar.hidden = true;
       }
@@ -1859,18 +1865,24 @@
 
     if (badgeEl) badgeEl.textContent = filtered.length + " 条记录";
 
-    listEl.textContent = "";
+    var showCount = Math.min(filtered.length, 16);
+    var listSig = activeTimelineFilter + "|" + selectedTimelineBinIdx + "|" + showCount + "|" + filtered.slice(0, showCount).map(function (it) {
+      return [it.time, it.tone, it.tag, it.msg].join(":");
+    }).join(";");
+    if (listEl.dataset.sig === listSig) return;
+    listEl.dataset.sig = listSig;
+
     if (!filtered.length) {
       var emp = document.createElement("div");
       emp.className = "porc-tl-empty";
       emp.textContent = selectedTimelineBinIdx >= 0
         ? "该 30 分钟时段无异常事件"
         : (activeTimelineFilter === "anomaly" ? "近 24 小时无异常波动记录" : "暂无该分类时间轴记录");
-      listEl.appendChild(emp);
+      listEl.replaceChildren(emp);
       return;
     }
 
-    var showCount = Math.min(filtered.length, 16);
+    var lFrag = document.createDocumentFragment();
     for (var k = 0; k < showCount; k++) {
       var item = filtered[k];
       var row = document.createElement("div");
@@ -1889,8 +1901,9 @@
       tagEl.className = "porc-tl-tag " + (item.tone || "info");
       tagEl.textContent = item.tag;
       row.append(tmEl, dotEl, msgEl, tagEl);
-      listEl.appendChild(row);
+      lFrag.appendChild(row);
     }
+    listEl.replaceChildren(lFrag);
   }
 
   /* ==================== 5. Speedtest History + Comparison Bars ==================== */
