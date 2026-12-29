@@ -307,6 +307,108 @@
     return out;
   }
 
+  function buildThroughputBars(list, targetBars) {
+    var bars = [];
+    if (!Array.isArray(list) || !list.length || targetBars < 1) return bars;
+    if (list.length > targetBars) {
+      // Peak-preserving full-window downsample (never drops older history on narrower mobile viewports)
+      var step = list.length / targetBars;
+      for (var k = 0; k < targetBars; k++) {
+        if (k === 0) {
+          bars.push(list[0]);
+          continue;
+        }
+        if (k === targetBars - 1) {
+          bars.push(list[list.length - 1]);
+          continue;
+        }
+        var sIdx = Math.floor(k * step);
+        var eIdx = Math.max(sIdx + 1, Math.min(list.length - 1, Math.floor((k + 1) * step)));
+        var uPeak = 0;
+        var dPeak = 0;
+        for (var m = sIdx; m < eIdx; m++) {
+          var mu = Number(list[m].upMbps || 0);
+          var md = Number(list[m].downMbps || 0);
+          if (mu > uPeak) uPeak = mu;
+          if (md > dPeak) dPeak = md;
+        }
+        var midIdx = Math.min(list.length - 1, Math.floor((sIdx + eIdx) / 2));
+        bars.push({
+          ts: list[midIdx].ts,
+          upMbps: Number(uPeak.toFixed(2)),
+          downMbps: Number(dPeak.toFixed(2))
+        });
+      }
+      return bars;
+    }
+    if (list.length === targetBars) {
+      return list.slice();
+    }
+
+    // Fresh session (< targetBars samples): right-align real samples & leave older left slots as quiet baseline
+    // instead of cloning 1 initial sample across 100% of the chart width.
+    var firstMs = Date.parse(list[0] && list[0].ts);
+    var lastMs = Date.parse(list[list.length - 1] && list[list.length - 1].ts);
+    var spanMs = (Number.isFinite(firstMs) && Number.isFinite(lastMs) && lastMs > firstMs) ? (lastMs - firstMs) : 0;
+    var countBars = list.length === 1 ? 2 : Math.round(list.length * 3);
+    var spanBars = (list.length >= 2 && spanMs >= 60000) ? Math.round((spanMs / 300000) * targetBars) : 0;
+    var activeBars = Math.min(targetBars, Math.max(countBars, spanBars));
+    var emptyCount = Math.max(0, targetBars - activeBars);
+
+    for (var e = 0; e < emptyCount; e++) {
+      bars.push({ ts: null, upMbps: 0, downMbps: 0, empty: true });
+    }
+    if (list.length === 1) {
+      var onlyPt = list[0];
+      var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(2));
+      var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(2));
+      for (var k1 = 0; k1 < activeBars; k1++) {
+        bars.push({ ts: onlyPt.ts, upMbps: onlyUp, downMbps: onlyDn });
+      }
+      return bars;
+    }
+    var srcMax = list.length - 1;
+    for (var k2 = 0; k2 < activeBars; k2++) {
+      var pos = (k2 / Math.max(1, activeBars - 1)) * srcMax;
+      var i0 = Math.floor(pos);
+      var i1 = Math.min(srcMax, i0 + 1);
+      var frac = pos - i0;
+      var a = list[i0];
+      var b = list[i1];
+      var uInterp = Number(a.upMbps || 0) * (1 - frac) + Number(b.upMbps || 0) * frac;
+      var dInterp = Number(a.downMbps || 0) * (1 - frac) + Number(b.downMbps || 0) * frac;
+      var tsVal = frac < 0.5 ? a.ts : b.ts;
+      if (i0 !== i1 && a.ts && b.ts) {
+        var ta = Date.parse(a.ts);
+        var tb = Date.parse(b.ts);
+        if (Number.isFinite(ta) && Number.isFinite(tb) && tb >= ta) {
+          tsVal = new Date(Math.round(ta + (tb - ta) * frac)).toISOString();
+        }
+      }
+      bars.push({
+        ts: tsVal,
+        upMbps: Number(uInterp.toFixed(2)),
+        downMbps: Number(dInterp.toFixed(2))
+      });
+    }
+    return bars;
+  }
+
+  function computeThroughputCeiling(bars) {
+    // Calm broadband baseline floor (1 Mbps up / 2 Mbps down) so 50-150 Kbps idle traffic never looks 100% saturated
+    var maxUp = 1.0;
+    var maxDn = 2.0;
+    for (var i = 0; i < bars.length; i++) {
+      var pt = bars[i];
+      if (!pt || pt.empty) continue;
+      var u = Number(pt.upMbps || 0);
+      var d = Number(pt.downMbps || 0);
+      if (u > maxUp) maxUp = u;
+      if (d > maxDn) maxDn = d;
+    }
+    return { maxUp: maxUp * 1.12, maxDn: maxDn * 1.12 };
+  }
+
   function renderMirroredThroughput(hostEl, series, opts) {
     if (!hostEl || hostEl.offsetParent === null) return false;
     var compact = Boolean(opts && opts.compact);
@@ -363,84 +465,12 @@
         ? Math.min(380, Math.max(180, Math.floor(spanX / 3.8)))
         : Math.min(110, Math.max(72, Math.floor(spanX / 4.0))));
 
-    var bars = [];
-    if (list.length > targetBars) {
-      // Peak-preserving full-window downsample (never drops older history on narrower mobile viewports)
-      var step = list.length / targetBars;
-      for (var k = 0; k < targetBars; k++) {
-        if (k === 0) {
-          bars.push(list[0]);
-          continue;
-        }
-        if (k === targetBars - 1) {
-          bars.push(list[list.length - 1]);
-          continue;
-        }
-        var sIdx = Math.floor(k * step);
-        var eIdx = Math.max(sIdx + 1, Math.min(list.length - 1, Math.floor((k + 1) * step)));
-        var uPeak = 0;
-        var dPeak = 0;
-        for (var m = sIdx; m < eIdx; m++) {
-          var mu = Number(list[m].upMbps || 0);
-          var md = Number(list[m].downMbps || 0);
-          if (mu > uPeak) uPeak = mu;
-          if (md > dPeak) dPeak = md;
-        }
-        var midIdx = Math.min(list.length - 1, Math.floor((sIdx + eIdx) / 2));
-        bars.push({
-          ts: list[midIdx].ts,
-          upMbps: Number(uPeak.toFixed(2)),
-          downMbps: Number(dPeak.toFixed(2))
-        });
-      }
-    } else if (list.length === targetBars) {
-      bars = list.slice();
-    } else if (list.length === 1) {
-      var onlyPt = list[0];
-      var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(2));
-      var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(2));
-      for (var k = 0; k < targetBars; k++) {
-        bars.push({ ts: onlyPt.ts, upMbps: onlyUp, downMbps: onlyDn });
-      }
-    } else {
-      // Smoothly interpolate real samples onto the dense bar grid (zero fabricated peaks, preserves exact endpoints & proportional timestamps)
-      var srcMax = list.length - 1;
-      for (var k = 0; k < targetBars; k++) {
-        var pos = (k / Math.max(1, targetBars - 1)) * srcMax;
-        var i0 = Math.floor(pos);
-        var i1 = Math.min(srcMax, i0 + 1);
-        var frac = pos - i0;
-        var a = list[i0];
-        var b = list[i1];
-        var uInterp = Number(a.upMbps || 0) * (1 - frac) + Number(b.upMbps || 0) * frac;
-        var dInterp = Number(a.downMbps || 0) * (1 - frac) + Number(b.downMbps || 0) * frac;
-        var tsVal = frac < 0.5 ? a.ts : b.ts;
-        if (i0 !== i1 && a.ts && b.ts) {
-          var ta = Date.parse(a.ts);
-          var tb = Date.parse(b.ts);
-          if (Number.isFinite(ta) && Number.isFinite(tb) && tb >= ta) {
-            tsVal = new Date(Math.round(ta + (tb - ta) * frac)).toISOString();
-          }
-        }
-        bars.push({
-          ts: tsVal,
-          upMbps: Number(uInterp.toFixed(2)),
-          downMbps: Number(dInterp.toFixed(2))
-        });
-      }
-    }
+    var bars = buildThroughputBars(list, targetBars);
     var n = bars.length;
 
-    var maxUp = 0.08;
-    var maxDn = 0.15;
-    for (var i = 0; i < n; i++) {
-      var u = Number(bars[i].upMbps || 0);
-      var d = Number(bars[i].downMbps || 0);
-      if (u > maxUp) maxUp = u;
-      if (d > maxDn) maxDn = d;
-    }
-    maxUp *= 1.06;
-    maxDn *= 1.06;
+    var ceil = computeThroughputCeiling(bars);
+    var maxUp = ceil.maxUp;
+    var maxDn = ceil.maxDn;
 
     var slotW = spanX / n;
     var barW = Math.max(1.5, Math.min(compact ? 2.4 : 2.35, slotW * 0.62));
@@ -514,20 +544,23 @@
     var barWStr = barW.toFixed(1);
     for (var j = 0; j < n; j++) {
       var pt = bars[j];
+      var isEmpty = Boolean(pt && pt.empty);
       var cx = padL + (j + 0.5) * slotW;
       var xStr = (cx - barW / 2).toFixed(1);
-      var uVal = Math.max(0, Number(pt.upMbps || 0));
-      var dVal = Math.max(0, Number(pt.downMbps || 0));
+      var uVal = isEmpty ? 0 : Math.max(0, Number(pt.upMbps || 0));
+      var dVal = isEmpty ? 0 : Math.max(0, Number(pt.downMbps || 0));
       var uRatio = uVal > 0 ? Math.pow(Math.min(1, uVal / maxUp), 0.62) : 0;
       var dRatio = dVal > 0 ? Math.pow(Math.min(1, dVal / maxDn), 0.62) : 0;
-      var uh = Math.max(uVal > 0 ? 3.0 : 1.0, uRatio * upMaxH);
-      var dh = Math.max(dVal > 0 ? 3.0 : 1.0, dRatio * dnMaxH);
+      var uh = isEmpty ? 1.0 : Math.max(uVal > 0 ? 2.5 : 1.0, uRatio * upMaxH);
+      var dh = isEmpty ? 1.0 : Math.max(dVal > 0 ? 2.5 : 1.0, dRatio * dnMaxH);
       var ur = pool.up[j];
+      ur.classList.toggle("is-idle", isEmpty);
       ur.setAttribute("x", xStr);
       ur.setAttribute("y", (midY - uh - 0.6).toFixed(1));
       ur.setAttribute("width", barWStr);
       ur.setAttribute("height", uh.toFixed(1));
       var dr = pool.dn[j];
+      dr.classList.toggle("is-idle", isEmpty);
       dr.setAttribute("x", xStr);
       dr.setAttribute("y", (midY + 0.8).toFixed(1));
       dr.setAttribute("width", barWStr);
@@ -550,13 +583,15 @@
       var rt = tickPool.pop();
       if (rt && rt.parentNode) rt.parentNode.removeChild(rt);
     }
-    var firstHM = fmtHM(bars[0] && bars[0].ts);
+    var firstRealIdx = 0;
+    while (firstRealIdx < n - 1 && bars[firstRealIdx] && bars[firstRealIdx].empty) firstRealIdx++;
+    var firstHM = fmtHM(bars[firstRealIdx] && bars[firstRealIdx].ts);
     var lastHM = fmtHM(bars[n - 1] && bars[n - 1].ts);
     var useSec = Boolean(firstHM && lastHM && firstHM === lastHM);
     var lastTok = lastHM;
     var seenTicks = {};
     if (lastTok) seenTicks[lastTok] = true;
-    // Always render clean HH:MM (xx:xx) + 现在 with optically even spacing (4 timestamps + 现在)
+    // Always render clean HH:MM (xx:xx) + 现在 with optically even spacing (skip empty left baseline slots)
     var leftEdgeX = padL + 2;
     var rightEdgeX = vw - padR - 2;
     var leftCenterX = leftEdgeX + 16;
@@ -566,7 +601,7 @@
       var lbl = "";
       if (t === desiredTicks - 1) {
         lbl = "现在";
-      } else {
+      } else if (bars[idx] && !bars[idx].empty) {
         var rawLbl = fmtHM(bars[idx] && bars[idx].ts);
         if (rawLbl && (!seenTicks[rawLbl] || (t === 0 && useSec))) {
           lbl = rawLbl;
@@ -606,7 +641,10 @@
         var frac = Math.max(0, Math.min(1, (relX - meta.padL) / Math.max(1, meta.spanX)));
         var bIdx = Math.min(meta.bars.length - 1, Math.max(0, Math.floor(frac * meta.bars.length)));
         var item = meta.bars[bIdx];
-        if (!item) return;
+        if (!item || item.empty) {
+          sg.classList.add("svg-hidden");
+          return;
+        }
         var sx = meta.padL + ((bIdx + 0.5) / meta.bars.length) * meta.spanX;
         var sl = sg.querySelector("[data-role='scrub-line']");
         var sb = sg.querySelector("[data-role='scrub-bg']");
@@ -1909,6 +1947,8 @@
 
   root.porcelain = {
     filterRecentContinuousSeries: filterRecentContinuousSeries,
+    buildThroughputBars: buildThroughputBars,
+    computeThroughputCeiling: computeThroughputCeiling,
     fmtSeriesWindow: fmtSeriesWindow,
     renderHeroRail: renderHeroRail,
     renderMirroredThroughput: renderMirroredThroughput,

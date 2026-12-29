@@ -11284,6 +11284,30 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   .home-net-bento .net-mob-inet-slot {
     margin-bottom: var(--space-3);
   }
+
+  #ovAbnormalBody .kv-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  #ovAbnormalBody .kv-k {
+    flex-shrink: 1;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  #ovAbnormalBody .kv-v {
+    width: 100%;
+    text-align: left;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  #ovAbnormalBody .status-inline {
+    white-space: normal;
+    word-break: break-word;
+  }
 }
 
 /* 5. Card Tier 3 — Online Terminals Quiet Neutral Refinement */

@@ -24,9 +24,9 @@
   const LOGICAL_NOTE_TEXT = "逻辑拓扑 · 基于站点网段与路由推演（层级非物理布线）";
   const SITE_GROUP_TIP = "站点层级分支（不代表已确认的物理拓扑关系）";
 
-  const MIN_ZOOM = 0.5;
+  const MIN_ZOOM = 0.2;
   const MAX_ZOOM = 2.0;
-  const MIN_FIT_SCALE = 0.52;
+  const MIN_FIT_SCALE = 0.22;
   const MAX_FIT_SCALE = 1.12;
   const MAX_FIT_SCALE_FS = 1.32;
   const COMPACT_WIDTH_BP = 560;
@@ -3258,7 +3258,16 @@
       const vh = global.innerHeight || 800;
 
       if (isPure) {
-        if (compact) return clamp(Math.round(vh - 156), 460, 760);
+        const dock = typeof document !== "undefined" ? document.querySelector(".mobile-tabbar") : null;
+        const dockTop = dock && dock.offsetHeight > 0 && typeof dock.getBoundingClientRect === "function"
+          ? Math.round(dock.getBoundingClientRect().top) : 0;
+        if (compact || (dockTop > 200 && dockTop <= vh)) {
+          const st = getStage();
+          const topOff = st && typeof st.getBoundingClientRect === "function" ? Math.round(st.getBoundingClientRect().top) : 0;
+          const bottomLimit = (dockTop > 200 && dockTop <= vh) ? (dockTop - 10) : (vh - 96);
+          const avail = (topOff > 20 && topOff < vh * 0.5) ? Math.round(bottomLimit - topOff) : Math.round(vh - 204);
+          return clamp(avail, 360, 760);
+        }
         return vh < 520 ? 440 : clamp(Math.round(vh - 88), 580, 1080);
       }
 
@@ -3302,6 +3311,7 @@
       if (stage) {
         const unlocked = ctx.isTopoTouchPanAllowed({
           isFullscreen: stage.classList.contains("topo-fullscreen"),
+          isPure: stage.classList.contains("topo-stage-pure"),
           scale: topoScale,
           fitScale: topoFitScale
         });
@@ -3319,9 +3329,8 @@
       const sx = Math.max(0.1, cw - padX * 2) / bw;
       const sy = availH / bh;
       const maxFit = fs ? MAX_FIT_SCALE_FS : (compact ? 1.04 : MAX_FIT_SCALE);
-      const minFit = compact ? 0.52 : 0.72;
-      const rawFit = compact ? Math.min(sx, sy, maxFit) : Math.min(sx, sy, maxFit);
-      const scale = clamp(rawFit, Math.min(minFit, rawFit > 0 ? Math.max(MIN_FIT_SCALE, rawFit) : MIN_FIT_SCALE), maxFit);
+      const rawFit = Math.min(sx, sy, maxFit);
+      const scale = clamp(rawFit, MIN_FIT_SCALE, maxFit);
       const panX = (cw - bw * scale) / 2 - (bounds.minX || 0) * scale;
       const scaledH = bh * scale;
       const panY = (scaledH <= availH ? padTop + (availH - scaledH) / 2 : padTop) - (bounds.minY || 0) * scale;
@@ -3376,7 +3385,10 @@
     function zoomByStep(delta, smooth = true) {
       const cw = lastCanvasW || measureContainerWidth();
       const ch = lastCanvasH || 400;
-      zoomAroundPoint(topoScale + delta, cw / 2, ch / 2, smooth);
+      const step = (delta < 0 && topoScale <= 0.55) || (delta > 0 && topoScale < 0.48)
+        ? Math.sign(delta) * Math.min(Math.abs(delta), 0.08)
+        : delta;
+      zoomAroundPoint(topoScale + step, cw / 2, ch / 2, smooth);
     }
 
     function locateNode(nodeId, smooth = true) {
@@ -3454,23 +3466,23 @@
         });
       };
 
-      const hwW = compact ? 174 : 236;
-      const hwH = compact ? 54 : 58;
+      const hwW = compact ? 214 : 240;
+      const hwH = compact ? 58 : 60;
       const hwAnchorY = Math.round(hwH / 2);
       const hwInset = 4;
 
-      const rootW = compact ? 168 : 244;
-      const rootH = compact ? 60 : 66;
+      const rootW = compact ? 214 : 244;
+      const rootH = compact ? 64 : 66;
       const rootAnchorY = Math.round(rootH / 2);
       const rootInset = 1;
 
-      const pillW = compact ? 156 : 204;
-      const pillH = compact ? 62 : 70;
+      const pillW = compact ? 190 : 212;
+      const pillH = compact ? 68 : 72;
       const pillAnchorY = compact ? 17 : 19;
       const pillInset = 4;
 
-      const termW = compact ? 162 : 206;
-      const termH = compact ? 48 : 52;
+      const termW = compact ? 184 : 210;
+      const termH = compact ? 50 : 52;
       const termAnchorY = Math.round(termH / 2);
       const termInset = 4;
 
@@ -4094,10 +4106,10 @@
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 64 : 156,
-        colGaps: compact ? [66, 32] : null,
-        siblingGap: compact ? 11 : 9,
-        branchGap: compact ? 24 : 24
+        colGap: compact ? 88 : 156,
+        colGaps: compact ? [88, 52, 108, 52] : [148, 128, 156, 128],
+        siblingGap: compact ? 12 : 10,
+        branchGap: compact ? 26 : 24
       });
       const nodes = layoutRes.flatNodes;
       const nodeById = new Map();
@@ -7471,6 +7483,7 @@
         if (isTargetPickerOpen()) closeTargetPicker(false);
         const canPan = e.pointerType !== "touch" || ctx.isTopoTouchPanAllowed({
           isFullscreen: isFullscreen(),
+          isPure: stage.classList.contains("topo-stage-pure"),
           scale: topoScale,
           fitScale: topoFitScale
         });

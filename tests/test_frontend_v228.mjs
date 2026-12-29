@@ -4141,7 +4141,7 @@ await test("v3.17.7: Pure full-viewport Links topology & readable horizontal har
 
   // 3. Horizontal compact hardware node styling & pure full-viewport sizing
   assert.ok(topoJs.includes("const isPure = !hdr;") && topoJs.includes("clamp(Math.round(vh - 88), 580, 1080)"), "computeCanvasHeight expands pure topology to full viewport height");
-  assert.ok(topoJs.includes("const hwW = compact ? 174 : 236;") && topoJs.includes("const hwH = compact ? 54 : 58;") && topoJs.includes('elHtml("div", "topo-hw-info")'), "Hardware nodes use horizontal compact layout with dedicated .topo-hw-info stack");
+  assert.ok(topoJs.includes("const hwW = compact ? 214 : 240;") && topoJs.includes("const hwH = compact ? 58 : 60;") && topoJs.includes('elHtml("div", "topo-hw-info")'), "Hardware nodes use horizontal compact layout with dedicated .topo-hw-info stack");
   assert.ok(topoJs.includes("const isPureTopo = !document.getElementById(\"topoDetailCard\");"), "Pure topology mode opens device/edge detail drawer directly on single click");
   assert.ok(CSS.includes(".topo-float-ctrls") && CSS.includes(".topo-hnode.is-hw {\n  flex-direction: row;") && CSS.includes("font-size: 13px;"), "CSS defines floating pill, horizontal hardware row & harmonized 13px node titles");
   assert.equal(topoJs.includes(".style.") || /innerHTML/.test(topoJs), false, "portal-topology.js stays strictly CSP clean");
@@ -4323,7 +4323,7 @@ await test("v3.20.8: Proxy throughput waveform matches Home Network Activity 1:1
 await test("v3.20.9: Mobile iOS Safari topology renders native SVG hardware icons (zero WebKit foreignObject vanish) & untruncated site pills", () => {
   const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
   assert.ok(topoJs.includes("function computeHwSvgLayout(") && topoJs.includes('elSvg("image",') && topoJs.includes("topo-svg-hw-pad") && topoJs.includes("topo-svg-hw-dot"), "Hardware node icons, squircle pads & status dots render as native SVG elements immune to WebKit foreignObject transform bugs");
-  assert.ok(topoJs.includes("colGaps: compact ? [66, 32] : null") && topoJs.includes("const pillW = compact ? 156 : 204;"), "Compact mobile tree uses asymmetric column gaps (66px for edge labels, 32px for fanout) and wider 156px pills");
+  assert.ok(topoJs.includes("colGaps: compact ? [88, 52, 108, 52] : [148, 128, 156, 128]") && topoJs.includes("const pillW = compact ? 190 : 212;"), "Compact mobile tree uses 4-tier asymmetric column gaps (88/52/108/52px for edge labels & fanout) and wider 190px pills");
   assert.ok(CSS.includes(".topo-svg-hw-pad {") && CSS.includes(".topo-svg-hw-dot {") && CSS.includes(".topo-hnode.is-hw.is-text-only {"), "CSS styles native SVG hardware layers and compact mobile pill typography");
 });
 
@@ -4760,6 +4760,59 @@ await test("v3.20.24: Unified iOS 26 Porcelain OS mobile redesign across Devices
   assert.ok(qbCss.includes(':root[data-skin="porcelain-os"] .qb-title {\n    font-size: 17px;'), "Mobile Porcelain qBittorrent aligns to 17px/700 Image 1 header");
   // Screen 4: Eliminates redundant loose Network Overview / Internet headers & unifies Egress/IP + Network Info 20px cards
   assert.ok(porcCss.includes('#homeNetBento > .home-bento-head {\n    display: none;') && porcCss.includes('.net-mob-inet-slot .inet-head {\n    display: none;') && porcCss.includes('#homeOverviewSection .panel.net-metric-card .panel-title {\n    font-size: 17px;'), "Mobile Porcelain removes redundant stacked headers and unifies Egress/IP & Network Info into Image 1 20px cards");
+});
+
+await test("v3.20.25: Mobile topology full zoom-out/dock-clear/untruncated labels, equal 12px overview gaps & non-full fresh Network Activity bars", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+
+  // 1. Topology mobile zoom-out floor (20%), full-graph fit (22%), dock clearance, pure touch pan & generous widths
+  assert.ok(topoJs.includes("const MIN_ZOOM = 0.2;") && topoJs.includes("const MIN_FIT_SCALE = 0.22;"), "Topology lowers MIN_ZOOM to 20% and MIN_FIT_SCALE to 22% so deep 4-5 tier trees fit completely on mobile");
+  assert.ok(topoJs.includes('document.querySelector(".mobile-tabbar")') && topoJs.includes("isPure: stage.classList.contains(\"topo-stage-pure\")"), "Pure mobile topology sizes cleanly above floating bottom dock and unlocks single-finger pan");
+  assert.ok(topoJs.includes("const rootW = compact ? 214 : 244;") && topoJs.includes("const hwW = compact ? 214 : 240;") && topoJs.includes("const pillW = compact ? 190 : 212;"), "Mobile topology node widths prevent truncation of Portal / Wi-Fi / subnet / rate labels");
+  assert.ok(topoJs.includes("colGaps: compact ? [88, 52, 108, 52] : [148, 128, 156, 128]"), "Depth 2->3 gap expands to 108px on compact mobile so remote site edge pills never collide with Dell 3681 rates");
+
+  // 2. Equal 12px vertical spacing across Home & Overview + zero red-text / timeline truncation
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.ok(porcCss.includes('#homeOverviewSection:not([hidden]) {\n    display: flex;\n    flex-direction: column;\n    gap: 12px;\n  }'), "Overview modules stack with uniform 12px gap regardless of order");
+  assert.ok(porcCss.includes('#ovAbnormalBody .kv-row {\n    flex-direction: column;') && porcCss.includes('#ovAbnormalBody .status-inline {\n    display: inline-flex;') && CSS.includes('#ovAbnormalBody .kv-row {\n    flex-direction: column;'), "Abnormal devices stack cleanly on mobile without right-edge red-text clipping");
+  assert.ok(porcCss.includes('#modTimeline .porc-tl-row {\n    display: grid;') && porcCss.includes('grid-column: 1 / -1;\n    grid-row: 2;\n    white-space: normal;'), "Network Timeline uses 2-row unwrapped layout on mobile so messages are never truncated");
+
+  // 3. Real VM verification: fresh Home entry with 1 idle sample never renders a full-width full-height wall of bars
+  const sandbox = { window: {}, document: {}, Date, Number, Array, Math, String, Boolean, Object };
+  sandbox.window = sandbox;
+  vm.runInNewContext(porcJs, sandbox);
+  const porc = sandbox.HomelabModules && sandbox.HomelabModules.porcelain;
+  assert.ok(porc && typeof porc.buildThroughputBars === "function" && typeof porc.computeThroughputCeiling === "function", "portal-porcelain exports buildThroughputBars & computeThroughputCeiling");
+
+  const t0 = "2026-12-29T09:00:00.000Z";
+  const fresh1 = [{ ts: t0, upMbps: 0.05, downMbps: 0.10 }];
+  const bars1 = porc.buildThroughputBars(fresh1, 85);
+  assert.equal(bars1.length, 85, "Fresh chart still emits exact targetBars grid");
+  const empty1 = bars1.filter((b) => b.empty).length;
+  const active1 = bars1.filter((b) => !b.empty).length;
+  assert.equal(empty1, 83, "Single initial sample leaves left 83 slots as quiet baseline instead of cloning full-width");
+  assert.equal(active1, 2, "Single initial sample occupies 2 right-aligned live bars at 现在");
+  assert.equal(bars1[0].empty, true, "Leftmost slot is quiet baseline");
+  assert.equal(bars1[84].empty, undefined, "Rightmost slot holds live sample");
+  const ceil1 = porc.computeThroughputCeiling(bars1);
+  assert.ok(ceil1.maxUp >= 1.0 && ceil1.maxDn >= 2.0, "Idle ceiling uses calm 1M/2M baseline floor");
+  const upRatio1 = Math.pow(Math.min(1, 0.05 / ceil1.maxUp), 0.62);
+  const dnRatio1 = Math.pow(Math.min(1, 0.10 / ceil1.maxDn), 0.62);
+  assert.ok(upRatio1 < 0.25 && dnRatio1 < 0.25, `50/100 Kbps idle renders calm low bars (${(upRatio1 * 100).toFixed(1)}% / ${(dnRatio1 * 100).toFixed(1)}%), never maxed-out wall`);
+
+  // 5-minute continuous history spans full width and auto-scales cleanly for bursts
+  const full5m = [
+    { ts: "2026-12-29T09:00:00.000Z", upMbps: 0.2, downMbps: 1.0 },
+    { ts: "2026-12-29T09:02:30.000Z", upMbps: 2.5, downMbps: 48.0 },
+    { ts: "2026-12-29T09:05:00.000Z", upMbps: 0.4, downMbps: 3.0 }
+  ];
+  const bars5m = porc.buildThroughputBars(full5m, 85);
+  assert.equal(bars5m.filter((b) => b.empty).length, 0, "5-minute continuous session fills full width seamlessly");
+  const ceil5m = porc.computeThroughputCeiling(bars5m);
+  assert.ok(ceil5m.maxDn > 50 && ceil5m.maxUp > 2.5, "Active bursts auto-scale ceiling above real peaks");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
