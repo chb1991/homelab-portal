@@ -16,14 +16,45 @@ DATA_DIR="${DATA_DIR:-${BASE_DIR}/data}"
 STATE_DIR="${STATE_DIR:-${BASE_DIR}/update-state}"
 REPO="${REPO:-chb1991/homelab-portal}"
 PORT="${PORT:-5005}"
-SERVICE_GID="${SERVICE_GID:-65534}"
 POLL_SEC="${POLL_SEC:-3}"
+UPDATE_PROXY="${PORTAL_UPDATE_PROXY:-}"
+GH_PROXY="${GH_PROXY:-}"
+
+if [ -z "${SERVICE_GID:-}" ]; then
+  if [ -d "$DATA_DIR" ] && command -v stat >/dev/null 2>&1; then
+    detected_gid="$(stat -c '%g' "$DATA_DIR" 2>/dev/null || true)"
+    case "$detected_gid" in
+      ''|*[!0-9]*) SERVICE_GID="10001" ;;
+      *) SERVICE_GID="$detected_gid" ;;
+    esac
+  else
+    SERVICE_GID="10001"
+  fi
+fi
 
 REQ_FILE="${DATA_DIR}/update_request.json"
 STATUS_FILE="${STATE_DIR}/update_status.json"
 LOG_FILE="${STATE_DIR}/update.log"
 READY_FILE="${STATE_DIR}/host_updater.ready"
 LAST_TASK_FILE="${STATE_DIR}/last_task_id"
+
+curl_https() {
+  if [ -n "$UPDATE_PROXY" ]; then
+    curl --proto '=https' --tlsv1.2 --proxy "$UPDATE_PROXY" "$@"
+  else
+    curl --proto '=https' --tlsv1.2 "$@"
+  fi
+}
+
+switch_current_link() {
+  scl_target="$1"
+  ln -sfn "$scl_target" "${BASE_DIR}/current.next" || return 1
+  if mv -Tf "${BASE_DIR}/current.next" "${BASE_DIR}/current" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "${BASE_DIR}/current.next" 2>/dev/null || true
+  ln -sfn "$scl_target" "${BASE_DIR}/current"
+}
 
 now_iso() {
   date -u '+%Y-%m-%dT%H:%M:%SZ'
@@ -166,13 +197,18 @@ process_request() {
   rm -rf "$stage"
   mkdir -p "$stage"
 
-  # 1. Download release tarball
+  # 1. Download release tarball (direct GitHub first, optional host GH_PROXY fallback)
   tar_ok=0
-  for u in \
-    "https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz" \
-    "https://codeload.github.com/${REPO}/tar.gz/refs/tags/${req_ver}"; do
+  tar_urls="https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz https://codeload.github.com/${REPO}/tar.gz/refs/tags/${req_ver}"
+  case "$GH_PROXY" in
+    https://*)
+      gp_clean="${GH_PROXY%/}"
+      tar_urls="${tar_urls} ${gp_clean}/https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz"
+      ;;
+  esac
+  for u in $tar_urls; do
     log_line "[INFO] Downloading tarball: ${u}"
-    if curl -fsSL --connect-timeout 8 --max-time 60 "$u" -o "${stage}/src.tar.gz" >> "$LOG_FILE" 2>&1; then
+    if curl_https -fsSL --connect-timeout 8 --max-time 60 "$u" -o "${stage}/src.tar.gz" >> "$LOG_FILE" 2>&1; then
       tar_ok=1
       break
     fi
@@ -184,20 +220,51 @@ process_request() {
     return 0
   fi
 
-  # 2. Download canonical SHA256SUMS manifest
+  # 2. Download canonical SHA256SUMS manifest (primary raw.githubusercontent.com; else >=2 unanimous mirror quorum)
   man_ok=0
-  for mu in \
-    "https://raw.githubusercontent.com/${REPO}/${req_ver}/SHA256SUMS" \
-    "https://cdn.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS" \
-    "https://gcore.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS"; do
-    log_line "[INFO] Downloading SHA256SUMS: ${mu}"
-    if curl -fsSL --connect-timeout 6 --max-time 25 "$mu" -o "${stage}/SHA256SUMS" >> "$LOG_FILE" 2>&1; then
-      if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "${stage}/SHA256SUMS"; then
-        man_ok=1
-        break
-      fi
+  primary_mu="https://raw.githubusercontent.com/${REPO}/${req_ver}/SHA256SUMS"
+  log_line "[INFO] Downloading SHA256SUMS (canonical): ${primary_mu}"
+  if curl_https -fsSL --connect-timeout 6 --max-time 25 "$primary_mu" -o "${stage}/SHA256SUMS" >> "$LOG_FILE" 2>&1; then
+    if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "${stage}/SHA256SUMS"; then
+      man_ok=1
     fi
-  done
+  fi
+  if [ "$man_ok" -ne 1 ]; then
+    rm -f "${stage}/SHA256SUMS"
+    q_idx=0
+    q_valid=0
+    for mu in \
+      "https://cdn.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS" \
+      "https://gcore.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS" \
+      "https://fastly.jsdelivr.net/gh/${REPO}@${req_ver}/SHA256SUMS"; do
+      q_idx=$(( q_idx + 1 ))
+      q_file="${stage}/SHA256SUMS.m${q_idx}"
+      log_line "[INFO] Downloading SHA256SUMS (quorum mirror #${q_idx}): ${mu}"
+      if curl_https -fsSL --connect-timeout 6 --max-time 25 "$mu" -o "$q_file" >> "$LOG_FILE" 2>&1; then
+        if grep -Eq '^[0-9a-fA-F]{64}[[:space:]]+VERSION$' "$q_file"; then
+          q_valid=$(( q_valid + 1 ))
+        else
+          rm -f "$q_file"
+        fi
+      else
+        rm -f "$q_file"
+      fi
+    done
+    # Require at least 2 independent mirrors to return byte-identical manifests
+    for a in "${stage}/SHA256SUMS.m1" "${stage}/SHA256SUMS.m2" "${stage}/SHA256SUMS.m3"; do
+      [ -f "$a" ] || continue
+      for b in "${stage}/SHA256SUMS.m2" "${stage}/SHA256SUMS.m3"; do
+        [ -f "$b" ] || continue
+        [ "$a" = "$b" ] && continue
+        if cmp -s "$a" "$b"; then
+          cp -f "$a" "${stage}/SHA256SUMS"
+          man_ok=1
+          log_line "[OK] SHA256SUMS mirror quorum reached (${q_valid} valid, unanimous match)"
+          break 2
+        fi
+      done
+    done
+  fi
   if [ "$man_ok" -ne 1 ]; then
     rm -rf "$stage"
     log_line "[ERR] Missing trusted SHA256SUMS manifest for ${req_ver}"
@@ -239,28 +306,37 @@ process_request() {
   fi
   log_line "[OK] SHA256SUMS verified for ${req_ver}"
 
-  # 4. Atomic release install, symlink switch & container recreate
+  # 4. Atomic release install (timestamped dir preserves prev_target even on same-version reinstall)
   prev_target="$(readlink -f "${BASE_DIR}/current" 2>/dev/null || true)"
+  prev_base=""
   prev_ver=""
-  if [ -n "$prev_target" ] && [ -f "${prev_target}/VERSION" ]; then
-    prev_ver="$(tr -d ' \r\n' < "${prev_target}/VERSION")"
+  if [ -n "$prev_target" ]; then
+    prev_base="$(basename "$prev_target")"
+    if [ -f "${prev_target}/VERSION" ]; then
+      prev_ver="$(tr -d ' \r\n' < "${prev_target}/VERSION")"
+    fi
   fi
 
   write_status "$req_tid" "running" "" "$req_ver" "校验通过，正在切换版本并重建 Docker 容器..." "$started_iso" "" ""
-  target_dir="${BASE_DIR}/releases/${req_ver}"
-  if [ "$prev_target" != "$target_dir" ]; then
-    rm -rf "$target_dir"
-    mv "$src_dir" "$target_dir"
-  else
-    tmp_rel="${BASE_DIR}/releases/.${req_ver}.new.$$"
-    rm -rf "$tmp_rel"
-    mv "$src_dir" "$tmp_rel"
-    rm -rf "$target_dir"
-    mv "$tmp_rel" "$target_dir"
+  rel_name="${req_ver}_$(date -u +%Y%m%d%H%M%S)"
+  target_dir="${BASE_DIR}/releases/${rel_name}"
+  if [ -e "$target_dir" ]; then
+    rel_name="${rel_name}_$$"
+    target_dir="${BASE_DIR}/releases/${rel_name}"
+  fi
+  if ! mv "$src_dir" "$target_dir" >> "$LOG_FILE" 2>&1; then
+    rm -rf "$stage" "$target_dir" 2>/dev/null || true
+    log_line "[ERR] Failed to move release directory into ${target_dir}"
+    write_status "$req_tid" "error" "not_switched" "$req_ver" "安装目录写入失败（未发生版本切换）" "$started_iso" "$(now_iso)" "install_move_failed"
+    return 0
   fi
   rm -rf "$stage"
 
-  ln -sfn "$target_dir" "${BASE_DIR}/current"
+  if ! switch_current_link "$target_dir" >> "$LOG_FILE" 2>&1; then
+    log_line "[ERR] Failed to switch current symlink to ${target_dir}"
+    write_status "$req_tid" "error" "not_switched" "$req_ver" "切换版本软链接失败（未发生版本切换）" "$started_iso" "$(now_iso)" "symlink_switch_failed"
+    return 0
+  fi
   log_line "[INFO] Recreating container from ${target_dir}"
   if ! (cd "$BASE_DIR" && docker compose up -d --force-recreate) >> "$LOG_FILE" 2>&1; then
     log_line "[ERR] docker compose up failed"
@@ -281,7 +357,7 @@ process_request() {
 
   if [ "$healthy" -eq 1 ]; then
     log_line "[OK] Upgrade to ${req_ver} succeeded and passed health check"
-    prune_old_releases "$req_ver" "${prev_ver:+v${prev_ver}}"
+    prune_old_releases "$rel_name" "$prev_base"
     write_status "$req_tid" "done" "succeeded" "$req_ver" "已成功升级至 ${req_ver} 并通过健康检查" "$started_iso" "$(now_iso)" ""
     return 0
   fi
@@ -290,7 +366,7 @@ process_request() {
   log_line "[WARN] Health check failed for ${req_ver}; rolling back to ${prev_target:-none}"
   rb_ok=0
   if [ -n "$prev_target" ] && [ -d "$prev_target" ]; then
-    ln -sfn "$prev_target" "${BASE_DIR}/current"
+    switch_current_link "$prev_target" >> "$LOG_FILE" 2>&1 || true
     (cd "$BASE_DIR" && docker compose up -d --force-recreate) >> "$LOG_FILE" 2>&1 || true
     r_tries=0
     while [ "$r_tries" -lt 15 ]; do
@@ -345,7 +421,7 @@ main() {
 
   while true; do
     if [ -f "$REQ_FILE" ]; then
-      process_request || true
+      ( process_request ) || true
     fi
     sleep "$POLL_SEC"
   done

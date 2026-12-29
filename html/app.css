@@ -3786,9 +3786,9 @@ body.hide-inet-module .rail-inet-mini {
     transform: scale(0.97);
   }
 
-  /* 4. Single-Row Merged Filter Bar */
+  /* 4. Compact Wrapping Filter Bar (sites row + search/display row) */
   .filter-bar {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -3796,7 +3796,7 @@ body.hide-inet-module .rail-inet-mini {
   }
 
   .site-tabs {
-    flex: 1;
+    flex: 1 1 100%;
     min-width: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -3805,6 +3805,12 @@ body.hide-inet-module .rail-inet-mini {
     -webkit-overflow-scrolling: touch;
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%);
     mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%);
+  }
+
+  .filter-bar > .toolbar-right {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
   }
 
   .site-tabs::-webkit-scrollbar {
@@ -22029,12 +22035,30 @@ body[data-motion="light"] .act-cell:hover {
   display: none;
 }
 
+@media (min-width: 960px) {
+  .filter-bar > .toolbar-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+    max-width: 100%;
+  }
+
+  .home-dev-search {
+    min-width: 128px;
+    width: 168px;
+    max-width: 192px;
+    flex: 0 1 168px;
+  }
+}
+
 @media (max-width: 959px) {
   .home-dev-search {
-    flex: 1 1 140px;
+    flex: 1 1 auto;
+    min-width: 0;
     max-width: none;
     height: 36px;
-    padding: 0 28px 0 30px;
+    padding: 0 34px 0 30px;
     border-radius: 10px;
   }
 

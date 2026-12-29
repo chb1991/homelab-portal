@@ -2042,8 +2042,7 @@
     --dock-idle-fg: #D1D6E0;
   }
 
-  :root[data-skin] .mobile-tabbar,
-  :root[data-skin][data-theme="dark"] .mobile-tabbar {
+  :root[data-skin] .mobile-tabbar {
     position: fixed;
     left: 50%;
     right: auto;
@@ -2222,7 +2221,8 @@
 
 /* Compact landscape mobile dock so short landscape viewports keep comfortable vertical reading room */
 @media (max-width: 959px) and (max-height: 460px) {
-  :root[data-skin] .mobile-tabbar {
+  :root[data-skin] .mobile-tabbar,
+  :root[data-skin][data-theme="dark"] .mobile-tabbar {
     bottom: 6px;
     min-height: 44px;
     height: 44px;

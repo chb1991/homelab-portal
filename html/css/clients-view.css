@@ -594,6 +594,18 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
+/* Responsive Tablet fallback BEFORE container queries so narrower @container (<=780px) always wins */
+@media (max-width: 1080px) {
+  .clients-table-head,
+  .clients-row {
+    grid-template-columns: minmax(156px, 2fr) minmax(94px, 1fr) minmax(108px, 1.1fr) minmax(80px, 0.85fr) minmax(140px, 1.3fr) minmax(84px, 0.9fr);
+  }
+  .clients-col-egress,
+  .clients-egress-cell {
+    display: none;
+  }
+}
+
 /* Container-aware tablet/laptop narrowing so columns never clip on 1280px laptops or iPads */
 @container (max-width: 960px) {
   .clients-table-head,
@@ -613,18 +625,6 @@
   }
   .clients-col-uplink,
   .clients-uplink-cell {
-    display: none;
-  }
-}
-
-/* Responsive Tablet & Mobile */
-@media (max-width: 1080px) {
-  .clients-table-head,
-  .clients-row {
-    grid-template-columns: minmax(156px, 2fr) minmax(94px, 1fr) minmax(108px, 1.1fr) minmax(80px, 0.85fr) minmax(140px, 1.3fr) minmax(84px, 0.9fr);
-  }
-  .clients-col-egress,
-  .clients-egress-cell {
     display: none;
   }
 }

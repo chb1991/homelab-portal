@@ -149,8 +149,12 @@ def sanitize_custom_egresses(items, strict=True):
                 raise ValueError("custom_egress_name_required")
             continue
         rid = re.sub(r"[^A-Za-z0-9_-]", "", str(raw.get("id") or f"eg_{idx + 1}"))[:32] or f"eg_{idx + 1}"
-        while rid in seen_ids:
-            rid = f"{rid[:27]}_{idx + 1}"
+        if rid in seen_ids:
+            base_rid = rid[:26]
+            suffix = 2
+            while f"{base_rid}_{suffix}" in seen_ids:
+                suffix += 1
+            rid = f"{base_rid}_{suffix}"
         seen_ids.add(rid)
         kind = str(raw.get("kind") or "vps").strip().lower()
         if kind not in CUSTOM_EGRESS_KINDS:

@@ -1119,12 +1119,14 @@
     activate(force) {
       wireControls();
       stopHomeSync();
+      stopPolling();
       isActiveView = true;
       render();
       if (force || (Date.now() - lastFetchedAt) > 3500) {
-        fetchClients(Boolean(force));
+        fetchClients(Boolean(force)).finally(() => scheduleNextClientsPoll());
+      } else {
+        scheduleNextClientsPoll();
       }
-      startPolling();
     },
     deactivate() {
       isActiveView = false;

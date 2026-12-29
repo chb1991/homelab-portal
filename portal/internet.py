@@ -179,6 +179,10 @@ class MiWiFiTrafficClient:
         with self._lock:
             return bool(self._base_url and self._password)
 
+    def get_label(self):
+        with self._lock:
+            return self._label or "小米主路由"
+
     def _http_request(self, url, data=None):
         req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
         req.add_header("User-Agent", "HomelabPortal-MiWiFi/1.0")
@@ -1547,10 +1551,17 @@ class InternetMonitor:
                     wall_mi = time.time()
                     self._prune_traffic_24h_locked(wall_mi)
                     self._prune_traffic_series_locked(wall_mi)
-                    down_24h = sum(int(b.get("rx", 0)) for b in self._traffic_24h_buckets.values())
-                    up_24h = sum(int(b.get("tx", 0)) for b in self._traffic_24h_buckets.values())
+                    down_24h = 0
+                    up_24h = 0
+                    for b in self._traffic_24h_buckets.values():
+                        if isinstance(b, (list, tuple)) and len(b) >= 2:
+                            down_24h += int(b[0] or 0)
+                            up_24h += int(b[1] or 0)
+                        elif isinstance(b, dict):
+                            down_24h += int(b.get("rx", 0) or 0)
+                            up_24h += int(b.get("tx", 0) or 0)
                     tracked_sec = max(0, int(min(86400.0, wall_mi - self._traffic_24h_started_at))) if self._traffic_24h_started_at > 0 else 0
-                    mi_label = str(getattr(self._miwifi_client, "label", "") or "小米主路由")
+                    mi_label = self._miwifi_client.get_label()
                     return {
                         "available": bool(self._traffic_series or down_24h or up_24h),
                         "iface": "WAN",

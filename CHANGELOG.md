@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.20.15 (2026-12-29)
+
+- **二轮全栈对抗审计 P0 紧急修复发布（14 项高危崩溃、安全、帧同步与布局错位清零）**（`portal/internet.py`、`portal/server.py`、`portal/proxy_egress.py`、`portal/updater.py`、`portal/security.py`、`portal/storage.py`、`scripts/docker-host-updater.sh`、`html/app.js`、`html/js/portal-clients.js`、`html/index.html`、`html/app.css`、`html/css/clients-view.css`、`html/css/porcelain-os.css`）：
+  - **前端阻断级崩溃与状态修复（4 项）**：
+    1. **修复离开「代理分流」页签触发 `ReferenceError: e is not defined`**：移除 `switchTab()` 中误注入的 `!e.persisted &&` 守卫（保留 `pagehide` 中正确的 BFCache 守卫），切出分流页彻底恢复顺滑。
+    2. **修复异常快捷跳转 `focus="diag"` 触发 `ReferenceError: openDrawer is not defined`**：修正为调用真实 `openDeviceDrawer(abnormalDev)`。
+    3. **修复「终端」页激活时自杀初始请求**：`portal-clients.js` 的 `activate()` 调整为先 `stopPolling()` 再发起 `fetchClients().finally(() => scheduleNextClientsPoll())`，不再同步中止自己的首次拉取。
+    4. **修复站点编辑器修改宽带运营商被旧 `ispCode` 锁死**：`saveSitesConfig()` 优先按编辑后的文本重新识别运营商并支持带宽套餐拆词，仅在文本未变动时保留原 `ispCode`。
+  - **后端稳定性、安全边界与宿主机升级器加固（8 项）**：
+    1. **修复小米主路由瞬断 `AttributeError` 500**：`sample_traffic()` 瞬断保活改为按真实 2 元素列表 `[rx, tx]` 求和，并新增线程安全的 `MiWiFiTrafficClient.get_label()` 替代错误属性访问 `.label`。
+    2. **修复无 Origin/Referer POST 口令爆破绕过限流**：`_guard_write()` 对携带凭据或缺少 Origin/Referer 的写请求提前校验并记账防爆破限流（超限返回 `429`）。
+    3. **修复无包体 POST 导致 HTTP/1.1 Keep-Alive 连接帧错位（`501`）**：新增 `_drain_request_body()` 排干小包体（超限或 `Transfer-Encoding` 自动关闭连接），全面覆盖测速、体检、qB 刷新、Ping 取消、Netcheck 与延迟测速路由。
+    4. **修复 `sanitize_custom_egresses()` 重复超长 ID 死循环**：改用独立递增后缀序号，彻底消除 CPU 100% 挂死风险。
+    5. **解耦 `GH_PROXY` 与 `PORTAL_UPDATE_PROXY` 防凭据泄露**：`PORTAL_UPDATE_PROXY` 仅作 `_fetch_text()` 转发代理且绝不暴露于 `/api/update/check`，同时对 `defaultProxy` 执行 `redact_url_userinfo()` 脱敏。
+    6. **多头 `X-Forwarded-For` / `X-Forwarded-Proto` 严格取右端可信值**：支持 `headers.get_all()` 拼接全部同名头，从右向左校验可信代理链与协议。
+    7. **阻止 `DeviceStore.try_heal_primary()` 覆写无备份损坏文件**：仅允许修复 `migration_write_failed` / `backup_writeback_failed`，严禁将 `corrupted_no_valid_backup` 覆写成空设备列表。
+    8. **加固 `scripts/docker-host-updater.sh`**：自动探测 `DATA_DIR` 属组（回退 `10001`）、主循环子 Shell 保活 `set -e`、时间戳发布目录保护同版本重装回滚目标、`current.next` 原子切换、`curl --proto '=https' --tlsv1.2` 及非官方源 `SHA256SUMS` 至少 2 独立镜像一致仲裁。
+  - **响应式排版与样式 P0 修复（3 项）**：
+    1. **修复首页快捷搜索框挤压移动端站点标签与 `960–1280px` 桌面工具栏溢出**：移动端 `.filter-bar` 优雅双行换行（站点行 + 全宽搜索与显示钮行），桌面端工具栏自动收紧搜索框并允许优雅折行。
+    2. **修复「终端」页窄容器表头与数据列错位**：为表头「接入上联」补齐 `.clients-col-uplink` 类，并将 `@media (max-width: 1080px)` 移至 `@container (max-width: 960px)` 之前避免覆盖 5 列窄容器布局。
+    3. **修复深色模式手机横屏悬浮 Dock 未紧凑化**：对齐深色选择器权重，横屏下浅/深主题统一收敛至 `44px` 紧凑条。
+
 ## v3.20.14 (2026-12-28)
 
 - **全栈 P2 细节打磨、首页快捷筛选与全 5 页签统一刷新体验**（`html/index.html`、`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`）：

@@ -496,16 +496,21 @@ class TestPhase1SecurityStability(unittest.TestCase):
             mon._traffic_source_mode = "miwifi"
             mon._traffic_24h_source = "miwifi"
             mon._traffic_24h_started_at = now_wall - 600
-            b_key = int(now_wall // 60) * 60
-            mon._traffic_24h_buckets = {b_key: {"rx": 123456, "tx": 654321}}
+            b_key = int(now_wall // 300) * 300
+            mon._traffic_24h_buckets = {b_key: [123456, 654321]}
+            mon._miwifi_client.configure(url="http://192.168.31.1", password="secret", label="客厅主路由")
             mon._traffic_series = [{"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_wall)), "upMbps": 1.2, "downMbps": 5.6}]
             with mock.patch.object(mon._miwifi_client, "is_enabled", return_value=True), \
                  mock.patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=None):
                 tr = mon.sample_traffic()
             self.assertEqual(tr["samplingState"], "stale")
             self.assertEqual(tr["iface"], "WAN")
+            self.assertIn("客厅主路由", tr["sourceLabel"])
+            self.assertEqual(tr["traffic24hDownBytes"], 123456)
+            self.assertEqual(tr["traffic24hUpBytes"], 654321)
+            self.assertEqual(tr["traffic24hTotalBytes"], 123456 + 654321)
             self.assertEqual(mon._traffic_24h_source, "miwifi")
-            self.assertEqual(mon._traffic_24h_buckets[b_key]["rx"], 123456)
+            self.assertEqual(mon._traffic_24h_buckets[b_key], [123456, 654321])
             self.assertEqual(len(mon._traffic_series), 1)
 
         # 5. Auth rate-limiting protects GET /api/update/status against brute force
@@ -590,15 +595,139 @@ class TestPhase1SecurityStability(unittest.TestCase):
                 self.assertEqual(infra._node_cache["n1"]["failStreak"], 0)
                 self.assertEqual(infra._node_cache["n1"]["error"], "")
 
-                # 4. PortalUpdater honors PORTAL_UPDATE_PROXY env var
-                with mock.patch.dict(os.environ, {"PORTAL_UPDATE_PROXY": "https://mirror.example.org/"}, clear=False):
-                    upd = PortalUpdater(td, td, "3.20.12")
-                    self.assertEqual(upd.default_proxy, "https://mirror.example.org/")
+                # 4. PortalUpdater separates GH_PROXY (mirror) from PORTAL_UPDATE_PROXY (forward proxy, never leaked)
+                with mock.patch.dict(
+                    os.environ,
+                    {
+                        "GH_PROXY": "https://user:secret@mirror.example.org/",
+                        "PORTAL_UPDATE_PROXY": "http://proxyuser:proxypass@127.0.0.1:7890",
+                    },
+                    clear=False,
+                ):
+                    upd = PortalUpdater(td, td, "3.20.14")
+                    self.assertEqual(upd._forward_proxy, "http://proxyuser:proxypass@127.0.0.1:7890")
+                    chk = upd.check_update(force=False, admin_token_configured=False)
+                    self.assertEqual(chk["defaultProxy"], "https://mirror.example.org/")
+                    self.assertNotIn("secret", chk["defaultProxy"])
+                    self.assertNotIn("proxypass", str(chk))
 
         # 5. ProxyEgressMonitor /proxies cap raised to 4 MiB
         import inspect
         src_pe = inspect.getsource(ProxyEgressMonitor._query_controller)
         self.assertIn("4 * 1024 * 1024", src_pe)
+
+    def test_v32015_round2_p0_security_framing_storage_and_sanitization(self):
+        import email.message
+        import http.client
+        import json
+        import threading
+        from unittest import mock
+        from portal.proxy_egress import sanitize_custom_egresses
+        from portal.security import resolve_client_ip, resolve_request_scheme
+        from portal.server import PortalApp, create_server
+        from portal.storage import DeviceStore
+
+        # 1. sanitize_custom_egresses handles repeated >=28-char duplicate IDs without infinite loop
+        long_id = "custom_egress_rule_identifier_29"
+        rules = sanitize_custom_egresses([
+            {"id": long_id, "name": "Rule A", "ips": ["8.8.8.8"]},
+            {"id": long_id, "name": "Rule B", "ips": ["1.1.1.1"]},
+            {"id": long_id, "name": "Rule C", "ips": ["9.9.9.9"]},
+        ])
+        self.assertEqual(len(rules), 3)
+        self.assertEqual(len({r["id"] for r in rules}), 3)
+
+        # 2. Multi-header X-Forwarded-For & X-Forwarded-Proto take rightmost trusted proxy values
+        hdrs = email.message.Message()
+        hdrs.add_header("X-Forwarded-For", "198.51.100.1")  # spoofed client header
+        hdrs.add_header("X-Forwarded-For", "203.0.113.55")  # appended by trusted reverse proxy
+        hdrs.add_header("X-Forwarded-Proto", "https")        # spoofed client header
+        hdrs.add_header("X-Forwarded-Proto", "http")         # appended by trusted reverse proxy
+        self.assertEqual(resolve_client_ip("127.0.0.1", hdrs, ["127.0.0.1/32"]), "203.0.113.55")
+        self.assertEqual(resolve_request_scheme("127.0.0.1", hdrs, ["127.0.0.1/32"]), "http")
+
+        # 3. DeviceStore.try_heal_primary() refuses to overwrite corrupted primary when no valid backup existed
+        with tempfile.TemporaryDirectory() as td:
+            dev_p = os.path.join(td, "devices.json")
+            raw_corrupt = "{corrupted json payload"
+            with open(dev_p, "w", encoding="utf-8") as f:
+                f.write(raw_corrupt)
+            ds = DeviceStore(dev_p)
+            self.assertEqual(ds.recovery_status()["reason"], "corrupted_no_valid_backup")
+            self.assertFalse(ds.try_heal_primary())
+            self.assertTrue(ds.recovery_status()["readOnly"])
+            with open(dev_p, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), raw_corrupt)
+
+        # 4. Live HTTP/1.1 server: (a) POST without Origin/Referer is rate-limited (429),
+        #    (b) Keep-Alive POST with body to body-less route drains body so next GET returns 200 (not 501)
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = os.path.join(td, "config.json")
+            dev_p = os.path.join(td, "devices.json")
+            with open(cfg_p, "w", encoding="utf-8") as f:
+                json.dump({"security": {"admin_token": "tok-secret-99"}}, f)
+            with open(dev_p, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": []}, f)
+            app = PortalApp(
+                html_dir=os.path.join(os.path.dirname(__file__), "..", "html"),
+                data_file=dev_p,
+                config_file=cfg_p,
+                ts_sock="/nonexistent.sock",
+            )
+            srv = create_server(host="127.0.0.1", port=0, app=app)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                # (a) Keep-Alive framing test BEFORE triggering rate-limit lockout
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    with mock.patch.object(app.internet, "start_speedtest", return_value=(True, "started")), \
+                         mock.patch.object(app.internet, "get_speedtest_state", return_value={"running": True}):
+                        conn.request(
+                            "POST",
+                            "/api/internet/speedtest",
+                            body=b"{}",
+                            headers={
+                                "Host": f"127.0.0.1:{port}",
+                                "Origin": f"http://127.0.0.1:{port}",
+                                "Content-Type": "application/json",
+                                "X-Portal-Token": "tok-secret-99",
+                            },
+                        )
+                        r1 = conn.getresponse()
+                        r1.read()
+                        self.assertEqual(r1.status, 200)
+                    # Second request on the EXACT SAME Keep-Alive socket must succeed with 200, never 501
+                    conn.request("GET", "/api/health", headers={"Host": f"127.0.0.1:{port}"})
+                    r2 = conn.getresponse()
+                    r2.read()
+                    self.assertEqual(r2.status, 200)
+                finally:
+                    conn.close()
+
+                # (b) Brute-force POST without Origin/Referer must trigger 429 rate limiting
+                statuses = []
+                for _ in range(10):
+                    c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        c2.request(
+                            "POST",
+                            "/api/qb/refresh",
+                            body=b"{}",
+                            headers={"Host": f"127.0.0.1:{port}", "X-Portal-Token": "wrong-guess"},
+                        )
+                        resp = c2.getresponse()
+                        resp.read()
+                        statuses.append(resp.status)
+                    finally:
+                        c2.close()
+                self.assertIn(403, statuses)
+                self.assertIn(429, statuses, f"Expected 429 lockout on headerless POST brute force, got {statuses}")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                app.flush_state()
 
 
 if __name__ == "__main__":

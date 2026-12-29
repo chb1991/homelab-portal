@@ -22,6 +22,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from portal.security import redact_url_userinfo
+
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 STRICT_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 SAFE_PROXY_RE = re.compile(r"^https://[A-Za-z0-9._-]+(?::\d+)?(?:/[A-Za-z0-9._/-]*)?$")
@@ -126,11 +128,11 @@ class PortalUpdater:
         self.state_dir = Path(state_dir) if state_dir is not None else (self.data_dir.parent / "update-state")
         self.current_version = (current_version or "0.0.0").strip().lstrip("v")
         self.repo = repo
-        self.default_proxy = (
-            os.environ.get("PORTAL_UPDATE_PROXY")
-            or os.environ.get("GH_PROXY")
-            or "https://gh-proxy.com/"
-        ).strip()
+        # GH_PROXY is an HTTPS GitHub URL-prefix mirror (e.g. https://gh-proxy.com/).
+        # PORTAL_UPDATE_PROXY is an optional HTTP/HTTPS forward proxy for outbound check fetches
+        # (may contain credentials) and must NEVER be conflated with default_proxy or exposed via API.
+        self.default_proxy = (os.environ.get("GH_PROXY") or "https://gh-proxy.com/").strip()
+        self._forward_proxy = (os.environ.get("PORTAL_UPDATE_PROXY") or "").strip()
 
         self._lock = threading.Lock()
         self._check_done_ev = threading.Event()
@@ -264,6 +266,11 @@ class PortalUpdater:
                 "Pragma": "no-cache",
             },
         )
+        fp = self._forward_proxy
+        if fp and fp.lower().startswith(("http://", "https://")):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": fp, "https": fp}))
+            with opener.open(req, timeout=timeout) as resp:
+                return resp.read(65536).decode("utf-8", errors="replace")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read(65536).decode("utf-8", errors="replace")
 
@@ -442,6 +449,9 @@ class PortalUpdater:
         with self._lock:
             latest = self._latest_tag or f"v{self.current_version}"
             has_upd = is_newer_version(latest, self.current_version)
+            safe_default_proxy = redact_url_userinfo(self.default_proxy)
+            if safe_default_proxy and self.default_proxy.endswith("/") and not safe_default_proxy.endswith("/"):
+                safe_default_proxy += "/"
             return {
                 "ok": True,
                 "currentVersion": self.current_version,
@@ -457,7 +467,7 @@ class PortalUpdater:
                 "canSelfUpdate": info["canSelfUpdate"],
                 "adminTokenConfigured": info["adminTokenConfigured"],
                 "webUpdateBlockedReason": info["webUpdateBlockedReason"],
-                "defaultProxy": self.default_proxy,
+                "defaultProxy": safe_default_proxy,
             }
 
     def _read_json_dict(self, path: Path):

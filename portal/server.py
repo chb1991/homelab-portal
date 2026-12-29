@@ -628,6 +628,8 @@ def make_handler(app: PortalApp):
                 pass
 
         def handle_one_request(self):
+            self._force_close_conn = False
+            self._body_consumed = False
             if self._ka_count > 0:
                 try:
                     self.request.settimeout(KEEP_ALIVE_IDLE_TIMEOUT)
@@ -647,6 +649,8 @@ def make_handler(app: PortalApp):
                 pass
 
         def _should_keep_alive(self, status_code):
+            if getattr(self, "_force_close_conn", False):
+                return False
             if status_code >= 400:
                 return False
             req_ver = getattr(self, "request_version", "") or ""
@@ -854,6 +858,38 @@ def make_handler(app: PortalApp):
                 return
             self._serve_static(head_only=True)
 
+        def _drain_request_body(self, max_drain=4096):
+            """Drain small unread POST bodies so HTTP/1.1 Keep-Alive stays synchronized."""
+            if getattr(self, "_body_consumed", False):
+                return
+            if (self.headers.get("Transfer-Encoding") or "").strip():
+                self._force_close_conn = True
+                return
+            raw_cl = (self.headers.get("Content-Length") or "").strip()
+            if not raw_cl:
+                return
+            try:
+                length = int(raw_cl)
+            except ValueError:
+                self._force_close_conn = True
+                return
+            if length <= 0:
+                return
+            if length > int(max_drain):
+                self._force_close_conn = True
+                return
+            self._body_consumed = True
+            try:
+                rem = length
+                while rem > 0:
+                    chunk = self.rfile.read(rem)
+                    if not chunk:
+                        self._force_close_conn = True
+                        break
+                    rem -= len(chunk)
+            except Exception:
+                self._force_close_conn = True
+
         def _read_json_body(self, max_bytes=512 * 1024):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -864,6 +900,7 @@ def make_handler(app: PortalApp):
             ctype = (self.headers.get("Content-Type") or "").lower()
             if "application/json" not in ctype:
                 return None, "Content-Type must be application/json"
+            self._body_consumed = True
             try:
                 raw = self.rfile.read(length).decode("utf-8")
                 return json.loads(raw), None
@@ -885,16 +922,13 @@ def make_handler(app: PortalApp):
                     "message": "网页在线升级必须先在服务端配置非空管理员口令 (admin_token / PORTAL_ADMIN_TOKEN)",
                 })
                 return False
-            if not check_same_origin(
-                self.headers,
-                expected_scheme=self._request_scheme(),
-                configured_token=cfg_token,
-            ):
-                _sec_log("csrf_origin_rejected")
-                self.send_json(403, {"ok": False, "error": "csrf_origin_mismatch"})
-                return False
-            if cfg_token:
-                cip = self._client_ip()
+            cip = self._client_ip()
+            has_origin_or_ref = bool(
+                (self.headers.get("Origin") or "").strip()
+                or (self.headers.get("Referer") or "").strip()
+            )
+            has_cred = self._has_auth_credential()
+            if cfg_token and (not has_origin_or_ref or has_cred):
                 allowed, retry_after = app.check_auth_rate_limit(cip)
                 if not allowed:
                     _sec_log("admin_token_rate_limited")
@@ -905,6 +939,28 @@ def make_handler(app: PortalApp):
                         "message": f"口令错误次数过多，请 {retry_after} 秒后再试",
                     })
                     return False
+            if not check_same_origin(
+                self.headers,
+                expected_scheme=self._request_scheme(),
+                configured_token=cfg_token,
+            ):
+                if cfg_token and (not has_origin_or_ref or has_cred):
+                    app.record_auth_failure(cip)
+                _sec_log("csrf_origin_rejected")
+                self.send_json(403, {"ok": False, "error": "csrf_origin_mismatch"})
+                return False
+            if cfg_token:
+                if has_origin_or_ref and not has_cred:
+                    allowed, retry_after = app.check_auth_rate_limit(cip)
+                    if not allowed:
+                        _sec_log("admin_token_rate_limited")
+                        self.send_json(429, {
+                            "ok": False,
+                            "error": "auth_rate_limited",
+                            "retryAfterSec": retry_after,
+                            "message": f"口令错误次数过多，请 {retry_after} 秒后再试",
+                        })
+                        return False
                 if not check_admin_token(self.headers, cfg_token):
                     app.record_auth_failure(cip)
                     _sec_log("admin_token_rejected")
@@ -1561,6 +1617,7 @@ def make_handler(app: PortalApp):
             if path == "/api/internet/speedtest":
                 if not self._guard_write():
                     return
+                self._drain_request_body()
                 started, msg = app.internet.start_speedtest()
                 sp_state = app.internet.get_speedtest_state()
                 if started:
@@ -1691,6 +1748,7 @@ def make_handler(app: PortalApp):
             if path.startswith("/api/tailscale/ping/") and path.endswith("/cancel"):
                 if not self._guard_write():
                     return
+                self._drain_request_body()
                 task_id = path[len("/api/tailscale/ping/"):-len("/cancel")].strip()
                 if not re.fullmatch(r"[a-f0-9]{12,32}", task_id):
                     self.send_json(400, {"ok": False, "error": "invalid_task_id"})
@@ -1720,6 +1778,7 @@ def make_handler(app: PortalApp):
             if path == "/api/tailscale/netcheck":
                 if not self._guard_write():
                     return
+                self._drain_request_body()
                 started, retry_after, nc_snap = app.internet.trigger_netcheck_ondemand(min_interval=30.0)
                 if started:
                     self.send_json(202, {"ok": True, "running": True, "netcheck": nc_snap})
@@ -1749,6 +1808,7 @@ def make_handler(app: PortalApp):
             if path == "/api/health-audit/run":
                 if not self._guard_write():
                     return
+                self._drain_request_body()
                 _, code, body = app.health_audit.trigger_run()
                 self.send_json(code, body)
                 return
@@ -1756,6 +1816,7 @@ def make_handler(app: PortalApp):
             if path == "/api/qb/refresh":
                 if not self._guard_write():
                     return
+                self._drain_request_body()
                 if not app.allow_force_refresh("qb_refresh", min_interval=2.0):
                     self.send_json(429, {"ok": False, "error": "cooldown", "message": "刷新过于频繁，请 2 秒后重试"})
                     return
@@ -1806,6 +1867,7 @@ def make_handler(app: PortalApp):
                     return
                 payload, err = self._read_json_body()
                 if err or not isinstance(payload, dict):
+                    self._drain_request_body()
                     payload = {}
                 try:
                     res = app.proxy_routing.test_delays(
@@ -1898,13 +1960,13 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         if not self._req_sem.acquire(blocking=False):
             _sec_log("concurrency_limit_reached")
             try:
-                # Non-blocking drain avoids stalling the accept thread on slow/idle clients
-                # while still preventing TCP RST when a normal client already sent request bytes.
-                if hasattr(request, "setblocking") and hasattr(request, "recv"):
+                # Bounded 50ms drain prevents slowloris stalling the accept thread while ensuring
+                # normal client request bytes are consumed before sending 503 + FIN (no TCP RST on Windows/Linux).
+                if hasattr(request, "settimeout") and hasattr(request, "recv"):
                     try:
-                        request.setblocking(False)
+                        request.settimeout(0.05)
                         request.recv(2048)
-                    except (BlockingIOError, OSError):
+                    except (TimeoutError, BlockingIOError, OSError):
                         pass
                 if hasattr(request, "settimeout"):
                     request.settimeout(0.15)
@@ -1917,6 +1979,11 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     + body
                 )
                 request.sendall(resp)
+                if hasattr(request, "shutdown"):
+                    try:
+                        request.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
             except OSError:
                 pass
             self.shutdown_request(request)

@@ -4424,5 +4424,63 @@ await test("v3.20.14: P2 visual craft — Chinese copy consistency, dynamic topb
   assert.ok(refFn.includes("qbMonitorModule.load(true)") && refFn.includes("topoRefreshBtn") && refFn.includes("window.HomelabClients.refresh(true)") && refFn.includes("终端列表已刷新") && refFn.includes("代理分流数据已刷新"), "Context-aware refresh covers qB force, topology clients/traffic & consistent completion toasts");
 });
 
+await test("v3.20.15: Round 2 P0 fixes — Proxy tab switch crash, diag drawer crash, Clients activate self-abort, ISP edit & responsive toolbar/clients/dock CSS", async () => {
+  const swTabFn = extractFn(APP_JS, "switchTab");
+  assert.equal(swTabFn.includes("!e.persisted"), false, "switchTab must not reference undefined event e when leaving proxy tab");
+  assert.ok(swTabFn.includes("openDeviceDrawer(abnormalDev)") && !swTabFn.includes("openDrawer("), "switchTab focus=diag calls real openDeviceDrawer instead of undefined openDrawer");
+
+  // Real VM test: portal-clients.js activate() must NOT self-abort its own initial fetchClients()
+  const cliJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-clients.js"), "utf8");
+  const fetchSignals = [];
+  const docStub = {
+    hidden: false,
+    getElementById: () => null,
+    addEventListener: () => {},
+    createElement: () => ({ className: "", style: {}, dataset: {}, appendChild() {}, append() {}, setAttribute() {} }),
+    createDocumentFragment: () => ({ appendChild() {}, append() {} }),
+  };
+  const winStub = {
+    addEventListener: () => {},
+    isPortalRemoteLowPower: () => false,
+  };
+  const sandbox = {
+    window: winStub,
+    document: docStub,
+    navigator: { onLine: true },
+    AbortController,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    Date,
+    console,
+    fetch: (url, opts) => {
+      fetchSignals.push(opts && opts.signal);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, available: true, clients: [], total: 0 }),
+      });
+    },
+  };
+  vm.runInNewContext(cliJs, sandbox);
+  winStub.HomelabClients.activate(true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fetchSignals.length, 1, "Clients activate(true) fires initial fetch");
+  assert.equal(fetchSignals[0] && fetchSignals[0].aborted, false, "Clients activate() must NOT abort its own initial fetch via startPolling()");
+
+  // Behavioral check: saveSitesConfig detects new ISP brand instead of locking stale r.dataset.ispCode
+  const saveSitesFn = extractFn(APP_JS, "saveSitesConfig");
+  assert.ok(saveSitesFn.includes("detectIspBrand(ispRaw") && saveSitesFn.includes("dataset.ispInitial"), "saveSitesConfig re-detects ISP brand from edited text and preserves old ispCode only when unchanged");
+  assert.equal(saveSitesFn.includes("detectIspBrand(isp, r.dataset.ispCode"), false, "saveSitesConfig no longer lets stale dataset.ispCode override newly edited ISP");
+
+  // CSS / HTML P0 checks
+  const cliCss = fs.readFileSync(path.join(REPO, "html", "css", "clients-view.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  assert.ok(HTML.includes('<span class="clients-col-uplink">接入上联</span>'), "Clients table header labels uplink column with .clients-col-uplink");
+  assert.ok(cliCss.indexOf("@media (max-width: 1080px)") < cliCss.indexOf("@container (max-width: 780px)"), "clients-view.css places @media (<=1080px) before @container (<=780px) so 5-column layout is never overwritten");
+  assert.ok(CSS.includes("@media (min-width: 960px) {\n  .filter-bar > .toolbar-right {"), "Desktop filter toolbar wraps gracefully instead of overflowing 960-1280px viewports");
+  assert.ok(CSS.includes("flex: 1 1 100%;\n    width: 100%;\n    min-width: 0;"), "Mobile filter toolbar wraps cleanly onto its own row without crushing site-tabs");
+  assert.ok(porcCss.includes('@media (max-width: 959px) and (max-height: 460px) {\n  :root[data-skin] .mobile-tabbar,\n  :root[data-skin][data-theme="dark"] .mobile-tabbar {'), "Landscape mobile dock compacts to 44px in both light and dark modes");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

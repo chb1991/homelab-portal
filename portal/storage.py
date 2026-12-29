@@ -668,6 +668,9 @@ class DeviceStore:
                 return True
             if self._state is None:
                 return False
+            # Never overwrite a corrupted primary file when no valid backup existed!
+            if not self._recovery_reason.startswith(("migration_write_failed:", "backup_writeback_failed:")):
+                return False
             try:
                 _atomic_write_json(self.data_file, self._state)
                 self._recovery_readonly = False

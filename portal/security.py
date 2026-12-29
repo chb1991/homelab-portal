@@ -304,7 +304,12 @@ def resolve_client_ip(peer_ip, headers, trusted_proxies):
     if not (trusted_nets and ip_in_networks(direct, trusted_nets)):
         return direct
 
-    xff = headers.get("X-Forwarded-For")
+    raw_xff_list = (
+        headers.get_all("X-Forwarded-For")
+        if hasattr(headers, "get_all")
+        else ([headers.get("X-Forwarded-For")] if headers.get("X-Forwarded-For") else None)
+    ) or []
+    xff = ",".join(str(v) for v in raw_xff_list if v)
     if xff:
         parts = [normalize_ip(p) for p in xff.split(",") if normalize_ip(p)]
         for candidate in reversed(parts):
@@ -328,9 +333,22 @@ def resolve_request_scheme(peer_ip, headers, trusted_proxies, is_tls=False):
     direct = normalize_ip(peer_ip)
     trusted_nets = parse_networks(trusted_proxies)
     if direct and trusted_nets and ip_in_networks(direct, trusted_nets):
-        xfp = (headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
-        if xfp in ("http", "https"):
-            return xfp
+        raw_xfp_list = (
+            headers.get_all("X-Forwarded-Proto")
+            if hasattr(headers, "get_all")
+            else ([headers.get("X-Forwarded-Proto")] if headers.get("X-Forwarded-Proto") else None)
+        ) or []
+        parts = [
+            p.strip().lower()
+            for v in raw_xfp_list
+            if v
+            for p in str(v).split(",")
+            if p.strip()
+        ]
+        if parts:
+            xfp = parts[-1]
+            if xfp in ("http", "https"):
+                return xfp
     return "http"
 
 

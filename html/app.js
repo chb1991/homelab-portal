@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.14";
+  const CLIENT_APP_VERSION = "3.20.15";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2710,7 +2710,7 @@
       }
     }
     if (prevTab === "proxy" && tab !== "proxy") {
-      if (!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
+      if (proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
         proxyRoutingModule.deactivate();
       }
     }
@@ -2823,7 +2823,7 @@
         const st = document.getElementById("topoStage");
         if (st) requestAnimationFrame(() => st.scrollIntoView({ behavior: motionLevel === "off" ? "auto" : "smooth", block: "nearest" }));
         if (abnormalDev) {
-          requestAnimationFrame(() => openDrawer(abnormalDev));
+          requestAnimationFrame(() => openDeviceDrawer(abnormalDev));
         }
       } else if (spec.focus === "topo") {
         const st = document.getElementById("topoStage");
@@ -9958,6 +9958,7 @@
     const lIsp = document.createElement("label"); lIsp.textContent = "宽带运营商 / 套餐（可选，如：中国移动 500M）";
     const iIsp = document.createElement("input"); iIsp.type = "text"; iIsp.className = "se-isp";
     iIsp.value = [inet.isp || "", inet.plan || ""].filter(Boolean).join(" ");
+    wrap.dataset.ispInitial = iIsp.value.trim();
     iIsp.placeholder = "例如：中国移动 500M";
     fIsp.append(lIsp, iIsp);
     const fGw = document.createElement("div"); fGw.className = "field";
@@ -10048,10 +10049,20 @@
       let ispCode = "";
       if (ispInput) {
         const ispRaw = (ispInput.value || "").trim();
-        const ispParts = ispRaw.split(/\s+/).filter(Boolean);
-        isp = ispParts[0] || "";
-        plan = ispParts.slice(1).join(" ");
-        ispCode = isp ? (detectIspBrand(isp, r.dataset.ispCode || "").code || "") : "";
+        if (ispRaw) {
+          const bwMatch = ispRaw.match(/\s+(\d+(?:\.\d+)?\s*(?:[GMK]bps?|[GM]|兆|千兆|百兆).*)$/i);
+          if (bwMatch) {
+            isp = ispRaw.slice(0, bwMatch.index).trim();
+            plan = bwMatch[1].trim();
+          } else {
+            const ispParts = ispRaw.split(/\s+/).filter(Boolean);
+            isp = ispParts[0] || "";
+            plan = ispParts.slice(1).join(" ");
+          }
+          const detected = detectIspBrand(ispRaw, "").code || "";
+          const unchanged = ispRaw === (r.dataset.ispInitial || "").trim();
+          ispCode = detected || (unchanged ? (r.dataset.ispCode || "").trim() : "");
+        }
       } else {
         isp = (r.dataset.isp || "").trim();
         plan = (r.dataset.plan || "").trim();
