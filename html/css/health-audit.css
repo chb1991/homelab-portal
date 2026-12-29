@@ -628,3 +628,120 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
     gap: 6px;
   }
 }
+
+/* Unified iOS 26 Porcelain OS Mobile Health Audit Card (v3.20.24) */
+@media (max-width: 959px) {
+  :root[data-skin="porcelain-os"] .ha-panel {
+    padding: 18px 18px 16px;
+    border-radius: 20px;
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+    gap: 14px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .ha-panel {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-head {
+    align-items: center;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-head-left {
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .ha-overall-badge {
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+    font-size: 13px;
+    font-weight: 550;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-head-actions {
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-act-btn {
+    min-height: 30px;
+    padding: 0 4px;
+    background: transparent;
+    border: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .ha-act-btn.is-active {
+    background: transparent;
+    color: var(--accent, #006FFF);
+    font-weight: 600;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-run-btn {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: #F1F3F7;
+    color: #006FFF;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-run-btn:active:not(:disabled) {
+    background: #E7ECF4;
+    transform: scale(0.97);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .ha-run-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #4A9BFF;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-mini-grid {
+    gap: 6px 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-mini-row {
+    padding: 5px 4px;
+    min-height: 32px;
+    font-size: 13.5px;
+    font-weight: 450;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-mini-score {
+    font-size: 13px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="porcelain-os"] .ha-foot {
+    border-top-color: rgba(15, 23, 42, 0.055);
+    padding-top: 12px;
+    font-size: 12.5px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .ha-foot {
+    border-top-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] .ha-foot-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent, #006FFF);
+  }
+}

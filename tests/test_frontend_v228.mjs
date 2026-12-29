@@ -4742,5 +4742,25 @@ await test("v3.20.23: Fine-grain micro-cluster particles (1.0-1.85px) with wide 
   assert.equal(PU.computeClusterGrains(0.92, true), 4, "Heavy traffic caps cluster grains cleanly at 4 on mobile coarse pointers");
 });
 
+await test("v3.20.24: Unified iOS 26 Porcelain OS mobile redesign across Devices, Infra, Health Audit, Rack, Egress/IP & Network Info", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html/css/health-audit.css"), "utf8");
+  const qbCss = fs.readFileSync(path.join(REPO, "html/css/qb-monitor.css"), "utf8");
+
+  // Balanced braces across all modified sheets
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  assert.equal(haCss.split("{").length, haCss.split("}").length, "health-audit.css braces balanced");
+  assert.equal(qbCss.split("{").length, qbCss.split("}").length, "qb-monitor.css braces balanced");
+
+  // Screen 2: Devices unified 20px site cards, 17px/700 header, soft pill Add button & 16px iOS-safe search input
+  assert.ok(porcCss.includes('#devicesHost .site-group-sec {\n    background: var(--surface);') && porcCss.includes("border-radius: 20px;") && porcCss.includes('#allDevicesSection .home-dev-search-input {\n    font-size: 16px;'), "Mobile Porcelain Devices unifies 20px floating site cards & iOS-safe 16px search input");
+  // Screen 3: Infra, Health Audit & Rack follow 17px/700 title, borderless blue actions, soft pills & de-nested rack card
+  assert.ok(porcCss.includes(".infra-section .infra-title {\n    font-size: 17px;") && porcCss.includes(".rack-section .rack-card {\n    border: 0;\n    border-radius: 16px;"), "Mobile Porcelain Infra & Physical Rack match Image 1 typography and de-nested surface hierarchy");
+  assert.ok(haCss.includes(':root[data-skin="porcelain-os"] .ha-panel {\n    padding: 18px 18px 16px;\n    border-radius: 20px;') && haCss.includes(':root[data-skin="porcelain-os"] .ha-title {\n    font-size: 17px;'), "Mobile Porcelain Health Audit matches Image 1 20px card & 17px/700 header with soft pill CTA");
+  assert.ok(qbCss.includes(':root[data-skin="porcelain-os"] .qb-title {\n    font-size: 17px;'), "Mobile Porcelain qBittorrent aligns to 17px/700 Image 1 header");
+  // Screen 4: Eliminates redundant loose Network Overview / Internet headers & unifies Egress/IP + Network Info 20px cards
+  assert.ok(porcCss.includes('#homeNetBento > .home-bento-head {\n    display: none;') && porcCss.includes('.net-mob-inet-slot .inet-head {\n    display: none;') && porcCss.includes('#homeOverviewSection .panel.net-metric-card .panel-title {\n    font-size: 17px;'), "Mobile Porcelain removes redundant stacked headers and unifies Egress/IP & Network Info into Image 1 20px cards");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -468,6 +468,51 @@ body[data-motion="off"] .qb-ico-btn.is-spinning svg {
 
   :root[data-skin="porcelain-os"] .qb-section {
     border-radius: 20px;
+    padding: 18px 18px 16px;
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .qb-section {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-head-ico {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-status-badge {
+    background: transparent;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 450;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-webui-btn {
+    border: 0;
+    background: transparent;
+    padding: 0 4px;
+    min-height: 30px;
+    color: var(--accent, #006FFF);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"] .qb-kpi-card {
+    border: 0;
+    border-radius: 14px;
+    background: #F4F5F8;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .qb-kpi-card {
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .qb-head-actions {

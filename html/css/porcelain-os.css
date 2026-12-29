@@ -1993,52 +1993,52 @@
     text-align: center;
   }
 
-  /* Fuse WAN/Tailscale switcher seamlessly as the rounded top tab header of the active card on mobile */
+  /* Fuse WAN/Tailscale switcher seamlessly inside the rounded 20px card header on mobile Porcelain OS */
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg {
-    padding: 5px;
-    gap: 5px;
-    margin: 0 0 -10px 0;
-    background: var(--surface);
-    border: 1px solid rgba(15, 23, 42, 0.055);
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 20px 20px 0 0;
+    padding: 4px;
+    gap: 4px;
+    margin: 0;
+    background: #F1F3F7;
+    border: 0;
+    border-radius: 14px;
     box-shadow: none;
     position: relative;
     z-index: 1;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .porc-rail-seg {
-    border-color: rgba(255, 255, 255, 0.08);
-    border-bottom-color: var(--border-subtle);
+    background: rgba(255, 255, 255, 0.06);
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn {
     height: 34px;
-    border-radius: 14px;
-    font-size: 13px;
-    font-weight: 550;
-    color: var(--text-secondary);
+    border-radius: 11px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text-muted);
     background: transparent;
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot .porc-rail-seg-btn.active {
-    background: var(--accent-soft, rgba(0, 111, 255, 0.09));
-    color: var(--accent, #006FFF);
-    font-weight: 650;
-    box-shadow: none;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.07);
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .porc-rail-seg-btn.active {
-    background: rgba(59, 139, 255, 0.18);
-    color: #5DA0FF;
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text);
     box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetIpEgressSec,
   :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec {
-    border-top: 0;
-    border-radius: 0 0 20px 20px;
-    padding-top: 10px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 14px 0 0;
   }
 
   :root[data-skin="porcelain-os"] .porc-hero-card {
@@ -2081,6 +2081,866 @@
     font-weight: 450;
     padding: 0;
     color: var(--text-muted);
+  }
+
+  /* ==========================================================================
+     Unified iOS 26 Porcelain OS Mobile Redesign (v3.20.24)
+     Aligns Devices, Infrastructure, Physical Rack, Egress/IP & Network Info
+     to the exact card geometry (20px radius, 18px pad, 17px/700 title, 13px
+     muted meta, borderless blue links & #F1F3F7 soft pill buttons) of Card 1-3.
+     ========================================================================== */
+
+  /* --- Screen 2: Devices Section (#allDevicesSection) --- */
+  :root[data-skin="porcelain-os"] #allDevicesSection .view-head {
+    padding: 2px 4px 10px;
+    margin-bottom: 0;
+    align-items: center;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection #devicesViewTitle {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection #lastProbedLabel {
+    font-size: 12.5px !important;
+    font-weight: 450;
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection #mobAddDevBtn {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(0, 111, 255, 0.10);
+    color: #006FFF;
+    font-size: 13.5px;
+    font-weight: 600;
+    gap: 4px;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection #mobAddDevBtn:active {
+    background: rgba(0, 111, 255, 0.16);
+    transform: scale(0.97);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection #mobAddDevBtn {
+    background: rgba(74, 155, 255, 0.16);
+    color: #5DA0FF;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .site-tabs {
+    gap: 6px;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar .site-tab {
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection .filter-bar .site-tab {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar .site-tab.active {
+    background: rgba(0, 111, 255, 0.11);
+    color: #006FFF;
+    font-weight: 600;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection .filter-bar .site-tab.active {
+    background: rgba(74, 155, 255, 0.18);
+    color: #5DA0FF;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .home-dev-search {
+    height: 38px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.032);
+    padding: 0 12px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection .home-dev-search {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .home-dev-search-input {
+    font-size: 16px;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection #mobDisplayBtn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.032);
+    color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection #mobDisplayBtn {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  /* Unified 20px Floating White Site Cards with Embedded Card Header */
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec {
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 20px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+    padding: 16px 18px 6px;
+    margin-bottom: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec:last-child {
+    margin-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec.is-collapsed {
+    padding-bottom: 16px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .site-group-sec {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-head {
+    width: 100%;
+    padding: 0 0 12px;
+    margin: 0;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+    align-items: center;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .site-group-head {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec.is-collapsed .site-group-head {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-left {
+    width: 100%;
+    gap: 7px;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-name {
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-count {
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-link {
+    margin-left: auto;
+    border: 0;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-weight: 550;
+    background: #F1F3F7;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .site-group-link {
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-link.is-ok {
+    background: rgba(22, 163, 74, 0.10);
+    color: #15803D;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-link.is-ts {
+    background: rgba(0, 111, 255, 0.10);
+    color: #006FFF;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .site-group-link.is-ok {
+    background: rgba(52, 211, 153, 0.15);
+    color: #34D399;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .site-group-link.is-ts {
+    background: rgba(74, 155, 255, 0.16);
+    color: #5DA0FF;
+  }
+
+  /* De-nest .mob-dev-list inside site cards; keep 20px floating card when flat/ungrouped */
+  :root[data-skin="porcelain-os"] #devicesHost .site-group-sec .mob-dev-list {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost > .mob-dev-list {
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 20px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+    padding: 4px 18px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost > .mob-dev-list {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-row {
+    padding: 12px 0;
+    min-height: 60px;
+    gap: 12px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .mob-dev-row {
+    border-bottom-color: rgba(255, 255, 255, 0.065);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-row:last-child {
+    border-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-ip {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-list-plugins {
+    margin-top: 6px;
+    gap: 6px;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .plugin-chip-mob {
+    border: 0;
+    border-radius: 7px;
+    padding: 3px 8px;
+    background: rgba(0, 111, 255, 0.08);
+    color: #006FFF;
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #devicesHost .plugin-chip-mob {
+    background: rgba(74, 155, 255, 0.14);
+    color: #5DA0FF;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-st-lbl {
+    font-size: 12.5px;
+    font-weight: 550;
+  }
+
+  :root[data-skin="porcelain-os"] #devicesHost .mob-dev-lat {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  /* --- Screen 3A: Infrastructure Section & Host Card (#infraSection) --- */
+  :root[data-skin="porcelain-os"] .infra-section .infra-head {
+    padding: 2px 4px 8px;
+    align-items: center;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-summary-badge {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--text-muted);
+    gap: 5px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-head-actions {
+    gap: 6px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section #infraModeBtn {
+    border: 0;
+    background: transparent;
+    padding: 0 4px;
+    min-height: 30px;
+    color: var(--accent, #006FFF);
+    font-size: 14px;
+    font-weight: 500;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-ico-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-ico-btn:active {
+    background: rgba(15, 23, 42, 0.06);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-body {
+    margin-top: 2px;
+    gap: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card {
+    padding: 18px 18px 16px;
+    gap: 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    border: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-name {
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-status-row,
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-sub {
+    font-size: 12.5px;
+    font-weight: 450;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-badge {
+    border: 0;
+    border-radius: 999px;
+    padding: 3px 10px;
+    background: #F1F3F7;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-card-badge {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-metrics {
+    border-top-color: rgba(15, 23, 42, 0.055);
+    border-bottom-color: rgba(15, 23, 42, 0.055);
+    padding: 14px 2px 12px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-metrics {
+    border-top-color: rgba(255, 255, 255, 0.07);
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-m-val {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-m-num {
+    font-size: 14.5px;
+    font-weight: 650;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-m-lbl {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-chip {
+    border: 0;
+    border-radius: 999px;
+    padding: 3px 10px;
+    background: #F1F3F7;
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-chip {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-chip.is-ok {
+    background: rgba(22, 163, 74, 0.10);
+    color: #15803D;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-chip.is-ok {
+    background: rgba(52, 211, 153, 0.14);
+    color: #34D399;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-fresh {
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  /* --- Screen 3C: Physical Rack Wiring Card (#rackWiringSection) --- */
+  :root[data-skin="porcelain-os"] .rack-section {
+    padding: 18px 18px 16px;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-head {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-head-left {
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-summary-pill {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-head-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-site-tabs {
+    background: #F1F3F7;
+    border: 0;
+    border-radius: 12px;
+    padding: 3px;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section .rack-site-tabs {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-site-tab {
+    flex: 1 1 0;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-site-tab.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section .rack-site-tab.active {
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section #rackManageBtn {
+    margin-left: auto;
+    border: 0;
+    background: transparent;
+    padding: 0 4px;
+    min-height: 30px;
+    color: var(--accent, #006FFF);
+    font-size: 14px;
+    font-weight: 500;
+    box-shadow: none;
+    flex-shrink: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section #rackCollapseBtn {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    width: 28px;
+    height: 28px;
+    box-shadow: none;
+    flex-shrink: 0;
+  }
+
+  /* De-nest inner .rack-card inside .rack-section so no double-bordered white box appears */
+  :root[data-skin="porcelain-os"] .rack-section .rack-card {
+    border: 0;
+    border-radius: 16px;
+    background: #F4F5F8;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section .rack-card {
+    background: rgba(255, 255, 255, 0.035);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-card-head {
+    background: transparent;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+    padding: 10px 12px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section .rack-card-head {
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-card-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-card-sub,
+  :root[data-skin="porcelain-os"] .rack-section .rack-card-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .rack-section .rack-card-edit-btn {
+    border: 0;
+    background: transparent;
+    padding: 0 2px;
+    color: var(--accent, #006FFF);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  /* --- Screen 4: Network Overview, Egress/IP & Network Info (#homeNetBento) --- */
+  /* Remove redundant outer loose titles ('网络概览' + '• 互联网 👁 ↻') so cards lead cleanly like Image 1 */
+  :root[data-skin="porcelain-os"] #homeNetBento > .home-bento-head {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot {
+    margin-bottom: 12px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .inet-head {
+    display: none;
+  }
+
+  /* Single crisp 20px floating white card housing [出口 / IP | Tailscale] + active panel */
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .inet-body {
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 20px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+    padding: 16px 18px 18px;
+    gap: 0;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .inet-body {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-header {
+    padding: 0 0 12px;
+    align-items: center;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-header .ipe-chevron,
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec .ipe-chevron {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-icon-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-mob-grid {
+    gap: 10px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card {
+    background: #F4F5F8;
+    border: 0;
+    border-radius: 16px;
+    padding: 13px 12px 12px;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .ipe-card {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-title {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-state {
+    font-size: 11px;
+    font-weight: 550;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-source-txt {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-hero {
+    border-bottom-color: rgba(15, 23, 42, 0.055);
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .ipe-card-hero {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-ip {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(12px, 3.2vw, 13.5px);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-loc-txt {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-rows {
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-k {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-v {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-foot {
+    border-top-color: rgba(15, 23, 42, 0.055);
+    padding-top: 9px;
+    gap: 8px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .ipe-card-foot {
+    border-top-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-time {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-card-more {
+    min-height: 34px;
+    border: 0;
+    border-radius: 11px;
+    background: var(--surface);
+    color: #006FFF;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.045);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .ipe-card-more {
+    background: rgba(255, 255, 255, 0.08);
+    color: #4A9BFF;
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot .ipe-consistency-bar {
+    margin-top: 10px;
+    border: 0;
+    border-radius: 14px;
+    background: #F1F3F7;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .net-mob-inet-slot .ipe-consistency-bar {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec .inet-sec-brand {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec .inet-sec-head {
+    padding: 0 0 10px;
+  }
+
+  :root[data-skin="porcelain-os"] .net-mob-inet-slot #inetTsSec .kv-row {
+    padding: 9px 0;
+    font-size: 13px;
+    border-bottom-color: rgba(15, 23, 42, 0.055);
+  }
+
+  /* Network Info (#modContext) & All Overview Cards (.panel.net-metric-card) */
+  :root[data-skin="porcelain-os"] #homeOverviewSection .panel.net-metric-card {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .panel.net-metric-card .panel-head {
+    padding: 18px 18px 10px;
+    border-bottom: 0;
+    background: transparent;
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .panel.net-metric-card .panel-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .panel.net-metric-card .panel-body {
+    padding: 0 18px 18px;
+  }
+
+  :root[data-skin="porcelain-os"] #modContext .kv-row {
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+    font-size: 13.5px;
+    align-items: center;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #modContext .kv-row {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+  }
+
+  :root[data-skin="porcelain-os"] #modContext .kv-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #modContext .kv-k {
+    font-size: 13.5px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] #modContext .kv-v {
+    font-size: 13.5px;
+    font-weight: 550;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box.net-metric-card {
+    padding: 16px 16px 14px;
+    border-radius: 20px;
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-val {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   /* ==========================================================================
@@ -2334,6 +3194,8 @@
 body[data-motion="off"] .porc-stat-cell:active,
 body[data-motion="off"] .mobile-tabbar .mob-tab:active,
 body[data-motion="off"] .mob-isp-speed-btn:active,
+body[data-motion="off"] #mobAddDevBtn:active,
+body[data-motion="off"] .ha-run-btn:active,
 :root[data-skin="porcelain-os"] body[data-motion="off"] .u-card:hover,
 :root[data-skin="porcelain-os"] body[data-motion="off"] #pinnedHost .u-card:hover,
 body[data-motion="off"] .porc-hero-media:hover .porc-hero-img,
@@ -2350,7 +3212,9 @@ body[data-motion="off"] .porc-active-tile:hover {
   .porc-hero-media:hover .porc-hero-img,
   .porc-active-tile:hover,
   .porc-stat-cell:active,
-  .mob-isp-speed-btn:active {
+  .mob-isp-speed-btn:active,
+  #mobAddDevBtn:active,
+  .ha-run-btn:active {
     transform: none !important;
     transition: none !important;
   }
