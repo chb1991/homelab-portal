@@ -23,39 +23,81 @@
 
   const CHANNEL_MIN_PX = 10;
   const CHANNEL_MAX_PX = 24;
-  const PARTICLE_MIN_PX = 1.2;
-  const PARTICLE_MAX_PX = 2.8;
-  const ALPHA_LEVELS = [0.38, 0.54, 0.70, 0.84]; // Strictly 35%–85%
+  const PARTICLE_MIN_PX = 1.0;
+  const PARTICLE_MAX_PX = 1.85;
+  const ALPHA_LEVELS = [0.40, 0.56, 0.72, 0.85]; // Strictly 35%–85%
   const ZERO_SNAP_MBPS = 0.0005; // < 0.5 Kbps snaps cleanly to exact 0
 
-  // 8 static batched fill styles: [0..3] upload blue, [4..7] download green
+  // 8 static batched fill styles: [0..3] upload blue, [4..7] download crisp emerald green
   const PALETTE_LIGHT = [
-    "rgba(37, 99, 235, 0.38)",
-    "rgba(37, 99, 235, 0.54)",
-    "rgba(37, 99, 235, 0.70)",
-    "rgba(37, 99, 235, 0.84)",
-    "rgba(22, 163, 74, 0.38)",
-    "rgba(22, 163, 74, 0.54)",
-    "rgba(22, 163, 74, 0.70)",
-    "rgba(22, 163, 74, 0.84)"
+    "rgba(37, 99, 235, 0.42)",
+    "rgba(37, 99, 235, 0.58)",
+    "rgba(37, 99, 235, 0.74)",
+    "rgba(37, 99, 235, 0.85)",
+    "rgba(16, 163, 82, 0.42)",
+    "rgba(16, 163, 82, 0.58)",
+    "rgba(16, 163, 82, 0.74)",
+    "rgba(16, 163, 82, 0.85)"
   ];
   const PALETTE_DARK = [
-    "rgba(96, 165, 250, 0.40)",
-    "rgba(96, 165, 250, 0.56)",
-    "rgba(96, 165, 250, 0.72)",
+    "rgba(96, 165, 250, 0.42)",
+    "rgba(96, 165, 250, 0.58)",
+    "rgba(96, 165, 250, 0.74)",
     "rgba(96, 165, 250, 0.85)",
-    "rgba(52, 211, 153, 0.40)",
-    "rgba(52, 211, 153, 0.56)",
-    "rgba(52, 211, 153, 0.72)",
+    "rgba(52, 211, 153, 0.42)",
+    "rgba(52, 211, 153, 0.58)",
+    "rgba(52, 211, 153, 0.74)",
     "rgba(52, 211, 153, 0.85)"
   ];
 
-  const CHANNEL_FILL_LIGHT = "rgba(59, 130, 246, 0.095)";
-  const CHANNEL_FILL_LIGHT_DIM = "rgba(59, 130, 246, 0.032)";
-  const CHANNEL_FILL_HB_LIGHT = "rgba(59, 130, 246, 0.040)";
-  const CHANNEL_FILL_DARK = "rgba(96, 165, 250, 0.115)";
+  // 4 static channel ribbon alpha tiers (0=heartbeat, 1=tiny, 2=medium, 3=heavy) -> zero per-frame allocations
+  const CHANNEL_TIER_LIGHT = [
+    "rgba(59, 130, 246, 0.032)",
+    "rgba(59, 130, 246, 0.058)",
+    "rgba(59, 130, 246, 0.095)",
+    "rgba(59, 130, 246, 0.132)"
+  ];
+  const CHANNEL_FILL_LIGHT_DIM = "rgba(59, 130, 246, 0.030)";
+  const CHANNEL_TIER_DARK = [
+    "rgba(96, 165, 250, 0.042)",
+    "rgba(96, 165, 250, 0.072)",
+    "rgba(96, 165, 250, 0.112)",
+    "rgba(96, 165, 250, 0.150)"
+  ];
   const CHANNEL_FILL_DARK_DIM = "rgba(96, 165, 250, 0.036)";
-  const CHANNEL_FILL_HB_DARK = "rgba(96, 165, 250, 0.048)";
+
+  // Deterministic precomputed fine-grain micro-cluster offset tables (0 runtime Math.random in drawFrame)
+  const GRAIN_LUT_LEN = 256;
+  const GRAIN_S_LUT = new Float32Array(GRAIN_LUT_LEN);
+  const GRAIN_N_LUT = new Float32Array(GRAIN_LUT_LEN);
+  const GRAIN_SZ_LUT = new Float32Array(GRAIN_LUT_LEN);
+  (function initGrainLut() {
+    let st = 0x51a7c3d1;
+    const nextU = () => {
+      st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+      return st / 4294967296;
+    };
+    for (let i = 0; i < GRAIN_LUT_LEN; i++) {
+      // Triangular distribution around 0 for natural organic micro-clusters
+      GRAIN_S_LUT[i] = (nextU() + nextU() - 1.0);
+      GRAIN_N_LUT[i] = (nextU() + nextU() - 1.0);
+      GRAIN_SZ_LUT[i] = 0.82 + nextU() * 0.34;
+    }
+  })();
+
+  /**
+   * Map normalized throughput [0..1] to coherent micro-grain count per packet slot (1..6).
+   * Low traffic = solitary crisp grain; heavy traffic = dense fine-sand packet cloud matching reference.
+   */
+  function computeClusterGrains(norm, coarse) {
+    if (typeof norm !== "number" || !Number.isFinite(norm) || norm <= 0) return 1;
+    if (norm < 0.24) return 1;
+    if (norm < 0.42) return 2;
+    if (norm < 0.56) return coarse ? 2 : 3;
+    if (norm < 0.70) return coarse ? 3 : 4;
+    if (norm < 0.84) return coarse ? 4 : 5;
+    return coarse ? 4 : 6;
+  }
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
@@ -781,8 +823,10 @@
     const pS = new Float32Array(maxPool);       // distance along edge LUT
     const pSpeed = new Float32Array(maxPool);   // world px / sec
     const pOffsetU = new Float32Array(maxPool); // normalized lateral offset in [-1, 1]
-    const pSize = new Float32Array(maxPool);    // 1.2–2.8 CSS px
+    const pSize = new Float32Array(maxPool);    // 1.0–1.85 CSS px crisp micro-grains
     const pBucket = new Uint8Array(maxPool);    // 0..3 upload blue, 4..7 download green
+    const pGrains = new Uint8Array(maxPool);    // 1..6 coherent micro-grains per packet cluster
+    const pSeed = new Uint8Array(maxPool);      // 0..255 deterministic jitter offset seed
     let poolCursor = 0;
     let activeParticleCount = 0;
 
@@ -873,15 +917,19 @@
       }
       const baseSpd = dir > 0 ? e.dnSpeed : e.upSpeed;
       pSpeed[slot] = baseSpd * (0.86 + Math.random() * 0.28);
-      pOffsetU[slot] = (Math.random() * 2 - 1) * (e.isHeartbeat ? 0.62 : 0.92);
+      pOffsetU[slot] = (Math.random() * 2 - 1) * (e.isHeartbeat ? 0.58 : 0.88);
+      pSeed[slot] = (Math.random() * GRAIN_LUT_LEN) | 0;
       if (e.isHeartbeat) {
-        pSize[slot] = PARTICLE_MIN_PX + Math.random() * 0.55;
-        const softTier = (Math.random() * 2) | 0; // 38%-54% soft alpha for calm standby keepalive
+        pSize[slot] = PARTICLE_MIN_PX + Math.random() * 0.35;
+        pGrains[slot] = 1;
+        const softTier = (Math.random() * 2) | 0; // 40%-56% soft alpha for calm standby keepalive
         pBucket[slot] = (dir < 0 ? 0 : 4) + softTier;
       } else {
         const dirNorm = normThroughput(dir > 0 ? e.smoothDown : e.smoothUp);
-        const sizeBias = PARTICLE_MIN_PX + 0.45 * dirNorm;
-        pSize[slot] = clamp(sizeBias + Math.random() * (PARTICLE_MAX_PX - sizeBias), PARTICLE_MIN_PX, PARTICLE_MAX_PX);
+        const lowPwr = Boolean(isLowPowerMode());
+        pGrains[slot] = lowPwr ? Math.min(2, computeClusterGrains(dirNorm, true)) : computeClusterGrains(dirNorm, isCoarsePointer());
+        // Keep all grains razor-fine (1.0–1.85px); heavy links gain richness via dense clustering, not blocky pixels
+        pSize[slot] = clamp(PARTICLE_MIN_PX + Math.random() * (PARTICLE_MAX_PX - PARTICLE_MIN_PX), PARTICLE_MIN_PX, PARTICLE_MAX_PX);
         const alphaTier = (Math.random() * ALPHA_LEVELS.length) | 0;
         pBucket[slot] = (dir < 0 ? 0 : 4) + (alphaTier & 3);
       }
@@ -890,22 +938,28 @@
 
     function applyEdgeKinematics(e) {
       if (e.isHeartbeat) {
-        e.upRate = 0.26 * effectiveDensityMul;
-        e.dnRate = 0.40 * effectiveDensityMul;
-        e.upSpeed = 11;
-        e.dnSpeed = 12;
+        e.upRate = 0.22 * effectiveDensityMul;
+        e.dnRate = 0.30 * effectiveDensityMul;
+        e.upSpeed = 9;
+        e.dnSpeed = 9.5;
         e.screenWidth = CHANNEL_MIN_PX;
+        e.chanTier = 0;
         return;
       }
       const upNorm = normThroughput(e.smoothUp);
       const dnNorm = normThroughput(e.smoothDown);
-      const scaleFactor = e.isTrunk ? 1.0 : 0.78;
-      // Wide nonlinear dynamic range: tiny (<10 Kbps) = slow sparse trickle; heavy (10-500+ Mbps) = brisk dense river
-      e.upRate = upNorm > 0 ? (0.7 + 58.0 * Math.pow(upNorm, 2.0)) * scaleFactor * effectiveDensityMul : 0;
-      e.dnRate = dnNorm > 0 ? (0.7 + 58.0 * Math.pow(dnNorm, 2.0)) * scaleFactor * effectiveDensityMul : 0;
-      e.upSpeed = 15 + 155 * Math.pow(upNorm, 1.65);
-      e.dnSpeed = 15 + 155 * Math.pow(dnNorm, 1.65);
+      const totalNorm = normThroughput(e.smoothUp + e.smoothDown);
+      const scaleFactor = e.isTrunk ? 1.0 : 0.84;
+      // Dramatic multi-decade speed & density separation:
+      // Tiny (<10 Kbps): 14–26 px/s, ~1–2.5 solitary grains/s (slow & sparse)
+      // Medium (1–3 Mbps): 82–115 px/s, ~18–28 x 3-4 grains/s (crisp & lively)
+      // Heavy (10–500+ Mbps): 145–225 px/s, ~34–64 x 5-6 grains/s (fast dense fine-grain river)
+      e.upRate = upNorm > 0 ? (0.65 + 63.0 * Math.pow(upNorm, 2.05)) * scaleFactor * effectiveDensityMul : 0;
+      e.dnRate = dnNorm > 0 ? (0.65 + 63.0 * Math.pow(dnNorm, 2.05)) * scaleFactor * effectiveDensityMul : 0;
+      e.upSpeed = 12 + 213 * Math.pow(upNorm, 1.75);
+      e.dnSpeed = 12 + 213 * Math.pow(dnNorm, 1.75);
       e.screenWidth = computeChannelWidthPx(e.smoothUp + e.smoothDown, viewScale, e.isTrunk);
+      e.chanTier = totalNorm >= 0.65 ? 3 : (totalNorm >= 0.32 ? 2 : 1);
     }
 
     function preseedEdges() {
@@ -919,20 +973,20 @@
           if (Boolean(e.isHeartbeat) !== wantHb) continue;
           const len = e.lut.totalLen;
           if (e.isHeartbeat) {
-            spawnOnEdge(ei, 1, 0.18 + Math.random() * 0.64);
-            if (Math.random() < 0.65) spawnOnEdge(ei, -1, 0.18 + Math.random() * 0.64);
+            spawnOnEdge(ei, 1, 0.22 + Math.random() * 0.56);
+            if (Math.random() < 0.45) spawnOnEdge(ei, -1, 0.22 + Math.random() * 0.56);
             continue;
           }
           if (e.dnRate > 0) {
-            const avgTravelSec = len / Math.max(15, e.dnSpeed);
-            const cnt = Math.min(isCoarsePointer() ? 22 : 48, Math.max(1, Math.round(e.dnRate * avgTravelSec * 0.66)));
+            const avgTravelSec = len / Math.max(14, e.dnSpeed);
+            const cnt = Math.min(isCoarsePointer() ? 26 : 56, Math.max(1, Math.round(e.dnRate * avgTravelSec * 0.72)));
             for (let k = 0; k < cnt; k++) {
               spawnOnEdge(ei, 1, (k + Math.random() * 0.85) / cnt);
             }
           }
           if (e.upRate > 0) {
-            const avgTravelSec = len / Math.max(15, e.upSpeed);
-            const cnt = Math.min(isCoarsePointer() ? 22 : 48, Math.max(1, Math.round(e.upRate * avgTravelSec * 0.66)));
+            const avgTravelSec = len / Math.max(14, e.upSpeed);
+            const cnt = Math.min(isCoarsePointer() ? 26 : 56, Math.max(1, Math.round(e.upRate * avgTravelSec * 0.72)));
             for (let k = 0; k < cnt; k++) {
               spawnOnEdge(ei, -1, (k + Math.random() * 0.85) / cnt);
             }
@@ -1162,22 +1216,22 @@
           if (Boolean(e.isHeartbeat) !== wantHb) continue;
           const dnParentHandoff = !e.isHeartbeat && e.parentIdx >= 0 && activeEdges[e.parentIdx] && activeEdges[e.parentIdx].dnRate > 0;
           if (e.dnRate > 0) {
-            const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.28) : e.dnRate;
+            const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.55) : e.dnRate;
             if (spawnRate > 0) {
               e.dnAcc += spawnRate * dtSec;
               let count = e.dnAcc | 0;
-              if (count > 5) count = 5;
+              if (count > 7) count = 7;
               e.dnAcc -= count;
               for (let k = 0; k < count; k++) spawnOnEdge(ei, 1);
             }
           }
           const upChildHandoff = !e.isHeartbeat && e.childIdxs.length > 0;
           if (e.upRate > 0) {
-            const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.28) : e.upRate;
+            const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.55) : e.upRate;
             if (spawnRate > 0) {
               e.upAcc += spawnRate * dtSec;
               let count = e.upAcc | 0;
-              if (count > 5) count = 5;
+              if (count > 7) count = 7;
               e.upAcc -= count;
               for (let k = 0; k < count; k++) spawnOnEdge(ei, -1);
             }
@@ -1211,7 +1265,10 @@
               if (nextE && nextE.lut && nextE.smoothDown > 0) {
                 pEdge[i] = nextIdx;
                 pS[i] = Math.min(nextS - len, nextE.lut.totalLen * 0.2);
-                pSpeed[i] = nextE.dnSpeed * (0.85 + Math.random() * 0.30);
+                pSpeed[i] = nextE.dnSpeed * (0.86 + Math.random() * 0.28);
+                pGrains[i] = isLowPowerMode()
+                  ? Math.min(2, computeClusterGrains(normThroughput(nextE.smoothDown), true))
+                  : computeClusterGrains(normThroughput(nextE.smoothDown), isCoarsePointer());
                 continue;
               }
             }
@@ -1226,7 +1283,10 @@
               if (parE && parE.lut && parE.smoothUp > 0) {
                 pEdge[i] = e.parentIdx;
                 pS[i] = Math.max(parE.lut.totalLen * 0.8, parE.lut.totalLen + nextS);
-                pSpeed[i] = parE.upSpeed * (0.85 + Math.random() * 0.30);
+                pSpeed[i] = parE.upSpeed * (0.86 + Math.random() * 0.28);
+                pGrains[i] = isLowPowerMode()
+                  ? Math.min(2, computeClusterGrains(normThroughput(parE.smoothUp), true))
+                  : computeClusterGrains(normThroughput(parE.smoothUp), isCoarsePointer());
                 continue;
               }
             }
@@ -1260,9 +1320,8 @@
 
       const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark";
       const palette = isDark ? PALETTE_DARK : PALETTE_LIGHT;
-      const chanFill = isDark ? CHANNEL_FILL_DARK : CHANNEL_FILL_LIGHT;
+      const chanTiers = isDark ? CHANNEL_TIER_DARK : CHANNEL_TIER_LIGHT;
       const chanFillDim = isDark ? CHANNEL_FILL_DARK_DIM : CHANNEL_FILL_LIGHT_DIM;
-      const chanFillHb = isDark ? CHANNEL_FILL_HB_DARK : CHANNEL_FILL_HB_LIGHT;
 
       // Pass 1: 10–24px semi-transparent horizontal Bezier traffic channels (underneath SVG/HTML nodes)
       ctx2d.lineCap = "round";
@@ -1276,7 +1335,8 @@
         for (let k = 1; k < lut.count; k++) {
           ctx2d.lineTo(viewPanX + lut.xs[k] * viewScale, viewPanY + lut.ys[k] * viewScale);
         }
-        ctx2d.strokeStyle = e.dimmed ? chanFillDim : (e.isHeartbeat ? chanFillHb : chanFill);
+        const tierIdx = clamp(e.chanTier || 0, 0, 3);
+        ctx2d.strokeStyle = e.dimmed ? chanFillDim : chanTiers[tierIdx];
         ctx2d.lineWidth = e.screenWidth;
         ctx2d.stroke();
       }
@@ -1293,7 +1353,8 @@
         bucketCounts[b] = c + 1;
       }
 
-      // Pass 3: Batch-draw 1–3px square particles clamped strictly inside channel width
+      // Pass 3: Batch-draw crisp 1.0–1.85px micro-grain packet clusters clamped strictly inside channel width
+      const spreadS = 6.2 * clamp(viewScale, 0.72, 1.25);
       for (let b = 0; b < 8; b++) {
         const cnt = bucketCounts[b];
         if (cnt === 0) continue;
@@ -1302,21 +1363,41 @@
         for (let k = 0; k < cnt; k++) {
           const i = list[k];
           const e = activeEdges[pEdge[i]];
-          const sz = pSize[i];
-          const hs = sz * 0.5;
+          const baseSz = pSize[i];
+          const grains = pGrains[i] || 1;
+          const seed = pSeed[i];
           lookupLut(e.lut, pS[i], scratchPt);
-          const halfCh = Math.max(0.5, e.screenWidth * 0.5 - hs - 0.8);
-          const lat = pOffsetU[i] * halfCh;
-          const px = viewPanX + scratchPt.x * viewScale + scratchPt.nx * lat;
-          const py = viewPanY + scratchPt.y * viewScale + scratchPt.ny * lat;
-          if (px + hs < 0 || px - hs > canvasW || py + hs < 0 || py - hs > canvasH) continue;
-          if (e.dimmed) {
-            ctx2d.globalAlpha = 0.24;
-            ctx2d.fillRect(px - hs, py - hs, sz, sz);
-            ctx2d.globalAlpha = 1;
-          } else {
-            ctx2d.fillRect(px - hs, py - hs, sz, sz);
+          const nx = scratchPt.nx;
+          const ny = scratchPt.ny;
+          const tx = ny;
+          const ty = -nx;
+          const baseX = viewPanX + scratchPt.x * viewScale;
+          const baseY = viewPanY + scratchPt.y * viewScale;
+          const halfCh = Math.max(0.5, e.screenWidth * 0.5 - baseSz * 0.5 - 0.7);
+          const baseLat = pOffsetU[i] * halfCh;
+          const spreadLat = halfCh * 0.78;
+          if (e.dimmed) ctx2d.globalAlpha = 0.24;
+          for (let g = 0; g < grains; g++) {
+            let gx;
+            let gy;
+            let sz;
+            if (g === 0) {
+              sz = baseSz;
+              gx = baseX + nx * baseLat;
+              gy = baseY + ny * baseLat;
+            } else {
+              const li = (seed + g * 19) & 255;
+              sz = clamp(baseSz * GRAIN_SZ_LUT[li], PARTICLE_MIN_PX, PARTICLE_MAX_PX);
+              const ds = GRAIN_S_LUT[li] * spreadS;
+              const lat = clamp(baseLat + GRAIN_N_LUT[li] * spreadLat, -halfCh, halfCh);
+              gx = baseX + tx * ds + nx * lat;
+              gy = baseY + ty * ds + ny * lat;
+            }
+            const hs = sz * 0.5;
+            if (gx + hs < 0 || gx - hs > canvasW || gy + hs < 0 || gy - hs > canvasH) continue;
+            ctx2d.fillRect(Math.round(gx - hs), Math.round(gy - hs), sz, sz);
           }
+          if (e.dimmed) ctx2d.globalAlpha = 1;
         }
       }
     }
@@ -1475,6 +1556,7 @@
     ZERO_SNAP_MBPS,
     formatCompactRate,
     normThroughput,
+    computeClusterGrains,
     computeChannelWidthPx,
     smoothRateStep,
     resolvePerformanceProfile,

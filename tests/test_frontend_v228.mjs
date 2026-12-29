@@ -4723,5 +4723,24 @@ await test("v3.20.22: Gateway-rooted topology tree, full all-device client bands
   assert.equal(res.edgeTraffic.has("e_f50") || res.heartbeatEdges.has("e_f50"), false, "Offline/timeout F50 stays strictly static (zero particles)");
 });
 
+await test("v3.20.23: Fine-grain micro-cluster particles (1.0-1.85px) with wide speed/density separation & tiered channel ribbons", () => {
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+  assert.equal(partJs.includes("innerHTML") || partJs.includes(".style."), false, "portal-topo-particles.js stays strictly CSP compliant");
+  assert.ok(partJs.includes("GRAIN_S_LUT") && partJs.includes("CHANNEL_TIER_LIGHT") && partJs.includes("computeClusterGrains"), "Particle engine uses deterministic micro-cluster LUT and 4-tier translucent channel fills");
+  assert.ok(CSS.includes(".topo-edge.has-live-flow .topo-edge-path {\n  stroke-opacity: 0.16;"), "Live-flow SVG centerline softens to 0.16 so fine-grain channel stands out cleanly");
+
+  const sandbox = { window: {}, Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  const PU = sandbox.window.HomelabModules.TopoParticleUtils;
+
+  assert.ok(PU.PARTICLE_MIN_PX === 1.0 && PU.PARTICLE_MAX_PX <= 2.0, "Fine-grain particles stay razor-crisp within 1.0-2.0px");
+  assert.equal(PU.computeClusterGrains(0.08, false), 1, "Tiny traffic (<10 Kbps) renders solitary sparse micro-grain");
+  assert.equal(PU.computeClusterGrains(0.35, false), 2, "Light traffic renders delicate 2-grain pair");
+  assert.equal(PU.computeClusterGrains(0.62, false), 4, "Medium-high traffic renders active 4-grain cluster");
+  assert.equal(PU.computeClusterGrains(0.92, false), 6, "Heavy traffic renders dense 6-grain micro-cloud on desktop");
+  assert.equal(PU.computeClusterGrains(0.92, true), 4, "Heavy traffic caps cluster grains cleanly at 4 on mobile coarse pointers");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

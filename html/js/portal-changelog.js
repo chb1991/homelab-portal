@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.23", "拓扑粒子精细颗粒度与高密度流量分层精修（`html/js/portal-topo-particles.js`、`html/app.css`）：① 将粒子收细为 `1.0–1.85px` 像素对齐微方点并引入零分配微粒簇渲染（大流量自动聚合 `4–6` 颗细密微粒云、小流量保持孤立单颗细点），高度还原细腻密集的数据流质感；② 速度跨度拓宽至 `9–225 px/s`、视觉密度跨度超 200 倍，配合 4 档半透明浅蓝通道浓度与柔化中心线，大小流量快慢疏密一眼分明。"],
         ["v3.20.22", "网络拓扑架构重塑、全量在线终端与高对比度动态粒子流（`portal/tailscale.py`、`portal/clients.py`、`html/js/portal-topology.js`、`html/js/portal-topo-particles.js`、`html/app.css`）：① 以本地主网关（如 `小米 BE6500 Pro`）作为全网最左侧起点并展示总 WAN 速率，彻底消除 `Dell 3681` 重复出现并由其作为 Portal / Tailscale 中枢向右延展 `金叶小区` 与 `5G-WiFi`；② 取消 `在线终端` 前 10 台限制，按「有线 / 5G Wi-Fi / 2.4G Wi-Fi」分组全量展示所有在线设备，并自动合并关联二级路由器（如 `京东云 AX1800 Pro` / `亚瑟openwrt`）避免重复且补齐速率；③ 后端新增 Tailscale Peer 真实 `TxBytes/RxBytes` 差分吞吐采集，粒子引擎升级 6 数量级快慢疏密分层（大流量疾速密集、小流量缓慢稀疏），在线零流量/无传感器链路以极缓微弱保活粒呈现，离线链路严格静止。"],
         ["v3.20.21", "链路拓扑细节精修（`html/js/portal-topology.js`、`html/app.css`）：① 站点/分支展开合并圆钮（`+ / −`）升级为居中原生 SVG 矢量线条，彻底解决跨系统字体基线偏下不居中的问题；② 设备实拍图标彻底去除外层底纹与边框并辅以柔和立体投影，画面更纯净。"],
         ["v3.20.20", "PC 调窗响应式 UI 修复与「分流」侧栏分隔线统一：① 修复首页并排站点（如 `金叶小区 + 5G-WiFi`）被后置 `#devicesHost .card-grid` 覆盖导致卡片挤成竖条的问题；② 修复「链路」拓扑 Portal 选中蓝框只包文字不包图标、分支胶囊右侧出线间隙、选中 Portal 整列设备发灰及垂直调窗不重适配；③ 修复「物理接线」`IPTV` 标签压住 `LAN2` 端口文字，并升级为 `980px` 容器查询消除窄窗横向截断；④ 统一「分流」页左侧两条竖线样式，使 `.pr-canvas` 左侧竖线全高贯穿整页不再半途中断。"],
