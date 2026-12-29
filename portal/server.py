@@ -903,7 +903,9 @@ def make_handler(app: PortalApp):
             self._body_consumed = True
             try:
                 raw = self.rfile.read(length).decode("utf-8")
-                return json.loads(raw), None
+                def _reject_const(_tok):
+                    raise ValueError("non_standard_json_constant")
+                return json.loads(raw, parse_constant=_reject_const), None
             except Exception:
                 return None, "malformed JSON"
 
@@ -1743,6 +1745,8 @@ def make_handler(app: PortalApp):
                     self.send_json(409, {"ok": False, "error": "diag_busy", "message": "已有另一项链路诊断正在执行，请等待完成或取消", "activeTask": task_snap})
                 elif outcome == "cooldown":
                     self.send_json(429, {"ok": False, "error": "cooldown", "retryAfterSec": retry_after, "message": f"该目标冷却中，请 {retry_after} 秒后再试", "lastTask": task_snap})
+                else:
+                    self.send_json(500, {"ok": False, "error": (task_snap or {}).get("error") or "ping_start_failed"})
                 return
 
             if path.startswith("/api/tailscale/ping/") and path.endswith("/cancel"):

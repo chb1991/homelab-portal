@@ -107,6 +107,7 @@
     let chartOpen = safeReadBool(STORAGE_CHART_KEY, false);
     let pollTimer = null;
     let pollDeadline = 0;
+    let pollFailStreak = 0;
     let snapReqSeq = 0;
     let bound = false;
 
@@ -117,9 +118,22 @@
       }
     }
 
+    function finishPollTimeout() {
+      stopPoll();
+      if (state && state.running) {
+        state.running = false;
+        render();
+      }
+      ctx.showToast("全链路体检超时，请稍后刷新查看结果");
+    }
+
     function schedulePoll() {
       stopPoll();
-      if (Date.now() > pollDeadline || document.hidden) return;
+      if (document.hidden) return;
+      if (Date.now() > pollDeadline) {
+        finishPollTimeout();
+        return;
+      }
       pollTimer = setTimeout(async () => {
         pollTimer = null;
         await fetchState(true);
@@ -129,14 +143,37 @@
     async function fetchState(fromPoll = false) {
       try {
         const { res, data } = await ctx.fetchJsonWithTimeout("/api/health-audit", { cache: "no-store" }, 6000);
-        if (!res.ok || !data || !data.ok) return false;
+        if (!res.ok || !data || !data.ok) {
+          if (fromPoll) {
+            pollFailStreak += 1;
+            if (pollFailStreak >= 3 || !navigator.onLine) {
+              stopPoll();
+              if (state && state.running) {
+                state.running = false;
+                render();
+              }
+              ctx.showToast("体检状态拉取失败，请稍后手动刷新");
+            } else {
+              schedulePoll();
+            }
+          }
+          return false;
+        }
+        pollFailStreak = 0;
         const wasRunning = Boolean(state && state.running);
         state = data;
-        render();
         if (data.running) {
-          if (!pollDeadline || Date.now() > pollDeadline) pollDeadline = Date.now() + 45000;
+          if (!fromPoll && (!pollDeadline || Date.now() > pollDeadline)) {
+            pollDeadline = Date.now() + 45000;
+          }
+          if (fromPoll && Date.now() > pollDeadline) {
+            finishPollTimeout();
+            return true;
+          }
+          render();
           schedulePoll();
         } else {
+          render();
           stopPoll();
           if (fromPoll && wasRunning) {
             if (data.lastError) {
@@ -148,7 +185,21 @@
         }
         return true;
       } catch {
-        stopPoll();
+        if (fromPoll) {
+          pollFailStreak += 1;
+          if (pollFailStreak >= 3 || !navigator.onLine) {
+            stopPoll();
+            if (state && state.running) {
+              state.running = false;
+              render();
+            }
+            ctx.showToast("体检状态轮询中断，请稍后手动刷新");
+          } else {
+            schedulePoll();
+          }
+        } else {
+          stopPoll();
+        }
         return false;
       }
     }
@@ -176,7 +227,8 @@
         }
         snapReqSeq += 1;
         viewingSnap = null;
-        if (state) state.running = true;
+        pollFailStreak = 0;
+        state = state ? Object.assign({}, state, { running: true }) : { ok: true, running: true, latest: null, history: [] };
         render();
         ctx.showToast("已触发全链路体检，约 5–12 秒更新结果");
         pollDeadline = Date.now() + 45000;
@@ -656,6 +708,12 @@
       render();
       fetchState(false);
       global.addEventListener("pagehide", stopPoll);
+      global.addEventListener("online", () => {
+        if (!document.hidden && state && state.running && Date.now() < pollDeadline) {
+          pollFailStreak = 0;
+          schedulePoll();
+        }
+      });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
           stopPoll();

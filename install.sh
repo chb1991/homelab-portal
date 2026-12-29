@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.20.15}"
+REF="${REF:-v3.20.16}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -1221,7 +1221,8 @@ if migrated:
         env_dir = os.path.dirname(env_path)
         if env_dir:
             os.makedirs(env_dir, mode=0o750, exist_ok=True)
-        with open(env_path, "a", encoding="utf-8") as ef:
+        fd_env = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+        with os.fdopen(fd_env, "a", encoding="utf-8") as ef:
             if not existing_keys:
                 ef.write("# Migrated from homelab-portal.service during upgrade\n")
             for k, v in to_append:
@@ -1260,6 +1261,7 @@ Environment="PORT=${PORT}"
 Environment="HTML_DIR=${INSTALL_DIR}/current/html"
 Environment="DATA_FILE=${INSTALL_DIR}/data/devices.json"
 Environment="CONFIG_FILE=${INSTALL_DIR}/data/config.json"
+Environment="UPDATE_STATE_DIR=${STATE_DIR}"
 Environment="TS_SOCK=/var/run/tailscale/tailscaled.sock"
 EnvironmentFile=-${ENV_FILE}
 ${EXTRA_ENV_FILES_BLOCK}

@@ -270,6 +270,8 @@ class RackWiringStore:
             return copy.deepcopy(self._state)
 
     def save_racks(self, raw_racks, expected_revision=None):
+        if expected_revision is not None and (isinstance(expected_revision, bool) or not isinstance(expected_revision, int)):
+            raise ValueError("expected_revision must be an integer")
         cleaned = validate_racks_list(raw_racks)
         with self._lock:
             if self._read_only:

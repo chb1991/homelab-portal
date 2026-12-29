@@ -692,35 +692,44 @@
         { "Content-Type": "application/json" },
         typeof ctx.authHeaders === "function" ? ctx.authHeaders() : {}
       );
-      const res = await fetch("/api/rack-wiring", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          expectedRevision: state.revision,
-          racks: nextRacks
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401 || res.status === 403) {
-        if (typeof ctx.showToast === "function") ctx.showToast("需要管理员口令才能保存物理接线配置（请在设置中填写口令）");
-        return false;
-      }
-      if (res.status === 409 && data.latest) {
-        state.revision = Number(data.latest.revision || state.revision);
-        state.racks = Array.isArray(data.latest.racks) ? data.latest.racks : [];
-        if (typeof ctx.showToast === "function") ctx.showToast("服务端接线配置已更新，已同步最新版本，请重试保存");
+      try {
+        const res = await fetch("/api/rack-wiring", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            expectedRevision: state.revision,
+            racks: nextRacks
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403 && data && (data.error === "read_only_mode" || data.error === "read_only")) {
+          if (typeof ctx.showToast === "function") ctx.showToast("当前处于只读模式，无法保存物理接线配置");
+          return false;
+        }
+        if (res.status === 401 || res.status === 403) {
+          if (typeof ctx.showToast === "function") ctx.showToast("需要管理员口令才能保存物理接线配置（请在设置中填写口令）");
+          return false;
+        }
+        if (res.status === 409 && data.latest) {
+          state.revision = Number(data.latest.revision || state.revision);
+          state.racks = Array.isArray(data.latest.racks) ? data.latest.racks : [];
+          if (typeof ctx.showToast === "function") ctx.showToast("服务端接线配置已更新，已同步最新版本，请重试保存");
+          renderSection();
+          return false;
+        }
+        if (!res.ok || !data.ok) {
+          if (typeof ctx.showToast === "function") ctx.showToast(`保存失败：${data.error || res.status}`);
+          return false;
+        }
+        state.revision = Number(data.revision || state.revision + 1);
+        state.racks = Array.isArray(data.racks) ? data.racks : [];
+        state.loaded = true;
         renderSection();
+        return true;
+      } catch {
+        if (typeof ctx.showToast === "function") ctx.showToast("保存物理接线失败，请检查网络连接");
         return false;
       }
-      if (!res.ok || !data.ok) {
-        if (typeof ctx.showToast === "function") ctx.showToast(`保存失败：${data.error || res.status}`);
-        return false;
-      }
-      state.revision = Number(data.revision || state.revision + 1);
-      state.racks = Array.isArray(data.racks) ? data.racks : [];
-      state.loaded = true;
-      renderSection();
-      return true;
     }
 
     function getHardwareSymbolId(unit) {
@@ -1735,6 +1744,7 @@
       if (pill) {
         pill.textContent = racks.length ? `${racks.length} 个机柜 · ${totalCables} 条连线` : "未配置";
       }
+      if (collapsed) return;
 
       // Site filter tabs when >= 2 racks exist
       if (siteTabs) {
@@ -2106,6 +2116,11 @@
             pb.type = "button";
             pb.addEventListener("click", () => {
               u.ports = deepClone(pv.ports);
+              const validPids = new Set(u.ports.map((x) => x.id));
+              rack.cables = rack.cables.filter((c) => (
+                (c.fromUnit !== u.id || validPids.has(c.fromPort))
+                && (c.toUnit !== u.id || validPids.has(c.toPort))
+              ));
               renderEditorBody();
             });
             presets.appendChild(pb);

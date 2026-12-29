@@ -1026,6 +1026,12 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
   background: var(--pr-surface);
   color: var(--pr-muted);
   min-width: 185px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.pr-search-box:focus-within {
+  border-color: var(--pr-blue);
+  box-shadow: 0 0 0 3px var(--pr-blue-soft);
 }
 
 .pr-search-input {

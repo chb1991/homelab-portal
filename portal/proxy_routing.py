@@ -1494,74 +1494,81 @@ class ProxyRoutingCollector:
         def _worker(batch_ips):
             resolved = {}
             try:
-                payload = json.dumps([{"query": ip, "fields": "query,status,countryCode"} for ip in batch_ips]).encode("utf-8")
-                st, _, raw = safe_http_request(
-                    "http://ip-api.com/batch",
-                    policy="public",
-                    method="POST",
-                    headers={"Content-Type": "application/json", "User-Agent": "Homelab-Portal/GeoIP"},
-                    body=payload,
-                    timeout=3.0,
-                    max_bytes=65536,
-                    allow_redirects=False,
-                )
-                if st == 200 and raw:
-                    arr = json.loads(raw.decode("utf-8", errors="replace"))
-                    if isinstance(arr, list):
-                        for item in arr:
-                            if not isinstance(item, dict):
-                                continue
-                            q = str(item.get("query") or "").strip()
-                            if item.get("status") == "success":
-                                cc = str(item.get("countryCode") or "").strip().upper()
+                try:
+                    payload = json.dumps([{"query": ip, "fields": "query,status,countryCode"} for ip in batch_ips]).encode("utf-8")
+                    st, _, raw = safe_http_request(
+                        "http://ip-api.com/batch",
+                        policy="public",
+                        method="POST",
+                        headers={"Content-Type": "application/json", "User-Agent": "Homelab-Portal/GeoIP"},
+                        body=payload,
+                        timeout=3.0,
+                        max_bytes=65536,
+                        allow_redirects=False,
+                    )
+                    if st == 200 and raw:
+                        arr = json.loads(raw.decode("utf-8", errors="replace"))
+                        if isinstance(arr, list):
+                            for item in arr:
+                                if not isinstance(item, dict):
+                                    continue
+                                q = str(item.get("query") or "").strip()
+                                if item.get("status") == "success":
+                                    cc = str(item.get("countryCode") or "").strip().upper()
+                                    if cc == "UK":
+                                        cc = "GB"
+                                    resolved[q] = cc if (cc in REGION_META and cc != "OTHER") else ""
+                                elif q:
+                                    resolved[q] = ""
+                except Exception:
+                    pass
+
+                # Fallback single lookup via api.ip.sb for up to 4 remaining IPs if batch failed
+                if not resolved:
+                    for ip in batch_ips[:4]:
+                        try:
+                            st, _, raw = safe_http_request(
+                                f"https://api.ip.sb/geoip/{quote(ip, safe='')}",
+                                policy="public",
+                                method="GET",
+                                headers={"User-Agent": "Homelab-Portal/GeoIP", "Accept": "application/json"},
+                                timeout=2.5,
+                                max_bytes=8192,
+                                allow_redirects=False,
+                            )
+                            if st == 200 and raw:
+                                d = json.loads(raw.decode("utf-8", errors="replace"))
+                                cc = str((d or {}).get("country_code") or "").strip().upper()
                                 if cc == "UK":
                                     cc = "GB"
-                                resolved[q] = cc if (cc in REGION_META and cc != "OTHER") else ""
-                            elif q:
-                                resolved[q] = ""
-            except Exception:
-                pass
+                                resolved[ip] = cc if (cc in REGION_META and cc != "OTHER") else ""
+                        except Exception:
+                            pass
 
-            # Fallback single lookup via api.ip.sb for up to 4 remaining IPs if batch failed
-            if not resolved:
-                for ip in batch_ips[:4]:
-                    try:
-                        st, _, raw = safe_http_request(
-                            f"https://api.ip.sb/geoip/{quote(ip, safe='')}",
-                            policy="public",
-                            method="GET",
-                            headers={"User-Agent": "Homelab-Portal/GeoIP", "Accept": "application/json"},
-                            timeout=2.5,
-                            max_bytes=8192,
-                            allow_redirects=False,
-                        )
-                        if st == 200 and raw:
-                            d = json.loads(raw.decode("utf-8", errors="replace"))
-                            cc = str((d or {}).get("country_code") or "").strip().upper()
-                            if cc == "UK":
-                                cc = "GB"
-                            resolved[ip] = cc if (cc in REGION_META and cc != "OTHER") else ""
-                    except Exception:
-                        pass
+                ts_done = time.time()
+                with self._lock:
+                    for ip in batch_ips:
+                        cc = resolved.get(ip, "")
+                        self._ip_geo_cache[ip] = (cc, ts_done)
+                    while len(self._ip_geo_cache) > MAX_IP_GEO_CACHE:
+                        oldest_k = next(iter(self._ip_geo_cache))
+                        self._ip_geo_cache.pop(oldest_k, None)
+                    if any(resolved.values()):
+                        for dv in self._days.values():
+                            self._heal_day_regions_locked(dv)
+                        for hv in self._hours.values():
+                            self._heal_day_regions_locked(hv)
+                    self._dirty = True
+            finally:
+                with self._lock:
+                    self._geo_job_running = False
 
-            ts_done = time.time()
+        try:
+            t = threading.Thread(target=_worker, args=(uniq,), daemon=True, name="portal-proxy-geoip")
+            t.start()
+        except Exception:
             with self._lock:
-                for ip in batch_ips:
-                    cc = resolved.get(ip, "")
-                    self._ip_geo_cache[ip] = (cc, ts_done)
-                while len(self._ip_geo_cache) > MAX_IP_GEO_CACHE:
-                    oldest_k = next(iter(self._ip_geo_cache))
-                    self._ip_geo_cache.pop(oldest_k, None)
-                if any(resolved.values()):
-                    for dv in self._days.values():
-                        self._heal_day_regions_locked(dv)
-                    for hv in self._hours.values():
-                        self._heal_day_regions_locked(hv)
-                self._dirty = True
                 self._geo_job_running = False
-
-        t = threading.Thread(target=_worker, args=(uniq,), daemon=True, name="portal-proxy-geoip")
-        t.start()
 
     def _refresh_connections_if_needed(self, force=False, ttl=OVERVIEW_TTL_SEC):
         now_m = time.monotonic()

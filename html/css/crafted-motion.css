@@ -125,6 +125,13 @@
   box-shadow: 0 6px 18px -4px rgba(59, 130, 246, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
+:root[data-skin="porcelain-os"] .hl-nav-pill-ghost.is-rail,
+:root[data-skin="porcelain-os"][data-theme="dark"] .hl-nav-pill-ghost.is-rail {
+  border-radius: var(--r-btn, 8px);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
 .mobile-tabbar .mob-tab,
 .rail-items .rail-btn {
   position: relative;
@@ -154,7 +161,7 @@
    -------------------------------------------------------------------------- */
 @media (hover: hover) and (pointer: fine) {
   body:not([data-motion="off"]) .rail-btn[data-tab="settings"] svg,
-  body:not([data-motion="off"]) .rail-btn[data-tab="nav"] svg,
+  body:not([data-motion="off"]) .rail-btn[data-tab="proxy"] svg,
   body:not([data-motion="off"]) .rail-btn[data-tab="links"] svg,
   body:not([data-motion="off"]) #quickThemeBtn svg {
     transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);
@@ -164,7 +171,7 @@
     transform: rotate(36deg);
   }
 
-  body:not([data-motion="off"]) .rail-btn[data-tab="nav"]:hover svg {
+  body:not([data-motion="off"]) .rail-btn[data-tab="proxy"]:hover svg {
     transform: rotate(18deg) scale(1.05);
   }
 
@@ -181,6 +188,7 @@
    6. Motion Accessibility & 4-Tier Guards
    -------------------------------------------------------------------------- */
 body[data-motion="off"] .hl-spot-orb,
+body[data-motion="off"] .hl-nav-pill-ghost,
 body[data-motion="light"] .hl-spot-orb {
   display: none !important;
 }

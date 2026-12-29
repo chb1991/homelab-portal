@@ -729,7 +729,7 @@ class ProbeEngine:
             if (
                 not force
                 and h_prev
-                and h_prev.get("fails", 0) >= fail_threshold
+                and (h_prev.get("fails", 0) >= fail_threshold or h_prev.get("lastState") == "policy_blocked")
                 and now_mono < float(h_prev.get("nextDueMono", 0.0))
                 and did in prev_results
             ):

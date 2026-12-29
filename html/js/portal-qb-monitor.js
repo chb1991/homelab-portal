@@ -122,6 +122,7 @@
     var payload = null;
     var loaded = false;
     var loading = false;
+    var pendingForce = false;
     var collapsed = safeReadBool(COLLAPSED_KEY, false);
     var tasksOpen = safeReadBool(TASKS_OPEN_KEY, false);
     var pollTimer = null;
@@ -182,7 +183,10 @@
     }
 
     async function load(forcePost) {
-      if (loading) return payload;
+      if (loading) {
+        if (forcePost) pendingForce = true;
+        return payload;
+      }
       var sec = getSec();
       if (sec && sec.dataset.layoutHidden === "1" && !forcePost) return payload;
       loading = true;
@@ -214,7 +218,6 @@
           payload = resObj.data;
           loaded = true;
           renderSection();
-          reconcilePolling();
           if (forcePost && ctx && typeof ctx.showToast === "function") {
             ctx.showToast(payload.online ? "qBittorrent 状态已更新" : "qBittorrent 暂不可达，已保留缓存");
           }
@@ -224,6 +227,11 @@
       } finally {
         loading = false;
         setSpinning(false);
+        reconcilePolling();
+      }
+      if (pendingForce) {
+        pendingForce = false;
+        return load(true);
       }
       return payload;
     }

@@ -18,9 +18,10 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from .probe import probe_single_target
-from .security import parse_networks, sanitize_text
+from .security import ALLOWED_URL_KEYS, is_tailscale_ip, normalize_ip, parse_networks, sanitize_text
 from .storage import _atomic_write_json
 
 SCHEMA_VERSION = 1
@@ -219,6 +220,8 @@ class ActivityHistoryStore:
         self._last_commit_mono = 0.0
         self._last_commit_hour = ""
         self._dirty = False
+        self._flush_seq = 0
+        self._saved_seq = 0
         self._last_flush_mono = 0.0
         self._last_flush_err_mono = 0.0
         self.degraded_reason = ""
@@ -524,6 +527,8 @@ class ActivityHistoryStore:
                 return True
             if not force and (now_mono - self._last_flush_mono) < DEFAULT_FLUSH_INTERVAL_SEC:
                 return True
+            self._flush_seq += 1
+            flush_seq = self._flush_seq
             payload = {
                 "schemaVersion": SCHEMA_VERSION,
                 "updatedAt": _local_now().isoformat(),
@@ -534,9 +539,12 @@ class ActivityHistoryStore:
             self._last_flush_mono = now_mono
 
         with self._io_lock:
+            if flush_seq <= self._saved_seq:
+                return True
             try:
                 os.makedirs(self._data_dir, exist_ok=True)
                 _atomic_write_json(self._file, payload)
+                self._saved_seq = flush_seq
                 return True
             except OSError as exc:
                 with self._lock:
@@ -908,6 +916,20 @@ class ActivitySampler:
             timeout = min(2.0, float(probe_cfg.get("timeout_sec", 2.0) or 2.0))
             verify_tls = bool(probe_cfg.get("verify_tls", False))
             probe_jobs = []
+            def _is_ts_url(u):
+                try:
+                    h = (urlparse(u).hostname or "").strip().lower()
+                except ValueError:
+                    return False
+                if not h:
+                    return False
+                if h.endswith(".ts.net"):
+                    return True
+                nip = normalize_ip(h)
+                return bool(nip and is_tailscale_ip(nip))
+
+            allowed_keys = ALLOWED_URL_KEYS if include_remote else tuple(k for k in ALLOWED_URL_KEYS if k not in ("tailscale", "magicdns"))
+            multi_site_unset_local = (not local_site_keys) and len(app_cfg.get("sites") or []) > 1
             for d in devices:
                 if not isinstance(d, dict) or not d.get("id"):
                     continue
@@ -917,7 +939,13 @@ class ActivitySampler:
                 if did in probes and cache_age is not None and cache_age < min(180, interval_sec // 2):
                     continue
                 dev_site = str(d.get("site") or "").strip()
-                is_local = (not local_site_keys) or (dev_site in local_site_keys)
+                if local_site_keys:
+                    is_local = dev_site in local_site_keys
+                elif multi_site_unset_local and not include_remote:
+                    # Without local_site configured on multi-site setups, skip devices with site tags unless remote opted in
+                    is_local = not dev_site
+                else:
+                    is_local = True
                 if is_local and not include_local:
                     continue
                 if (not is_local) and not include_remote:
@@ -926,32 +954,33 @@ class ActivitySampler:
                 cand_urls = []
                 urls_map = d.get("urls") if isinstance(d.get("urls"), dict) else {}
                 pref_key = str(d.get("preferredUrl") or "").strip()
-                if pref_key and pref_key != "auto":
+                if pref_key and pref_key != "auto" and (include_remote or pref_key not in ("tailscale", "magicdns")):
                     pref_u = str(urls_map.get(pref_key) or "").strip()
-                    if pref_u.startswith(("http://", "https://")):
+                    if pref_u.startswith(("http://", "https://")) and (include_remote or not _is_ts_url(pref_u)):
                         cand_urls.append(pref_u)
                 main_u = str(d.get("url") or "").strip()
-                if main_u.startswith(("http://", "https://")) and main_u not in cand_urls:
+                if main_u.startswith(("http://", "https://")) and (include_remote or not _is_ts_url(main_u)) and main_u not in cand_urls:
                     cand_urls.append(main_u)
-                for k in ("local", "lan", "tailscale", "remote"):
+                for k in allowed_keys:
                     su = str(urls_map.get(k) or "").strip()
-                    if su.startswith(("http://", "https://")) and su not in cand_urls:
+                    if su.startswith(("http://", "https://")) and (include_remote or not _is_ts_url(su)) and su not in cand_urls:
                         cand_urls.append(su)
                 if cand_urls:
                     probe_jobs.append((did, cand_urls))
 
             def _probe_dev_urls(job):
                 did_j, ulist = job
-                last_res = None
+                best_res = None
                 for u in ulist:
                     try:
                         res = probe_single_target(u, allow_nets, timeout=timeout, verify_tls=verify_tls)
-                        last_res = res
                         if res and res.get("healthy"):
                             return did_j, res
+                        if best_res is None or (res and res.get("tcpOk") and not best_res.get("tcpOk")):
+                            best_res = res
                     except Exception:
                         continue
-                return did_j, last_res
+                return did_j, best_res
 
             if len(probe_jobs) == 1:
                 did_r, res_r = _probe_dev_urls(probe_jobs[0])

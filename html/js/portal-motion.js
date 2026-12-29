@@ -313,10 +313,16 @@
   function initBlurReveal() {
     if (typeof MutationObserver !== "function") return;
     const panes = document.querySelectorAll(".view-pane");
+    const scheduledPanes = new WeakSet();
     panes.forEach((pane) => {
-      const mo = new MutationObserver((muts) => {
-        for (const m of muts) {
-          if (m.attributeName === "class" && pane.classList.contains("active")) {
+      let wasActive = pane.classList.contains("active");
+      const mo = new MutationObserver(() => {
+        const isActive = pane.classList.contains("active");
+        if (isActive && !wasActive && !scheduledPanes.has(pane)) {
+          scheduledPanes.add(pane);
+          requestAnimationFrame(() => {
+            scheduledPanes.delete(pane);
+            if (!pane.classList.contains("active")) return;
             const title = pane.querySelector(".view-title");
             if (title) runBlurReveal(title, 0);
             const hero = pane.querySelector(".home-top-summary, .dev-brief-bar, .net-env-bar");
@@ -334,19 +340,23 @@
                 );
               });
             }
-          }
+          });
         }
+        wasActive = isActive;
       });
       mo.observe(pane, { attributes: true, attributeFilter: ["class"] });
     });
 
     const drawer = document.getElementById("detailDrawer");
     if (drawer) {
+      let drawerWasOpen = drawer.classList.contains("open");
       const dmo = new MutationObserver(() => {
-        if (drawer.classList.contains("open")) {
+        const isOpen = drawer.classList.contains("open");
+        if (isOpen && !drawerWasOpen) {
           const dt = document.getElementById("drawerTitle");
           if (dt) runBlurReveal(dt, 30);
         }
+        drawerWasOpen = isOpen;
       });
       dmo.observe(drawer, { attributes: true, attributeFilter: ["class"] });
     }

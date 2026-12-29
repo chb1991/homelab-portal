@@ -72,9 +72,9 @@
   --rk-sub: var(--text-muted, #94A3B8);
   --rk-unit-fill: var(--surface-2, #1E293B);
   --rk-unit-stroke: var(--border, rgba(255, 255, 255, 0.08));
-  --rk-unit-hover-fill: #243247;
+  --rk-unit-hover-fill: var(--bg-hover, #243247);
   --rk-unit-hover-stroke: rgba(96, 165, 250, 0.42);
-  --rk-unit-sel-fill: #22324B;
+  --rk-unit-sel-fill: var(--brand-soft, #22324B);
   --rk-unit-sel-stroke: #4EA1F3;
   --rk-unit-name: var(--text, #F1F5F9);
   --rk-unit-role: var(--text-muted, #94A3B8);
@@ -422,17 +422,6 @@
   pointer-events: none;
 }
 
-.rk-port:hover .rk-port-shape,
-.rk-port.is-hl .rk-port-shape {
-  stroke: var(--rk-port-hover);
-  stroke-width: 1.6;
-}
-
-.rk-port.is-selected .rk-port-shape {
-  stroke-width: 1.8;
-  stroke: var(--rk-unit-sel-stroke);
-}
-
 /* Port Connected Color Tints */
 .rk-port.c-green .rk-port-shape { stroke: var(--rk-c-green); fill: var(--rk-c-green-soft); }
 .rk-port.c-green .rk-port-accent { fill: var(--rk-c-green); }
@@ -464,6 +453,18 @@
 .rk-port.c-slate .rk-port-accent { fill: var(--rk-c-slate); }
 .rk-port.c-slate .rk-port-lbl { fill: var(--rk-c-slate); }
 
+/* Hover / selected states placed AFTER .c-* tints so connected ports still show feedback */
+.rk-port:hover .rk-port-shape,
+.rk-port.is-hl .rk-port-shape {
+  stroke: var(--rk-port-hover);
+  stroke-width: 1.6;
+}
+
+.rk-port.is-selected .rk-port-shape {
+  stroke-width: 1.8;
+  stroke: var(--rk-unit-sel-stroke);
+}
+
 /* Orthogonal Patch Cables (1.75px Clean Lines, Zero Continuous Animation) */
 .rk-cable {
   cursor: pointer;
@@ -488,10 +489,14 @@
 
 .rk-cable-pulse {
   fill: none;
-  stroke: #FFFFFF;
+  stroke: var(--brand, #006FFF);
   stroke-width: 2.2;
   stroke-linecap: round;
   pointer-events: none;
+}
+
+:root[data-theme="dark"] .rk-cable-pulse {
+  stroke: #FFFFFF;
 }
 
 .rk-plug-ring {

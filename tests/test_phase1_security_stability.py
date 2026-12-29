@@ -729,6 +729,128 @@ class TestPhase1SecurityStability(unittest.TestCase):
                 srv.server_close()
                 app.flush_state()
 
+    def test_v32016_round2_p1_p2_concurrency_lowpower_and_validation(self):
+        import io
+        import json
+        from unittest import mock
+        from portal.activity_history import ActivityHistoryStore, ActivitySampler
+        from portal.clients import NetworkClientsCollector
+        from portal.internet import MiWiFiTrafficClient
+        from portal.notify import Notifier
+        from portal.rack_wiring import RackWiringStore
+        from portal.server import PortalApp, make_handler
+
+        # 1. ActivitySampler skips Tailscale URLs in low-power mode & preserves tcpOk over failed fallbacks
+        with tempfile.TemporaryDirectory() as td:
+            ah = ActivityHistoryStore(td, {"activity_monitor": {"enabled": True, "includeLocalDevices": True, "includeRemoteDevices": False}})
+            probed_urls = []
+
+            def fake_probe(u, allow_nets, timeout=2.0, verify_tls=False):
+                probed_urls.append(u)
+                if "192.168.1.10" in u:
+                    return {"healthy": False, "tcpOk": True, "httpOk": False, "serviceState": "tcp_only"}
+                return {"healthy": False, "tcpOk": False, "httpOk": False, "serviceState": "timeout"}
+
+            class StubApp:
+                def __init__(self):
+                    self.config = {
+                        "local_site": "Home",
+                        "sites": [{"id": "s1", "name": "Home"}, {"id": "s2", "name": "Remote"}],
+                        "security": {"allow_probe_cidrs": ["192.168.0.0/16", "100.64.0.0/10"]},
+                    }
+                    self.activity_history = ah
+                    self.presence = mock.MagicMock()
+                    self.presence.poll_sync.return_value = []
+                    self.store = mock.MagicMock()
+                    self.store.get_snapshot.return_value = {
+                        "devices": [{
+                            "id": "d1",
+                            "name": "Router",
+                            "site": "Home",
+                            "url": "http://192.168.1.10",
+                            "urls": {
+                                "lan": "http://192.168.1.10",
+                                "fallback": "http://192.168.1.11",
+                                "tailscale": "http://100.100.1.2:5000",
+                            },
+                        }]
+                    }
+                    self.probe = mock.MagicMock()
+                    self.probe.get_cached_snapshot.return_value = ({}, None)
+
+            app_stub = StubApp()
+            worker = ActivitySampler(app_stub)
+            with mock.patch("portal.activity_history.probe_single_target", side_effect=fake_probe):
+                worker.run_once()
+            self.assertNotIn("http://100.100.1.2:5000", probed_urls)
+            self.assertIn("http://192.168.1.10", probed_urls)
+            self.assertIn("http://192.168.1.11", probed_urls)
+
+        # 2. NetworkClientsCollector meta_gen prevents stale SWR from overwriting concurrent set_alias
+        with tempfile.TemporaryDirectory() as td:
+            mon = mock.MagicMock()
+            ds = mock.MagicMock()
+            ds.get_snapshot.return_value = {"devices": []}
+            col = NetworkClientsCollector(mon, ds, data_dir=td)
+            def slow_collect():
+                col.set_alias("AA:BB:CC:DD:EE:FF", "Renamed Box")
+                return {"ok": True, "stale": False, "collectedAt": "", "sources": [], "summary": {}, "clients": [], "error": ""}
+            with mock.patch.object(col, "_collect_fresh", side_effect=slow_collect):
+                col._run_refresh()
+            self.assertEqual(col._cache_at, 0.0, "Stale SWR refresh must not stamp cache when meta_gen advanced mid-flight")
+
+        # 3. MiWiFiTrafficClient._refresh_stok shares a single login across concurrent 401 refreshes
+        mi = MiWiFiTrafficClient()
+        mi.configure(url="http://192.168.31.1", password="secret", label="Main")
+        login_calls = []
+        def fake_login(base_url, password):
+            login_calls.append(1)
+            return f"stok_{len(login_calls)}", "k", "d", False
+        with mock.patch.object(mi, "_login", side_effect=fake_login):
+            s1 = mi._refresh_stok("http://192.168.31.1", "secret", failed_stok="old_stok")
+            s2 = mi._refresh_stok("http://192.168.31.1", "secret", failed_stok="old_stok")
+        self.assertEqual(s1, "stok_1")
+        self.assertEqual(s2, "stok_1")
+        self.assertEqual(len(login_calls), 1)
+
+        # 4. RackWiringStore.save_racks rejects boolean expected_revision
+        with tempfile.TemporaryDirectory() as td:
+            rw = RackWiringStore(os.path.join(td, "rack_wiring.json"))
+            with self.assertRaises(ValueError):
+                rw.save_racks([], expected_revision=True)
+
+        # 5. Notifier does not stamp cooldown when notification queue is full
+        nt = Notifier({"notifications": {"enabled": True, "bark_url": "https://api.day.app/demo", "cooldown_sec": 60}})
+        with mock.patch.object(nt, "_ensure_worker_locked", return_value=True), \
+             mock.patch.object(nt._queue, "put_nowait", side_effect=__import__("queue").Full):
+            sent = nt.notify_event("offline", "NAS", site="Home", device_id="nas1")
+        self.assertFalse(sent)
+        self.assertEqual(len(nt._cooldown), 0)
+
+        # 6. _read_json_body rejects non-standard JSON NaN / Infinity
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = os.path.join(td, "config.json")
+            dev_p = os.path.join(td, "devices.json")
+            with open(cfg_p, "w", encoding="utf-8") as f:
+                json.dump({}, f)
+            with open(dev_p, "w", encoding="utf-8") as f:
+                json.dump({"revision": 1, "devices": []}, f)
+            app = PortalApp(
+                html_dir=os.path.join(os.path.dirname(__file__), "..", "html"),
+                data_file=dev_p,
+                config_file=cfg_p,
+                ts_sock="/nonexistent.sock",
+            )
+            handler_cls = make_handler(app)
+            h = handler_cls.__new__(handler_cls)
+            raw_nan = b'{"x": NaN}'
+            h.headers = {"Content-Length": str(len(raw_nan)), "Content-Type": "application/json"}
+            h.rfile = io.BytesIO(raw_nan)
+            parsed, err = h._read_json_body()
+            self.assertIsNone(parsed)
+            self.assertEqual(err, "malformed JSON")
+            app.flush_state()
+
 
 if __name__ == "__main__":
     unittest.main()

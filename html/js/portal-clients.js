@@ -88,7 +88,12 @@
   function ipToInt(ip) {
     const parts = String(ip || "").split(".");
     if (parts.length !== 4) return 0;
-    return ((+parts[0] || 0) << 24) + ((+parts[1] || 0) << 16) + ((+parts[2] || 0) << 8) + (+parts[3] || 0);
+    return (
+      ((((+parts[0] || 0) << 24) >>> 0)
+      + (((+parts[1] || 0) << 16) >>> 0)
+      + (((+parts[2] || 0) << 8) >>> 0)
+      + (+parts[3] || 0)) >>> 0
+    );
   }
 
   function createSvgEl(tag, attrs) {

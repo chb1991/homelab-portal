@@ -308,9 +308,11 @@
 body[data-motion="off"] .u-card .u-card-thumb.is-product-photo > img,
 body[data-motion="off"] .u-card .u-card-thumb.is-product-photo::after,
 body[data-motion="off"] .u-card .u-card-thumb.is-fallback-icon > img,
+body[data-motion="off"] .u-card .u-card-thumb.is-fallback-icon > svg,
 body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-product-photo > img,
 body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-product-photo::after,
-body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img {
+body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img,
+body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-fallback-icon > svg {
   transition: none !important;
 }
 
@@ -318,9 +320,11 @@ body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img
   .u-card .u-card-thumb.is-product-photo > img,
   .u-card .u-card-thumb.is-product-photo::after,
   .u-card .u-card-thumb.is-fallback-icon > img,
+  .u-card .u-card-thumb.is-fallback-icon > svg,
   #pinnedHost .u-card .u-card-thumb.is-product-photo > img,
   #pinnedHost .u-card .u-card-thumb.is-product-photo::after,
-  #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img {
+  #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img,
+  #pinnedHost .u-card .u-card-thumb.is-fallback-icon > svg {
     transition: none !important;
   }
   .u-card:hover .u-card-thumb.is-product-photo > img,
@@ -333,7 +337,9 @@ body[data-motion="off"] #pinnedHost .u-card .u-card-thumb.is-fallback-icon > img
     opacity: calc(var(--device-shadow-opacity) * var(--studio-shadow-alpha));
   }
   .u-card:hover .u-card-thumb.is-fallback-icon > img,
-  #pinnedHost .u-card:hover .u-card-thumb.is-fallback-icon > img {
+  .u-card:hover .u-card-thumb.is-fallback-icon > svg,
+  #pinnedHost .u-card:hover .u-card-thumb.is-fallback-icon > img,
+  #pinnedHost .u-card:hover .u-card-thumb.is-fallback-icon > svg {
     transform: none;
   }
 }

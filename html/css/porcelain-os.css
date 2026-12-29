@@ -1012,8 +1012,13 @@
 
 :root[data-skin="porcelain-os"] {
   --bg: #FFFFFF;
+  --rail-bg: #FFFFFF;
   --panel: #FFFFFF;
   --panel-elevated: #F8FAFC;
+  --bg-elevated: #F8FAFC;
+  --panel-translucent: rgba(255, 255, 255, 0.88);
+  --topo-bg: #FFFFFF;
+  --topo-group-border: #E3E7EF;
   --bg-subtle: #F2F4F7;
   --infra-card-bg: #FFFFFF;
   --surface: #FFFFFF;
@@ -1051,8 +1056,13 @@
 
 :root[data-skin="porcelain-os"][data-theme="dark"] {
   --bg: #0D0E11;
+  --rail-bg: #0D0E11;
   --panel: #1B1C20;
   --panel-elevated: #23252B;
+  --bg-elevated: #23252B;
+  --panel-translucent: rgba(27, 28, 32, 0.88);
+  --topo-bg: #111318;
+  --topo-group-border: #2C2F38;
   --bg-subtle: #23252B;
   --infra-card-bg: #1B1C20;
   --surface: #1B1C20;
@@ -1089,8 +1099,20 @@
 }
 
 /* Pure Porcelain Desktop Canvas (Zero Box-in-Box, 1px Hairline Architecture) */
+:root[data-skin="porcelain-os"],
 :root[data-skin="porcelain-os"] body {
   background: var(--bg);
+}
+
+:root[data-skin="porcelain-os"] .home-dev-search {
+  background: var(--surface-2);
+  border-color: transparent;
+}
+
+:root[data-skin="porcelain-os"] .home-dev-search:focus-within {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 :root[data-skin="porcelain-os"] .topbar,
@@ -1120,6 +1142,8 @@
 
 :root[data-skin="porcelain-os"] .btn-primary:hover {
   background: var(--accent-hover);
+  box-shadow: none;
+  transform: none;
 }
 
 /* Desktop Left Rail & Seamless Internet Column */
@@ -1132,6 +1156,7 @@
   :root[data-skin="porcelain-os"] .rail-btn.active {
     background: var(--accent-soft);
     color: var(--accent);
+    box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"] .inet-sidebar {
@@ -1616,12 +1641,13 @@
   :root[data-skin="porcelain-os"] .porc-active-strip,
   :root[data-skin="porcelain-os"] .porc-hero-card,
   :root[data-skin="porcelain-os"] .presence-section,
+  :root[data-skin="porcelain-os"] .qb-section,
   :root[data-skin="porcelain-os"] .rack-section,
   :root[data-skin="porcelain-os"] .panel.net-metric-card,
   :root[data-skin="porcelain-os"] .inet-sec {
     background: var(--surface);
     border: 1px solid rgba(15, 23, 42, 0.055);
-    border-radius: 22px;
+    border-radius: 20px;
     box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
   }
 
@@ -1635,14 +1661,31 @@
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-head {
-    padding: 0 4px 6px;
+    padding: 0 4px 4px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-body {
+    margin-top: 6px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section.is-collapsed .infra-head {
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section.is-collapsed .infra-head {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"] .infra-section .infra-card,
   :root[data-skin="porcelain-os"] .infra-section .ha-panel {
     background: var(--surface);
     border: 1px solid rgba(15, 23, 42, 0.055);
-    border-radius: 18px;
+    border-radius: 20px;
     box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
   }
 
@@ -1651,6 +1694,7 @@
   :root[data-skin="porcelain-os"][data-theme="dark"] .porc-active-strip,
   :root[data-skin="porcelain-os"][data-theme="dark"] .porc-hero-card,
   :root[data-skin="porcelain-os"][data-theme="dark"] .presence-section,
+  :root[data-skin="porcelain-os"][data-theme="dark"] .qb-section,
   :root[data-skin="porcelain-os"][data-theme="dark"] .rack-section,
   :root[data-skin="porcelain-os"][data-theme="dark"] .panel.net-metric-card,
   :root[data-skin="porcelain-os"][data-theme="dark"] .inet-sec,
@@ -1664,7 +1708,7 @@
   :root[data-skin="porcelain-os"] .porc-throughput-hero {
     padding: 18px 18px 14px;
     gap: 10px;
-    margin-bottom: 14px;
+    margin-bottom: 0;
   }
 
   :root[data-skin="porcelain-os"] .porc-tp-head {
@@ -1732,7 +1776,7 @@
     flex-direction: column;
     gap: 14px;
     padding: 18px 18px 18px;
-    margin-bottom: 14px;
+    margin-bottom: 0;
   }
 
   :root[data-skin="porcelain-os"] .mob-isp-head {
@@ -1967,7 +2011,12 @@
   :root[data-skin="porcelain-os"] .porc-active-strip {
     padding: 18px 18px 16px;
     gap: 12px;
-    margin-bottom: 14px;
+    margin-bottom: 0;
+  }
+
+  /* Lift mobile toast clearly above the floating capsule dock */
+  :root[data-skin] .toast {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
   :root[data-skin="porcelain-os"] .porc-active-title {
@@ -2243,5 +2292,23 @@
 
   :root[data-skin] .main-content {
     padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Respect motion-off & prefers-reduced-motion on Porcelain hover/active transforms */
+body[data-motion="off"] .porc-stat-cell:active,
+body[data-motion="off"] .mobile-tabbar .mob-tab:active,
+body[data-motion="off"] .mob-isp-speed-btn:active {
+  transform: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin] .mobile-tabbar .mob-tab,
+  :root[data-skin] .mobile-tabbar .mob-tab:active,
+  .porc-stat-cell:active,
+  .mob-isp-speed-btn:active {
+    transform: none !important;
+    transition: none !important;
   }
 }

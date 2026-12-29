@@ -466,6 +466,10 @@ body[data-motion="off"] .qb-ico-btn.is-spinning svg {
     padding: 13px 14px;
   }
 
+  :root[data-skin="porcelain-os"] .qb-section {
+    border-radius: 20px;
+  }
+
   .qb-head-actions {
     width: 100%;
     justify-content: space-between;

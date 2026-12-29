@@ -183,6 +183,8 @@ class LinkHistoryStore:
         self._dirty_snapshots = False
         self._last_flush_mon = time.monotonic()
         self._write_seq = 0
+        self._saved_events_seq = 0
+        self._saved_snapshots_seq = 0
         self.degraded_reason = ""
         self.write_error = ""
 
@@ -654,13 +656,16 @@ class LinkHistoryStore:
             self._dirty_snapshots = False
             self._last_flush_mon = now_m
             self._write_seq += 1
+            cur_seq = self._write_seq
 
         with self._io_lock:
             try:
-                if ev_payload is not None:
+                if ev_payload is not None and cur_seq > self._saved_events_seq:
                     _atomic_write_json(self.events_path, ev_payload)
-                if sn_payload is not None:
+                    self._saved_events_seq = cur_seq
+                if sn_payload is not None and cur_seq > self._saved_snapshots_seq:
                     _atomic_write_json(self.snapshots_path, sn_payload)
+                    self._saved_snapshots_seq = cur_seq
                 self.write_error = ""
             except OSError as exc:
                 # Graceful degradation (e.g. ENOSPC / read-only filesystem): keep operating in-memory

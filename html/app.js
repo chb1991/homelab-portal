@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.15";
+  const CLIENT_APP_VERSION = "3.20.16";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1176,16 +1176,16 @@
         copyText(dev.ssh).then((ok) => showToast(ok ? "已复制 SSH 命令" : "复制失败，请长按手动复制"));
       });
     }
-    addSep();
-    addItem(dev.pinned ? "☆ 取消置顶" : "★ 置顶到常用设备", () => {
-      const cur = getDeviceById(dev.id);
-      if (!cur) return;
-      cur.pinned = !cur.pinned;
-      refreshActiveViews();
-      enqueueSave();
-      showToast(cur.pinned ? `已置顶 ${cur.name}` : `已取消置顶 ${cur.name}`);
-    });
     if (!readOnly) {
+      addSep();
+      addItem(dev.pinned ? "☆ 取消置顶" : "★ 置顶到常用设备", () => {
+        const cur = getDeviceById(dev.id);
+        if (!cur) return;
+        cur.pinned = !cur.pinned;
+        refreshActiveViews();
+        enqueueSave();
+        showToast(cur.pinned ? `已置顶 ${cur.name}` : `已取消置顶 ${cur.name}`);
+      });
       addItem("+ 管理插件后台", () => openDeviceModal(getDeviceById(dev.id) || dev, { expandPlugins: true, addEmptyRow: plugins.length === 0 }));
       addItem("✎ 编辑设备配置", () => openDeviceModal(getDeviceById(dev.id) || dev));
     }
@@ -1195,8 +1195,8 @@
     const vh = window.innerHeight;
     const mw = menu.offsetWidth || 196;
     const mh = menu.offsetHeight || 240;
-    menu.style.left = `${Math.min(e.clientX, vw - mw - 10)}px`;
-    menu.style.top = `${Math.min(e.clientY, vh - mh - 10)}px`;
+    menu.style.left = `${Math.max(10, Math.min(e.clientX, vw - mw - 10))}px`;
+    menu.style.top = `${Math.max(10, Math.min(e.clientY, vh - mh - 10))}px`;
   }
 
   // Internet Panel & Left Rail state (warm-hydrated from localStorage for zero-flicker refresh)
@@ -2040,7 +2040,7 @@
       try {
         const parsed = svgDomParser.parseFromString(`<svg xmlns="${ns}">${innerPaths}</svg>`, "image/svg+xml");
         const srcRoot = parsed && parsed.documentElement;
-        if (srcRoot && srcRoot.localName === "svg") {
+        if (srcRoot && srcRoot.localName === "svg" && !srcRoot.querySelector("parsererror")) {
           for (let n = srcRoot.firstChild; n; n = n.nextSibling) {
             if (n.nodeType === 1) svg.appendChild(document.importNode(n, true));
           }
@@ -4109,12 +4109,13 @@
         document.getElementById("aboutVersionText").textContent = `v${publicConfig.version || CLIENT_APP_VERSION} · Python stdlib`;
         renderTopbarVersionBtn(false);
         checkServerVersionDrift(publicConfig.version);
-        if (publicConfig.readOnly) {
-          const topAdd = document.getElementById("topAddBtn");
-          if (topAdd) topAdd.hidden = true;
-          const sortBtn = document.getElementById("sortModeBtn");
-          if (sortBtn) sortBtn.hidden = true;
-        }
+        const roFlag = Boolean(publicConfig.readOnly);
+        const deskAdd = document.getElementById("deskAddDevBtn");
+        if (deskAdd) deskAdd.hidden = roFlag;
+        const mobAdd = document.getElementById("mobAddDevBtn");
+        if (mobAdd) mobAdd.hidden = roFlag;
+        const sortBtn = document.getElementById("sortModeBtn");
+        if (sortBtn) sortBtn.hidden = roFlag;
         if (publicConfig.configCorrupted) {
           setOfflineBanner(true, "警告：服务端 config.json 损坏，已安全降级为只读模式。", false, "warn");
         } else if (publicConfig.storageReadOnly) {
@@ -4313,6 +4314,7 @@
     const mobBtn = document.getElementById("mobileRefreshBtn");
     const deskBtn = document.getElementById("globalRefreshBtn");
     const topoBtn = document.getElementById("topoRefreshBtn");
+    const myRefreshSeq = (runContextAwareRefresh._seq = (runContextAwareRefresh._seq || 0) + 1);
     const setBusyUi = (busy) => {
       if (mobBtn) {
         mobBtn.classList.toggle("is-spinning", busy);
@@ -4322,7 +4324,7 @@
         deskBtn.classList.toggle("spinning", busy);
         deskBtn.setAttribute("aria-busy", busy ? "true" : "false");
       }
-      if (topoBtn && activeTab === "links") {
+      if (topoBtn && (!busy || activeTab === "links")) {
         topoBtn.classList.toggle("is-spinning", busy);
         topoBtn.setAttribute("aria-busy", busy ? "true" : "false");
       }
@@ -4332,6 +4334,7 @@
     let timedOut = false;
     clearTimeout(globalRefreshSafetyTimer);
     globalRefreshSafetyTimer = setTimeout(() => {
+      if (myRefreshSeq !== runContextAwareRefresh._seq) return;
       timedOut = true;
       globalRefreshBusy = false;
       setBusyUi(false);
@@ -4390,10 +4393,12 @@
       if (!timedOut) showToast("刷新失败，已保留当前数据");
       return false;
     } finally {
-      clearTimeout(globalRefreshSafetyTimer);
-      globalRefreshSafetyTimer = null;
-      globalRefreshBusy = false;
-      setBusyUi(false);
+      if (myRefreshSeq === runContextAwareRefresh._seq) {
+        clearTimeout(globalRefreshSafetyTimer);
+        globalRefreshSafetyTimer = null;
+        globalRefreshBusy = false;
+        setBusyUi(false);
+      }
     }
   }
 
@@ -5043,7 +5048,7 @@
       const probes = (statusPayload && statusPayload.probes) || {};
       const buildSiteGroupSection = (sName, sDevs, pairCols) => {
         const cKey = getSiteColorKey(sName);
-        const isCollapsed = Boolean(collapsedSites[sName]);
+        const isCollapsed = !homeDeviceQuery.trim() && Boolean(collapsedSites[sName]);
         const sec = document.createElement("section");
         sec.className = `site-group-sec site-c-${cKey}${isCollapsed ? " is-collapsed" : ""}${pairCols ? ` sg-cols-${pairCols}` : ""}`;
         sec.dataset.siteGroup = sName;
@@ -5894,7 +5899,7 @@
         accent: groupBySite,
         action: () => toggleGroupBySite()
       },
-      {
+      ...((publicConfig && publicConfig.readOnly) ? [] : [{
         label: sortMode ? "完成设备排序" : "调整设备顺序",
         meta: sortMode ? "排序中" : "",
         accent: sortMode,
@@ -5902,7 +5907,7 @@
           if (sortMode) finishDeviceSort();
           else enterDeviceSortMode();
         }
-      },
+      }]),
       {
         label: "自定义首页模块布局",
         action: () => {
@@ -5930,7 +5935,7 @@
 
       // Native <a target="_blank"> ensures iOS Safari always opens a real new browser tab
       const row = document.createElement("a");
-      row.className = "mob-dev-row" + (plugins.length ? " has-plugins" : "");
+      row.className = "mob-dev-row" + (plugins.length ? " has-plugins" : "") + (selectedDeviceId === dev.id ? " selected" : "");
       row.dataset.devId = dev.id;
       row.href = launch.url;
       row.target = "_blank";
@@ -6455,7 +6460,7 @@
       const link = resolveDeviceAdminUrl(d);
       const st = getServiceStatus(d);
       const chip = document.createElement("div");
-      chip.className = "pin-chip" + (st.tone === "err" ? " is-err" : "");
+      chip.className = "pin-chip" + (st.tone === "err" ? " is-err" : "") + (selectedDeviceId === d.id ? " selected" : "");
       chip.dataset.devId = d.id;
 
       const a = document.createElement("a");
@@ -6690,6 +6695,13 @@
       return;
     }
     if (sortMode) return;
+    if (homeDeviceQuery.trim()) {
+      homeDeviceQuery = "";
+      const inp = document.getElementById("homeDevSearchInput");
+      const clr = document.getElementById("homeDevSearchClear");
+      if (inp) inp.value = "";
+      if (clr) clr.hidden = true;
+    }
     devSortSnapshot = devices.map((d) => ({ ...d }));
     devSortBaseRevision = revision;
     devSortRemoteChanged = false;
@@ -10420,6 +10432,10 @@
   }
 
   function openDeviceModal(dev, opts = null) {
+    if (publicConfig && publicConfig.readOnly) {
+      showToast("只读模式禁止修改设备配置");
+      return;
+    }
     imageUploadSeq += 1;
     imageUploading = false;
     const saveBtn = document.getElementById("saveDeviceBtn");
@@ -10511,6 +10527,7 @@
   }
 
   function saveDeviceFromModal() {
+    if (publicConfig && publicConfig.readOnly) { showToast("只读模式禁止保存设备配置"); return; }
     if (imageUploading) { showToast("图片正在压缩处理，请稍候"); return; }
     const name = document.getElementById("inName").value.trim();
     const url = normalizeHttpUrlInput(document.getElementById("inUrl").value);
@@ -10907,8 +10924,6 @@
         syncDiagRedactBtn();
       });
     }
-    const topAddEl = document.getElementById("topAddBtn");
-    if (topAddEl) topAddEl.addEventListener("click", () => openDeviceModal(null));
     document.getElementById("quickThemeBtn").addEventListener("click", () => {
       const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       applyThemeMode(cur === "dark" ? "light" : "dark");
@@ -11029,6 +11044,7 @@
       devSearchInput.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && devSearchInput.value) {
           e.preventDefault();
+          e.stopPropagation();
           devSearchInput.value = "";
           applyHomeSearch("");
         }
@@ -12861,6 +12877,7 @@
         const dx = Math.abs(e.touches[0].clientX - startX);
         if (dy < 0 || (dy < 16 && dx > dy)) {
           active = false;
+          sheetEl.style.transition = "";
           sheetEl.style.transform = "";
           return;
         }
@@ -12917,6 +12934,9 @@
       }
       if (!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
         proxyRoutingModule.deactivate();
+      }
+      if (!e.persisted && rackModule && typeof rackModule.destroy === "function") {
+        rackModule.destroy();
       }
     });
     window.addEventListener("pageshow", (e) => {
@@ -18715,7 +18735,6 @@
   renderPresenceSection();
   registerServiceWorker();
   loadAssetMap();
-  // Lazy-load bookmarks on first visit to "nav" tab or global search (pinned home nav already hydrated from cache)
   if (window.location.hash) {
     const initRoute = normalizeRouteSpec(window.location.hash);
     if (initRoute && initRoute.tab !== "devices") {

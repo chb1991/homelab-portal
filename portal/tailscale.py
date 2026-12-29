@@ -1164,7 +1164,7 @@ def parse_tailscale_ping_line(line):
     }
 
 
-def _terminate_proc(proc):
+def _terminate_proc(proc, close_streams=False):
     if proc is None:
         return
     try:
@@ -1184,12 +1184,13 @@ def _terminate_proc(proc):
     except Exception:
         pass
     finally:
-        for stream in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
-            if stream is not None:
-                try:
-                    stream.close()
-                except Exception:
-                    pass
+        if close_streams:
+            for stream in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
 
 class TailscalePingRunner:
@@ -1468,7 +1469,12 @@ class TailscalePingRunner:
                         err_code = parsed["error"]
                         err_detail = parsed["raw"]
 
-            _terminate_proc(proc)
+            if not task["_cancel"].is_set() and not task["_timed_out"].is_set() and not truncated:
+                try:
+                    proc.wait(timeout=0.3)
+                except subprocess.TimeoutExpired:
+                    pass
+            _terminate_proc(proc, close_streams=False)
             rc = proc.poll()
             if rc is not None and rc != 0 and not task["replies"] and not err_code:
                 err_code = "ping_failed"
@@ -1485,7 +1491,7 @@ class TailscalePingRunner:
         finally:
             if timer is not None:
                 timer.cancel()
-            _terminate_proc(proc)
+            _terminate_proc(proc, close_streams=True)
             if proc is not None:
                 with self._lock:
                     if self._active_proc is proc:

@@ -108,7 +108,6 @@ class Notifier:
                 return False
             if not self._ensure_worker_locked():
                 return False
-            self._cooldown[key] = now
             bark = self.bark_url
             hook = self.webhook_url
 
@@ -124,6 +123,8 @@ class Notifier:
 
         try:
             self._queue.put_nowait((bark, hook, title, body, event_type, device_name, site))
+            with self._lock:
+                self._cooldown[key] = now
             return True
         except queue.Full:
             print("[WARN] Notification queue full; dropping event", file=sys.stderr, flush=True)

@@ -1058,8 +1058,9 @@
       if (host.className !== nextGridCls) host.className = nextGridCls;
 
       if (!nodes.length) {
-        if (mountedOrderKey !== "__empty__") {
-          mountedOrderKey = "__empty__";
+        const emptyKey = payload ? "__empty__" : "__loading__";
+        if (mountedOrderKey !== emptyKey) {
+          mountedOrderKey = emptyKey;
           cardRegistry.clear();
           host.textContent = "";
           const empty = document.createElement("div");
@@ -1067,6 +1068,7 @@
           empty.textContent = payload ? "暂无启用的基础设施节点，可点击右上角「管理」添加。" : "正在加载基础设施运行状态...";
           host.appendChild(empty);
         }
+        notifyRender(true, 0);
         return;
       }
 
@@ -1933,6 +1935,10 @@
     function cleanup() {
       clearTimeout(followupTimer);
       followupTimer = null;
+      if (infraRevealObs) {
+        try { infraRevealObs.disconnect(); } catch {}
+        infraRevealObs = null;
+      }
       if (ctx.refreshScheduler) ctx.refreshScheduler.stop("infra");
       chartHosts.clear();
     }

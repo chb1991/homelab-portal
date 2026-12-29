@@ -181,6 +181,7 @@ class NetworkClientsCollector:
         self._cond = threading.Condition(self._lock)
         self._cache = None
         self._cache_at = 0.0
+        self._meta_gen = 0
         self._history = collections.OrderedDict()  # MAC -> deque([(up_bps, down_bps), ...])
         self._aliases, self._hidden_macs = self._load_meta()
 
@@ -257,6 +258,7 @@ class NetworkClientsCollector:
             self._write_meta_atomic(updated, hidden_copy)
             with self._lock:
                 self._aliases = updated
+                self._meta_gen += 1
                 self._cache_at = 0.0
         return {"mac": mac, "name": name}
 
@@ -278,6 +280,7 @@ class NetworkClientsCollector:
             self._write_meta_atomic(aliases_copy, updated_hidden)
             with self._lock:
                 self._hidden_macs = updated_hidden
+                self._meta_gen += 1
                 self._cache_at = 0.0
         return {"mac": mac, "hidden": want_hidden}
 
@@ -410,7 +413,7 @@ class NetworkClientsCollector:
                 ip_addr = str(first_ip.get("ip") or "").strip()
                 stats = row.get("statistics") if isinstance(row.get("statistics"), dict) else {}
 
-                online = bool(int(row.get("online") or 0))
+                online = bool(_safe_int(row.get("online")))
                 up_bps = _safe_int(stats.get("upspeed") or first_ip.get("upspeed"))
                 down_bps = _safe_int(stats.get("downspeed") or first_ip.get("downspeed"))
                 online_sec = _safe_int(stats.get("online") or first_ip.get("online"))
@@ -424,7 +427,7 @@ class NetworkClientsCollector:
                     down_bps = _safe_int(cum.get("downspeed"))
 
                 auth = row.get("authority") if isinstance(row.get("authority"), dict) else {}
-                wan_allowed = int(auth.get("wan", 1)) != 0
+                wan_allowed = _safe_int(auth.get("wan", 1), 1) != 0
                 pctl = _safe_int(row.get("pctlv2"))
                 controlled = (not wan_allowed) or (pctl > 0)
 
@@ -531,12 +534,19 @@ class NetworkClientsCollector:
         }
 
     def _run_refresh(self):
+        with self._lock:
+            start_meta_gen = self._meta_gen
         try:
             fresh = self._collect_fresh()
             with self._lock:
+                meta_changed = self._meta_gen != start_meta_gen
                 if fresh.get("ok") or self._cache is None:
-                    self._cache = fresh
-                    self._cache_at = time.monotonic()
+                    if not meta_changed:
+                        self._cache = fresh
+                        self._cache_at = time.monotonic()
+                    else:
+                        # Alias/hidden metadata changed mid-flight: do not overwrite cache with stale meta
+                        self._cache_at = 0.0
                     return dict(fresh)
                 stale_snap = dict(self._cache)
                 stale_snap["stale"] = True
@@ -575,9 +585,32 @@ class NetworkClientsCollector:
                 snap = None
                 need_bg = False
                 if self._inflight:
-                    self._cond.wait(timeout=3.5)
-                    if self._cache is not None:
+                    deadline = time.monotonic() + 3.5
+                    while self._inflight:
+                        rem = deadline - time.monotonic()
+                        if rem <= 0:
+                            break
+                        self._cond.wait(timeout=rem)
+                    if not force and self._cache is not None and (time.monotonic() - self._cache_at) < CLIENT_CACHE_TTL_SEC:
                         return dict(self._cache)
+                    if self._inflight:
+                        if self._cache is not None:
+                            stale_copy = dict(self._cache)
+                            stale_copy["stale"] = True
+                            return stale_copy
+                        return {
+                            "ok": False,
+                            "stale": True,
+                            "collectedAt": _now_iso(),
+                            "sources": [],
+                            "summary": {
+                                "total": 0, "online": 0, "band5g": 0, "band24g": 0,
+                                "wired": 0, "controlled": 0, "hiddenCount": 0,
+                                "totalUpBps": 0, "totalDownBps": 0,
+                            },
+                            "clients": [],
+                            "error": "refresh_timeout",
+                        }
                 self._inflight = True
 
         if snap is not None:

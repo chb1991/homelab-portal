@@ -4482,5 +4482,56 @@ await test("v3.20.15: Round 2 P0 fixes — Proxy tab switch crash, diag drawer c
   assert.ok(porcCss.includes('@media (max-width: 959px) and (max-height: 460px) {\n  :root[data-skin] .mobile-tabbar,\n  :root[data-skin][data-theme="dark"] .mobile-tabbar {'), "Landscape mobile dock compacts to 44px in both light and dark modes");
 });
 
+await test("v3.20.16: Round 2 P1/P2 SW timeouts, JS read-only/search/poll hardening & unified dark/focus/motion CSS", () => {
+  const swJs = fs.readFileSync(path.join(REPO, "html", "sw.js"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-health-audit.js"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-proxy-routing.js"), "utf8");
+  const rkJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-rack.js"), "utf8");
+  const topoJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-topology.js"), "utf8");
+  const infraJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-infra.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-qb-monitor.js"), "utf8");
+  const porcJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-porcelain.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-clients.js"), "utf8");
+  const drwJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-drawer.js"), "utf8");
+  const motJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-motion.js"), "utf8");
+
+  const porcCss = fs.readFileSync(path.join(REPO, "html", "css", "porcelain-os.css"), "utf8");
+  const dsCss = fs.readFileSync(path.join(REPO, "html", "css", "device-studio.css"), "utf8");
+  const cmCss = fs.readFileSync(path.join(REPO, "html", "css", "crafted-motion.css"), "utf8");
+  const rkCss = fs.readFileSync(path.join(REPO, "html", "css", "rack-wiring.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html", "css", "proxy-routing.css"), "utf8");
+  const cliCss = fs.readFileSync(path.join(REPO, "html", "css", "clients-view.css"), "utf8");
+
+  // 1. SW bundle timeout uses 8s INSTALL_CORE_TIMEOUT_MS, versioned image fallback + stale key prune
+  assert.ok(swJs.includes("pruneStaleMediaPathKeys") && swJs.includes("isVersionedCode ? INSTALL_CORE_TIMEOUT_MS : NAV_TIMEOUT_MS"), "sw.js uses 8s budget for JS/CSS bundles and prunes stale versioned images");
+
+  // 2. app.js read-only guards, home search sort/collapse/Escape polish, monotonic refresh seq, parsererror guard & rack destroy
+  assert.ok(APP_JS.includes("if (deskAdd) deskAdd.hidden = roFlag") && APP_JS.includes("if (mobAdd) mobAdd.hidden = roFlag"), "Read-only mode hides desktop & mobile Add Device buttons");
+  assert.equal(APP_JS.includes("topAddBtn"), false, "Dead #topAddBtn references removed from app.js");
+  assert.ok(APP_JS.includes("runContextAwareRefresh._seq") && APP_JS.includes('if (topoBtn && (!busy || activeTab === "links"))'), "runContextAwareRefresh uses monotonic seq and always clears #topoRefreshBtn");
+  assert.ok(APP_JS.includes("!srcRoot.querySelector(\"parsererror\")") && APP_JS.includes("rackModule.destroy()"), "makeSvg checks parsererror and pagehide destroys rackModule");
+  assert.ok(APP_JS.includes("!homeDeviceQuery.trim() && Boolean(collapsedSites[sName])"), "Home search auto-expands collapsed site groups while filtering");
+
+  // 3. Module behavioral hardening
+  assert.ok(haJs.includes("pollFailStreak >= 3") && haJs.includes("finishPollTimeout()"), "Health Audit caps poll failures & stops spinning at deadline");
+  assert.ok(prJs.indexOf('err.code === "read_only_mode"') < prJs.indexOf("err.status === 401"), "Proxy Routing checks read_only_mode before 401/403 token prompt");
+  assert.ok(rkJs.includes("const validPids = new Set(u.ports.map") && rkJs.includes("if (collapsed) return;"), "Rack editor prunes dangling cables on port preset and skips collapsed SVG render");
+  assert.ok(topoJs.includes("pingPollFailStreak >= 3"), "Topology ping poll bounds consecutive network retries");
+  assert.ok(infraJs.includes('"__loading__"') && infraJs.includes("infraRevealObs.disconnect()"), "Infra distinguishes loading vs empty and disconnects observer on cleanup");
+  assert.ok(qbJs.includes("pendingForce") && qbJs.includes("finally {\n        loading = false;\n        setSpinning(false);\n        reconcilePolling();"), "qBittorrent monitor queues forced refresh and reconciles polling in finally");
+  assert.ok(porcJs.includes('ctx.switchTab("devices")') && porcJs.includes('devPaneNow && !devPaneNow.classList.contains("active")'), "Porcelain sidebar hero switches to Home tab before scroll and skips hidden active strip rebuild");
+  assert.ok(cliJs.includes(">>> 0"), "Clients IP sort uses unsigned 32-bit shifts");
+  assert.ok(drwJs.includes("const cur = ctx.getDeviceById(dev.id) || dev;"), "Drawer buttons resolve fresh device object on click");
+  assert.ok(motJs.includes("const scheduledPanes = new WeakSet()"), "Blur-reveal deduplicates rapid classList mutations per frame");
+
+  // 4. CSS dark unification, focus rings, motion guards, rack port cascade & mobile polish
+  assert.ok(porcCss.includes("--rail-bg: #0D0E11;") && porcCss.includes("bottom: calc(84px + env(safe-area-inset-bottom, 0px))"), "Porcelain defines complete dark surface tokens and lifts mobile toast above floating dock");
+  assert.ok(CSS.includes('background: var(--surface-3, rgba(16, 20, 27') && CSS.includes('[data-theme="dark"] .toast-action { color: #0055CC; }'), "app.css removes hardcoded dark navy blocks and fixes dark toast action contrast");
+  assert.ok(dsCss.includes(".u-card-thumb.is-fallback-icon > svg"), "device-studio.css guards fallback SVG transforms under reduced motion");
+  assert.ok(cmCss.includes('body[data-motion="off"] .hl-nav-pill-ghost') && !cmCss.includes('data-tab="nav"'), "crafted-motion.css hides glide ghost when motion=off and updates [data-tab=proxy]");
+  assert.ok(rkCss.indexOf(".rk-port.c-slate") < rkCss.indexOf(".rk-port:hover .rk-port-shape"), "rack-wiring.css places port hover/selected rules after .c-* color tints");
+  assert.ok(prCss.includes(".pr-search-box:focus-within") && cliCss.includes(".clients-rename-input:focus-visible") && cliCss.includes(':root[data-theme="dark"] .clients-hide-btn.is-restore'), "Proxy & Clients add visible focus rings and dark hide/restore contrast");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

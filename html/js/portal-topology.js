@@ -4814,6 +4814,8 @@
       }
     }
 
+    let pingPollFailStreak = 0;
+
     function schedulePingPoll(taskId, scopeKey) {
       if (pingPollTimer) clearTimeout(pingPollTimer);
       if (destroyed || (typeof document !== "undefined" && document.hidden)) return;
@@ -4826,10 +4828,12 @@
         const resp = await fetch(`/api/tailscale/ping/${encodeURIComponent(taskId)}`, { cache: "no-store" });
         const data = await resp.json();
         if (!resp.ok || !data || !data.task) {
+          pingPollFailStreak = 0;
           activePingTask = null;
           renderSelectionDetails();
           return;
         }
+        pingPollFailStreak = 0;
         activePingTask = data.task;
         pingTasksByScope.set(`${scopeKey}:${data.task.targetPeerId}`, data.task);
         renderSelectionDetails();
@@ -4837,7 +4841,14 @@
           schedulePingPoll(taskId, scopeKey);
         }
       } catch {
-        // Retry once softly unless hidden/destroyed
+        pingPollFailStreak += 1;
+        if (pingPollFailStreak >= 3 || (typeof navigator !== "undefined" && !navigator.onLine)) {
+          pingPollFailStreak = 0;
+          activePingTask = null;
+          pingNotice = "链路诊断轮询中断，请检查网络后重试。";
+          renderSelectionDetails();
+          return;
+        }
         if (activePingTask && activePingTask.status === "running") {
           schedulePingPoll(taskId, scopeKey);
         }
@@ -4847,6 +4858,7 @@
     async function startPingDiag(target, deep, kind, label, scopeKey) {
       if (typeof document !== "undefined" && document.hidden) return;
       if (!target) return;
+      pingPollFailStreak = 0;
       activePingScope = scopeKey;
       pingNotice = "";
       try {

@@ -498,10 +498,10 @@
 
     function friendlyWriteError(err) {
       if (!err) return "操作失败";
+      if (err.code === "read_only_mode" || err.code === "read_only") return "当前处于只读模式，无法修改代理策略";
       if (err.status === 401 || err.status === 403 || err.code === "admin_token_required" || err.code === "invalid_admin_token") {
         return "请先在「设置 → 系统管理」中填写管理员口令";
       }
-      if (err.code === "read_only") return "当前处于只读模式，无法修改代理策略";
       if (err.status === 429 || err.code === "cooldown") return err.message || "操作过于频繁，请稍后重试";
       return "操作失败：" + (err.message || "未知错误");
     }
@@ -1257,22 +1257,7 @@
       return sec;
     }
 
-    function renderRankingSection(ov) {
-      var rankings = (ov && ov.rankings) || {};
-      var rawList = Array.isArray(rankings[state.rankTab]) ? rankings[state.rankTab] : [];
-      var q = state.rankQuery.trim().toLowerCase();
-
-      var filtered = [];
-      for (var i = 0; i < rawList.length; i++) {
-        var it = rawList[i];
-        if (state.selectedRegion && it.regionCode !== state.selectedRegion) continue;
-        if (q) {
-          var hay = (it.name + " " + (it.sub || "") + " " + it.route + " " + it.regionName + " " + it.regionCode).toLowerCase();
-          if (hay.indexOf(q) === -1) continue;
-        }
-        filtered.push(it);
-      }
-
+    function renderRankingSection() {
       var sec = el("section", "pr-section pr-rank-section");
 
       // Toolbar: 4 ranking tabs + search input
@@ -1873,6 +1858,18 @@
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
+        if (!state.strategies) {
+          state.strategies = {
+            ok: false,
+            connected: false,
+            error: (err && err.message) ? err.message : "fetch_failed",
+            groups: []
+          };
+          if (state.subtab === "strategies") {
+            clearPendingRenderTimer();
+            renderCanvas();
+          }
+        }
         return null;
       } finally {
         if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {
@@ -1894,6 +1891,18 @@
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
+        if (!state.strategies) {
+          state.strategies = {
+            ok: false,
+            connected: false,
+            error: (err && err.message) ? err.message : "fetch_failed",
+            groups: []
+          };
+          if (state.subtab === "strategies") {
+            clearPendingRenderTimer();
+            renderCanvas();
+          }
+        }
         return null;
       } finally {
         if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {
@@ -1923,6 +1932,18 @@
         return data;
       } catch (err) {
         if (err && err.name === "AbortError") return null;
+        if (!state.strategies) {
+          state.strategies = {
+            ok: false,
+            connected: false,
+            error: (err && err.message) ? err.message : "fetch_failed",
+            groups: []
+          };
+          if (state.subtab === "strategies") {
+            clearPendingRenderTimer();
+            renderCanvas();
+          }
+        }
         return null;
       } finally {
         if (refs.refreshBtn && Object.keys(state.abortCtrls).length === 0) {

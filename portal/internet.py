@@ -129,6 +129,7 @@ class MiWiFiTrafficClient:
 
     def __init__(self, timeout_sec=2.0):
         self._lock = threading.Lock()
+        self._login_lock = threading.Lock()
         self._timeout = float(timeout_sec)
         self._base_url = ""
         self._password = ""
@@ -291,6 +292,24 @@ class MiWiFiTrafficClient:
             pass
         return None, None
 
+    def _refresh_stok(self, base_url, password, failed_stok=""):
+        """Serialize LuCI logins so concurrent 401s share a single token refresh."""
+        with self._login_lock:
+            with self._lock:
+                cur_stok = self._stok
+                cur_url = self._base_url
+                cur_pwd = self._password
+            if cur_url == base_url and cur_pwd == password and cur_stok and cur_stok != failed_stok:
+                return cur_stok
+            stok, key, dev_id, new_enc = self._login(base_url, password)
+            with self._lock:
+                if self._base_url == base_url and self._password == password:
+                    self._stok = stok
+                    self._key = key
+                    self._device_id = dev_id
+                    self._new_encrypt = new_enc
+            return stok
+
     def sample_wan_mbps(self):
         now = time.monotonic()
         with self._lock:
@@ -305,20 +324,10 @@ class MiWiFiTrafficClient:
 
         try:
             if not stok:
-                stok, key, dev_id, new_enc = self._login(base_url, password)
-                with self._lock:
-                    self._stok = stok
-                    self._key = key
-                    self._device_id = dev_id
-                    self._new_encrypt = new_enc
+                stok = self._refresh_stok(base_url, password)
             rates, need_relogin = self._fetch_status_with_token(base_url, stok)
             if need_relogin:
-                stok, key, dev_id, new_enc = self._login(base_url, password)
-                with self._lock:
-                    self._stok = stok
-                    self._key = key
-                    self._device_id = dev_id
-                    self._new_encrypt = new_enc
+                stok = self._refresh_stok(base_url, password, failed_stok=stok)
                 rates, need_relogin = self._fetch_status_with_token(base_url, stok)
                 if need_relogin or rates is None:
                     raise RuntimeError("miwifi_auth_rejected")
@@ -346,12 +355,7 @@ class MiWiFiTrafficClient:
         if not (base_url and password):
             return "", "", ""
         if not stok:
-            stok, key, dev_id, new_enc = self._login(base_url, password)
-            with self._lock:
-                self._stok = stok
-                self._key = key
-                self._device_id = dev_id
-                self._new_encrypt = new_enc
+            stok = self._refresh_stok(base_url, password)
         return base_url, stok, label
 
     def _fetch_json_authed(self, api_path):
@@ -363,14 +367,8 @@ class MiWiFiTrafficClient:
         obj = json.loads(raw)
         if isinstance(obj, dict) and obj.get("code") == 401:
             with self._lock:
-                self._stok = ""
                 password = self._password
-            stok, key, dev_id, new_enc = self._login(base_url, password)
-            with self._lock:
-                self._stok = stok
-                self._key = key
-                self._device_id = dev_id
-                self._new_encrypt = new_enc
+            stok = self._refresh_stok(base_url, password, failed_stok=stok)
             url = f"{base_url}/cgi-bin/luci/;stok={stok}{api_path}"
             raw = self._http_request(url)
             obj = json.loads(raw)

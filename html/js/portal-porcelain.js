@@ -249,11 +249,22 @@
           if (act === "links" && ctx && typeof ctx.switchTab === "function") {
             ctx.switchTab("links");
           } else if (act === "presence") {
-            var pSec = document.getElementById("presenceSection");
-            if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (ctx && typeof ctx.switchTab === "function") ctx.switchTab("devices");
+            var jumpPres = function () {
+              var aSec = document.getElementById("porcActiveStrip");
+              var pSec = (aSec && !aSec.hidden) ? aSec : document.getElementById("presenceSection");
+              if (pSec && pSec.scrollIntoView) pSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            };
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(jumpPres);
+            else jumpPres();
           } else {
-            var dSec = document.getElementById("allDevicesSection");
-            if (dSec && dSec.scrollIntoView) dSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (ctx && typeof ctx.switchTab === "function") ctx.switchTab("devices");
+            var jumpDev = function () {
+              var dSec = document.getElementById("allDevicesSection");
+              if (dSec && dSec.scrollIntoView) dSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            };
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(jumpDev);
+            else jumpDev();
           }
         };
       })(cellData.action));
@@ -1347,10 +1358,14 @@
     if (!clientsStripBound && typeof window !== "undefined") {
       clientsStripBound = true;
       window.addEventListener("homelab:clients-updated", function () {
-        if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
-        if (lastMobTelemetryCtx) renderMobileHeroTelemetry();
+        var devPane = document.getElementById("view-devices");
+        var homeActive = !devPane || devPane.classList.contains("active");
+        if (homeActive && lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+        if (homeActive && lastMobTelemetryCtx) renderMobileHeroTelemetry();
       });
     }
+    var devPaneNow = document.getElementById("view-devices");
+    if (devPaneNow && !devPaneNow.classList.contains("active")) return;
     if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
       window.HomelabClients.prefetch();
     }

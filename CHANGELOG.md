@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.20.16 (2026-12-29)
+
+- **二轮全栈对抗审计 P1/P2 全面收口（后端并发与低功耗、Service Worker 离线健壮性、全前端逻辑与 8 份样式精修）**：
+  - **后端并发安全、低功耗与边界加固（11 项）**：
+    1. **`activity_history.py` 低功耗与多地址修正**：使用真实 `ALLOWED_URL_KEYS`，非远程模式严格过滤一切 Tailscale 地址及多站点未设 `local_site` 跨站设备，多地址回退保留 `tcpOk=True` 最佳观测结果；与 `link_history.py` 同步补齐单调 `_flush_seq` / `_saved_seq` 防止并发落盘乱序覆写。
+    2. **`clients.py` 写保护与并发等待**：新增单调 `_meta_gen` 阻止在途 SWR 覆写并发别名/隐藏操作，用 deadline 循环修复条件变量虚假唤醒，并以 `_safe_int()` 消除非法固件字段强转崩溃。
+    3. **`internet.py` 小米路由登录单飞化**：`MiWiFiTrafficClient` 新增 `_login_lock` 与 `_refresh_stok()`，并发 401 复用单次刷新后的 `stok` 消除登录风暴。
+    4. **`proxy_routing.py` / `probe.py` / `tailscale.py` / `notify.py` / `rack_wiring.py` / `server.py` / `install.sh`**：GeoIP 后台线程补全 `try/finally` 与启动异常解锁；`policy_blocked` 接入 60s 退避生效；`tailscale ping` 正常退出先 `wait(0.3s)` 且仅在 worker `finally` 关闭 stdout 管道避免竞态异常；通知队列满时不误记冷却；机柜修订号拒绝布尔值；JSON 解析禁用非标准 `NaN/Infinity`、`POST /api/tailscale/ping` 完整处理 `error` 分支返回 `500`；`install.sh` 注入 `UPDATE_STATE_DIR` 并以 `0640` 原子创建 `portal.env`。
+  - **Service Worker 与 11 个前端 JS 模块稳健化**：
+    1. **`sw.js`**：JS/CSS 资源包网络超时提至 8s（`INSTALL_CORE_TIMEOUT_MS`），带 `?v=` 图标离线自动回退无参缓存并清理旧版同路径键，移除无用 `LAZY_ASSETS` 与不可达死分支。
+    2. **`app.js`**：完善只读模式守卫（隐藏 PC/手机添加与排序按钮并拦截弹窗/右键置顶/手机排序）、清理死引用 `#topAddBtn`、首页搜索进入排序自动清空且搜索时自动展开折叠站点并阻止 `Escape` 冒泡、`runContextAwareRefresh` 补齐单调序号与离页清除拓扑旋转态、手机列表行/常用紧凑胶囊保留 `.selected`、抽屉手势中止同步清理 `transition`、右键菜单防负坐标裁切、`pagehide` 销毁机柜模块、`makeSvg` 校验 `parsererror`。
+    3. **子模块全面加固**：体检模块限制超时与 3 次连续失败并支持联网续轮询；代理分流优先区分只读与口令错误、策略页首拉失败展示错误态并删冗余过滤；物理机柜区分只读 403/网络异常、折叠跳过 SVG 重绘、切换端口模板自动清理悬空连线；拓扑诊断限制 3 次轮询失败；基础设施区分加载/空态并在 `cleanup()` 断开观察器；qBittorrent `finally` 恢复轮询并排队执行手动强刷；Porcelain 侧栏跨页跳转先切回首页并跳过隐藏页活跃条重绘；终端页 IP 排序改无符号 32 位；抽屉按钮实时取最新设备对象；动效 `initBlurReveal` 按帧去重。
+  - **全站 8 份 CSS 暗色统一、焦点可达性与移动端精修**：
+    1. **`porcelain-os.css`**：补全 `--rail-bg / --bg-elevated / --panel-translucent / --topo-bg / --topo-group-border` 令牌并同步覆盖根画布；消除移动端首页 3 卡片双重底边距，纳入 `.qb-section` 统一 `20px` 移动端圆角并给折叠基础设施标题补齐卡片外框；移动端 Toast 上移避开底部悬浮 Dock；补全 `data-motion="off"` 与 `prefers-reduced-motion` 按压守卫；统一 Porcelain 搜索框与扁平主按钮/侧栏激活态。
+    2. **`app.css` / `device-studio.css` / `crafted-motion.css` / `rack-wiring.css` / `proxy-routing.css` / `clients-view.css` / `qb-monitor.css`**：用 `var(--surface-3)` 替代深色硬编码蓝黑底色；移动端设置搜索框/下拉升至 `16px`、基础设施按钮升至 `34px`；补全首页搜索/分流搜索/终端重命名/拓扑浮钮/活跃下拉的键盘焦点环；修复深色 Toast 动作按钮对比度、`ico-cyan` 配色、`.btn-xs` 28px 高度、机柜已连端口悬停/选中层级与浅色光脉冲可见度、暗色隐藏/恢复按钮对比度及动效关闭守卫。
+
 ## v3.20.15 (2026-12-29)
 
 - **二轮全栈对抗审计 P0 紧急修复发布（14 项高危崩溃、安全、帧同步与布局错位清零）**（`portal/internet.py`、`portal/server.py`、`portal/proxy_egress.py`、`portal/updater.py`、`portal/security.py`、`portal/storage.py`、`scripts/docker-host-updater.sh`、`html/app.js`、`html/js/portal-clients.js`、`html/index.html`、`html/app.css`、`html/css/clients-view.css`、`html/css/porcelain-os.css`）：

@@ -83,7 +83,10 @@
       singleProbeBtn.className = "btn btn-ghost btn-xs";
       singleProbeBtn.textContent = "单设备检测";
       singleProbeBtn.title = "仅由本机浏览器检测当前这 1 台设备可达性";
-      singleProbeBtn.addEventListener("click", () => ctx.probeSingleDeviceFromClient(dev));
+      singleProbeBtn.addEventListener("click", () => {
+        const cur = ctx.getDeviceById(dev.id) || dev;
+        ctx.probeSingleDeviceFromClient(cur);
+      });
       cliReachWrap.appendChild(singleProbeBtn);
       const monMode = ctx.getDeviceMonitorMode(dev);
       kv1.append(
@@ -234,21 +237,22 @@
         pinBtn.className = "btn btn-secondary";
         pinBtn.textContent = dev.pinned ? "取消置顶" : "置顶";
         pinBtn.addEventListener("click", () => {
-          dev.pinned = !dev.pinned;
+          const cur = ctx.getDeviceById(dev.id) || dev;
+          cur.pinned = !cur.pinned;
           ctx.refreshActiveViews();
           ctx.enqueueSave();
-          ctx.showToast(dev.pinned ? "已置顶" : "已取消置顶");
+          ctx.showToast(cur.pinned ? "已置顶" : "已取消置顶");
         });
 
         const editBtn = document.createElement("button");
         editBtn.className = "btn btn-secondary drawer-edit-btn";
         editBtn.textContent = "编辑设备";
-        editBtn.addEventListener("click", () => ctx.openDeviceModal(dev));
+        editBtn.addEventListener("click", () => ctx.openDeviceModal(ctx.getDeviceById(dev.id) || dev));
 
         const delBtn = document.createElement("button");
         delBtn.className = "btn btn-danger";
         delBtn.textContent = "删除";
-        delBtn.addEventListener("click", () => ctx.confirmDeleteDevice(dev));
+        delBtn.addEventListener("click", () => ctx.confirmDeleteDevice(ctx.getDeviceById(dev.id) || dev));
         foot.append(pinBtn, editBtn, delBtn);
       }
 

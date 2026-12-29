@@ -1,4 +1,4 @@
-const APP_VERSION = "3.20.15";
+const APP_VERSION = "3.20.16";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -209,6 +209,22 @@ async function safeCachePut(cache, key, response) {
   }
 }
 
+async function pruneStaleMediaPathKeys(cache, pathname, keepKey) {
+  try {
+    if (!cache || typeof cache.keys !== "function" || typeof cache.delete !== "function") return;
+    const reqs = await cache.keys();
+    for (const r of reqs) {
+      try {
+        const u = new URL(r.url);
+        const k = u.searchParams.has("v") ? `${u.pathname}?v=${u.searchParams.get("v")}` : u.pathname;
+        if (u.pathname === pathname && k !== keepKey) {
+          await cache.delete(r);
+        }
+      } catch {}
+    }
+  } catch {}
+}
+
 async function pruneMediaCache(cache) {
   try {
     if (!cache || typeof cache.keys !== "function" || typeof cache.delete !== "function") return;
@@ -354,7 +370,8 @@ self.addEventListener("fetch", (event) => {
   // Static images: cache-first from persistent MEDIA_CACHE_VERSION (reused across app version upgrades;
   // versioned ?v= icon URLs key separately so brand icon updates apply immediately without busting device photos)
   if (IMAGE_RE.test(url.pathname)) {
-    const mediaKey = url.searchParams.has("v") ? `${url.pathname}?v=${url.searchParams.get("v")}` : url.pathname;
+    const hasV = url.searchParams.has("v");
+    const mediaKey = hasV ? `${url.pathname}?v=${url.searchParams.get("v")}` : url.pathname;
     event.respondWith((async () => {
       const mediaCache = await caches.open(MEDIA_CACHE_VERSION);
       const cached = await mediaCache.match(mediaKey);
@@ -362,10 +379,18 @@ self.addEventListener("fetch", (event) => {
       try {
         const net = await fetchWithAbortTimeout(req, {}, NAV_TIMEOUT_MS);
         if (net && net.status === 200 && net.type === "basic") {
-          event.waitUntil(safeCachePut(mediaCache, mediaKey, net.clone()).then(() => pruneMediaCache(mediaCache)));
+          event.waitUntil(
+            safeCachePut(mediaCache, mediaKey, net.clone())
+              .then(() => (hasV ? pruneStaleMediaPathKeys(mediaCache, url.pathname, mediaKey) : undefined))
+              .then(() => pruneMediaCache(mediaCache))
+          );
         }
         return net;
       } catch {
+        if (hasV) {
+          const fallback = await mediaCache.match(url.pathname);
+          if (fallback) return fallback;
+        }
         return new Response("", { status: 503, statusText: "Offline" });
       }
     })());
@@ -387,7 +412,7 @@ self.addEventListener("fetch", (event) => {
       const cached = await cache.match(exactKey);
       if (cached) return cached;
       try {
-        const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, NAV_TIMEOUT_MS);
+        const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, INSTALL_CORE_TIMEOUT_MS);
         if (fetched && fetched.status === 200 && fetched.rawType === "basic") {
           if (responseMatchesCoreVersion(fetched.headers, url.pathname, fetched.bodyBuf)) {
             event.waitUntil(safeCachePut(cache, exactKey, fetched.response.clone()));
@@ -403,7 +428,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // 3. Core HTML/JSON (/, /index.html, /manifest.json, /asset-map.json) and unversioned/other-version bundles:
-  //    Fast Network-First (2.2s deadline) with strict version-header verification + 4xx passthrough + instant shell fallback.
+  //    Fast Network-First (2.2s for HTML/JSON, 8s for code bundles) with strict version-header verification + 4xx passthrough + instant shell fallback.
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_VERSION);
 
@@ -421,7 +446,8 @@ self.addEventListener("fetch", (event) => {
     };
 
     try {
-      const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, NAV_TIMEOUT_MS);
+      const fetchBudgetMs = isVersionedCode ? INSTALL_CORE_TIMEOUT_MS : NAV_TIMEOUT_MS;
+      const fetched = await fetchBufferedShellWithTimeout(req, { cache: "no-cache" }, fetchBudgetMs);
       if (fetched && fetched.status === 200 && fetched.rawType === "basic") {
         const verMatches = responseMatchesCoreVersion(fetched.headers, url.pathname, fetched.bodyBuf);
         if (verMatches) {
@@ -432,11 +458,6 @@ self.addEventListener("fetch", (event) => {
         }
         // Version mismatch (server upgraded to version B while old SW A is still controlling an A tab):
         // NEVER write B's bytes under A's cache key!
-        // For versioned code explicitly requesting ?v=A, serve intact cached A copy if present so HTML A + JS A never mix.
-        if (isVersionedCode && vParam === APP_VERSION) {
-          const ownCached = await matchOwnCache();
-          if (ownCached) return ownCached;
-        }
         return fetched.response;
       }
       const res = fetched ? fetched.response : null;
