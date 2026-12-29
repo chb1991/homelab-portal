@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.20.20 (2026-12-29)
+
+- **PC 窗口缩放响应式 UI 专项修复与「分流」侧栏分隔线全站统一**（`html/app.css`、`html/js/portal-topology.js`、`html/js/portal-rack.js`、`html/css/rack-wiring.css`、`html/css/porcelain-os.css`、`html/css/proxy-routing.css`）：
+  1. **修复首页并排站点分组（如 `金叶小区` + `5G-WiFi`）在宽屏/缩放下卡片被压成竖条**：将 `#devicesHost .site-group-pair` 容器查询规则移至全部宽屏 `#devicesHost .card-grid` 断点之后并补全 `#devicesHost` 特异度，确保并排站点严格按 `1/2/3` 列满宽排布，彻底消除右侧空列与卡片挤扁。
+  2. **修复「链路」拓扑图 Portal 选中框裁切文字、分支胶囊出线间隙与缩放适配**：为 `.topo-hnode.is-hw` 卡片/悬停/选中样式排除 `.is-text-only`，改由原生 SVG `.topo-svg-hw-bg` 完整包裹图标与文字；对齐 `.topo-hpill` 宽度消除 `-` 按钮右侧出线悬空；选中根节点完整高亮子树不再将下属设备全列置灰；`handleResize()` 放开 PC 垂直调窗重适配。
+  3. **修复「物理接线」机柜标签压端口与调窄浏览器横向裁切**：提升行距至 `32px` 并在标签打分器中强制避让全部网口区与设备卡范围，彻底消除 `IPTV` 标签覆盖 `LAN2` 端口文字；将 `.rack-grid` 切换为 `@container rack-body (min-width: 980px)` 并与 JS `hostW >= 980` 严格同步，PC 调窄浏览器自动切单列零裁切。
+  4. **统一「分流」页左侧两条竖向分隔线与全站一致**：Porcelain 皮肤全 5 页统一 `.rail-items` 单一 `var(--border-subtle)` 右分隔线（消除 `tab-proxy` 双边线/深浅不一）；桌面端将分流侧栏竖线移至 `.pr-canvas` 左侧通栏贯穿整页高度，彻底解决滚动时竖线在 `应用流量` 下方中断的问题。
+
 ## v3.20.19 (2026-12-29)
 
 - **「代理分流」地区归因精准度修复与非代理出站口径统一**（`portal/proxy_routing.py`、`tests/test_proxy_routing.py`）：

@@ -216,7 +216,7 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 /* Left Proxy Telemetry Sidebar */
 .pr-sidebar {
   background: var(--pr-bg);
-  border-right: 1px solid var(--pr-border-soft);
+  border-right: none;
   padding: 14px 18px 28px;
   display: flex;
   flex-direction: column;
@@ -1565,18 +1565,38 @@ body[data-motion="off"] .pr-icon-btn.is-spinning svg {
 
 /* Desktop Full-Bleed Mode when Proxy Routing Tab is Active */
 @media (min-width: 960px) {
+  .pr-layout {
+    min-height: calc(100vh - var(--topbar-h, 50px) - 42px);
+  }
+
   .pr-sidebar {
     position: sticky;
     top: calc(var(--topbar-h, 52px) + 42px);
     align-self: start;
     max-height: calc(100vh - var(--topbar-h, 52px) - 42px);
     overflow-y: auto;
+    border-right: none;
+  }
+
+  /* Full-height vertical divider matching Home/Clients/Links/Settings rail hairlines */
+  .pr-canvas {
+    border-left: 1px solid var(--border, var(--pr-border-soft));
+    min-height: 100%;
+  }
+
+  :root[data-skin="porcelain-os"] .pr-canvas {
+    border-left-color: var(--border-subtle);
+  }
+
+  :root[data-skin="porcelain-os"] .pr-subbar {
+    border-bottom-color: var(--border-subtle);
   }
 
   body.tab-proxy .nav-rail,
   :root[data-skin] body.tab-proxy .nav-rail {
     width: var(--rail-w);
     grid-template-columns: var(--rail-w);
+    border-right: none;
   }
 
   body.tab-proxy .inet-desktop-slot,

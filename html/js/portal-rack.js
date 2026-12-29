@@ -1199,7 +1199,7 @@
 
       const PAD_X = isCompact ? 6 : 10;
       const PAD_Y = isCompact ? 8 : 10;
-      const GAP_U = isCompact ? 24 : 26;
+      const GAP_U = isCompact ? 28 : 32;
       const H_1U = isCompact ? 50 : 54;
       const H_2U = isCompact ? 60 : 66;
       const NAME_W_COMPACT = 148;
@@ -1449,7 +1449,7 @@
         const baseY = uInfo ? (uInfo.y + uInfo.h + GAP_U / 2) : (PAD_Y + 24);
         const cnt = corridorUsage.get(afterRowIdx) || 0;
         corridorUsage.set(afterRowIdx, cnt + 1);
-        const offsets = [-7.5, 5.5, -10, 9, 0];
+        const offsets = [-6, 5, -9.5, 9, 0];
         return baseY + (offsets[cnt % offsets.length] || 0);
       };
 
@@ -1551,22 +1551,49 @@
         let bestX = tagCandidates[0][0];
         let bestY = tagCandidates[0][1];
         let bestScore = Infinity;
-        tagCandidates.forEach(([ax0, ay0], candIdx) => {
-          const shiftsX = [0, tw * 0.65, -tw * 0.65, tw * 1.3, -tw * 1.3];
-          const shiftsY = [0, 5.5, -5.5];
+        const unitRects = unitLayout.map((u) => ({
+          id: u.unit.id,
+          y1: u.y,
+          y2: u.y + u.h,
+          bay: bayBoundsByUnit.get(u.unit.id) || null,
+          ubay: uplinkBayBoundsByUnit.get(u.unit.id) || null
+        }));
+        const extraCands = tagCandidates.slice();
+        if (effColor === "orange" && iptvChannelBaseX) {
+          extraCands.push([iptvChannelBaseX, tagCandidates[0][1]]);
+        }
+        extraCands.forEach(([ax0, ay0], candIdx) => {
+          const shiftsX = [0, tw * 0.65, -tw * 0.65, tw * 1.25, -tw * 1.25, tw * 1.85, -tw * 1.85];
+          const shiftsY = [0, -4, 4, -8, 8];
           for (const dyShift of shiftsY) {
             const ay = ay0 + dyShift;
+            const tagTop = ay - th / 2;
+            const tagBot = ay + th / 2;
             for (const dxShift of shiftsX) {
               const clampedX = Math.max(PORT_AREA_X + tw / 2, Math.min(UNIT_X + UNIT_W - tw / 2 - 4, ax0 + dxShift));
-              let penalty = candIdx * 10 + Math.abs(dxShift) * 0.6 + Math.abs(dyShift) * 1.4;
+              const tagL = clampedX - tw / 2;
+              const tagR = clampedX + tw / 2;
+              let penalty = candIdx * 10 + Math.abs(dxShift) * 0.55 + Math.abs(dyShift) * 1.3;
+              for (const ur of unitRects) {
+                if (tagBot > ur.y1 - 1 && tagTop < ur.y2 + 1) {
+                  // Never let a cable tag overlap port labels/bays; only allow vertical-bus tags inside open right gutter
+                  if (ur.bay && tagR > ur.bay.left - 4 && tagL < ur.bay.right + 4) {
+                    penalty += 1400;
+                  } else if (ur.ubay && tagR > ur.ubay.left - 4 && tagL < ur.ubay.right + 4) {
+                    penalty += 1400;
+                  } else if (tagL < maxMainBayRight + 4) {
+                    penalty += 900;
+                  }
+                }
+              }
               for (const pp of allPortPts) {
-                if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay - (pp.iconY - 3)) < 17) {
-                  penalty += 260;
+                if (Math.abs(clampedX - pp.x) < (tw / 2 + 10) && Math.abs(ay - (pp.iconY - 6)) < (th / 2 + 13)) {
+                  penalty += 600;
                 }
               }
               for (const seg of placedHorizSegs) {
                 if (seg.cid === c.id) continue;
-                if (Math.abs(ay - seg.y) < (th / 2 + 2.5) && (clampedX + tw / 2) > (seg.x1 - 2) && (clampedX - tw / 2) < (seg.x2 + 2)) {
+                if (Math.abs(ay - seg.y) < (th / 2 + 2.5) && tagR > (seg.x1 - 2) && tagL < (seg.x2 + 2)) {
                   penalty += 420;
                 }
               }
@@ -1809,10 +1836,10 @@
         ? racks
         : racks.filter((r) => (r.site || r.name) === activeSiteFilter);
 
-      // Compute exact 1:1 CSS pixel width for each rack SVG from container width
+      // Compute exact 1:1 CSS pixel width for each rack SVG from container width (matches @container rack-body 980px)
       const hostW = Math.round(host.clientWidth || (sec.clientWidth ? sec.clientWidth - 32 : 0) || 1200);
       lastMeasuredGridW = hostW;
-      const isTwoCol = visibleRacks.length >= 2 && window.innerWidth >= 1160;
+      const isTwoCol = visibleRacks.length >= 2 && hostW >= 980;
       const perCardInnerW = isTwoCol
         ? Math.floor((hostW - 14) / 2) - 24
         : hostW - 24;

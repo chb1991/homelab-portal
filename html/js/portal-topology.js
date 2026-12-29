@@ -3431,7 +3431,7 @@
       const rootW = compact ? 168 : 244;
       const rootH = compact ? 60 : 66;
       const rootAnchorY = Math.round(rootH / 2);
-      const rootInset = 2;
+      const rootInset = 1;
 
       const pillW = compact ? 156 : 204;
       const pillH = compact ? 62 : 70;
@@ -4034,7 +4034,7 @@
         addDescendants(node.id);
       } else if (type === "portal" || type === "root" || type === "client") {
         addAncestors(node.id);
-        addDescendants(node.id, 1);
+        addDescendants(node.id);
       }
       return { hNodes, hEdges, hGroups };
     }
@@ -6829,7 +6829,7 @@
       if (cw <= 40) return;
 
       const widthChanged = Math.abs(cw - lastObservedW) >= 2;
-      const heightChanged = fs && Math.abs(ch - lastObservedH) >= 2;
+      const heightChanged = Math.abs(ch - lastObservedH) >= 2;
       if (!widthChanged && !heightChanged && lastStructSig) return;
 
       const prevCw = lastCanvasW || cw;

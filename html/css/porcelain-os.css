@@ -1298,11 +1298,15 @@
     box-shadow: none;
   }
 
-  :root[data-skin="porcelain-os"] body.rail-collapsed .rail-items,
-  :root[data-skin="porcelain-os"] body.rail-collapsed .rail-collapse-btn,
-  :root[data-skin="porcelain-os"] body.tab-proxy .rail-items,
-  :root[data-skin="porcelain-os"] body.tab-proxy .rail-collapse-btn {
-    border-right-color: transparent;
+  /* Unify left icon-rail divider identically across all 5 tabs (single hairline, zero double border) */
+  :root[data-skin="porcelain-os"] .rail-items,
+  :root[data-skin="porcelain-os"] .rail-collapse-btn {
+    border-right-color: var(--border-subtle);
+  }
+
+  :root[data-skin="porcelain-os"] body.rail-collapsed .nav-rail,
+  :root[data-skin="porcelain-os"] body.tab-proxy .nav-rail {
+    border-right: none;
   }
 
   :root[data-skin="porcelain-os"] .panel.net-metric-card,

@@ -4586,5 +4586,21 @@ await test("v3.20.18: Round 3 P1/P2 SW fallback, JS concurrency/readOnly/polling
   assert.ok(haCss.includes(":root[data-theme=\"dark\"] .ha-foot-meta.is-stale") && qbCss.includes("--qb-green: #15803D;") && prCss.includes(".pr-mode-select") && rkCss.includes("color-mix("), "Sub-module CSS fixes dark stale contrast, light AA status inks, mobile 16px select & opaque SVG fills");
 });
 
+await test("v3.20.20: PC resize UI fixes — topology SVG root selection/pill flush/resize, site-group-pair #devicesHost cascade, rack container grid/tag anti-overlap & full-height proxy dividers", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const rkJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  const rkCss = fs.readFileSync(path.join(REPO, "html/css/rack-wiring.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html/css/proxy-routing.css"), "utf8");
+
+  assert.ok(CSS.includes(".topo-node.is-selected .topo-hnode.is-hw:not(.is-text-only)") && CSS.includes(".topo-hnode.is-branch {\n  padding: 2px 4px 0;"), "Topology excludes SVG text-only foreignObject from duplicate HTML selection boxes and aligns branch pills flush");
+  assert.ok(topoJs.includes("const heightChanged = Math.abs(ch - lastObservedH) >= 2;") && !topoJs.includes("addDescendants(node.id, 1)"), "Topology re-fits on PC vertical resize and keeps full subtree lit when selecting root Portal");
+  const wideIdx = CSS.indexOf("grid-template-columns: repeat(11, minmax(0, 192px));");
+  const pairIdx = CSS.indexOf("#devicesHost .site-group-pair.sg-pair-2-3 > .site-group-sec.sg-cols-2 .card-grid");
+  assert.ok(wideIdx > 0 && pairIdx > wideIdx, "Paired site-group .card-grid overrides MUST sit after wide #devicesHost breakpoints with #devicesHost specificity");
+  assert.ok(rkCss.includes("@container rack-body (min-width: 980px)") && rkJs.includes("hostW >= 980") && rkJs.includes("ur.bay && tagR > ur.bay.left - 4"), "Rack uses 980px container query matching JS width and excludes cable tags from overlapping port bays");
+  assert.ok(prCss.includes(".pr-canvas {\n    border-left: 1px solid var(--border, var(--pr-border-soft));") && porcCss.includes(":root[data-skin=\"porcelain-os\"] .rail-items,\n  :root[data-skin=\"porcelain-os\"] .rail-collapse-btn {\n    border-right-color: var(--border-subtle);"), "Proxy Routing vertical dividers run full height and match all other modules identically");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
