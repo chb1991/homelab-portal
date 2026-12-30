@@ -427,31 +427,36 @@
       const actions = document.createElement("div");
       actions.className = "ha-head-actions";
 
-      if (snap) {
-        const detBtn = document.createElement("button");
-        detBtn.type = "button";
-        detBtn.className = `ha-act-btn${detailsOpen ? " is-active" : ""}`;
-        detBtn.textContent = "详情";
-        detBtn.addEventListener("click", () => {
-          detailsOpen = !detailsOpen;
-          if (detailsOpen) selectedDimId = null;
-          safeWriteBool(STORAGE_DETAILS_KEY, detailsOpen);
-          render();
-        });
-        actions.appendChild(detBtn);
-      }
+      if (snap || history.length > 0) {
+        const subActs = document.createElement("div");
+        subActs.className = "ha-head-sub-acts";
+        if (snap) {
+          const detBtn = document.createElement("button");
+          detBtn.type = "button";
+          detBtn.className = `ha-act-btn${detailsOpen ? " is-active" : ""}`;
+          detBtn.textContent = "详情";
+          detBtn.addEventListener("click", () => {
+            detailsOpen = !detailsOpen;
+            if (detailsOpen) selectedDimId = null;
+            safeWriteBool(STORAGE_DETAILS_KEY, detailsOpen);
+            render();
+          });
+          subActs.appendChild(detBtn);
+        }
 
-      if (history.length > 0) {
-        const chartBtn = document.createElement("button");
-        chartBtn.type = "button";
-        chartBtn.className = `ha-act-btn${chartOpen ? " is-active" : ""}`;
-        chartBtn.textContent = "趋势";
-        chartBtn.addEventListener("click", () => {
-          chartOpen = !chartOpen;
-          safeWriteBool(STORAGE_CHART_KEY, chartOpen);
-          render();
-        });
-        actions.appendChild(chartBtn);
+        if (history.length > 0) {
+          const chartBtn = document.createElement("button");
+          chartBtn.type = "button";
+          chartBtn.className = `ha-act-btn${chartOpen ? " is-active" : ""}`;
+          chartBtn.textContent = "趋势";
+          chartBtn.addEventListener("click", () => {
+            chartOpen = !chartOpen;
+            safeWriteBool(STORAGE_CHART_KEY, chartOpen);
+            render();
+          });
+          subActs.appendChild(chartBtn);
+        }
+        actions.appendChild(subActs);
       }
 
       const runBtn = document.createElement("button");

@@ -2199,7 +2199,7 @@
 
   /* --- Screen 2: Devices Section (#allDevicesSection) --- */
   :root[data-skin="porcelain-os"] #allDevicesSection .view-head {
-    padding: 0 4px 8px;
+    padding: 0 4px 10px;
     margin-bottom: 0;
     align-items: center;
   }
@@ -2245,15 +2245,32 @@
   :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar {
     gap: 10px;
     margin-bottom: 12px;
+    align-items: stretch;
   }
 
+  /* Zero negative-inset overflow & disable WebKit scroll+mask top-clipping bug */
   :root[data-skin="porcelain-os"] #allDevicesSection .site-tabs {
+    display: flex;
+    align-items: center;
     gap: 6px;
+    height: auto;
+    min-height: 36px;
+    padding: 2px 12px 2px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: none;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar .site-tab {
-    height: 30px;
-    padding: 0 12px;
+    height: 32px;
+    min-height: 32px;
+    line-height: 1;
+    padding: 0 13px;
     border: 0;
     border-radius: 999px;
     font-size: 13px;
@@ -2261,6 +2278,12 @@
     color: var(--text-secondary);
     background: rgba(255, 255, 255, 0.72);
     box-shadow: none;
+    flex-shrink: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #allDevicesSection .filter-bar .site-tab::before {
+    display: none;
+    content: none;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] #allDevicesSection .filter-bar .site-tab {
@@ -2510,6 +2533,7 @@
     align-items: center;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-title,
   :root[data-skin="porcelain-os"] .infra-section .infra-title {
     font-size: 17px;
     font-weight: 700;
@@ -2566,34 +2590,80 @@
     gap: 14px;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-head {
+    align-items: center;
+    gap: 10px;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-id {
+    align-items: center;
+    gap: 11px;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-ico,
   :root[data-skin="porcelain-os"] .infra-section .infra-card-ico {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
     border: 0;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-name,
   :root[data-skin="porcelain-os"] .infra-section .infra-card-name {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 650;
-    letter-spacing: -0.015em;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
     color: var(--text);
   }
 
-  :root[data-skin="porcelain-os"] .infra-section .infra-card-status-row,
-  :root[data-skin="porcelain-os"] .infra-section .infra-card-sub {
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-status-row,
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-status-row {
+    margin-top: 3px;
+    gap: 5px;
     font-size: 12px;
+    line-height: 1.3;
     font-weight: 450;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-dot {
+    width: 6px;
+    height: 6px;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-st-label {
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-sub,
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-sub {
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--text-muted);
+  }
+
+  /* Clean single-dot subtitle ('● 在线 · 嘉森小区 · 服务器' without double-dot clash) */
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-site-tag {
+    color: var(--text-muted);
+    font-weight: 450;
+    gap: 0;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-site-tag .site-dot {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-badge,
   :root[data-skin="porcelain-os"] .infra-section .infra-card-badge {
     border: 0;
     border-radius: 999px;
-    padding: 3px 10px;
+    padding: 4px 10px;
     background: #F1F3F7;
     color: var(--text-secondary);
     font-size: 12px;
     font-weight: 500;
+    line-height: 1.2;
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-card-badge {
@@ -2621,12 +2691,14 @@
     font-weight: 650;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-m-lbl,
   :root[data-skin="porcelain-os"] .infra-section .infra-m-lbl {
     font-size: 12px;
     font-weight: 500;
     color: var(--text-secondary);
   }
 
+  :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-chip,
   :root[data-skin="porcelain-os"] .infra-section .infra-chip {
     border: 0;
     border-radius: 999px;
@@ -3385,12 +3457,14 @@
     padding-bottom: 0;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #ovContextKv .kv-k,
   :root[data-skin="porcelain-os"] #modContext .kv-k {
     font-size: 13px;
     font-weight: 450;
     color: var(--text-muted);
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #ovContextKv .kv-v,
   :root[data-skin="porcelain-os"] #modContext .kv-v {
     font-size: 14px;
     font-weight: 500;
@@ -3402,22 +3476,26 @@
     border-radius: 20px;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #modKpi .kpi-label,
   :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-label {
     font-size: 13px;
     font-weight: 500;
     color: var(--text-muted);
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #modKpi .kpi-val,
   :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-val {
     font-size: 20px;
     font-weight: 650;
     letter-spacing: -0.02em;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #modKpi .kpi-sub,
   :root[data-skin="porcelain-os"] #homeOverviewSection .kpi-box .kpi-sub {
     font-size: 12px;
   }
 
+  :root[data-skin="porcelain-os"] #view-devices #ovBarHost .bar-item .bar-name,
   :root[data-skin="porcelain-os"] #modBar .bar-name {
     font-size: 14px;
     font-weight: 550;

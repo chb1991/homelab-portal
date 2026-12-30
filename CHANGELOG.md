@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.20.27 (2026-12-30)
+
+- **手机端三处卡片头部与站点筛选栏精细 UI 修复（`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/app.css`、`html/app.js`）**：
+  1. **基础设施主机卡头部重排（如 `Dell 3681`）**：修复 `#view-devices` 高权重选择器暗中压小标题的问题，将主机名提升至 `16px/650`、左侧图标升级至 `36×36px` 并与双行标题垂直居中对齐；隐藏副标题站点冗余第二颗彩点并收敛配色，彻底告别 `● 在线 · ● 嘉森小区 · 服务器` 的双圆点杂乱撞色；同步补齐首页概览/耗时/KPI 规则的 `#view-devices` 权重以确保字阶全面生效。
+  2. **彻底修复「设备」下方站点筛选胶囊上半截被裁切**：移除 `.site-tab::before` 造成垂直溢出的负 `inset: -5px 0`，并为 `#allDevicesSection .site-tabs` 清除引发 iOS WebKit 裁切错位的 `-webkit-overflow-scrolling: touch` 与 `-webkit-mask-image`，补充上下缓冲留白、`touch-action: pan-x`、`overscroll-behavior-y: none` 与 `scrollTop` 归零守卫，确保「全部 / 嘉森小区 / 金叶小区 / 5G-WiFi」胶囊全高完整无裁切。
+  3. **「全链路体检」移动端卡片头部升级清爽双行网格**：由单行 5 项硬挤升级为双行有序布局——首行「全链路体检」左对齐、柔蓝「↻ 检测」胶囊（同款 `+ 添加` 风格）右对齐；次行恢复柔和色彩状态胶囊（如 `● 92分 · 完美`，与主机卡 `● TS 正常` 同系）左对齐、「详情 / 趋势」次级链接右对齐，留白舒展、主次分明且桌面端保持原貌。
+
 ## v3.20.26 (2026-12-30)
 
 - **手机端首页间距均分、字阶严格统一、下滑防回跳与「代理分流」子标签自动跳转（`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/css/qb-monitor.css`、`html/css/proxy-routing.css`、`html/app.css`、`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-qb-monitor.js`、`html/js/portal-infra.js`、`html/js/portal-proxy-routing.js`）**：

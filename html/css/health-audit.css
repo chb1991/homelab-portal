@@ -111,6 +111,10 @@
   flex-shrink: 0;
 }
 
+.ha-head-sub-acts {
+  display: contents;
+}
+
 .ha-act-btn {
   font-family: inherit;
   height: 24px;
@@ -644,14 +648,18 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
     box-shadow: none;
   }
 
+  /* Clean 2-row iOS 26 card header on mobile: Row 1 (Title + Detect CTA), Row 2 (Score Pill + Detail/Trend) */
   :root[data-skin="porcelain-os"] .ha-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
+    column-gap: 10px;
+    row-gap: 8px;
   }
 
-  :root[data-skin="porcelain-os"] .ha-head-left {
-    gap: 8px;
-    align-items: baseline;
+  :root[data-skin="porcelain-os"] .ha-head-left,
+  :root[data-skin="porcelain-os"] .ha-head-actions {
+    display: contents;
   }
 
   :root[data-skin="porcelain-os"] .ha-title {
@@ -659,26 +667,38 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--text);
+    grid-column: 1;
+    grid-row: 1;
   }
 
   :root[data-skin="porcelain-os"] .ha-overall-badge {
-    background: transparent;
-    padding: 0;
-    border-radius: 0;
-    font-size: 13px;
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
     font-weight: 550;
+    line-height: 1.3;
+    gap: 5px;
   }
 
-  :root[data-skin="porcelain-os"] .ha-head-actions {
-    gap: 8px;
+  :root[data-skin="porcelain-os"] .ha-head-sub-acts {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
   }
 
   :root[data-skin="porcelain-os"] .ha-act-btn {
-    min-height: 30px;
-    padding: 0 4px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 2px;
     background: transparent;
     border: 0;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-muted);
   }
@@ -690,26 +710,30 @@ body[data-motion="off"] .ha-run-btn.is-running svg {
   }
 
   :root[data-skin="porcelain-os"] .ha-run-btn {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
     min-height: 30px;
     height: 30px;
     padding: 0 12px;
     border: 0;
     border-radius: 999px;
-    background: #F1F3F7;
+    background: rgba(0, 111, 255, 0.10);
     color: #006FFF;
     font-size: 13px;
     font-weight: 600;
+    gap: 5px;
     box-shadow: none;
   }
 
   :root[data-skin="porcelain-os"] .ha-run-btn:active:not(:disabled) {
-    background: #E7ECF4;
+    background: rgba(0, 111, 255, 0.16);
     transform: scale(0.97);
   }
 
   :root[data-skin="porcelain-os"][data-theme="dark"] .ha-run-btn {
-    background: rgba(255, 255, 255, 0.08);
-    color: #4A9BFF;
+    background: rgba(74, 155, 255, 0.16);
+    color: #5DA0FF;
   }
 
   :root[data-skin="porcelain-os"] .ha-mini-grid {

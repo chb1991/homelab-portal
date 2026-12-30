@@ -6478,6 +6478,10 @@ html.theme-switching *::after {
 
   .site-tabs {
     gap: 6px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    touch-action: pan-x;
+    overscroll-behavior-y: none;
   }
 
   .filter-bar .site-tab {
@@ -6491,7 +6495,7 @@ html.theme-switching *::after {
   .filter-bar .site-tab::before {
     content: "";
     position: absolute;
-    inset: -5px 0;
+    inset: 0;
   }
 
   .filter-bar .site-tab::after {

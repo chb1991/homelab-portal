@@ -4899,5 +4899,44 @@ await test("v3.20.26: Uniform 12px mobile Home gaps, strict monotonic type scale
   );
 });
 
+await test("v3.20.27: Mobile Infra header hierarchy/single-dot subtitle, unclipped site-tabs pills & airy 2-row Health Audit header", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html/css/health-audit.css"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html/js/portal-health-audit.js"), "utf8");
+
+  // 1. Balanced braces & strict CSP
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  assert.equal(haCss.split("{").length, haCss.split("}").length, "health-audit.css braces balanced");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.equal(haJs.includes(".style.") || /innerHTML/.test(haJs), false, "portal-health-audit.js obeys strict CSP");
+
+  // 2. Fix 1: Infra host card header centers 36px icon, beats #view-devices specificity & removes double-dot site-tag clutter
+  assert.ok(
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-head {\n    align-items: center;') &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-devices .infra-section .infra-card-name,\n  :root[data-skin="porcelain-os"] .infra-section .infra-card-name {\n    font-size: 16px;') &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-devices .infra-section .infra-site-tag .site-dot {\n    display: none;'),
+    "Mobile Infra card header upgrades title specificity, centers 36px icon & removes redundant second colored dot"
+  );
+
+  // 3. Fix 2: Devices site-tabs eliminate negative-inset vertical scroll & WebKit mask clipping
+  assert.equal(CSS.includes("inset: -5px 0;"), false, "app.css no longer creates negative-inset vertical overflow inside horizontal .site-tabs");
+  assert.ok(
+    porcCss.includes(':root[data-skin="porcelain-os"] #allDevicesSection .site-tabs {\n    display: flex;') &&
+    porcCss.includes("-webkit-mask-image: none;\n    mask-image: none;") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #allDevicesSection .filter-bar .site-tab::before {\n    display: none;') &&
+    APP_JS.includes("if (host.scrollTop) host.scrollTop = 0;"),
+    "Mobile Devices site-tabs disable WebKit mask/vertical-scroll clipping and reset scrollTop"
+  );
+
+  // 4. Fix 3: Health Audit card uses clean 2-row mobile grid while preserving desktop single-row layout via display: contents
+  assert.ok(
+    haJs.includes('subActs.className = "ha-head-sub-acts";') &&
+    haCss.includes(".ha-head-sub-acts {\n  display: contents;\n}") &&
+    haCss.includes(':root[data-skin="porcelain-os"] .ha-head {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;') &&
+    haCss.includes(':root[data-skin="porcelain-os"] .ha-head-sub-acts {\n    grid-column: 2;\n    grid-row: 2;'),
+    "Health Audit upgrades mobile header to airy 2-row grid (Title + Detect pill / Score pill + Detail & Trend)"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
