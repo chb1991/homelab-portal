@@ -1775,7 +1775,6 @@
 
       // Site filter tabs when >= 2 racks exist
       if (siteTabs) {
-        siteTabs.textContent = "";
         const sites = [...new Set(racks.map((r) => r.site || r.name).filter(Boolean))];
         if (racks.length >= 2 && sites.length >= 2) {
           siteTabs.hidden = false;
@@ -1789,10 +1788,13 @@
             });
             return b;
           };
-          siteTabs.appendChild(mkTab("ALL", `全部 (${racks.length})`));
-          for (const s of sites) siteTabs.appendChild(mkTab(s, s));
+          const tabsFrag = document.createDocumentFragment();
+          tabsFrag.appendChild(mkTab("ALL", `全部 (${racks.length})`));
+          for (const s of sites) tabsFrag.appendChild(mkTab(s, s));
+          siteTabs.replaceChildren(tabsFrag);
         } else {
           siteTabs.hidden = true;
+          siteTabs.replaceChildren();
           activeSiteFilter = "ALL";
         }
       }
@@ -1800,7 +1802,6 @@
       if (!racks.length) {
         lastGridStructuralSig = "";
         rackDomCache.clear();
-        host.textContent = "";
         const empty = el("div", "rack-empty");
         empty.appendChild(el("div", "rack-empty-title", "可视化物理机柜与网口接线图"));
         empty.appendChild(el("div", "rack-empty-desc", "将弱电箱、路由器、交换机、NAS 与光猫的真实端口和跳线关系画在一张图里，并自动联动 Homelab 实时在线指示灯。"));
@@ -1822,7 +1823,7 @@
           acts.appendChild(manBtn);
           empty.appendChild(acts);
         }
-        host.appendChild(empty);
+        host.replaceChildren(empty);
         return;
       }
 
@@ -1869,13 +1870,12 @@
       }
       lastGridStructuralSig = structuralSig;
       rackDomCache.clear();
-      host.textContent = "";
 
       const grid = el("div", "rack-grid" + (visibleRacks.length === 1 ? " is-single" : ""));
       for (const r of visibleRacks) {
         grid.appendChild(renderRackCard(r, perCardInnerW));
       }
-      host.appendChild(grid);
+      host.replaceChildren(grid);
     }
 
     /* ==================== Visual Editor Modal ==================== */

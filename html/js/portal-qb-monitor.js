@@ -219,7 +219,11 @@
         if (resObj && resObj.res && resObj.res.ok && resObj.data && resObj.data.ok) {
           payload = resObj.data;
           loaded = true;
-          renderSection();
+          if (!forcePost && typeof global.isPortalMobileHomeScrolling === "function" && global.isPortalMobileHomeScrolling()) {
+            scheduleDeferredRender();
+          } else {
+            renderSection();
+          }
           if (forcePost && !fellBackToCache && ctx && typeof ctx.showToast === "function") {
             ctx.showToast(payload.online ? "qBittorrent 状态已更新" : "qBittorrent 暂不可达，已保留缓存");
           }
@@ -238,7 +242,24 @@
       return payload;
     }
 
+    var deferRenderTimer = null;
+    function scheduleDeferredRender() {
+      if (deferRenderTimer) return;
+      deferRenderTimer = setTimeout(function () {
+        deferRenderTimer = null;
+        if (typeof global.isPortalMobileHomeScrolling === "function" && global.isPortalMobileHomeScrolling()) {
+          scheduleDeferredRender();
+          return;
+        }
+        renderSection();
+      }, 350);
+    }
+
     function renderSection() {
+      if (deferRenderTimer) {
+        clearTimeout(deferRenderTimer);
+        deferRenderTimer = null;
+      }
       var sec = getSec();
       if (!sec) return;
 
@@ -470,6 +491,10 @@
 
     function suspend() {
       stopPoll();
+      if (deferRenderTimer) {
+        clearTimeout(deferRenderTimer);
+        deferRenderTimer = null;
+      }
     }
 
     function resume() {

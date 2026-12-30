@@ -199,8 +199,6 @@
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
 
-    host.textContent = "";
-
     var media = document.createElement("div");
     media.className = "porc-hero-media";
     var img = document.createElement("img");
@@ -271,7 +269,7 @@
       stats.appendChild(cellBtn);
     }
 
-    host.append(media, meta, stats);
+    host.replaceChildren(media, meta, stats);
   }
 
   /* ==================== 2. Bidirectional Mirrored Throughput Bar Chart ==================== */
@@ -419,11 +417,10 @@
       : filterRecentContinuousSeries(series);
     if (list.length < 1) {
       if (!compact) {
-        hostEl.textContent = "";
         var empty = document.createElement("div");
         empty.className = "porc-tp-empty";
         empty.textContent = "正在采集实时双向流量样本...";
-        hostEl.appendChild(empty);
+        hostEl.replaceChildren(empty);
       }
       return false;
     }
@@ -477,7 +474,6 @@
 
     var svg = hostEl.querySelector("svg[data-porc-mirror='1']");
     if (!svg) {
-      hostEl.textContent = "";
       svg = makeSvgEl("svg", {
         "data-porc-mirror": "1",
         "class": compact ? "porc-rail-mirror-svg" : "porc-tp-svg",
@@ -494,7 +490,7 @@
       var scrubTxt = makeSvgEl("text", { "data-role": "scrub-txt", "class": "porc-tp-scrub-txt" });
       scrubGrp.append(scrubLine, scrubBg, scrubTxt);
       svg.append(guide, axis, barsGrp, ticksGrp, scrubGrp);
-      hostEl.appendChild(svg);
+      hostEl.replaceChildren(svg);
     }
 
     svg.setAttribute("height", String(vh));
@@ -1753,7 +1749,7 @@
       var dSig = [pOn, pList.length, coreOk, coreMon.length, avail, rxCur].join("|");
       if (dailyEl.dataset.sig !== dSig) {
         dailyEl.dataset.sig = dSig;
-        dailyEl.textContent = "";
+        var dailyFrag = document.createDocumentFragment();
         var pills = [
           { k: "在线终端", v: pList.length ? (pOn + " / " + pList.length) : "—" },
           { k: "核心设备", v: coreMon.length ? (coreOk + " / " + coreMon.length + " 正常") : "—" },
@@ -1770,8 +1766,9 @@
           vEl.className = "porc-daily-v mono";
           vEl.textContent = pills[pi].v;
           card.append(kEl, vEl);
-          dailyEl.appendChild(card);
+          dailyFrag.appendChild(card);
         }
+        dailyEl.replaceChildren(dailyFrag);
       }
     }
 
@@ -1912,7 +1909,7 @@
     var list = Array.isArray(history) ? history.filter(function (x) { return x && typeof x.downMbps === "number"; }) : [];
     if (list.length < 2) {
       hostEl.hidden = true;
-      hostEl.textContent = "";
+      hostEl.replaceChildren();
       return;
     }
     hostEl.hidden = false;
@@ -1924,7 +1921,6 @@
     }
     var avgMbps = (sumMbps / list.length).toFixed(1);
 
-    hostEl.textContent = "";
     var head = document.createElement("div");
     head.className = "porc-spd-hist-head";
     var hL = document.createElement("span");
@@ -1955,7 +1951,7 @@
       row.append(tm, prog, val);
       wrap.appendChild(row);
     }
-    hostEl.append(head, wrap);
+    hostEl.replaceChildren(head, wrap);
   }
 
   root.porcelain = {

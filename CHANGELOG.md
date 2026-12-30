@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.20.28 (2026-12-30)
+
+- **深度根治手机端首页滚至下方自动回跳的 6 项底层成因（`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-rack.js`、`html/js/portal-infra.js`、`html/js/portal-qb-monitor.js`）**：
+  1. **消除 `applyHomeLayout()` 无条件摘除/重插整页 DOM**：新增 `reorderChildrenIfNeeded()`，当首页模块与概览卡片已在正确顺序时保持零 DOM 变动，彻底杜绝滚至底部触发 `renderOverview()` → `applyHomeLayout()` 把整页模块逐个 `appendChild` 拆装引发的 iOS Safari 强弹回跳与 `IntersectionObserver` 循环触发。
+  2. **修复 `flushDirtyViews()` 滚动防抖失效并移除反向回拉**：修复 `refreshActiveViews()` 恒带 `drawer: true` 导致未开抽屉时滚动顺延永远跳过的缺陷（改为 `Boolean(_dirtyViews.drawer && selectedDeviceId)`），补充 `touchmove` 监听并将滚屏冷静期扩展至 `600ms`；移除原先双向 `Math.abs(scrollY - prevScrollY) > 6` 把正在向下滑的页面强行拉回 `prevScrollY` 的回弹逻辑，仅保留单向防向上塌缩守护。
+  3. **屏蔽 iOS Safari 下滑隐藏地址栏触发的纯高度 `window.resize` 重绘风暴**：在 `resize` 回调中比对 `window.innerWidth` 变化，移动端宽度不变（`< 2px`）时直接跳过，避免刚一下滑就被 150ms 后的地址栏高度变动强行重建互联网/终端/趋势 DOM。
+  4. **统一收口所有滚屏期绕过队列的观察器与异步轮询**：将 `inetViewObs`、`ovViewObs`、`fetchInternetSnapshot`、`fetchInternetTraffic`、`renderProxyEgress`、`fetchActivityHeatmap` 以及 `portal-infra.js` / `portal-qb-monitor.js` 后台定时刷新全部纳入 `isMobileHomeScrolling()` 滚屏顺延调度。
+  5. **清零首页剩余全部 `.textContent = ""` 高度塌缩**：全面将设备列表、物理接线机柜、互联网出口/IP/测速/站点切换、客户端出口与一致性栏、活跃热力图、概览 KPI/环图图例、Porcelain 英雄卡/吞吐空态/时光机 4 格/测速历史升级为离屏 `DocumentFragment` 原子 `replaceChildren()` 替换。
+
 ## v3.20.27 (2026-12-30)
 
 - **手机端三处卡片头部与站点筛选栏精细 UI 修复（`html/css/porcelain-os.css`、`html/css/health-audit.css`、`html/js/portal-health-audit.js`、`html/app.css`、`html/app.js`）**：

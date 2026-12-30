@@ -4871,9 +4871,9 @@ await test("v3.20.26: Uniform 12px mobile Home gaps, strict monotonic type scale
   assert.ok(
     APP_JS.includes("function ensureHomeScrollGuard()") &&
     APP_JS.includes("function isMobileHomeScrolling()") &&
-    APP_JS.includes("if (isMobileHomeScrolling() && !_dirtyViews.drawer)") &&
-    APP_JS.includes("if (shouldKeepScroll && prevScrollY > 24 && Math.abs((window.scrollY || 0) - prevScrollY) > 6)"),
-    "app.js defers background Home DOM flushes while scrolling/touching and guards window.scrollY"
+    APP_JS.includes("if (isMobileHomeScrolling() && !hasOpenDrawerUpdate)") &&
+    APP_JS.includes("if (shouldKeepScroll && !isMobileHomeScrolling() && prevScrollY > 48 && (prevScrollY - curScrollY) > 48)"),
+    "app.js defers background Home DOM flushes while scrolling/touching and guards against sudden upward clamps without yanking downward scrolls"
   );
   assert.ok(
     APP_JS.includes("ctxKv.replaceChildren(ctxFrag);") &&
@@ -4935,6 +4935,80 @@ await test("v3.20.27: Mobile Infra header hierarchy/single-dot subtitle, unclipp
     haCss.includes(':root[data-skin="porcelain-os"] .ha-head {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;') &&
     haCss.includes(':root[data-skin="porcelain-os"] .ha-head-sub-acts {\n    grid-column: 2;\n    grid-row: 2;'),
     "Health Audit upgrades mobile header to airy 2-row grid (Title + Detect pill / Score pill + Detail & Trend)"
+  );
+});
+
+await test("v3.20.28: Deep mobile Home bottom scroll-jump root-cause elimination (no-op reorder, live drawer check, height-only resize skip & full atomic swaps)", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const rackJs = fs.readFileSync(path.join(REPO, "html/js/portal-rack.js"), "utf8");
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
+
+  // 1. applyHomeLayout never detaches/re-appends already-ordered Home modules
+  assert.ok(
+    APP_JS.includes("function reorderChildrenIfNeeded(parent, orderedEls)") &&
+    APP_JS.includes("reorderChildrenIfNeeded(viewDev, flatTopEls);") &&
+    APP_JS.includes("reorderChildrenIfNeeded(ovSec, blockOrder.map((b) => b.el));"),
+    "applyHomeLayout skips DOM re-parenting when children are already in target order"
+  );
+  // Real VM behavioral verification of reorderChildrenIfNeeded
+  const reorderFnSrc = extractFn(APP_JS, "reorderChildrenIfNeeded");
+  const reorderFn = new Function(`${reorderFnSrc}; return reorderChildrenIfNeeded;`)();
+  const a = { id: "a" }, b = { id: "b" }, c = { id: "c" };
+  let appendCalls = 0;
+  const parent = {
+    children: [a, b, c],
+    appendChild(el) {
+      appendCalls++;
+      this.children = this.children.filter((x) => x !== el);
+      this.children.push(el);
+    }
+  };
+  assert.equal(reorderFn(parent, [a, b, c]), false, "Already-ordered children trigger zero appendChild calls");
+  assert.equal(appendCalls, 0, "Zero DOM detaches on matching order");
+  assert.equal(reorderFn(parent, [c, a, b]), true, "Changed order performs reorder cleanly");
+  assert.deepEqual(parent.children, [c, a, b], "Reordered children match target order");
+
+  // 2. Scroll guard checks actual open drawer (selectedDeviceId), tracks touchmove & 600ms cooldown, never snaps downward scroll back up
+  assert.ok(
+    APP_JS.includes("const hasOpenDrawerUpdate = Boolean(_dirtyViews.drawer && selectedDeviceId);") &&
+    APP_JS.includes('window.addEventListener("touchmove"') &&
+    APP_JS.includes("(Date.now() - _homeLastScrollAt) < 600") &&
+    APP_JS.includes("window.isPortalMobileHomeScrolling = isMobileHomeScrolling;"),
+    "Mobile scroll guard works on refreshActiveViews, tracks touchmove/600ms inertia & exposes global scroll state"
+  );
+  assert.equal(APP_JS.includes("Math.abs((window.scrollY || 0) - prevScrollY) > 6"), false, "Removed bidirectional scrollTo that yanked downward scrolls backward");
+
+  // 3. iOS Safari URL-bar height-only resize ignored on mobile
+  assert.ok(
+    APP_JS.includes("let lastResizeWidth = window.innerWidth;") &&
+    APP_JS.includes("if (!widthChanged && curW < 960) return;"),
+    "Mobile window.resize ignores iOS Safari address-bar height-only changes"
+  );
+
+  // 4. Mid-scroll IntersectionObservers & background poll callbacks route through scroll deferral
+  assert.ok(
+    APP_JS.includes("scheduleViewRefresh({ internet: true });") &&
+    APP_JS.includes("scheduleViewRefresh({ overview: true });") &&
+    APP_JS.includes("scheduleViewRefresh({ traffic: true })") &&
+    APP_JS.includes("scheduleViewRefresh({ proxyEgress: true });") &&
+    APP_JS.includes("scheduleViewRefresh({ activity: true })") &&
+    infraJs.includes("isPortalMobileHomeScrolling") &&
+    qbJs.includes("isPortalMobileHomeScrolling"),
+    "Observers and all background pollers defer DOM updates during active mobile Home scrolling"
+  );
+
+  // 5. Remaining Home containers use atomic replaceChildren() without pre-clearing height
+  assert.ok(
+    APP_JS.includes("host.replaceChildren(devFrag);") &&
+    APP_JS.includes("stage.replaceChildren(wrap);") &&
+    APP_JS.includes("ipKv.replaceChildren(ipKvFrag);") &&
+    APP_JS.includes("body.replaceChildren(heroBox, kv, pcMoreCli, note);") &&
+    APP_JS.includes("bar.replaceChildren(left, hint);") &&
+    porcJs.includes("dailyEl.replaceChildren(dailyFrag);") &&
+    porcJs.includes("hostEl.replaceChildren(head, wrap);") &&
+    rackJs.includes("host.replaceChildren(grid);"),
+    "Devices, Rack, Egress, Activity, Overview & Porcelain renderers swap atomically via replaceChildren()"
   );
 });
 

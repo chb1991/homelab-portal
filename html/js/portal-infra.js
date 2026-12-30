@@ -429,7 +429,11 @@
         payloadReceivedAtMs = lastAutoAt;
         lastFetchFailed = false;
         payload = data;
-        renderSection();
+        if (!force && !manual && typeof global.isPortalMobileHomeScrolling === "function" && global.isPortalMobileHomeScrolling()) {
+          scheduleDeferredRender();
+        } else {
+          renderSection();
+        }
         if (detailNodeId) {
           renderDetailModalSnapshot();
           fetchNodeHistory(detailNodeId, detailRange, true);
@@ -963,7 +967,24 @@
       }
     }
 
+    let deferRenderTimer = null;
+    function scheduleDeferredRender() {
+      if (deferRenderTimer) return;
+      deferRenderTimer = setTimeout(() => {
+        deferRenderTimer = null;
+        if (typeof global.isPortalMobileHomeScrolling === "function" && global.isPortalMobileHomeScrolling()) {
+          scheduleDeferredRender();
+          return;
+        }
+        renderSection();
+      }, 350);
+    }
+
     function renderSection() {
+      if (deferRenderTimer) {
+        clearTimeout(deferRenderTimer);
+        deferRenderTimer = null;
+      }
       const sec = document.getElementById("infraSection");
       const host = document.getElementById("infraHost");
       const badge = document.getElementById("infraSummaryBadge");
@@ -1062,11 +1083,10 @@
         if (mountedOrderKey !== emptyKey) {
           mountedOrderKey = emptyKey;
           cardRegistry.clear();
-          host.textContent = "";
           const empty = document.createElement("div");
           empty.className = "infra-empty";
           empty.textContent = payload ? "暂无启用的基础设施节点，可点击右上角「管理」添加。" : "正在加载基础设施运行状态...";
-          host.appendChild(empty);
+          host.replaceChildren(empty);
         }
         notifyRender(true, 0);
         return;
