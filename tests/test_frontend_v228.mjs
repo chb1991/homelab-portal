@@ -5031,5 +5031,37 @@ await test("v3.20.29: Response Trend metadata strip upgrades to crisp sans-serif
   );
 });
 
+await test("v3.20.30: Device anomaly alerts render as a floating dismissible top banner popup (persisted ignore, zero layout shift)", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  const headerCloseIdx = HTML.indexOf("</header>");
+  const workspaceIdx = HTML.indexOf('<div class="workspace-shell">');
+  const anomIdx = HTML.indexOf('id="homeAnomBar"');
+  assert.ok(
+    anomIdx > headerCloseIdx && anomIdx < workspaceIdx,
+    "#homeAnomBar lives at top level between </header> and .workspace-shell so view-pane transforms never trap position:fixed"
+  );
+  assert.ok(
+    !APP_JS.includes('{ els: [document.getElementById("homeAnomBar")], ord: -1.5 }'),
+    "applyHomeLayout() does not reparent floating #homeAnomBar back into #view-devices"
+  );
+  assert.ok(
+    APP_JS.includes('const HOME_ANOM_DISMISSED_KEY = "homelab_anom_dismissed_v1";') &&
+    APP_JS.includes('dismissBtn.className = "home-anom-dismiss-btn";') &&
+    APP_JS.includes('dismissBtn.textContent = "忽略";') &&
+    APP_JS.includes('probes[dev.id] && probes[dev.id].healthy === true') &&
+    APP_JS.includes('document.body.classList.toggle("tab-non-home", tab !== "devices");'),
+    "Dismiss persistence ignores clicked anomalies until truly recovered and auto-hides banner on non-Home tabs"
+  );
+  assert.ok(
+    CSS.includes(".home-anom-bar {\n  position: fixed;") &&
+    CSS.includes(".home-anom-bar[hidden],\nbody.tab-non-home .home-anom-bar {\n  display: none !important;") &&
+    CSS.includes(".home-anom-dismiss-btn {") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #homeAnomBar:not([hidden]) {\n    top: calc(var(--topbar-h, 56px) + env(safe-area-inset-top, 0px) + 6px);'),
+    "CSS defines floating frosted top notification banner, dismiss pill, and Porcelain OS mobile glass framing"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

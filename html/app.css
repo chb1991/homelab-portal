@@ -22027,30 +22027,87 @@ body[data-motion="light"] .act-cell:focus-visible {
   transform: none;
 }
 
-/* ==================== OPT-05: Home Exception-First Compact Anomaly Strip ==================== */
+/* ==================== OPT-05: Floating Top Compact Anomaly Banner Popup ==================== */
+@keyframes homeAnomPopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
 .home-anom-bar {
+  position: fixed;
+  top: calc(var(--topbar-h, 52px) + env(safe-area-inset-top, 0px) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  width: min(440px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
-  border-radius: var(--r-card, 12px);
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  background: rgba(239, 68, 68, 0.05);
+  padding: 8px 10px 8px 12px;
+  margin: 0;
+  border-radius: 16px;
+  border: 1px solid rgba(220, 38, 38, 0.22);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(220, 38, 38, 0.08);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  animation: homeAnomPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.home-anom-bar[hidden],
+body.tab-non-home .home-anom-bar {
+  display: none !important;
+}
+
+body[data-motion="off"] .home-anom-bar,
+body[data-motion="light"] .home-anom-bar {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-anom-bar {
+    animation: none;
+  }
 }
 
 :root[data-theme="dark"] .home-anom-bar {
-  border-color: rgba(248, 113, 113, 0.3);
-  background: rgba(239, 68, 68, 0.09);
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(24, 27, 34, 0.94);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(248, 113, 113, 0.10);
 }
 
-.home-anom-bar.is-stale {
-  border-color: rgba(217, 155, 67, 0.38);
-  background: rgba(217, 155, 67, 0.08);
+.home-anom-bar.is-stale,
+.home-anom-bar.is-warn {
+  border-color: rgba(217, 155, 67, 0.34);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(217, 119, 6, 0.09);
 }
 
-.home-anom-title.is-stale {
-  color: var(--st-relay, #B45309);
+:root[data-theme="dark"] .home-anom-bar.is-stale,
+:root[data-theme="dark"] .home-anom-bar.is-warn {
+  border-color: rgba(251, 191, 36, 0.30);
+}
+
+@media (min-width: 960px) {
+  .home-anom-bar {
+    top: calc(var(--topbar-h, 50px) + 12px);
+    left: calc(50% + (var(--rail-w, 52px) + var(--inet-w, 256px)) / 2);
+    width: min(520px, calc(100vw - var(--rail-w, 52px) - var(--inet-w, 256px) - 32px));
+    transition: left 200ms var(--ease);
+  }
+
+  body.rail-collapsed .home-anom-bar,
+  body.hide-inet-module .home-anom-bar {
+    left: calc(50% + var(--rail-w, 52px) / 2);
+    width: min(520px, calc(100vw - var(--rail-w, 52px) - 32px));
+  }
 }
 
 .home-anom-head {
@@ -22058,58 +22115,237 @@ body[data-motion="light"] .act-cell:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.home-anom-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  margin: 0;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.home-anom-dot {
+  flex: 0 0 auto;
+}
+
+.home-anom-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-anom-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.home-anom-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-anom-tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--st-err, #DC2626);
+  background: rgba(220, 38, 38, 0.10);
+}
+
+:root[data-theme="dark"] .home-anom-tag {
+  color: #FCA5A5;
+  background: rgba(248, 113, 113, 0.18);
+}
+
+.home-anom-tag.is-warn {
+  color: var(--st-relay, #B45309);
+  background: rgba(217, 119, 6, 0.12);
+}
+
+:root[data-theme="dark"] .home-anom-tag.is-warn {
+  color: #FCD34D;
+  background: rgba(251, 191, 36, 0.16);
 }
 
 .home-anom-title {
-  font-size: 12px;
-  font-weight: 650;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
   color: var(--st-err, #DC2626);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-anom-title.is-stale,
+.home-anom-title.is-warn {
+  color: var(--st-relay, #B45309);
+}
+
+:root[data-theme="dark"] .home-anom-title {
+  color: #FCA5A5;
+}
+
+:root[data-theme="dark"] .home-anom-title.is-stale,
+:root[data-theme="dark"] .home-anom-title.is-warn {
+  color: #FCD34D;
+}
+
+.home-anom-chev {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.home-anom-sub {
+  font-size: 11.5px;
+  font-weight: 450;
+  line-height: 1.25;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-anom-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.home-anom-diag-btn,
+.home-anom-dismiss-btn,
+.home-anom-more {
+  border: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
 .home-anom-diag-btn,
 .home-anom-more {
-  border: 0;
-  background: transparent;
+  background: rgba(0, 111, 255, 0.08);
   color: var(--accent, #2563EB);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 6px;
+}
+
+.home-anom-diag-btn:hover,
+.home-anom-more:hover {
+  background: rgba(0, 111, 255, 0.14);
+}
+
+:root[data-theme="dark"] .home-anom-diag-btn,
+:root[data-theme="dark"] .home-anom-more {
+  background: rgba(96, 165, 250, 0.14);
+  color: #93C5FD;
+}
+
+.home-anom-dismiss-btn {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-secondary, #475569);
+  padding: 0 10px;
+}
+
+.home-anom-dismiss-btn:hover {
+  background: rgba(15, 23, 42, 0.11);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .home-anom-dismiss-btn {
+  background: rgba(255, 255, 255, 0.10);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+:root[data-theme="dark"] .home-anom-dismiss-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
 }
 
 .home-anom-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .home-anom-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 5px 10px;
-  border-radius: 8px;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.03));
   color: var(--text);
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   text-align: left;
+  min-width: 0;
+}
+
+.home-anom-chip strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .home-anom-chip.is-flap {
   cursor: default;
-  border-color: rgba(217, 155, 67, 0.35);
+  border-color: rgba(217, 155, 67, 0.30);
 }
 
 .home-anom-meta {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: right;
 }
 
 /* ==================== OPT-06: Compact Pinned Devices Quick-Launch Strip ==================== */

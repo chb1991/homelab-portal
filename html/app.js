@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.29";
+  const CLIENT_APP_VERSION = "3.20.30";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -811,7 +811,6 @@
       const topBlocks = [
         { els: [document.getElementById("devBriefBar")], ord: -3 },
         { els: [document.getElementById("homeTopSummaryStrip")], ord: -2 },
-        { els: [document.getElementById("homeAnomBar")], ord: -1.5 },
         { els: [document.getElementById("mobHeroTelemetry")], ord: -1 },
         { els: [modNodes.throughputHero, document.getElementById("mobIspHealthCard")], ord: tpOrd },
         { els: [modNodes.activeStrip], ord: actStripOrd },
@@ -2742,6 +2741,17 @@
     }
     activeTab = tab;
     document.body.classList.toggle("tab-proxy", tab === "proxy");
+    document.body.classList.toggle("tab-non-home", tab !== "devices");
+    if (tab !== "devices" && _homeAnomExpanded) {
+      _homeAnomExpanded = false;
+      const anomBar = document.getElementById("homeAnomBar");
+      if (anomBar) {
+        anomBar.dataset.sig = "";
+        if (_homeAnomLastRender) {
+          renderHomeAnomalyStrip(_homeAnomLastRender.abnormal, _homeAnomLastRender.staleNow);
+        }
+      }
+    }
     const tabDir = (TAB_ORDER[tab] ?? 0) - (TAB_ORDER[prevTab] ?? 0);
 
     document.querySelectorAll(".view-pane").forEach((p) => {
@@ -7237,57 +7247,190 @@
     return `已持续 ${Math.floor(diffSec / 86400)}d`;
   }
 
+  const HOME_ANOM_DISMISSED_KEY = "homelab_anom_dismissed_v1";
+  function anomItemKey(item) {
+    return String((item && (item.id || item.name)) || "").trim();
+  }
+  function loadHomeAnomDismissed() {
+    try {
+      const raw = localStorage.getItem(HOME_ANOM_DISMISSED_KEY);
+      if (!raw) return { abnormal: {}, flappers: {}, stale: "" };
+      const parsed = JSON.parse(raw);
+      return {
+        abnormal: (parsed && parsed.abnormal && typeof parsed.abnormal === "object" && !Array.isArray(parsed.abnormal)) ? parsed.abnormal : {},
+        flappers: (parsed && parsed.flappers && typeof parsed.flappers === "object" && !Array.isArray(parsed.flappers)) ? parsed.flappers : {},
+        stale: (parsed && typeof parsed.stale === "string") ? parsed.stale : ""
+      };
+    } catch {
+      return { abnormal: {}, flappers: {}, stale: "" };
+    }
+  }
+  function saveHomeAnomDismissed(state) {
+    try {
+      localStorage.setItem(HOME_ANOM_DISMISSED_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore private-mode or quota errors; in-memory state still persists for the session
+    }
+  }
+
+  let _homeAnomDismissed = loadHomeAnomDismissed();
   let _homeAnomExpanded = false;
+  let _homeAnomOutsideBound = false;
+  let _homeAnomLastRender = null;
+
+  function hideHomeAnomBar(bar) {
+    if (!bar) return;
+    _homeAnomExpanded = false;
+    bar.dataset.sig = "";
+    bar.hidden = true;
+    bar.classList.remove("is-stale", "is-warn", "is-expanded");
+    bar.replaceChildren();
+  }
+
+  function ensureHomeAnomOutsideListeners() {
+    if (_homeAnomOutsideBound) return;
+    _homeAnomOutsideBound = true;
+    document.addEventListener("click", (e) => {
+      if (!_homeAnomExpanded) return;
+      const bar = document.getElementById("homeAnomBar");
+      if (!bar || bar.hidden || bar.contains(e.target)) return;
+      _homeAnomExpanded = false;
+      bar.dataset.sig = "";
+      if (_homeAnomLastRender) {
+        renderHomeAnomalyStrip(_homeAnomLastRender.abnormal, _homeAnomLastRender.staleNow);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !_homeAnomExpanded) return;
+      const bar = document.getElementById("homeAnomBar");
+      if (!bar || bar.hidden) return;
+      _homeAnomExpanded = false;
+      bar.dataset.sig = "";
+      if (_homeAnomLastRender) {
+        renderHomeAnomalyStrip(_homeAnomLastRender.abnormal, _homeAnomLastRender.staleNow);
+      }
+    });
+  }
+
   function renderHomeAnomalyStrip(abnormal, staleNow) {
     const bar = document.getElementById("homeAnomBar");
     if (!bar) return;
+    ensureHomeAnomOutsideListeners();
+    _homeAnomLastRender = { abnormal, staleNow };
     const cachedHist = (window.__homelabCachedLinkEvents && Array.isArray(window.__homelabCachedLinkEvents)) ? window.__homelabCachedLinkEvents : [];
     const flappers = staleNow ? [] : computeFlappingDevices(cachedHist, devices);
     if (!statusPayload) {
-      bar.hidden = true;
-      bar.textContent = "";
-      bar.classList.remove("is-stale");
+      hideHomeAnomBar(bar);
       return;
     }
-    // RC Item 3: Never silently hide anomalies when cache is stale / Portal disconnected!
+
+    // RC Item 3: Never silently hide anomalies when cache is stale / Portal disconnected,
+    // unless the user explicitly clicked "忽略" for this stale episode.
     if (staleNow) {
-      const staleSig = `stale|${abnormal.length}|${abnormal.slice(0, 3).map((d) => `${d.id}:${d.name}:${d.site || ""}`).join(",")}`;
+      const staleKey = String((statusPayload && (statusPayload.lastProbedAt || statusPayload.updatedAt)) || "stale");
+      if (_homeAnomDismissed.stale === staleKey) {
+        hideHomeAnomBar(bar);
+        return;
+      }
+      const canExpandStale = abnormal.length > 0;
+      if (!canExpandStale) _homeAnomExpanded = false;
+      const staleSig = `stale|${staleKey}|${_homeAnomExpanded ? 1 : 0}|${abnormal.length}|${abnormal.slice(0, 5).map((d) => `${d.id}:${d.name}:${d.site || ""}`).join(",")}`;
       if (bar.dataset.sig === staleSig && !bar.hidden) return;
       bar.dataset.sig = staleSig;
       bar.hidden = false;
       bar.classList.add("is-stale");
+      bar.classList.remove("is-warn");
+      bar.classList.toggle("is-expanded", canExpandStale && _homeAnomExpanded);
+
       const frag = document.createDocumentFragment();
       const head = document.createElement("div");
       head.className = "home-anom-head";
-      const title = document.createElement("span");
-      title.className = "home-anom-title is-stale";
-      title.textContent = abnormal.length > 0
+
+      const summaryBtn = document.createElement("button");
+      summaryBtn.type = "button";
+      summaryBtn.className = "home-anom-summary";
+      summaryBtn.title = abnormal.length > 0
         ? `缓存已过期 · 上次同步含 ${abnormal.length} 台异常（待确认，不代表已恢复）`
         : "状态缓存已过期 · 当前无法确认设备实时在线状态";
+      const dot = document.createElement("span");
+      dot.className = "dot dot-relay home-anom-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const copy = document.createElement("span");
+      copy.className = "home-anom-copy";
+      const titleRow = document.createElement("span");
+      titleRow.className = "home-anom-title-row";
+      const title = document.createElement("span");
+      title.className = "home-anom-title is-stale";
+      title.textContent = abnormal.length > 0 ? `缓存已过期 · 含 ${abnormal.length} 台异常` : "状态缓存已过期";
+      titleRow.appendChild(title);
+      if (canExpandStale) {
+        const chev = document.createElement("span");
+        chev.className = "home-anom-chev";
+        chev.setAttribute("aria-hidden", "true");
+        chev.textContent = _homeAnomExpanded ? "▴" : "▾";
+        titleRow.appendChild(chev);
+      }
+      const sub = document.createElement("span");
+      sub.className = "home-anom-sub";
+      sub.textContent = abnormal.length > 0
+        ? "待确认，不代表已恢复"
+        : "当前无法确认设备实时在线状态";
+      copy.append(titleRow, sub);
+      summaryBtn.append(dot, copy);
+      summaryBtn.addEventListener("click", () => {
+        if (canExpandStale) {
+          _homeAnomExpanded = !_homeAnomExpanded;
+          bar.dataset.sig = "";
+          renderHomeAnomalyStrip(abnormal, staleNow);
+        } else {
+          refreshStatus(true, true);
+        }
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "home-anom-actions";
       const retryBtn = document.createElement("button");
       retryBtn.type = "button";
       retryBtn.className = "home-anom-diag-btn";
-      retryBtn.textContent = "重新同步 ›";
+      retryBtn.textContent = "同步";
+      retryBtn.title = "重新同步实时状态";
       retryBtn.addEventListener("click", () => refreshStatus(true, true));
-      head.append(title, retryBtn);
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "home-anom-dismiss-btn";
+      dismissBtn.textContent = "忽略";
+      dismissBtn.setAttribute("aria-label", "忽略当前顶部缓存过期提示");
+      dismissBtn.addEventListener("click", () => {
+        _homeAnomDismissed.stale = staleKey;
+        saveHomeAnomDismissed(_homeAnomDismissed);
+        hideHomeAnomBar(bar);
+      });
+      actions.append(retryBtn, dismissBtn);
+      head.append(summaryBtn, actions);
       frag.appendChild(head);
-      if (abnormal.length > 0) {
+
+      if (canExpandStale && _homeAnomExpanded) {
         const list = document.createElement("div");
         list.className = "home-anom-list";
-        for (const d of abnormal.slice(0, 3)) {
+        for (const d of abnormal) {
           const item = document.createElement("button");
           item.type = "button";
           item.className = "home-anom-chip is-flap";
-          const dot = document.createElement("span");
-          dot.className = "dot dot-unk";
-          dot.setAttribute("aria-hidden", "true");
+          const cDot = document.createElement("span");
+          cDot.className = "dot dot-unk";
+          cDot.setAttribute("aria-hidden", "true");
           const nameEl = document.createElement("strong");
           nameEl.textContent = d.name;
           const metaEl = document.createElement("span");
           metaEl.className = "home-anom-meta";
           metaEl.textContent = `${d.site || "默认"} · 缓存快照 · 待确认`;
-          item.append(dot, nameEl, metaEl);
-          item.addEventListener("click", () => openDeviceDrawer(d));
+          item.append(cDot, nameEl, metaEl);
+          item.addEventListener("click", () => {
+            _homeAnomExpanded = false;
+            bar.dataset.sig = "";
+            openDeviceDrawer(d);
+            renderHomeAnomalyStrip(abnormal, staleNow);
+          });
           list.appendChild(item);
         }
         frag.appendChild(list);
@@ -7295,95 +7438,246 @@
       bar.replaceChildren(frag);
       return;
     }
-    bar.classList.remove("is-stale");
-    if (!abnormal.length && !flappers.length) {
-      bar.dataset.sig = "";
-      bar.hidden = true;
-      bar.replaceChildren();
+
+    // Fresh status: reset stale dismissal & prune only genuinely recovered or removed devices
+    const probes = (statusPayload && statusPayload.probes) || {};
+    let dismissedChanged = false;
+    if (_homeAnomDismissed.stale) {
+      _homeAnomDismissed.stale = "";
+      dismissedChanged = true;
+    }
+    const devByKey = new Map();
+    for (const d of devices) {
+      const k = anomItemKey(d);
+      if (k) devByKey.set(k, d);
+    }
+    for (const k of Object.keys(_homeAnomDismissed.abnormal)) {
+      const dev = devByKey.get(k);
+      if (devices.length > 0 && !dev) {
+        delete _homeAnomDismissed.abnormal[k];
+        dismissedChanged = true;
+      } else if (dev && probes[dev.id] && probes[dev.id].healthy === true) {
+        delete _homeAnomDismissed.abnormal[k];
+        dismissedChanged = true;
+      }
+    }
+    if (cachedHist.length > 0) {
+      const flKeys = new Set(flappers.map(anomItemKey).filter(Boolean));
+      for (const k of Object.keys(_homeAnomDismissed.flappers)) {
+        if (!flKeys.has(k)) {
+          delete _homeAnomDismissed.flappers[k];
+          dismissedChanged = true;
+        }
+      }
+    }
+    if (dismissedChanged) saveHomeAnomDismissed(_homeAnomDismissed);
+
+    const unmutedAbnormal = abnormal.filter((d) => {
+      const k = anomItemKey(d);
+      return !k || !_homeAnomDismissed.abnormal[k];
+    });
+    const unmutedFlappers = flappers.filter((f) => {
+      const k = anomItemKey(f);
+      return !k || !_homeAnomDismissed.flappers[k];
+    });
+
+    if (!unmutedAbnormal.length && !unmutedFlappers.length) {
+      hideHomeAnomBar(bar);
       return;
     }
-    const probes = (statusPayload && statusPayload.probes) || {};
-    const maxInline = _homeAnomExpanded ? abnormal.length : 3;
-    const visible = abnormal.slice(0, maxInline);
+
+    const totalIssues = unmutedAbnormal.length + unmutedFlappers.length;
+    const canExpand = totalIssues > 1;
+    if (!canExpand) _homeAnomExpanded = false;
+    const isWarnOnly = unmutedAbnormal.length === 0 && unmutedFlappers.length > 0;
+
     const anomSig = [
       _homeAnomExpanded ? 1 : 0,
-      abnormal.length,
-      visible.map((d) => {
+      unmutedAbnormal.length,
+      unmutedAbnormal.map((d) => {
         const st = getServiceStatus(d);
         const p = probes[d.id] || {};
         return `${d.id}:${d.name}:${d.site || ""}:${st.label}:${formatHonestFaultDuration(p)}`;
       }).join(","),
-      flappers.slice(0, 2).map((f) => `${f.name}:${f.transitions}`).join(",")
+      unmutedFlappers.slice(0, 3).map((f) => `${f.name}:${f.transitions}`).join(",")
     ].join("|");
     if (bar.dataset.sig === anomSig && !bar.hidden) return;
+
     bar.dataset.sig = anomSig;
     bar.hidden = false;
-    const frag = document.createDocumentFragment();
+    bar.classList.remove("is-stale");
+    bar.classList.toggle("is-warn", isWarnOnly);
+    bar.classList.toggle("is-expanded", canExpand && _homeAnomExpanded);
 
+    const frag = document.createDocumentFragment();
     const head = document.createElement("div");
     head.className = "home-anom-head";
-    const title = document.createElement("span");
-    title.className = "home-anom-title";
-    title.textContent = abnormal.length > 0 ? `异常优先 · ${abnormal.length} 台设备需关注` : `波动提示 · ${flappers.length} 台设备近24h频繁切换`;
-    const diagBtn = document.createElement("button");
-    diagBtn.type = "button";
-    diagBtn.className = "home-anom-diag-btn";
-    diagBtn.textContent = "查看拓扑 ›";
-    diagBtn.addEventListener("click", () => switchTab("links"));
-    head.append(title, diagBtn);
 
-    const list = document.createElement("div");
-    list.className = "home-anom-list";
-    for (const d of visible) {
+    const summaryBtn = document.createElement("button");
+    summaryBtn.type = "button";
+    summaryBtn.className = "home-anom-summary";
+    if (canExpand) summaryBtn.setAttribute("aria-expanded", _homeAnomExpanded ? "true" : "false");
+
+    const dot = document.createElement("span");
+    dot.className = `dot ${isWarnOnly ? "dot-relay" : "dot-err"} home-anom-dot`;
+    dot.setAttribute("aria-hidden", "true");
+
+    const copy = document.createElement("span");
+    copy.className = "home-anom-copy";
+    const titleRow = document.createElement("span");
+    titleRow.className = "home-anom-title-row";
+    const sub = document.createElement("span");
+    sub.className = "home-anom-sub";
+
+    if (unmutedAbnormal.length === 1 && unmutedFlappers.length === 0) {
+      const d = unmutedAbnormal[0];
       const st = getServiceStatus(d);
       const p = probes[d.id] || {};
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "home-anom-chip";
-      item.title = `${d.name} · ${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}（点击查看详情）`;
-      const dot = document.createElement("span");
-      dot.className = "dot dot-err";
-      dot.setAttribute("aria-hidden", "true");
+      const dur = formatHonestFaultDuration(p);
       const nameEl = document.createElement("strong");
+      nameEl.className = "home-anom-name";
       nameEl.textContent = d.name;
-      const metaEl = document.createElement("span");
-      metaEl.className = "home-anom-meta";
-      metaEl.textContent = `${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}`;
-      item.append(dot, nameEl, metaEl);
-      item.addEventListener("click", () => openDeviceDrawer(d));
-      list.appendChild(item);
-    }
-
-    for (const fl of flappers.slice(0, 2)) {
-      const fChip = document.createElement("span");
-      fChip.className = "home-anom-chip is-flap";
-      fChip.title = fl.hint;
-      const dot = document.createElement("span");
-      dot.className = "dot dot-relay";
-      dot.setAttribute("aria-hidden", "true");
+      const tag = document.createElement("span");
+      tag.className = "home-anom-tag";
+      tag.textContent = "异常";
+      titleRow.append(nameEl, tag);
+      sub.textContent = `${d.site || "默认"} · ${st.label} · ${dur}`;
+      summaryBtn.title = `${d.name} · ${d.site || "默认"} · ${st.label} · ${dur}（点击查看详情）`;
+      summaryBtn.addEventListener("click", () => openDeviceDrawer(d));
+    } else if (isWarnOnly && unmutedFlappers.length === 1) {
+      const fl = unmutedFlappers[0];
       const nameEl = document.createElement("strong");
+      nameEl.className = "home-anom-name";
       nameEl.textContent = fl.name;
-      const metaEl = document.createElement("span");
-      metaEl.className = "home-anom-meta";
-      metaEl.textContent = `近24h波动 ${fl.transitions} 次（推测）`;
-      fChip.append(dot, nameEl, metaEl);
-      list.appendChild(fChip);
-    }
-
-    if (abnormal.length > 3) {
-      const moreBtn = document.createElement("button");
-      moreBtn.type = "button";
-      moreBtn.className = "home-anom-more";
-      moreBtn.textContent = _homeAnomExpanded ? "收起" : `+${abnormal.length - 3} 项展开`;
-      moreBtn.addEventListener("click", () => {
+      const tag = document.createElement("span");
+      tag.className = "home-anom-tag is-warn";
+      tag.textContent = "波动";
+      titleRow.append(nameEl, tag);
+      sub.textContent = `近24h频繁切换 ${fl.transitions} 次（推测）`;
+      summaryBtn.title = fl.hint || sub.textContent;
+      const matchDev = devices.find((x) => anomItemKey(x) === anomItemKey(fl) || x.name === fl.name);
+      summaryBtn.addEventListener("click", () => {
+        if (matchDev) openDeviceDrawer(matchDev);
+        else switchTab("links");
+      });
+    } else {
+      const title = document.createElement("span");
+      title.className = `home-anom-title${isWarnOnly ? " is-warn" : ""}`;
+      title.textContent = unmutedAbnormal.length > 0
+        ? `异常优先 · ${unmutedAbnormal.length} 台设备需关注`
+        : `波动提示 · ${unmutedFlappers.length} 台设备频繁切换`;
+      const chev = document.createElement("span");
+      chev.className = "home-anom-chev";
+      chev.setAttribute("aria-hidden", "true");
+      chev.textContent = _homeAnomExpanded ? "▴" : "▾";
+      titleRow.append(title, chev);
+      if (unmutedAbnormal.length > 0) {
+        const preview = unmutedAbnormal.slice(0, 2).map((d) => d.name).join("、");
+        const tail = unmutedAbnormal.length > 2
+          ? ` 等 ${unmutedAbnormal.length} 台`
+          : (unmutedFlappers.length > 0 ? ` · 另 ${unmutedFlappers.length} 台波动` : "");
+        sub.textContent = `${preview}${tail}`;
+      } else {
+        sub.textContent = unmutedFlappers.slice(0, 2).map((f) => f.name).join("、");
+      }
+      summaryBtn.title = _homeAnomExpanded ? "点击收起异常列表" : "点击展开异常设备列表";
+      summaryBtn.addEventListener("click", () => {
         _homeAnomExpanded = !_homeAnomExpanded;
         bar.dataset.sig = "";
         renderHomeAnomalyStrip(abnormal, staleNow);
       });
-      list.appendChild(moreBtn);
     }
 
-    frag.append(head, list);
+    copy.append(titleRow, sub);
+    summaryBtn.append(dot, copy);
+
+    const actions = document.createElement("div");
+    actions.className = "home-anom-actions";
+
+    const diagBtn = document.createElement("button");
+    diagBtn.type = "button";
+    diagBtn.className = "home-anom-diag-btn";
+    diagBtn.textContent = "拓扑";
+    diagBtn.title = "查看链路拓扑";
+    diagBtn.addEventListener("click", () => {
+      _homeAnomExpanded = false;
+      bar.dataset.sig = "";
+      if (_homeAnomLastRender) {
+        renderHomeAnomalyStrip(_homeAnomLastRender.abnormal, _homeAnomLastRender.staleNow);
+      }
+      switchTab("links");
+    });
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "home-anom-dismiss-btn";
+    dismissBtn.textContent = "忽略";
+    dismissBtn.title = "忽略此提示，不再在顶部显示";
+    dismissBtn.setAttribute("aria-label", "忽略当前顶部异常提示");
+    dismissBtn.addEventListener("click", () => {
+      const nowTs = Date.now();
+      for (const d of unmutedAbnormal) {
+        const k = anomItemKey(d);
+        if (k) _homeAnomDismissed.abnormal[k] = nowTs;
+      }
+      for (const f of unmutedFlappers) {
+        const k = anomItemKey(f);
+        if (k) _homeAnomDismissed.flappers[k] = nowTs;
+      }
+      saveHomeAnomDismissed(_homeAnomDismissed);
+      hideHomeAnomBar(bar);
+    });
+
+    actions.append(diagBtn, dismissBtn);
+    head.append(summaryBtn, actions);
+    frag.appendChild(head);
+
+    if (canExpand && _homeAnomExpanded) {
+      const list = document.createElement("div");
+      list.className = "home-anom-list";
+      for (const d of unmutedAbnormal) {
+        const st = getServiceStatus(d);
+        const p = probes[d.id] || {};
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "home-anom-chip";
+        item.title = `${d.name} · ${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}（点击查看详情）`;
+        const cDot = document.createElement("span");
+        cDot.className = "dot dot-err";
+        cDot.setAttribute("aria-hidden", "true");
+        const nameEl = document.createElement("strong");
+        nameEl.textContent = d.name;
+        const metaEl = document.createElement("span");
+        metaEl.className = "home-anom-meta";
+        metaEl.textContent = `${d.site || "默认"} · ${st.label} · ${formatHonestFaultDuration(p)}`;
+        item.append(cDot, nameEl, metaEl);
+        item.addEventListener("click", () => {
+          _homeAnomExpanded = false;
+          bar.dataset.sig = "";
+          openDeviceDrawer(d);
+          renderHomeAnomalyStrip(abnormal, staleNow);
+        });
+        list.appendChild(item);
+      }
+
+      for (const fl of unmutedFlappers.slice(0, 3)) {
+        const fChip = document.createElement("span");
+        fChip.className = "home-anom-chip is-flap";
+        fChip.title = fl.hint;
+        const cDot = document.createElement("span");
+        cDot.className = "dot dot-relay";
+        cDot.setAttribute("aria-hidden", "true");
+        const nameEl = document.createElement("strong");
+        nameEl.textContent = fl.name;
+        const metaEl = document.createElement("span");
+        metaEl.className = "home-anom-meta";
+        metaEl.textContent = `近24h波动 ${fl.transitions} 次（推测）`;
+        fChip.append(cDot, nameEl, metaEl);
+        list.appendChild(fChip);
+      }
+      frag.appendChild(list);
+    }
+
     bar.replaceChildren(frag);
   }
 
