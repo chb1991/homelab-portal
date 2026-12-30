@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.20.29 (2026-12-30)
+
+- **手机端「响应趋势」元数据统计条 UI 精修（`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`）**：
+  - 将原本受父容器 `.mono` 影响呈现生硬等宽字体且在行尾悬空残留 `·`、拆行拥挤的长文案（`15m · 10 样本 · TCP均值 44ms / HTTP均值 32ms · 上限 60ms（峰值 337ms）`），升级为全站统一无衬线等宽数字（`var(--font-sans)` + `tabular-nums`）的 3 枚轻盈柔灰微胶囊（`15m · 10样本` / `均值 44 / 32ms` / 峰值突增时淡琥珀 `峰值 337ms`，完整刻度上限仍保留在 `title` 提示中），常规 iPhone 宽度单行落齐、零悬空圆点、深浅双主题和谐适配。
+
 ## v3.20.28 (2026-12-30)
 
 - **深度根治手机端首页滚至下方自动回跳的 6 项底层成因（`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-rack.js`、`html/js/portal-infra.js`、`html/js/portal-qb-monitor.js`）**：

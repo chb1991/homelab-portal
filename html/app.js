@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.28";
+  const CLIENT_APP_VERSION = "3.20.29";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -8603,8 +8603,26 @@
         if (avgTcp != null) avgParts.push(`TCP均值 ${avgTcp}ms`);
         if (avgHttp != null) avgParts.push(`HTTP均值 ${avgHttp}ms`);
         const capNote = trendClamped ? ` · 上限 ${trendMaxV}ms（峰值 ${Math.round(trendRawMax)}ms）` : "";
-        metaSpan.textContent = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}${capNote}`;
-        metaSpan.title = metaSpan.textContent;
+        const fullMetaTitle = `${rangeLabel} · ${validHist.length} 样本${nullCnt ? ` (${nullCnt} 缺测)` : ""}${avgParts.length ? ` · ${avgParts.join(" / ")}` : ""}${capNote}`;
+        metaSpan.title = fullMetaTitle;
+        const addMetaPill = (txt, extraCls, tip) => {
+          const pill = document.createElement("span");
+          pill.className = extraCls ? `trend-meta-pill ${extraCls}` : "trend-meta-pill";
+          pill.textContent = txt;
+          if (tip) pill.title = tip;
+          metaSpan.appendChild(pill);
+        };
+        addMetaPill(`${rangeLabel} · ${validHist.length}样本${nullCnt ? ` (${nullCnt}缺测)` : ""}`);
+        if (avgTcp != null && avgHttp != null) {
+          addMetaPill(`均值 ${avgTcp} / ${avgHttp}ms`, "", `TCP 均值 ${avgTcp}ms · HTTP 均值 ${avgHttp}ms`);
+        } else if (avgTcp != null) {
+          addMetaPill(`TCP均 ${avgTcp}ms`);
+        } else if (avgHttp != null) {
+          addMetaPill(`HTTP均 ${avgHttp}ms`);
+        }
+        if (trendClamped) {
+          addMetaPill(`峰值 ${Math.round(trendRawMax)}ms`, "is-peak", `图表刻度上限 ${trendMaxV}ms，原始峰值 ${Math.round(trendRawMax)}ms`);
+        }
         curFrag.append(
           mkHeroMetric("TCP", lastPt.avgTcpMs, "dot-ts"),
           mkHeroMetric("HTTP", lastPt.avgHttpMs, "dot-ok"),

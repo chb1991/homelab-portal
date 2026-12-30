@@ -5012,5 +5012,24 @@ await test("v3.20.28: Deep mobile Home bottom scroll-jump root-cause elimination
   );
 });
 
+await test("v3.20.29: Response Trend metadata strip upgrades to crisp sans-serif atomic micro-pills (zero mono clash or orphan dot wrap)", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  assert.ok(
+    APP_JS.includes("const addMetaPill = (txt, extraCls, tip) => {") &&
+    APP_JS.includes("`均值 ${avgTcp} / ${avgHttp}ms`") &&
+    APP_JS.includes('addMetaPill(`峰值 ${Math.round(trendRawMax)}ms`, "is-peak"'),
+    "Response Trend emits atomic non-breaking metadata pills instead of long dangling-dot debug sentence"
+  );
+  assert.ok(
+    CSS.includes(".trend-meta-pill {") &&
+    CSS.includes(".trend-meta-pill.is-peak {") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-devices #modTrend .trend-meta-pill {') &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-devices #modTrend .trend-cur-val,'),
+    "Mobile Porcelain overrides .mono inheritance with var(--font-sans) + tabular-nums soft micro-pills"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

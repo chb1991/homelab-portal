@@ -20596,8 +20596,37 @@ body[data-motion="light"] .mobile-tabbar {
 #view-devices .infra-chip,
 #view-devices #modKpi .kpi-sub,
 #view-devices .trend-meta-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-caption);
   line-height: 1.35;
+}
+
+.trend-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.045));
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.trend-meta-pill.is-peak {
+  background: rgba(217, 119, 6, 0.10);
+  color: #B45309;
+}
+
+[data-theme="dark"] .trend-meta-pill.is-peak {
+  background: rgba(251, 191, 36, 0.14);
+  color: #FBBF24;
 }
 
 #view-devices .u-card .u-card-foot .addr-btn {
