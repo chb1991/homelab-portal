@@ -992,18 +992,31 @@ class ActivitySampler:
                         if res_r is not None:
                             probes[did_r] = res_r
 
-        # 3. Low-power local WAN/NIC byte counter tick (zero remote/Tailscale traffic) to keep rolling 24H volume accurate 24/7
+        # 3. Low-power local WAN/NIC tick (zero remote/Tailscale traffic) to keep rolling 24H volume & recent waveform continuous
         try:
-            if hasattr(app, "internet") and hasattr(app.internet, "sample_traffic"):
-                app.internet.sample_traffic(record_series=False)
+            if hasattr(app, "internet"):
+                if hasattr(app.internet, "sample_traffic_if_idle"):
+                    app.internet.sample_traffic_if_idle(min_idle_sec=25.0)
+                elif hasattr(app.internet, "sample_traffic"):
+                    app.internet.sample_traffic(record_series=True)
         except Exception:
             pass
 
         return app.activity_history.record_scheduled_sample(devices, probes, presence_items)
 
+    def _tick_idle_traffic(self):
+        try:
+            if hasattr(self._app, "internet") and hasattr(self._app.internet, "sample_traffic_if_idle"):
+                self._app.internet.sample_traffic_if_idle(min_idle_sec=25.0)
+        except Exception:
+            pass
+
     def _loop(self):
         # Short boot settle delay before initial low-power sample (interruptible immediately on shutdown)
-        if self._stop_ev.wait(15.0):
+        if self._stop_ev.wait(3.0):
+            return
+        self._tick_idle_traffic()
+        if self._stop_ev.wait(12.0):
             return
         while not self._stop_ev.is_set():
             self._wake_ev.clear()
@@ -1018,4 +1031,16 @@ class ActivitySampler:
                 wait_sec = 300.0
             if self._stop_ev.is_set():
                 break
-            self._wake_ev.wait(wait_sec)
+            # Sub-slice the long activity sleep into gentle 30s LAN-only traffic continuity ticks
+            # (zero extra threads, skipped automatically whenever a foreground client is polling)
+            deadline = time.monotonic() + wait_sec
+            while not self._stop_ev.is_set():
+                rem = deadline - time.monotonic()
+                if rem <= 0.0:
+                    break
+                if self._wake_ev.wait(min(30.0, rem)):
+                    break
+                if self._stop_ev.is_set():
+                    break
+                if (deadline - time.monotonic()) > 1.0:
+                    self._tick_idle_traffic()

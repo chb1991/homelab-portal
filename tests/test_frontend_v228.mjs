@@ -5063,5 +5063,17 @@ await test("v3.20.30: Device anomaly alerts render as a floating dismissible top
   );
 });
 
+await test("v3.20.31: MiWiFi WAN throughput preserves 1 Kbps (0.001 Mbps) precision across backend & Porcelain bar resampling", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const internetPy = fs.readFileSync(path.join(REPO, "portal/internet.py"), "utf8");
+  assert.ok(
+    porcJs.includes("upMbps: Number(uPeak.toFixed(3))") &&
+    porcJs.includes("downMbps: Number(dInterp.toFixed(3))") &&
+    internetPy.includes("def sample_traffic_if_idle(") &&
+    internetPy.includes("down_mbps = round((down_bps * 8.0) / 1_000_000.0, 3)"),
+    "MiWiFi WAN traffic keeps 1 Kbps precision, deduplicates 5s cache repeats, and warms recent waveform via idle ticks"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -253,8 +253,8 @@ class MiWiFiTrafficClient:
         up_bps = float(wan.get("upspeed") or 0)
         if down_bps < 0 or up_bps < 0:
             raise RuntimeError("miwifi_negative_speed")
-        down_mbps = round((down_bps * 8.0) / 1_000_000.0, 2)
-        up_mbps = round((up_bps * 8.0) / 1_000_000.0, 2)
+        down_mbps = round((down_bps * 8.0) / 1_000_000.0, 3)
+        up_mbps = round((up_bps * 8.0) / 1_000_000.0, 3)
         uptime_sec = None
         raw_up = obj.get("upTime")
         if raw_up is None and isinstance(obj.get("hardware"), dict):
@@ -953,12 +953,17 @@ class InternetMonitor:
         self._last_tx = None
         self._last_nic_ts = 0.0
         self._last_nic_wall = 0.0
-        self._traffic_series = collections.deque(maxlen=200)
+        self._traffic_series = collections.deque(maxlen=360)
         self._current_rx_mbps = None
         self._current_tx_mbps = None
         self._miwifi_client = MiWiFiTrafficClient(timeout_sec=2.0)
         self._traffic_source_mode = "local"
         self._last_miwifi_ts = 0.0
+        self._last_miwifi_snap = None
+        self._last_miwifi_rx_b = None
+        self._last_miwifi_tx_b = None
+        self._last_miwifi_byte_ts = 0.0
+        self._last_traffic_sample_ts = 0.0
 
         # Rolling 24h traffic volume buckets (5-min aligned, persisted to traffic_24h.json)
         self._traffic_24h_buckets = {}
@@ -1094,7 +1099,7 @@ class InternetMonitor:
             # Restore recent (<30 min) continuous series samples so restarts/OTA keep crisp multi-minute X-axis without stale gaps
             series_cutoff = now_wall - TRAFFIC_SERIES_MAX_AGE_SEC
             restored_series = []
-            for pt in (raw.get("series") or [])[-200:]:
+            for pt in (raw.get("series") or [])[-360:]:
                 if not isinstance(pt, dict):
                     continue
                 ts_s = str(pt.get("ts") or "").strip()
@@ -1107,8 +1112,8 @@ class InternetMonitor:
                     continue
                 restored_series.append({
                     "ts": ts_s,
-                    "downMbps": round(max(0.0, float(dm)), 2),
-                    "upMbps": round(max(0.0, float(um)), 2),
+                    "downMbps": round(max(0.0, float(dm)), 3),
+                    "upMbps": round(max(0.0, float(um)), 3),
                 })
             with self._lock:
                 self._traffic_24h_source = src
@@ -1121,7 +1126,7 @@ class InternetMonitor:
                     want_mode = "miwifi" if self._miwifi_client.is_enabled() else "local"
                     if (want_mode == "miwifi" and src == "miwifi") or (want_mode == "local" and src.startswith("local:")):
                         self._traffic_source_mode = want_mode
-                        self._traffic_series.extend(restored_series[-200:])
+                        self._traffic_series.extend(restored_series[-360:])
                         self._prune_traffic_series_locked(now_wall)
         except Exception:
             pass
@@ -1136,7 +1141,7 @@ class InternetMonitor:
             "lastCounterTx": self._traffic_24h_last_tx,
             "lastCounterWall": self._traffic_24h_last_wall,
             "buckets": {str(k): [int(v[0]), int(v[1])] for k, v in sorted(self._traffic_24h_buckets.items())},
-            "series": list(self._traffic_series)[-200:],
+            "series": list(self._traffic_series)[-360:],
         }
 
     def _write_traffic_24h_file(self, payload, force=False):
@@ -1504,7 +1509,16 @@ class InternetMonitor:
                 "miwifiConfigured": self._miwifi_client.is_enabled(),
             }
 
-    def sample_traffic(self, record_series=True):
+    def sample_traffic_if_idle(self, min_idle_sec=25.0):
+        """Low-power background LAN-only tick: sample only if no foreground client polled recently."""
+        now_m = time.monotonic()
+        with self._lock:
+            last_ts = self._last_traffic_sample_ts
+        if last_ts > 0.0 and (now_m - last_ts) < max(5.0, float(min_idle_sec)):
+            return None
+        return self.sample_traffic(record_series=True, background_idle=True)
+
+    def sample_traffic(self, record_series=True, background_idle=False):
         # Optional Xiaomi MiWiFi WAN throughput source (lock-free HTTP I/O, auto-fallback to local NIC)
         if self._miwifi_client.is_enabled():
             mi_sample = self._miwifi_client.sample_wan_mbps()
@@ -1517,21 +1531,90 @@ class InternetMonitor:
                 persist_payload = None
                 persist_force = False
                 with self._lock:
+                    self._last_traffic_sample_ts = now_mi
                     if self._traffic_source_mode != "miwifi":
                         self._traffic_series.clear()
                         self._traffic_source_mode = "miwifi"
+                        self._last_miwifi_ts = 0.0
+                        self._last_miwifi_snap = None
+                        self._last_miwifi_rx_b = None
+                        self._last_miwifi_tx_b = None
+                        self._last_miwifi_byte_ts = 0.0
                     self._prune_traffic_series_locked(wall_mi)
-                    if record_series and (self._last_miwifi_ts <= 0 or (now_mi - self._last_miwifi_ts) >= 0.8):
-                        self._current_rx_mbps = down_mbps
-                        self._current_tx_mbps = up_mbps
+
+                    eff_down = round(max(0.0, float(down_mbps or 0.0)), 3)
+                    eff_up = round(max(0.0, float(up_mbps or 0.0)), 3)
+
+                    # Cross-check MiWiFi cumulative WAN byte counter:
+                    # 1) Rescue HWNAT zero-rate blind spots (bytes grew while api speed reported 0)
+                    # 2) On 30s background idle ticks, reflect bursts completed earlier in the window
+                    if (
+                        wan_rx_b is not None and wan_tx_b is not None
+                        and self._last_miwifi_rx_b is not None and self._last_miwifi_tx_b is not None
+                        and self._last_miwifi_byte_ts > 0.0
+                    ):
+                        dt_bytes = now_mi - self._last_miwifi_byte_ts
+                        drx_b = wan_rx_b - self._last_miwifi_rx_b
+                        dtx_b = wan_tx_b - self._last_miwifi_tx_b
+                        if 0.5 <= dt_bytes <= 120.0:
+                            denom = max(dt_bytes, 5.0)
+                            if drx_b > 0:
+                                byte_dn = round((drx_b * 8.0) / (denom * 1_000_000.0), 3)
+                                if byte_dn <= 10000.0:
+                                    if eff_down <= 0.0 or (background_idle and dt_bytes >= 15.0 and byte_dn > eff_down):
+                                        eff_down = byte_dn
+                            if dtx_b > 0:
+                                byte_up = round((dtx_b * 8.0) / (denom * 1_000_000.0), 3)
+                                if byte_up <= 10000.0:
+                                    if eff_up <= 0.0 or (background_idle and dt_bytes >= 15.0 and byte_up > eff_up):
+                                        eff_up = byte_up
+
+                    snap_key = (wan_rx_b, wan_tx_b, down_mbps, up_mbps) if (wan_rx_b is not None and wan_tx_b is not None) else None
+                    is_same_snap = bool(snap_key is not None and self._last_miwifi_snap == snap_key)
+                    dt_since_series = (now_mi - self._last_miwifi_ts) if self._last_miwifi_ts > 0.0 else 999.0
+
+                    if self._current_rx_mbps is None or not is_same_snap:
+                        self._current_rx_mbps = eff_down
+                        self._current_tx_mbps = eff_up
+
+                    # Deduplicate MiWiFi's ~5s internal cache window:
+                    # - Immediately append when bytes/speed genuinely changed (after >=0.8s guard)
+                    # - Skip identical cached snapshot within 6.0s to prevent artificial flat stair-steps
+                    # - After >=6.0s, append fresh timestamp so steady/idle lines still progress to "现在"
+                    should_append = False
+                    if record_series:
+                        if self._last_miwifi_ts <= 0.0 or not self._traffic_series:
+                            should_append = True
+                        elif not is_same_snap and dt_since_series >= 0.8:
+                            should_append = True
+                        elif is_same_snap and dt_since_series >= 6.0:
+                            should_append = True
+
+                    if should_append:
+                        self._current_rx_mbps = eff_down
+                        self._current_tx_mbps = eff_up
                         self._traffic_series.append({
                             "ts": _iso_from_epoch(wall_mi),
-                            "downMbps": down_mbps,
-                            "upMbps": up_mbps,
+                            "downMbps": eff_down,
+                            "upMbps": eff_up,
                         })
                         self._last_miwifi_ts = now_mi
+                        if snap_key is not None:
+                            self._last_miwifi_snap = snap_key
+
+                    if wan_rx_b is not None and wan_tx_b is not None:
+                        if (
+                            self._last_miwifi_rx_b is None
+                            or wan_rx_b != self._last_miwifi_rx_b
+                            or wan_tx_b != self._last_miwifi_tx_b
+                            or (now_mi - self._last_miwifi_byte_ts) >= 6.0
+                        ):
+                            self._last_miwifi_rx_b = wan_rx_b
+                            self._last_miwifi_tx_b = wan_tx_b
+                            self._last_miwifi_byte_ts = now_mi
+
                     t24h, persist_payload, persist_force = self._record_traffic_bytes_locked(
-                        "miwifi", wall_mi, wan_rx_b, wan_tx_b, down_mbps, up_mbps, router_uptime_sec=router_uptime
+                        "miwifi", wall_mi, wan_rx_b, wan_tx_b, eff_down, eff_up, router_uptime_sec=router_uptime
                     )
                     res = {
                         "available": True,
@@ -1550,6 +1633,7 @@ class InternetMonitor:
                 return res
             # Preserve intact MiWiFi 24H WAN traffic history during transient router timeouts (never wipe to local NIC)
             with self._lock:
+                self._last_traffic_sample_ts = time.monotonic()
                 if self._traffic_source_mode == "miwifi" or self._traffic_24h_source == "miwifi":
                     wall_mi = time.time()
                     self._prune_traffic_24h_locked(wall_mi)
@@ -1587,6 +1671,7 @@ class InternetMonitor:
         persist_payload = None
         persist_force = False
         with self._lock:
+            self._last_traffic_sample_ts = now
             if self._traffic_source_mode != "local":
                 self._traffic_series.clear()
                 self._last_rx = None
@@ -1639,8 +1724,8 @@ class InternetMonitor:
                 elif dt >= 0.8:
                     drx = rx - self._last_rx
                     dtx = tx - self._last_tx
-                    down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 2)
-                    up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 2)
+                    down_mbps = round((drx * 8.0) / (dt * 1_000_000.0), 3)
+                    up_mbps = round((dtx * 8.0) / (dt * 1_000_000.0), 3)
                     if down_mbps > 100000.0 or up_mbps > 100000.0:
                         # Implausible (>100 Gbps) spike from 32-bit wrap or virtual counter glitch -> recalibrate
                         self._current_rx_mbps = None

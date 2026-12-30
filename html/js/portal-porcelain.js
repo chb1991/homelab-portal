@@ -333,8 +333,8 @@
         var midIdx = Math.min(list.length - 1, Math.floor((sIdx + eIdx) / 2));
         bars.push({
           ts: list[midIdx].ts,
-          upMbps: Number(uPeak.toFixed(2)),
-          downMbps: Number(dPeak.toFixed(2))
+          upMbps: Number(uPeak.toFixed(3)),
+          downMbps: Number(dPeak.toFixed(3))
         });
       }
       return bars;
@@ -358,8 +358,8 @@
     }
     if (list.length === 1) {
       var onlyPt = list[0];
-      var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(2));
-      var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(2));
+      var onlyUp = Number(Number(onlyPt.upMbps || 0).toFixed(3));
+      var onlyDn = Number(Number(onlyPt.downMbps || 0).toFixed(3));
       for (var k1 = 0; k1 < activeBars; k1++) {
         bars.push({ ts: onlyPt.ts, upMbps: onlyUp, downMbps: onlyDn });
       }
@@ -385,8 +385,8 @@
       }
       bars.push({
         ts: tsVal,
-        upMbps: Number(uInterp.toFixed(2)),
-        downMbps: Number(dInterp.toFixed(2))
+        upMbps: Number(uInterp.toFixed(3)),
+        downMbps: Number(dInterp.toFixed(3))
       });
     }
     return bars;

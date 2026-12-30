@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.31", "小米主路由 WAN 实时流量精度、去重与开屏连续波形优化（`portal/internet.py`、`portal/activity_history.py`、`html/js/portal-porcelain.js`）：① 采样与重采样全链路精度由 `10 Kbps` 提升至 `1 Kbps`（`0.001 Mbps`），消除整十跳动；② 针对小米固件 5 秒内部缓存周期增加同快照去重（消除重复等高假平台柱）与累计字节 HWNAT 零速率兜底校正；③ 复用既有低功耗后台采样线程每 30 秒在无前台浏览时轻采局域网 WAN（零新线程、零远端唤醒），扩容 360 点序列，打开首页即呈现完整连续的近 30 分钟波形。"],
         ["v3.20.30", "设备异常提示升级为可忽略的顶部浮层小横幅弹窗（`html/index.html`、`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`）：将原先占满首页顶部的红底卡片移出文档流，升级为顶栏下方轻盈磨砂浮层小横幅（零布局偏移、多台可点击展开/收起、切出首页自动避让）；新增「忽略」按钮并按设备持久化记忆，点击忽略后不再于顶部重复弹出，直至设备真正恢复或有新设备异常时再提醒。"],
         ["v3.20.29", "手机端「响应趋势」元数据统计条 UI 精修（`html/app.js`、`html/app.css`、`html/css/porcelain-os.css`）：消除继承 `.mono` 的生硬等宽字体与行尾悬空 `·` 断行问题，升级为统一无衬线等宽数字微胶囊（`15m · 10样本` / `均值 44 / 32ms` / 峰值突增淡琥珀 `峰值 337ms`），单行紧凑落齐、浅深双主题和谐适配。"],
         ["v3.20.28", "深度根治手机端首页滚至下方自动回跳的 6 项底层成因（`html/app.js`、`html/js/portal-porcelain.js`、`html/js/portal-rack.js`、`html/js/portal-infra.js`、`html/js/portal-qb-monitor.js`）：① `applyHomeLayout()` 升级 `reorderChildrenIfNeeded()`，顺序未变时零 `appendChild` 拆装整页 DOM，根治滚到底部触发 `renderOverview()` 拆装节点导致 iOS 回弹；② 修复 `refreshActiveViews()` 恒传 `drawer: true` 令滚屏顺延失效的缺陷，补 `touchmove` 与 `600ms` 惯性冷静期，并移除把向下滑动强行拉回的双向 `scrollTo(0, prevScrollY)`；③ 屏蔽 iOS Safari 下滑隐藏地址栏引发的纯高度 `window.resize` 重绘风暴；④ 将 `inetViewObs / ovViewObs` 与互联网、流量、代理出口、活跃热力图、基础设施、qB 全部后台刷新统一接入滚屏顺延；⑤ 清零首页设备/机柜/出口/热力图/时光机剩余全部 `.textContent = \"\"` 塌缩，全面改用原子 `replaceChildren()`。"],

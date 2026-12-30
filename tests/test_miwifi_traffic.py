@@ -140,6 +140,89 @@ class TestMiWiFiTrafficCollector(unittest.TestCase):
             self.assertEqual(tf2["series"][0]["ts"], _iso_from_epoch(now_wall))
             self.assertEqual(tf2["series"][1]["ts"], _iso_from_epoch(now_wall + 10.0))
 
+    def test_v32031_1kbps_precision_snapshot_dedup_hwnat_rescue_and_idle_tick(self):
+        from portal.internet import _iso_from_epoch
+        client = MiWiFiTrafficClient(timeout_sec=1.0)
+        client.configure(url="http://192.168.31.1", password="test-password", label="小米 BE6500 Pro")
+
+        def fake_http(url, data=None):
+            if url.endswith("/cgi-bin/luci/web"):
+                return "var Encrypt = { key: 'a2ffa5c9be07488bbb04a3a47d3c5f6a', };"
+            if url.endswith("/api/xqsystem/login"):
+                return json.dumps({"code": 0, "token": "tok_k"})
+            # 13_000 B/s = 0.104 Mbps (104 Kbps), 7_625 B/s = 0.061 Mbps (61 Kbps)
+            return json.dumps({
+                "code": 0,
+                "upTime": "12345",
+                "wan": {"downspeed": "13000", "upspeed": "7625", "download": "1000000", "upload": "500000"},
+            })
+
+        with patch.object(client, "_http_request", side_effect=fake_http):
+            res = client.sample_wan_mbps()
+            self.assertEqual(res, (0.104, 0.061, "小米 BE6500 Pro", 12345))
+
+        with patch.dict(os.environ, {
+            "PORTAL_MIWIFI_PASSWORD": "test-password",
+            "PORTAL_MIWIFI_URL": "http://192.168.31.1",
+            "PORTAL_MIWIFI_LABEL": "小米 BE6500 Pro",
+        }):
+            rt = apply_env_overrides({"title": "Test", "sites": [], "security": {"private_only": True}})
+            mon = InternetMonitor(rt, data_dir=None)
+            base_wall = 1_800_000_000.0
+
+            # 1. First flush at t=100.0s -> recorded with 1 Kbps precision
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.104, 0.061, "小米 BE6500 Pro", 50000)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(1_000_000, 500_000)), \
+                 patch("portal.internet.time.time", return_value=base_wall), \
+                 patch("portal.internet.time.monotonic", return_value=100.0):
+                tf1 = mon.sample_traffic()
+            self.assertEqual(len(tf1["series"]), 1)
+            self.assertEqual(tf1["downMbps"], 0.104)
+            self.assertEqual(tf1["upMbps"], 0.061)
+
+            # 2. Same MiWiFi 5s cached snapshot at t=102.0s -> deduplicated (no duplicate flat bar)
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.104, 0.061, "小米 BE6500 Pro", 50000)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(1_000_000, 500_000)), \
+                 patch("portal.internet.time.time", return_value=base_wall + 2.0), \
+                 patch("portal.internet.time.monotonic", return_value=102.0):
+                tf2 = mon.sample_traffic()
+            self.assertEqual(len(tf2["series"]), 1)
+
+            # 3. Genuine steady/idle snapshot after >= 6.0s -> appends fresh timestamp cleanly
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.104, 0.061, "小米 BE6500 Pro", 50006)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(1_000_000, 500_000)), \
+                 patch("portal.internet.time.time", return_value=base_wall + 6.5), \
+                 patch("portal.internet.time.monotonic", return_value=106.5):
+                tf3 = mon.sample_traffic()
+            self.assertEqual(len(tf3["series"]), 2)
+            self.assertEqual(tf3["series"][-1]["ts"], _iso_from_epoch(base_wall + 6.5))
+
+            # 4. HWNAT blind spot (api speed 0 while WAN bytes grew +625_000 B in 5s = 1.0 Mbps) -> rescued
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.0, 0.0, "小米 BE6500 Pro", 50011)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(1_625_000, 562_500)), \
+                 patch("portal.internet.time.time", return_value=base_wall + 11.5), \
+                 patch("portal.internet.time.monotonic", return_value=111.5):
+                tf4 = mon.sample_traffic()
+            self.assertEqual(len(tf4["series"]), 3)
+            self.assertEqual(tf4["downMbps"], 1.0)
+            self.assertEqual(tf4["upMbps"], 0.1)
+
+            # 5. sample_traffic_if_idle skips when foreground sampled < 25s ago (0 HTTP calls)
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", side_effect=AssertionError("must skip while foreground active")), \
+                 patch("portal.internet.time.monotonic", return_value=125.0):
+                self.assertIsNone(mon.sample_traffic_if_idle(min_idle_sec=25.0))
+
+            # 6. sample_traffic_if_idle runs after 30s idle and reflects a burst completed earlier in the 30s window
+            # +37_500_000 B over 30s = 10.0 Mbps average even if instantaneous api speed already dropped to 0.05 Mbps
+            with patch.object(mon._miwifi_client, "sample_wan_mbps", return_value=(0.05, 0.02, "小米 BE6500 Pro", 50041)), \
+                 patch.object(mon._miwifi_client, "get_last_wan_bytes", return_value=(39_125_000, 562_500)), \
+                 patch("portal.internet.time.time", return_value=base_wall + 41.5), \
+                 patch("portal.internet.time.monotonic", return_value=141.5):
+                tf5 = mon.sample_traffic_if_idle(min_idle_sec=25.0)
+            self.assertIsNotNone(tf5)
+            self.assertEqual(len(tf5["series"]), 4)
+            self.assertEqual(tf5["downMbps"], 10.0)
+
 
 if __name__ == "__main__":
     unittest.main()
