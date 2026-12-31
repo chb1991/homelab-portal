@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.20.32 (2026-12-31)
+
+- **修复 PC 端拓扑图无框分支设备（如 `Dell 3681` Portal 节点）右侧出线留白断层（`html/js/portal-topology.js`）**：
+  - 根因：无框 `device` 节点此前统一按固定宽度 `240px` 计算右侧出线锚点 `anchorRightX`，当节点实际文字与速率仅宽约 `190px` 时，节点文字右侧与通往远端站点（`金叶小区` / `5G-WiFi`）的曲线/粒子起点之间会出现约 `40–48px` 的悬空留白。
+  - 改进：新增基于真实字体度量的预布局紧贴宽度计算（`measureTopoTextPx` + `fitBranchingDeviceWidths`）与渲染/实时速率刷新后的 DOM 实宽校准（`syncFramelessOutgoingAnchors`），自动将分支设备右侧锚点、悬停选中框、SVG 出线贝塞尔曲线、链路胶囊位置及 Canvas 粒子流起点精准贴齐至文字/速率右侧 `10px` 处（与左侧图标入线间距对称），同时不截断长速率文案、不影响叶子设备留白。
+
 ## v3.20.31 (2026-12-30)
 
 - **小米主路由 WAN 实时流量精度、去重与开屏连续波形全面优化（`portal/internet.py`、`portal/activity_history.py`、`html/js/portal-porcelain.js`）**：

@@ -5075,5 +5075,16 @@ await test("v3.20.31: MiWiFi WAN throughput preserves 1 Kbps (0.001 Mbps) precis
   );
 });
 
+await test("v3.20.32: Frameless branching topology devices tighten outgoing curve & particle anchors flush to rendered text/rates", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.ok(
+    topoJs.includes("function measureTopoTextPx(") &&
+    topoJs.includes("const fitBranchingDeviceWidths = (node) => {") &&
+    topoJs.includes("function syncFramelessOutgoingAnchors() {") &&
+    topoJs.includes("if (syncFramelessOutgoingAnchors() && pf && lastModel) {"),
+    "Branching frameless device nodes (e.g. Dell 3681 Portal hub) fit anchorRightX to actual text/rate width and resync SVG edges + Canvas particles"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

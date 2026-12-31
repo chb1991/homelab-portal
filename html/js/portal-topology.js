@@ -2738,6 +2738,29 @@
     return 0.54;
   }
 
+  let _topoMeasureCtx = null;
+  function measureTopoTextPx(text, fontSize, fontWeight = 400) {
+    const s = String(text || "");
+    if (!s) return 0;
+    try {
+      if (!_topoMeasureCtx && typeof document !== "undefined") {
+        const c = document.createElement("canvas");
+        _topoMeasureCtx = c && typeof c.getContext === "function" ? c.getContext("2d") : null;
+      }
+      if (_topoMeasureCtx) {
+        let family = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif';
+        if (typeof getComputedStyle === "function" && document.body) {
+          const bodyFont = getComputedStyle(document.body).fontFamily;
+          if (bodyFont) family = bodyFont;
+        }
+        _topoMeasureCtx.font = `${fontWeight} ${fontSize}px ${family}`;
+        const w = _topoMeasureCtx.measureText(s).width;
+        if (Number.isFinite(w) && w > 0) return w;
+      }
+    } catch {}
+    return measureSvgText(s, fontSize);
+  }
+
   function measureSvgText(str, fontSize) {
     const s = String(str || "");
     let w = 0;
@@ -2993,6 +3016,67 @@
       return items.join("|");
     }
 
+    function syncFramelessOutgoingAnchors() {
+      if (!lastModel || !Array.isArray(lastModel.nodes) || !Array.isArray(lastModel.edges)) return false;
+      const nodeById = new Map();
+      for (const n of lastModel.nodes) nodeById.set(n.id, n);
+
+      const outByFrom = new Map();
+      for (const es of lastModel.edges) {
+        const fn = nodeById.get(es.fromId);
+        if (!fn || fn.kind !== "device") continue;
+        if (!outByFrom.has(fn.id)) outByFrom.set(fn.id, []);
+        outByFrom.get(fn.id).push(es);
+      }
+      if (!outByFrom.size) return false;
+
+      let changed = false;
+      for (const [nid, outEdges] of outByFrom.entries()) {
+        const fn = nodeById.get(nid);
+        const ref = nodeRefs.get(nid);
+        if (!fn || !ref || ref.isBranch) continue;
+        const lo = computeHwSvgLayout(fn);
+        const tW = ref.titleEl ? Math.max(ref.titleEl.offsetWidth || 0, ref.titleEl.scrollWidth || 0) : 0;
+        const sW = ref.subEl ? Math.max(ref.subEl.offsetWidth || 0, ref.subEl.scrollWidth || 0) : 0;
+        const hasRate = Boolean(ref.rateRowEl && ref.rateRowEl.classList.contains("has-rate"));
+        const rW = hasRate ? Math.max(ref.rateRowEl.offsetWidth || 0, ref.rateRowEl.scrollWidth || 0) : 0;
+        const visualTextW = Math.max(tW, sW, rW);
+        if (visualTextW <= 0) continue;
+
+        let minChildLeftX = Infinity;
+        for (const es of outEdges) {
+          const tn = nodeById.get(es.toId);
+          if (tn && Number.isFinite(tn.anchorLeftX) && tn.anchorLeftX < minChildLeftX) {
+            minChildLeftX = tn.anchorLeftX;
+          }
+        }
+        const minEdgeSpan = fn.compact ? 44 : 68;
+        const rightGap = fn.compact ? 8 : 10;
+        const minRightX = fn.x + (fn.compact ? 114 : 132);
+        const maxRightX = Number.isFinite(minChildLeftX) ? (minChildLeftX - minEdgeSpan) : (fn.x + (fn.compact ? 214 : 240));
+        const desiredRightX = Math.round(clamp(Math.ceil(lo.textX + visualTextW + rightGap), minRightX, Math.max(minRightX, maxRightX)));
+        if (Math.abs(desiredRightX - fn.anchorRightX) < 3) continue;
+
+        fn.w = Math.max(fn.compact ? 114 : 132, Math.round(desiredRightX - fn.x));
+        fn.anchorRightInset = 0;
+        fn.anchorRightX = desiredRightX;
+        patchNodeGeometry(ref, fn);
+
+        for (const es of outEdges) {
+          const tn = nodeById.get(es.toId);
+          if (!tn) continue;
+          const bez = buildHorizontalBezier(fn.anchorRightX, fn.anchorY, tn.anchorLeftX, tn.anchorY);
+          es.dPath = bez.dPath;
+          es.lx = bez.lx;
+          es.ly = bez.ly;
+          const eRef = edgeRefs.get(es.id);
+          if (eRef) patchEdgeElement(eRef, es);
+        }
+        changed = true;
+      }
+      return changed;
+    }
+
     function syncParticleData() {
       syncAnimToggleUi();
       const inet = typeof ctx.getInternetPayload === "function" ? ctx.getInternetPayload() : null;
@@ -3023,6 +3107,12 @@
       lastResolvedTraffic = resolved;
       if (resolved) {
         patchNodeTrafficDisplays(resolved.nodeTraffic, resolved.edgeTraffic, resolved.heartbeatEdges);
+      }
+      if (syncFramelessOutgoingAnchors() && pf && lastModel) {
+        pf.syncData(lastModel, inet, stale, lastDimState, clients, infra);
+        if (lastCanvasW > 0 && lastCanvasH > 0) {
+          pf.syncViewport(lastCanvasW, lastCanvasH, topoScale, topoPanX, topoPanY);
+        }
       }
     }
 
@@ -4103,6 +4193,33 @@
       }
 
       lastLocalClientGroupPresent = hasLocalClientGroup;
+
+      // Tighten frameless branching device nodes (e.g. Dell 3681 Portal hub) to their actual text/rate width
+      // so outgoing curves & particle ribbons originate cleanly right beside the label instead of floating in a gap
+      const fitBranchingDeviceWidths = (node) => {
+        if (!node) return;
+        const kids = Array.isArray(node.children) ? node.children : [];
+        if (node.kind === "device" && kids.length > 0) {
+          const prefixW = (compact ? 4 : 6) + (compact ? 34 : 42) + (compact ? 7 : 10);
+          const titleW = measureTopoTextPx(node.title || "", compact ? 12 : 13, 600);
+          const subW = measureTopoTextPx(node.sub || "", compact ? 10.5 : 11, 400);
+          let rateW = 0;
+          const nt = lastResolvedTraffic && lastResolvedTraffic.nodeTraffic && lastResolvedTraffic.nodeTraffic.get(node.id);
+          if (nt && nt.available && (nt.upMbps > 0 || nt.downMbps > 0)) {
+            const rFs = compact ? 10 : 11;
+            const rGap = compact ? 4 : 8;
+            rateW = measureTopoTextPx(`↑ ${formatTopoRate(nt.upMbps)}`, rFs, 500) + rGap + measureTopoTextPx(`↓ ${formatTopoRate(nt.downMbps)}`, rFs, 500);
+          } else if (node.meta && node.meta.isPortalHub) {
+            rateW = compact ? 108 : 128;
+          }
+          const rightGap = compact ? 8 : 10;
+          const tightW = Math.ceil(prefixW + Math.max(titleW, subW, rateW) + rightGap);
+          node.w = clamp(tightW, compact ? 120 : 138, hwW);
+          node.anchorRightInset = 0;
+        }
+        for (const ch of kids) fitBranchingDeviceWidths(ch);
+      };
+      fitBranchingDeviceWidths(rootTree);
 
       // Run tidy left-to-right horizontal tree auto-layout
       const layoutRes = layoutHorizontalTree(rootTree, {
@@ -6884,7 +7001,12 @@
       if (!vpCreated && model.structSig === lastStructSig) {
         for (const n of model.nodes) {
           const ref = nodeRefs.get(n.id);
-          if (ref) patchNodeElement(ref, n);
+          if (ref) {
+            if (ref.x !== n.x || ref.y !== n.y || ref.w !== n.w || ref.h !== n.h) {
+              patchNodeGeometry(ref, n);
+            }
+            patchNodeElement(ref, n);
+          }
         }
         for (const e of model.edges) {
           const ref = edgeRefs.get(e.id);
