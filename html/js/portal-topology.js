@@ -2650,8 +2650,8 @@
       );
     } else if (kind === "site") {
       svg.append(
-        elSvg("path", { d: "M3 10.5L12 3l9 7.5" }),
-        elSvg("path", { d: "M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" })
+        elSvg("path", { d: "M3.5 11.2L12 4.2l8.5 7" }),
+        elSvg("path", { d: "M5.5 9.8V19a1.2 1.2 0 0 0 1.2 1.2h10.6a1.2 1.2 0 0 0 1.2-1.2V9.8" })
       );
     } else if (kind === "subnet") {
       svg.append(
@@ -2661,9 +2661,9 @@
       );
     } else if (kind === "client_group") {
       svg.append(
-        elSvg("path", { d: "M5 12.55a11 11 0 0 1 14.08 0" }),
-        elSvg("path", { d: "M8.53 16.11a6 6 0 0 1 6.95 0" }),
-        elSvg("circle", { cx: 12, cy: 19.5, r: 1, fill: "currentColor" })
+        elSvg("path", { d: "M3.5 9.8a13 13 0 0 1 17 0" }),
+        elSvg("path", { d: "M6.8 13.4a8.2 8.2 0 0 1 10.4 0" }),
+        elSvg("circle", { cx: 12, cy: 17.4, r: 1.25, fill: "currentColor", stroke: "none" })
       );
     } else if (kind === "client_band") {
       if (iconHint === "wired") {
@@ -2677,9 +2677,9 @@
         );
       } else {
         svg.append(
-          elSvg("path", { d: "M5 12.55a11 11 0 0 1 14.08 0" }),
-          elSvg("path", { d: "M8.53 16.11a6 6 0 0 1 6.95 0" }),
-          elSvg("circle", { cx: 12, cy: 19.5, r: 1, fill: "currentColor" })
+          elSvg("path", { d: "M3.5 9.8a13 13 0 0 1 17 0" }),
+          elSvg("path", { d: "M6.8 13.4a8.2 8.2 0 0 1 10.4 0" }),
+          elSvg("circle", { cx: 12, cy: 17.4, r: 1.25, fill: "currentColor", stroke: "none" })
         );
       }
     } else if (kind === "portal" || kind === "gateway_root") {
@@ -3568,7 +3568,7 @@
 
       const pillW = compact ? 190 : 212;
       const pillH = compact ? 68 : 72;
-      const pillAnchorY = compact ? 17 : 19;
+      const pillAnchorY = compact ? 18 : 20;
       const pillInset = 4;
 
       const termW = compact ? 184 : 210;

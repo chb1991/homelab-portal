@@ -16806,21 +16806,22 @@ body.topo-fs-active #confirmModal {
 .topo-hpill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
   height: 36px;
-  padding: 0 7px;
-  border-radius: 18px;
+  padding: 0 7px 0 6px;
+  border-radius: 999px;
   background: var(--panel);
-  border: 1px solid var(--border);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.085);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.055), 0 1px 2px rgba(15, 23, 42, 0.03);
   box-sizing: border-box;
   transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
 }
 
 [data-theme="dark"] .topo-hpill {
   background: var(--panel-elevated);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
 }
 
 .topo-hpill-ico {
@@ -16831,31 +16832,47 @@ body.topo-fs-active #confirmModal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #FFFFFF;
-  background: var(--brand);
+  color: var(--brand);
+  background: rgba(37, 99, 235, 0.12);
 }
 
 .topo-hpill-ico svg {
-  width: 13px;
-  height: 13px;
+  display: block;
+  width: 13.5px;
+  height: 13.5px;
+  flex-shrink: 0;
 }
 
-.topo-hpill-ico.is-tone-ok { background: #16A34A; }
-.topo-hpill-ico.is-tone-ts { background: #2563EB; }
-.topo-hpill-ico.is-tone-relay { background: #D97706; }
-.topo-hpill-ico.is-tone-peer { background: #0284C7; }
-.topo-hpill-ico.is-tone-err { background: #DC2626; }
-.topo-hpill-ico.is-tone-unk { background: #64748B; }
-.topo-hnode.is-client_group .topo-hpill-ico { background: #0EA5E9; }
-.topo-hnode.is-client_band .topo-hpill-ico.is-band-wired { background: #475569; }
-.topo-hnode.is-client_band .topo-hpill-ico.is-band-5g { background: #0284C7; }
-.topo-hnode.is-client_band .topo-hpill-ico.is-band-24g { background: #0D9488; }
-.topo-hnode.is-client_band .topo-hpill-ico.is-band-wifi { background: #0EA5E9; }
-.topo-hnode.is-subnet .topo-hpill-ico { background: #2563EB; }
+.topo-hpill-ico.is-tone-ok { background: rgba(22, 163, 74, 0.13); color: #15803D; }
+.topo-hpill-ico.is-tone-ts { background: rgba(37, 99, 235, 0.12); color: #2563EB; }
+.topo-hpill-ico.is-tone-relay { background: rgba(217, 119, 6, 0.14); color: #B45309; }
+.topo-hpill-ico.is-tone-peer { background: rgba(2, 132, 199, 0.13); color: #0369A1; }
+.topo-hpill-ico.is-tone-err { background: rgba(220, 38, 38, 0.12); color: #DC2626; }
+.topo-hpill-ico.is-tone-unk { background: rgba(100, 116, 139, 0.13); color: #475569; }
+.topo-hnode.is-client_group .topo-hpill-ico { background: rgba(14, 165, 233, 0.13); color: #0284C7; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-wired { background: rgba(71, 85, 105, 0.13); color: #334155; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-5g { background: rgba(2, 132, 199, 0.13); color: #0369A1; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-24g { background: rgba(13, 148, 136, 0.13); color: #0F766E; }
+.topo-hnode.is-client_band .topo-hpill-ico.is-band-wifi { background: rgba(14, 165, 233, 0.13); color: #0284C7; }
+.topo-hnode.is-subnet .topo-hpill-ico { background: rgba(37, 99, 235, 0.12); color: #2563EB; }
+
+[data-theme="dark"] .topo-hpill-ico.is-tone-ok { background: rgba(34, 197, 94, 0.18); color: #4ADE80; }
+[data-theme="dark"] .topo-hpill-ico.is-tone-ts { background: rgba(96, 165, 250, 0.18); color: #60A5FA; }
+[data-theme="dark"] .topo-hpill-ico.is-tone-relay { background: rgba(251, 191, 36, 0.18); color: #FBBF24; }
+[data-theme="dark"] .topo-hpill-ico.is-tone-peer { background: rgba(56, 189, 248, 0.18); color: #38BDF8; }
+[data-theme="dark"] .topo-hpill-ico.is-tone-err { background: rgba(248, 113, 113, 0.18); color: #F87171; }
+[data-theme="dark"] .topo-hpill-ico.is-tone-unk { background: rgba(148, 163, 184, 0.18); color: #94A3B8; }
+[data-theme="dark"] .topo-hnode.is-client_group .topo-hpill-ico { background: rgba(56, 189, 248, 0.18); color: #38BDF8; }
+[data-theme="dark"] .topo-hnode.is-client_band .topo-hpill-ico.is-band-wired { background: rgba(148, 163, 184, 0.18); color: #CBD5E1; }
+[data-theme="dark"] .topo-hnode.is-client_band .topo-hpill-ico.is-band-5g { background: rgba(56, 189, 248, 0.18); color: #38BDF8; }
+[data-theme="dark"] .topo-hnode.is-client_band .topo-hpill-ico.is-band-24g { background: rgba(45, 212, 191, 0.18); color: #2DD4BF; }
+[data-theme="dark"] .topo-hnode.is-client_band .topo-hpill-ico.is-band-wifi { background: rgba(56, 189, 248, 0.18); color: #38BDF8; }
+[data-theme="dark"] .topo-hnode.is-subnet .topo-hpill-ico { background: rgba(96, 165, 250, 0.18); color: #60A5FA; }
 
 .topo-hpill-title {
   flex: 1 1 auto;
   min-width: 0;
+  padding-left: 10px;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -16863,34 +16880,53 @@ body.topo-fs-active #confirmModal {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: left;
+  text-align: center;
 }
 
 .topo-hpill-cnt {
   flex: 0 0 auto;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-muted);
-  padding: 0 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.055);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-theme="dark"] .topo-hpill-cnt {
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .topo-hpill-toggle {
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
+  flex: 0 0 21px;
+  width: 21px;
+  height: 21px;
   border-radius: 50%;
-  border: 1.5px solid var(--brand);
+  border: 1px solid rgba(37, 99, 235, 0.24);
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--brand);
-  color: #FFFFFF;
+  background: rgba(37, 99, 235, 0.10);
+  color: var(--brand);
   font-size: 0;
   line-height: 0;
   cursor: pointer;
   box-sizing: border-box;
   transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+}
+
+[data-theme="dark"] .topo-hpill-toggle {
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.30);
+  color: #93C5FD;
 }
 
 .topo-hpill-toggle-ico {
@@ -16910,14 +16946,15 @@ body.topo-fs-active #confirmModal {
 }
 
 .topo-hpill-toggle.is-collapsed {
-  background: var(--panel);
-  color: var(--brand);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #FFFFFF;
 }
 
 .topo-hpill-toggle:hover,
 .topo-hpill-toggle:focus-visible {
-  background: var(--brand-hover, #1D4ED8);
-  border-color: var(--brand-hover, #1D4ED8);
+  background: var(--brand);
+  border-color: var(--brand);
   color: #FFFFFF;
 }
 
@@ -17166,18 +17203,21 @@ body[data-motion="enhanced"] .topo-vp-smooth {
 
   .topo-hpill-title {
     font-size: 12px;
+    padding-left: 4px;
   }
 
   .topo-hpill-cnt {
-    font-size: 10.5px;
-    padding: 0 1px;
+    min-width: 16px;
+    height: 16px;
+    font-size: 10px;
+    padding: 0 4px;
   }
 
   .topo-hpill-toggle {
     flex: 0 0 18px;
     width: 18px;
     height: 18px;
-    font-size: 12px;
+    font-size: 0;
   }
 
   .topo-hnode-title {

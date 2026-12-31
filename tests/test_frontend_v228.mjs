@@ -5127,5 +5127,18 @@ await test("v3.20.34: Topology particle stream scales to denser uniform fine-san
   assert.ok(partJs.includes("GRAIN_S_LUT[i] = nextU() * 2.0 - 1.0;") && partJs.includes("computeRenderGrainCount(baseTier"), "Uniform scatter LUT eliminates clumpy gaps within strict 560-slot pool cap");
 });
 
+await test("v3.20.35: Topology branch pills center titles & SVG glyphs with refined soft-tinted medallions and micro-pill counts", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.ok(
+    CSS.includes(".topo-hpill-title {\n  flex: 1 1 auto;\n  min-width: 0;\n  padding-left: 10px;") &&
+    CSS.includes("text-align: center;") &&
+    CSS.includes(".topo-hpill-ico.is-tone-ok { background: rgba(22, 163, 74, 0.13); color: #15803D; }") &&
+    CSS.includes(".topo-hpill-cnt {\n  flex: 0 0 auto;\n  min-width: 18px;") &&
+    topoJs.includes('d: "M3.5 9.8a13 13 0 0 1 17 0"'),
+    "Branch pills optically center titles & Wi-Fi/house glyphs and style soft-tinted medallions + count badges"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
