@@ -5308,5 +5308,83 @@ await test("v3.20.38: Topology canvas supports direct mouse wheel zoom (without 
   assert.ok(dnFactor > 0.82 && dnFactor < 0.90, `Wheel-down factor ${dnFactor.toFixed(3)} zooms out smoothly`);
 });
 
+await test("v3.20.39: Mobile portrait vertical indented flow tree, one-tap orient toggle & low-zoom particle ribbon scaling", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js stays strictly CSP compliant");
+  assert.equal(partJs.includes(".style.") || partJs.includes("innerHTML"), false, "portal-topo-particles.js stays strictly CSP compliant");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+
+  // 1. Markup & controls for mobile vertical/horizontal orientation toggle
+  assert.ok(HTML.includes('id="topoOrientBtn"') && HTML.includes('class="topo-float-btn topo-orient-btn"'), "Mobile orientation toggle button mounted in floating controls");
+  assert.ok(
+    topoJs.includes('const TOPO_ORIENT_KEY = "homelab_topo_orient_v1";') &&
+    topoJs.includes("function resolveTopoOrientation(") &&
+    topoJs.includes("function toggleTopoOrientation()") &&
+    topoJs.includes("function layoutVerticalIndentedTree(") &&
+    topoJs.includes("function buildVerticalBranchPath(") &&
+    topoJs.includes('stage.classList.toggle("is-vertical-tree", isVert);') &&
+    topoJs.includes('lastModel.layout === "vertical-tree"'),
+    "Vertical indented tree engine, orientation resolver, persistence & frameless anchor guard present"
+  );
+  assert.ok(
+    partJs.includes('isVerticalLayout = Boolean(model && model.layout === "vertical-tree");') &&
+    partJs.includes("const lowZoomMul = viewScale < 0.55") &&
+    CSS.includes("#view-links .topo-stage.is-vertical-tree .topo-hpill"),
+    "Low-zoom & vertical spine particle ribbon scaling + vertical-tree CSS present"
+  );
+
+  // 2. Behavioral test: 5-depth vertical indented tree fits 362px phone width with zero overlap & valid particle LUT
+  const pSandbox = { window: {}, Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean };
+  pSandbox.globalThis = pSandbox.window;
+  vm.runInNewContext(partJs, pSandbox);
+  const PU = pSandbox.window.HomelabModules.TopoParticleUtils;
+
+  const vCode = [
+    extractFn(topoJs, "charWidthFactor"),
+    extractFn(topoJs, "measureSvgText"),
+    extractFn(topoJs, "buildVerticalBranchPath"),
+    extractFn(topoJs, "layoutVerticalIndentedTree"),
+    "({ buildVerticalBranchPath, layoutVerticalIndentedTree })"
+  ].join("\n");
+  const vCtx = vm.runInNewContext(vCode, { Math, Number, String, Array, Set, Infinity });
+  const tree = {
+    id: "gw", kind: "gateway_root", w: 214, h: 64, anchorOffsetY: 32,
+    children: [
+      {
+        id: "site_a", kind: "site", sub: "192.168.31.0/24", w: 190, h: 68, anchorOffsetY: 18,
+        children: [
+          { id: "dev_1", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] },
+          {
+            id: "dev_hub", kind: "device", w: 214, h: 58, anchorOffsetY: 29,
+            children: [
+              {
+                id: "site_b", kind: "site", sub: "192.168.2.0/24", w: 190, h: 68, anchorOffsetY: 18,
+                children: [
+                  { id: "dev_nas", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      { id: "cg_a", kind: "client_group", sub: "", w: 190, h: 68, anchorOffsetY: 18, children: [] }
+    ]
+  };
+  const res = vCtx.layoutVerticalIndentedTree(tree, 362, { rowGap: 8, branchGap: 14, labeledChildIds: new Set(["site_a", "site_b", "cg_a"]) });
+  assert.equal(res.flatNodes.length, 7, "All 7 nodes across 5 depth tiers positioned");
+  assert.ok(res.bounds.width <= 346, `Vertical tree width (${res.bounds.width}px) fits 362px mobile screen at ~100% scale`);
+  for (let i = 1; i < res.flatNodes.length; i++) {
+    const prev = res.flatNodes[i - 1];
+    const cur = res.flatNodes[i];
+    assert.ok(cur.y >= prev.y + prev.h, `Node ${cur.id} (${cur.y}) has zero overlap with previous ${prev.id} (${prev.y + prev.h})`);
+  }
+  const deepest = res.flatNodes.find((n) => n.id === "dev_nas");
+  assert.ok(deepest && deepest.w >= 220, `Depth-4 device still retains ${deepest && deepest.w}px full readable width`);
+  const pathSpec = vCtx.buildVerticalBranchPath(tree.vOutX, tree.vOutY, res.flatNodes[1].anchorLeftX, res.flatNodes[1].anchorY, "局域网");
+  const lut = PU.sampleSvgPathToLut(pathSpec.dPath, 4);
+  assert.ok(lut && lut.count >= 12 && lut.totalLen > 30, "Vertical rounded-elbow path produces smooth arc-length LUT for particle flow");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

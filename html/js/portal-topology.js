@@ -21,6 +21,7 @@
   const TOPO_PERSP_KEY = "homelab_topo_persp_v1";
   const TOPO_COLLAPSED_KEY = "homelab_topo_collapsed_sites_v1";
   const TOPO_ANIM_KEY = "homelab_topo_anim_paused_v1";
+  const TOPO_ORIENT_KEY = "homelab_topo_orient_v1";
   const LOGICAL_NOTE_TEXT = "逻辑拓扑 · 基于站点网段与路由推演（层级非物理布线）";
   const SITE_GROUP_TIP = "站点层级分支（不代表已确认的物理拓扑关系）";
 
@@ -2515,6 +2516,102 @@
   }
 
   /**
+   * Smooth rounded-elbow path for mobile vertical indented flow tree:
+   * Drops straight down the parent's flow spine and curves smoothly into child's left anchor.
+   */
+  function buildVerticalBranchPath(x0, y0, x1, y1, labelText) {
+    const dx = Math.max(8, x1 - x0);
+    const dy = Math.max(10, y1 - y0);
+    const r = Math.min(12, dx * 0.72, dy * 0.45);
+    const cornerY = y1 - r;
+    const cornerX = x0 + r;
+    const dPath = `M ${x0.toFixed(1)} ${y0.toFixed(1)} L ${x0.toFixed(1)} ${cornerY.toFixed(1)} Q ${x0.toFixed(1)} ${y1.toFixed(1)}, ${cornerX.toFixed(1)} ${y1.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    const pw = labelText ? Math.max(54, Math.ceil(measureSvgText(labelText, 11)) + 18) : 54;
+    return {
+      dPath,
+      lx: x1 + Math.min(54, pw * 0.5 + 2),
+      ly: y1 - 15
+    };
+  }
+
+  /**
+   * Mobile portrait Top-to-Bottom Indented Flow Tree auto-layout:
+   * Keeps every node at crisp ~100% readable scale within the phone's viewport width
+   * while preserving continuous parent-to-child rounded curves for Canvas 2D particle flow.
+   */
+  function layoutVerticalIndentedTree(rootNode, containerW, opts = {}) {
+    if (!rootNode) {
+      return { flatNodes: [], bounds: { minX: 0, minY: 0, width: 340, height: 240 } };
+    }
+    const padX = 10;
+    const cw = Math.max(300, Math.round(containerW || 360));
+    const usableW = Math.max(280, cw - padX * 2);
+    const indentStep = cw < 350 ? 22 : 26;
+    const spineOff = cw < 350 ? 10 : 12;
+    const rowGap = typeof opts.rowGap === "number" ? opts.rowGap : 10;
+    const branchGap = typeof opts.branchGap === "number" ? opts.branchGap : 16;
+    const labelSet = opts.labeledChildIds || new Set();
+
+    const flatNodes = [];
+    let curY = 8;
+
+    const visit = (node, depth, isFirstOverall) => {
+      node.depth = depth;
+      if (!isFirstOverall) {
+        const extraLabel = labelSet.has(node.id) ? 20 : 0;
+        const gap = (depth <= 1 ? branchGap : rowGap) + extraLabel;
+        curY += gap;
+      }
+      const x = padX + depth * indentStep;
+      const w = Math.max(190, usableW - depth * indentStep);
+      const isPill = node.kind === "site" || node.kind === "subnet" || node.kind === "client_group" || node.kind === "client_band";
+      node.x = x;
+      node.y = curY;
+      node.w = w;
+      if (isPill) {
+        node.h = node.sub ? 66 : 54;
+        node.anchorOffsetY = 19;
+      }
+      node.anchorLeftInset = isPill ? 3 : 2;
+      node.anchorRightInset = 0;
+      node.anchorLeftX = node.x + node.anchorLeftInset;
+      node.anchorRightX = node.x + node.w;
+      node.anchorY = node.y + node.anchorOffsetY;
+      node.vOutX = node.x + spineOff;
+      node.vOutY = isPill ? (node.y + 36) : (node.y + node.h - 2);
+      flatNodes.push(node);
+      curY += node.h;
+
+      const kids = Array.isArray(node.children) ? node.children : [];
+      for (let i = 0; i < kids.length; i += 1) {
+        visit(kids[i], depth + 1, false);
+      }
+    };
+    visit(rootNode, 0, true);
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of flatNodes) {
+      if (n.x < minX) minX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.x + n.w > maxX) maxX = n.x + n.w;
+      if (n.y + n.h > maxY) maxY = n.y + n.h;
+    }
+    if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = usableW; maxY = 240; }
+    return {
+      flatNodes,
+      bounds: {
+        minX: Math.floor(minX),
+        minY: Math.floor(minY),
+        width: Math.ceil(maxX - minX),
+        height: Math.ceil(maxY - minY) + 18
+      }
+    };
+  }
+
+  /**
    * Tidy left-to-right horizontal tree auto-layout:
    * - Monotonically increasing column X per depth tier
    * - Zero overlapping sibling vertical spans (bottom-up subtree height)
@@ -2917,11 +3014,58 @@
     let particleFlow = null;
     let lastDimState = { useDim: false, hEdges: null };
     let topoAnimPaused = loadAnimPaused();
+    let topoOrientPref = (function () {
+      try {
+        const v = localStorage.getItem(TOPO_ORIENT_KEY);
+        return v === "horizontal" || v === "vertical" ? v : "auto";
+      } catch {
+        return "auto";
+      }
+    })();
+    let lastOrientation = "horizontal";
+    let suppressNextClickUntil = 0;
     const expandedBranchIds = new Set();
     const collapsedSubnetIds = new Set();
     let lastLocalClientGroupPresent = false;
     let lastClientsOnlineSig = "";
     let lastResolvedTraffic = null;
+
+    function resolveTopoOrientation(cw) {
+      if (cw >= COMPACT_WIDTH_BP) return "horizontal";
+      if (topoOrientPref === "horizontal") return "horizontal";
+      if (topoOrientPref === "vertical") return "vertical";
+      const vh = (typeof global !== "undefined" && global.innerHeight) ? global.innerHeight : 800;
+      if (cw > vh) return "horizontal";
+      return "vertical";
+    }
+
+    function syncOrientToggleUi(cw) {
+      const btn = document.getElementById("topoOrientBtn");
+      const stage = getStage();
+      const widthNow = cw || lastCanvasW || measureContainerWidth();
+      const isCompactNow = widthNow < COMPACT_WIDTH_BP;
+      const isVert = lastOrientation === "vertical";
+      if (stage) {
+        stage.classList.toggle("is-vertical-tree", isVert);
+        stage.dataset.topoOrient = lastOrientation;
+      }
+      if (!btn) return;
+      btn.hidden = !isCompactNow;
+      if (!isCompactNow) return;
+      btn.setAttribute("aria-pressed", isVert ? "true" : "false");
+      btn.classList.toggle("is-active", !isVert);
+      setTextIfChanged(btn, isVert ? "横图" : "竖排");
+      btn.title = isVert ? "切换为横向全览拓扑" : "切换为手机竖排层级树";
+      btn.setAttribute("aria-label", btn.title);
+    }
+
+    function toggleTopoOrientation() {
+      const next = lastOrientation === "vertical" ? "horizontal" : "vertical";
+      topoOrientPref = next;
+      try { localStorage.setItem(TOPO_ORIENT_KEY, next); } catch {}
+      topoUserAdjusted = false;
+      renderTopology({ reason: "orient" });
+    }
 
     function getParticleCanvas() { return document.getElementById("topoParticleCanvas"); }
 
@@ -3017,7 +3161,7 @@
     }
 
     function syncFramelessOutgoingAnchors() {
-      if (!lastModel || !Array.isArray(lastModel.nodes) || !Array.isArray(lastModel.edges)) return false;
+      if (!lastModel || lastModel.layout === "vertical-tree" || !Array.isArray(lastModel.nodes) || !Array.isArray(lastModel.edges)) return false;
       const nodeById = new Map();
       for (const n of lastModel.nodes) nodeById.set(n.id, n);
 
@@ -3412,6 +3556,19 @@
     function computeFitTransform(cw, ch, bounds, compact, fs) {
       const bw = Math.max(1, bounds.width);
       const bh = Math.max(1, bounds.height);
+      const isVert = Boolean(lastModel && lastModel.layout === "vertical-tree");
+      if (isVert) {
+        const padX = 8;
+        const padTop = 10;
+        const padBottom = fs ? 62 : 58;
+        const availW = Math.max(180, cw - padX * 2);
+        const availH = Math.max(140, ch - padTop - padBottom);
+        const scale = +clamp(availW / bw, 0.78, 1.04).toFixed(3);
+        const panX = (cw - bw * scale) / 2 - (bounds.minX || 0) * scale;
+        const scaledH = bh * scale;
+        const panY = (scaledH <= availH ? padTop + Math.min(28, (availH - scaledH) * 0.25) : padTop) - (bounds.minY || 0) * scale;
+        return { scale, panX, panY };
+      }
       const padX = compact ? 10 : (fs ? 28 : 16);
       const padTop = compact ? 12 : (fs ? 24 : 18);
       const padBottom = compact ? 50 : (fs ? 24 : 18);
@@ -4194,40 +4351,57 @@
 
       lastLocalClientGroupPresent = hasLocalClientGroup;
 
-      // Tighten frameless branching device nodes (e.g. Dell 3681 Portal hub) to their actual text/rate width
-      // so outgoing curves & particle ribbons originate cleanly right beside the label instead of floating in a gap
-      const fitBranchingDeviceWidths = (node) => {
-        if (!node) return;
-        const kids = Array.isArray(node.children) ? node.children : [];
-        if (node.kind === "device" && kids.length > 0) {
-          const prefixW = (compact ? 4 : 6) + (compact ? 34 : 42) + (compact ? 7 : 10);
-          const titleW = measureTopoTextPx(node.title || "", compact ? 12 : 13, 600);
-          const subW = measureTopoTextPx(node.sub || "", compact ? 10.5 : 11, 400);
-          let rateW = 0;
-          const nt = lastResolvedTraffic && lastResolvedTraffic.nodeTraffic && lastResolvedTraffic.nodeTraffic.get(node.id);
-          if (nt && nt.available && (nt.upMbps > 0 || nt.downMbps > 0)) {
-            const rFs = compact ? 10 : 11;
-            const rGap = compact ? 4 : 8;
-            rateW = measureTopoTextPx(`↑ ${formatTopoRate(nt.upMbps)}`, rFs, 500) + rGap + measureTopoTextPx(`↓ ${formatTopoRate(nt.downMbps)}`, rFs, 500);
-          } else if (node.meta && node.meta.isPortalHub) {
-            rateW = compact ? 108 : 128;
-          }
-          const rightGap = compact ? 8 : 10;
-          const tightW = Math.ceil(prefixW + Math.max(titleW, subW, rateW) + rightGap);
-          node.w = clamp(tightW, compact ? 120 : 138, hwW);
-          node.anchorRightInset = 0;
-        }
-        for (const ch of kids) fitBranchingDeviceWidths(ch);
-      };
-      fitBranchingDeviceWidths(rootTree);
+      const orientation = resolveTopoOrientation(cw);
+      const isVertTree = orientation === "vertical";
+      lastOrientation = orientation;
 
-      // Run tidy left-to-right horizontal tree auto-layout
-      const layoutRes = layoutHorizontalTree(rootTree, {
-        colGap: compact ? 88 : 156,
-        colGaps: compact ? [88, 52, 108, 52] : [148, 128, 156, 128],
-        siblingGap: compact ? 12 : 10,
-        branchGap: compact ? 26 : 24
-      });
+      let layoutRes;
+      if (isVertTree) {
+        const labeledChildIds = new Set();
+        for (const es of edgeSpecs) {
+          if (es.label) labeledChildIds.add(es.toId);
+        }
+        layoutRes = layoutVerticalIndentedTree(rootTree, cw, {
+          rowGap: 8,
+          branchGap: 14,
+          labeledChildIds
+        });
+      } else {
+        // Tighten frameless branching device nodes (e.g. Dell 3681 Portal hub) to their actual text/rate width
+        // so outgoing curves & particle ribbons originate cleanly right beside the label instead of floating in a gap
+        const fitBranchingDeviceWidths = (node) => {
+          if (!node) return;
+          const kids = Array.isArray(node.children) ? node.children : [];
+          if (node.kind === "device" && kids.length > 0) {
+            const prefixW = (compact ? 4 : 6) + (compact ? 34 : 42) + (compact ? 7 : 10);
+            const titleW = measureTopoTextPx(node.title || "", compact ? 12 : 13, 600);
+            const subW = measureTopoTextPx(node.sub || "", compact ? 10.5 : 11, 400);
+            let rateW = 0;
+            const nt = lastResolvedTraffic && lastResolvedTraffic.nodeTraffic && lastResolvedTraffic.nodeTraffic.get(node.id);
+            if (nt && nt.available && (nt.upMbps > 0 || nt.downMbps > 0)) {
+              const rFs = compact ? 10 : 11;
+              const rGap = compact ? 4 : 8;
+              rateW = measureTopoTextPx(`↑ ${formatTopoRate(nt.upMbps)}`, rFs, 500) + rGap + measureTopoTextPx(`↓ ${formatTopoRate(nt.downMbps)}`, rFs, 500);
+            } else if (node.meta && node.meta.isPortalHub) {
+              rateW = compact ? 108 : 128;
+            }
+            const rightGap = compact ? 8 : 10;
+            const tightW = Math.ceil(prefixW + Math.max(titleW, subW, rateW) + rightGap);
+            node.w = clamp(tightW, compact ? 120 : 138, hwW);
+            node.anchorRightInset = 0;
+          }
+          for (const ch of kids) fitBranchingDeviceWidths(ch);
+        };
+        fitBranchingDeviceWidths(rootTree);
+
+        // Run tidy left-to-right horizontal tree auto-layout
+        layoutRes = layoutHorizontalTree(rootTree, {
+          colGap: compact ? 88 : 156,
+          colGaps: compact ? [88, 52, 108, 52] : [148, 128, 156, 128],
+          siblingGap: compact ? 12 : 10,
+          branchGap: compact ? 26 : 24
+        });
+      }
       const nodes = layoutRes.flatNodes;
       const nodeById = new Map();
       for (const n of nodes) {
@@ -4235,13 +4409,15 @@
         nodeById.set(n.id, n);
       }
 
-      // Compute smooth horizontal cubic Bezier curves between positioned parent & child anchors
+      // Compute smooth flow curves between positioned parent & child anchors
       const edges = [];
       for (const es of edgeSpecs) {
         const fn = nodeById.get(es.fromId);
         const tn = nodeById.get(es.toId);
         if (!fn || !tn) continue;
-        const bez = buildHorizontalBezier(fn.anchorRightX, fn.anchorY, tn.anchorLeftX, tn.anchorY);
+        const bez = isVertTree
+          ? buildVerticalBranchPath(fn.vOutX, fn.vOutY, tn.anchorLeftX, tn.anchorY, es.label)
+          : buildHorizontalBezier(fn.anchorRightX, fn.anchorY, tn.anchorLeftX, tn.anchorY);
         edges.push({
           ...es,
           dPath: bez.dPath,
@@ -4282,6 +4458,7 @@
       }
 
       const structSig = JSON.stringify({
+        l: isVertTree ? "v" : "h",
         m: topoMode,
         p: topoPerspective,
         c: compact ? 1 : 0,
@@ -4294,7 +4471,8 @@
       });
 
       return {
-        layout: "horizontal-tree",
+        layout: isVertTree ? "vertical-tree" : "horizontal-tree",
+        orientation,
         perspective: isClient ? "client" : (isLogical ? "logical" : "server"),
         compact, groups, nodes, edges, bounds, structSig,
         nodeById, edgeById, parentEdges, childEdges,
@@ -6956,7 +7134,7 @@
       const canReuseNet = Boolean(
         lastNetModel &&
         lastNetInputRef &&
-        (reasonHint === "mode" || reasonHint === "perspective" || reasonHint === "collapse" || reasonHint === "resize") &&
+        (reasonHint === "mode" || reasonHint === "perspective" || reasonHint === "collapse" || reasonHint === "resize" || reasonHint === "orient") &&
         lastNetInputRef.devices === devices &&
         lastNetInputRef.statusPayload === statusPayload &&
         lastNetInputRef.publicConfig === publicConfig &&
@@ -6993,6 +7171,7 @@
       const model = buildLayoutModel(cw, netModel, statusPayload, publicConfig, devices);
       lastModel = model;
       syncCollapseButtonsUi();
+      syncOrientToggleUi(cw);
 
       const hadPrev = Boolean(lastStructSig);
       const vpCreated = ensureViewportLayers(svg);
@@ -7088,7 +7267,7 @@
       lastCompact = model.compact;
 
       const reason = opts.reason || "";
-      if (hadPrev && (reason === "perspective" || (topoUserAdjusted && reason !== "mode"))) {
+      if (hadPrev && reason !== "orient" && (reason === "perspective" || (topoUserAdjusted && reason !== "mode"))) {
         syncCanvasSize(isFullscreen());
         topoPanX += prevCw ? (lastCanvasW - prevCw) / 2 : 0;
         topoPanY += prevCh ? (lastCanvasH - prevCh) / 2 : 0;
@@ -7259,8 +7438,9 @@
       lastObservedW = cw;
       lastObservedH = ch;
 
-      if (!lastStructSig || (cw < COMPACT_WIDTH_BP) !== lastCompact) {
-        renderTopology();
+      const nextOrient = resolveTopoOrientation(cw);
+      if (!lastStructSig || (cw < COMPACT_WIDTH_BP) !== lastCompact || nextOrient !== lastOrientation || (nextOrient === "vertical" && Math.abs(cw - prevCw) >= 12)) {
+        renderTopology({ reason: nextOrient !== lastOrientation ? "orient" : "resize" });
         return;
       }
 
@@ -7308,7 +7488,9 @@
       on(document.getElementById("topoExpandAllBtn"), "click", () => setAllSitesCollapsed(false));
       on(document.getElementById("topoCollapseAllBtn"), "click", () => setAllSitesCollapsed(true));
       on(document.getElementById("topoAnimToggleBtn"), "click", () => toggleAnimPaused());
+      on(document.getElementById("topoOrientBtn"), "click", () => toggleTopoOrientation());
       syncAnimToggleUi();
+      syncOrientToggleUi();
 
       const modeSeg = document.getElementById("topoModeSeg");
       if (modeSeg) {
@@ -7351,6 +7533,7 @@
         if (e.target && e.target.closest(".topo-collapse-btn")) e.stopPropagation();
       });
       on(svg, "click", (e) => {
+        if (Date.now() < suppressNextClickUntil) return;
         const t = e.target;
         if (!t) return;
         const col = t.closest(".topo-collapse-btn");
@@ -7611,7 +7794,10 @@
 
       on(wrap, "pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
-        if (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable") || e.target.closest("button")) return;
+        if (e.target.closest("button") || e.target.closest(".topo-collapse-btn")) return;
+        const isVertNow = Boolean(lastModel && lastModel.layout === "vertical-tree");
+        // In horizontal desktop mode, keep node/edge clicks crisp; in touch/vertical mode allow swiping starting anywhere on cards
+        if (e.pointerType !== "touch" && !isVertNow && (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable"))) return;
         if (isTargetPickerOpen()) closeTargetPicker(false);
         const canPan = e.pointerType !== "touch" || ctx.isTopoTouchPanAllowed({
           isFullscreen: isFullscreen(),
@@ -7619,7 +7805,16 @@
           scale: topoScale,
           fitScale: topoFitScale
         });
-        pointerPending = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origPanX: topoPanX, origPanY: topoPanY, canPan, moved: false };
+        pointerPending = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          origPanX: topoPanX,
+          origPanY: topoPanY,
+          canPan,
+          moved: false,
+          thresh: e.pointerType === "touch" ? 7 : DRAG_THRESHOLD_PX
+        };
       });
       on(global, "pointermove", (e) => {
         if (!pointerPending || !pointerPending.canPan) return;
@@ -7627,7 +7822,7 @@
         const dx = e.clientX - pointerPending.startX;
         const dy = e.clientY - pointerPending.startY;
         if (!pointerPending.moved) {
-          if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+          if (Math.hypot(dx, dy) < (pointerPending.thresh || DRAG_THRESHOLD_PX)) return;
           pointerPending.moved = true;
           topoDragging = true;
           topoUserAdjusted = true;
@@ -7642,12 +7837,13 @@
         if (pointerPending.id && e && e.pointerId && pointerPending.id !== e.pointerId) return;
         const dx = e && typeof e.clientX === "number" ? e.clientX - pointerPending.startX : 0;
         const dy = e && typeof e.clientY === "number" ? e.clientY - pointerPending.startY : 0;
-        const wasMoved = pointerPending.moved || Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX;
+        const wasMoved = pointerPending.moved || Math.hypot(dx, dy) >= (pointerPending.thresh || DRAG_THRESHOLD_PX);
         pointerPending = null;
         if (topoDragging) {
           topoDragging = false;
+          suppressNextClickUntil = Date.now() + 260;
           stage.classList.remove("is-dragging");
-        } else if (!wasMoved && hasSelection()) {
+        } else if (!wasMoved && hasSelection() && (!e || !e.target || (!e.target.closest(".topo-node") && !e.target.closest(".topo-edge.is-clickable")))) {
           clearSelection();
         }
       };

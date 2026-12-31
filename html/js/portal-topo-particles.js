@@ -872,6 +872,7 @@
     let activeEdges = [];
     let lastGeomSig = "";
     let hasActiveTraffic = false;
+    let isVerticalLayout = false;
 
     let tabActive = true;
     let inViewport = true;
@@ -1187,6 +1188,7 @@
     function syncData(model, internetPayload, isStale, highlightInfo, clientsPayload, infraPayload) {
       if (destroyed) return { edgeTraffic: new Map(), nodeTraffic: new Map(), heartbeatEdges: new Set() };
       refreshPowerProfile();
+      isVerticalLayout = Boolean(model && model.layout === "vertical-tree");
 
       const resolved = resolveTopologyTraffic(model, internetPayload, isStale, clientsPayload, infraPayload);
       const trafficMap = resolved.edgeTraffic;
@@ -1477,7 +1479,15 @@
       const chanTiers = isDark ? CHANNEL_TIER_DARK : CHANNEL_TIER_LIGHT;
       const chanFillDim = isDark ? CHANNEL_FILL_DARK_DIM : CHANNEL_FILL_LIGHT_DIM;
 
-      // Pass 1: 10–24px semi-transparent horizontal Bezier traffic channels (underneath SVG/HTML nodes)
+      const lowZoomMul = viewScale < 0.55 ? clamp(0.32 + viewScale * 1.24, 0.44, 1.0) : 1.0;
+      const getDrawWidth = (e) => {
+        if (isVerticalLayout) {
+          return clamp(e.screenWidth * 0.66 * lowZoomMul, 5.5, 14.0);
+        }
+        return viewScale < 0.55 ? Math.max(4.5, e.screenWidth * lowZoomMul) : e.screenWidth;
+      };
+
+      // Pass 1: Semi-transparent traffic channels (10–24px standard; slimmed cleanly on low zoom & vertical spines)
       ctx2d.lineCap = "round";
       ctx2d.lineJoin = "round";
       for (let ei = 0; ei < activeEdges.length; ei++) {
@@ -1491,8 +1501,14 @@
         }
         const tierIdx = clamp(e.chanTier || 0, 0, 3);
         ctx2d.strokeStyle = e.dimmed ? chanFillDim : chanTiers[tierIdx];
-        ctx2d.lineWidth = e.screenWidth;
+        ctx2d.lineWidth = getDrawWidth(e);
+        if (isVerticalLayout && !e.dimmed) {
+          ctx2d.globalAlpha = e.isTrunk ? 0.86 : 0.52;
+        }
         ctx2d.stroke();
+        if (isVerticalLayout && !e.dimmed) {
+          ctx2d.globalAlpha = 1;
+        }
       }
 
       // Pass 2: Bucket active micro-square particles into 8 color/alpha batches (0 allocations)
@@ -1530,9 +1546,10 @@
           const ty = -nx;
           const baseX = viewPanX + scratchPt.x * viewScale;
           const baseY = viewPanY + scratchPt.y * viewScale;
-          const halfCh = Math.max(0.5, e.screenWidth * 0.5 - baseSz * 0.5 - 0.5);
+          const drawW = getDrawWidth(e);
+          const halfCh = Math.max(0.5, drawW * 0.5 - baseSz * 0.5 - 0.5);
           const baseLat = pOffsetU[i] * halfCh;
-          const spreadS = (9.0 + baseTier * 2.8) * zoomClamp;
+          const spreadS = (9.0 + baseTier * 2.8) * zoomClamp * (viewScale < 0.55 ? lowZoomMul : 1.0);
           const spreadLat = halfCh * 0.94;
           if (e.dimmed) ctx2d.globalAlpha = 0.24;
           for (let g = 0; g < grains; g++) {

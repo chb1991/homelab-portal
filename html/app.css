@@ -17181,6 +17181,72 @@ body[data-motion="enhanced"] .topo-vp-smooth {
     font-size: 12px;
   }
 
+  .topo-float-ctrls .topo-orient-btn {
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .topo-float-ctrls .topo-float-ico {
+    display: none;
+  }
+
+  /* Mobile vertical indented flow tree (100% crisp scale typography & spacious pill hierarchy) */
+  #view-links .topo-stage.is-vertical-tree .topo-hpill {
+    height: 34px;
+    padding: 0 6px;
+    gap: 6px;
+    border-radius: 999px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hpill-ico {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hpill-ico svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hpill-title {
+    font-size: 13px;
+    padding-left: 6px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hpill-cnt {
+    min-width: 18px;
+    height: 18px;
+    font-size: 11px;
+    padding: 0 5px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hpill-toggle {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hnode-title {
+    font-size: 13.5px;
+    line-height: 1.24;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hnode-sub {
+    font-size: 11.5px;
+    line-height: 1.28;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hnode-rates {
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  #view-links .topo-stage.is-vertical-tree .topo-hnode.is-branch .topo-hnode-sub,
+  #view-links .topo-stage.is-vertical-tree .topo-hnode.is-branch .topo-hnode-rates {
+    padding-left: 16px;
+  }
+
   /* Compact mobile topology pills & typography: zero truncation on site/client pills & crisp device text */
   .topo-hpill {
     width: calc(100% - 6px);
