@@ -5212,5 +5212,84 @@ await test("v3.20.36: Topology live sync unifies 5s local / 15s remote cadence a
   assert.ok(topoJs.includes("if (curClientSig !== lastClientsOnlineSig && (curClientSig || lastClientsOnlineSig))"), "Topology clears stale client branch on N -> 0 drop");
 });
 
+await test("v3.20.37: Fair-share particle pool budgeting guarantees zero starved terminal/band edges under heavy trunk traffic", () => {
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+  assert.equal(partJs.includes("innerHTML") || partJs.includes(".style."), false, "portal-topo-particles.js remains strictly CSP compliant");
+  const noop = () => {};
+  const fakeCtx = {
+    setTransform: noop, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop,
+    stroke: noop, fillRect: noop, lineCap: "round", lineJoin: "round",
+    strokeStyle: "", fillStyle: "", lineWidth: 1, globalAlpha: 1
+  };
+  const fakeCanvas = { width: 1200, height: 800, getContext: () => fakeCtx };
+  const sandbox = {
+    window: { devicePixelRatio: 1 },
+    document: { hidden: false, documentElement: { getAttribute: () => "light" }, getElementById: () => ({ classList: { contains: () => true } }) },
+    navigator: { hardwareConcurrency: 4, deviceMemory: 4 },
+    Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean
+  };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  const createFlow = sandbox.window.HomelabModules.createTopoParticleFlow;
+
+  // Build realistic topology: 2 heavy trunks (15 Mbps) + Online Terminals + 5G/2.4G bands + 5 low-rate + 14 standby online terminals
+  const nodes = [
+    { id: "gw", kind: "gateway_root", dotTone: "ok", siteName: "Home", siteKey: "home" },
+    { id: "site_home", kind: "site", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { isGatewayScoped: true, deviceNodeIds: ["dev_hub"], siteEntity: { isLocal: true } } },
+    { id: "dev_hub", kind: "device", deviceId: "hub", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { devNode: { deviceId: "hub", roles: ["portal_host"], ownership: { primaryHost: "192.168.31.34", allAddresses: [] } } } }
+  ];
+  const edges = [
+    { id: "e_trunk_site", fromId: "gw", toId: "site_home", tone: "ok", dPath: "M 0 0 C 120 0 120 0 240 0" },
+    { id: "e_site_hub", fromId: "site_home", toId: "dev_hub", tone: "ok", dPath: "M 240 0 C 360 0 360 0 480 0" }
+  ];
+  const clients = [
+    { mac: "AA:00:00:00:00:01", ip: "192.168.31.34", portalDeviceId: "hub", online: true, upBps: 1875000, downBps: 1500000 }
+  ];
+  const members5g = [];
+  const members24g = [];
+  for (let i = 0; i < 19; i++) {
+    const mac = `BB:00:00:00:00:${String(i + 1).padStart(2, "0")}`;
+    const band = i < 6 ? "5g" : "2.4g";
+    const isLowActive = i < 5;
+    const rec = { mac, ip: `192.168.31.${100 + i}`, band, online: true, upBps: isLowActive ? (i === 0 ? 940 : 80) : 0, downBps: isLowActive ? 60 : 0 };
+    clients.push(rec);
+    (band === "5g" ? members5g : members24g).push({ mac, band });
+  }
+  const allMembers = members5g.concat(members24g);
+  nodes.push(
+    { id: "cg_home", kind: "client_group", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { members: allMembers } },
+    { id: "band_5g", kind: "client_band", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { members: members5g } },
+    { id: "band_24g", kind: "client_band", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { members: members24g } }
+  );
+  edges.push(
+    { id: "e_cg", fromId: "gw", toId: "cg_home", tone: "ok", dPath: "M 0 0 C 80 120 120 200 220 200" },
+    { id: "e_b5", fromId: "cg_home", toId: "band_5g", tone: "ok", dPath: "M 220 200 C 300 120 340 120 420 120" },
+    { id: "e_b24", fromId: "cg_home", toId: "band_24g", tone: "ok", dPath: "M 220 200 C 300 320 340 320 420 320" }
+  );
+  allMembers.forEach((m, idx) => {
+    const tid = `term_${idx}`;
+    const pid = m.band === "5g" ? "band_5g" : "band_24g";
+    nodes.push({ id: tid, kind: "terminal", dotTone: "ok", siteName: "Home", siteKey: "home", meta: { mac: m.mac } });
+    edges.push({ id: `e_t_${idx}`, fromId: pid, toId: tid, tone: "ok", dPath: `M 420 120 C 500 ${idx * 24} 540 ${idx * 24} 640 ${idx * 24}` });
+  });
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const model = {
+    perspective: "server",
+    structSig: "v32037-fair-share",
+    nodes, edges, nodeById,
+    netModel: { accessContexts: { localSiteName: "Home", localSiteKey: "home" }, siteByKey: new Map([["home", { isLocal: true }]]) }
+  };
+  const inet = { traffic: { available: true, upMbps: 15.0, downMbps: 12.0, source: "miwifi" } };
+  const flow = createFlow({ getCanvas: () => fakeCanvas });
+  flow.syncViewport(1200, 800, 0.72, 20, 20);
+  flow.syncData(model, inet, false, null, { ok: true, stale: false, clients }, null);
+  for (let f = 0; f < 120; f++) flow.stepSimulation(0.033);
+  const diag = flow.getDiagnostics();
+  assert.equal(diag.activeEdgeCount, 24, "All 24 edges (2 heavy trunks + group + 2 bands + 19 terminals) are active");
+  assert.equal(diag.starvedEdgeCount, 0, "Zero edges starved to 0 particles even under heavy 15 Mbps trunk traffic");
+  assert.ok(diag.activeParticleCount <= diag.effectivePoolCap, "Pool strictly stays within effectivePoolCap");
+  flow.destroy();
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

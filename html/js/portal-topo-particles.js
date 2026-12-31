@@ -852,6 +852,8 @@
     const pSeed = new Uint8Array(maxPool);      // 0..255 deterministic jitter offset seed
     let poolCursor = 0;
     let activeParticleCount = 0;
+    let edgeSlotCounts = new Int16Array(64);
+    let spawnRoundRobin = 0;
 
     // Pre-allocated batch buckets (8 buckets x maxPool)
     const bucketCounts = new Int16Array(8);
@@ -896,14 +898,50 @@
       effectiveDensityMul = dMul;
     }
 
+    function ensureEdgeSlotCounts(len) {
+      if (edgeSlotCounts.length < len) {
+        edgeSlotCounts = new Int16Array(Math.max(len, edgeSlotCounts.length * 2));
+      }
+      edgeSlotCounts.fill(0, 0, len);
+    }
+
     function clearPool() {
       pActive.fill(0);
+      edgeSlotCounts.fill(0);
       poolCursor = 0;
       activeParticleCount = 0;
     }
 
-    function allocSlot() {
-      if (activeParticleCount >= effectivePoolCap) return -1;
+    function evictOverBudgetSlot(excludeEdgeIdx) {
+      const n = activeEdges.length;
+      let victimEdge = -1;
+      let bestSurplus = 0;
+      for (let ei = 0; ei < n; ei++) {
+        if (ei === excludeEdgeIdx) continue;
+        const surplus = edgeSlotCounts[ei] - (activeEdges[ei].slotFloor || 1);
+        if (surplus > bestSurplus) {
+          bestSurplus = surplus;
+          victimEdge = ei;
+        }
+      }
+      if (victimEdge < 0) return -1;
+      for (let i = 0; i < maxPool; i++) {
+        if (pActive[i] !== 0 && pEdge[i] === victimEdge) {
+          releaseSlot(i);
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    function allocSlot(edgeIdx, allowEvict) {
+      if (activeParticleCount >= effectivePoolCap) {
+        if (!allowEvict) return -1;
+        const freed = evictOverBudgetSlot(edgeIdx);
+        if (freed < 0) return -1;
+        activeParticleCount += 1;
+        return freed;
+      }
       for (let tries = 0; tries < maxPool; tries++) {
         const i = (poolCursor + tries) % maxPool;
         if (pActive[i] === 0) {
@@ -917,20 +955,84 @@
 
     function releaseSlot(i) {
       if (pActive[i] !== 0) {
+        const ei = pEdge[i];
         pActive[i] = 0;
+        if (ei >= 0 && ei < edgeSlotCounts.length && edgeSlotCounts[ei] > 0) {
+          edgeSlotCounts[ei] -= 1;
+        }
         if (activeParticleCount > 0) activeParticleCount -= 1;
+      }
+    }
+
+    function computeEdgeSlotBudgets() {
+      const n = activeEdges.length;
+      if (!n) return;
+      const cap = Math.max(1, effectivePoolCap);
+      const isCoarse = Boolean(isCoarsePointer());
+      const isLowPwr = Boolean(isLowPowerMode()) || degradedLevel >= 1;
+
+      let realCount = 0;
+      let hbCount = 0;
+      for (let i = 0; i < n; i++) {
+        if (activeEdges[i].isHeartbeat) hbCount += 1;
+        else realCount += 1;
+      }
+
+      let hbFloor = isLowPwr ? 1 : 2;
+      let realBaseFloor = isLowPwr ? 1 : (isCoarse ? 2 : 3);
+      if (hbCount * hbFloor + realCount * realBaseFloor > Math.floor(cap * 0.65)) {
+        hbFloor = 1;
+        realBaseFloor = Math.max(1, Math.min(2, Math.floor((cap * 0.50 - hbCount) / Math.max(1, realCount))));
+      }
+      if (hbCount + realCount > cap) {
+        hbFloor = 1;
+        realBaseFloor = 1;
+      }
+
+      let floorSum = 0;
+      let weightSum = 0;
+      for (let i = 0; i < n; i++) {
+        const e = activeEdges[i];
+        if (e.isHeartbeat) {
+          e.slotFloor = hbFloor;
+          e.slotCap = hbFloor;
+          e.slotWeight = 0;
+          floorSum += hbFloor;
+        } else {
+          const activeDirs = (e.smoothUp > 0 ? 1 : 0) + (e.smoothDown > 0 ? 1 : 0);
+          const fl = Math.max(activeDirs || 1, realBaseFloor);
+          e.slotFloor = fl;
+          floorSum += fl;
+          const peakNorm = Math.max(normThroughput(e.smoothUp), normThroughput(e.smoothDown));
+          const lenScale = clamp((e.lut ? e.lut.totalLen : 180) / 180, 0.7, 1.8);
+          const w = (0.14 + Math.pow(peakNorm, 1.70) * 8.0) * (e.isTrunk ? 1.25 : 1.0) * lenScale;
+          e.slotWeight = w;
+          weightSum += w;
+        }
+      }
+
+      const extraPool = Math.max(0, cap - floorSum);
+      const maxPerHeavy = Math.max(12, Math.min(isCoarse ? 36 : 72, Math.floor(cap * 0.34)));
+      for (let i = 0; i < n; i++) {
+        const e = activeEdges[i];
+        if (e.isHeartbeat) continue;
+        const extra = weightSum > 0 ? Math.floor((extraPool * e.slotWeight) / weightSum) : 0;
+        e.slotCap = clamp(e.slotFloor + extra, e.slotFloor, maxPerHeavy);
       }
     }
 
     function spawnOnEdge(edgeIdx, dir, initialFrac) {
       const e = activeEdges[edgeIdx];
       if (!e || !e.lut) return false;
-      // Reserve >= 20% headroom for real high-throughput links before allocating sparse keepalive slots
-      if (e.isHeartbeat && activeParticleCount >= effectivePoolCap * 0.80) return false;
-      const slot = allocSlot();
+      const curSlots = edgeSlotCounts[edgeIdx] || 0;
+      const edgeCap = e.slotCap || (e.isHeartbeat ? 2 : 4);
+      if (curSlots >= edgeCap) return false;
+      const belowFloor = curSlots < (e.slotFloor || 1);
+      const slot = allocSlot(edgeIdx, belowFloor);
       if (slot < 0) return false;
       pActive[slot] = 1;
       pEdge[slot] = edgeIdx;
+      edgeSlotCounts[edgeIdx] = curSlots + 1;
       pDir[slot] = dir;
       const len = e.lut.totalLen;
       if (typeof initialFrac === "number") {
@@ -940,18 +1042,18 @@
       }
       const baseSpd = dir > 0 ? e.dnSpeed : e.upSpeed;
       pSpeed[slot] = baseSpd * (0.86 + Math.random() * 0.28);
-      pOffsetU[slot] = (Math.random() * 2 - 1) * (e.isHeartbeat ? 0.58 : 0.88);
+      pOffsetU[slot] = (Math.random() * 2 - 1) * (e.isHeartbeat ? 0.56 : 0.88);
       pSeed[slot] = (Math.random() * GRAIN_LUT_LEN) | 0;
       if (e.isHeartbeat) {
-        pSize[slot] = PARTICLE_MIN_PX + Math.random() * 0.35;
+        pSize[slot] = clamp(1.25 + Math.random() * 0.30, PARTICLE_MIN_PX, PARTICLE_MAX_PX);
         pGrains[slot] = 1;
-        const softTier = (Math.random() * 2) | 0; // 40%-56% soft alpha for calm standby keepalive
-        pBucket[slot] = (dir < 0 ? 0 : 4) + softTier;
+        const softTier = 1 + ((Math.random() * 2) | 0); // 56%-72% crisp calm alpha so standby dots stay visible when zoomed out
+        pBucket[slot] = (dir < 0 ? 0 : 4) + (softTier & 3);
       } else {
         const dirNorm = normThroughput(dir > 0 ? e.smoothDown : e.smoothUp);
         const lowPwr = Boolean(isLowPowerMode());
         pGrains[slot] = lowPwr ? Math.min(2, computeClusterGrains(dirNorm, true)) : computeClusterGrains(dirNorm, isCoarsePointer());
-        // Keep all grains razor-fine (1.0–1.85px); heavy links gain richness via dense clustering, not blocky pixels
+        // Keep all grains razor-fine (1.0–1.65px); heavy links gain richness via dense clustering, not blocky pixels
         pSize[slot] = clamp(PARTICLE_MIN_PX + Math.random() * (PARTICLE_MAX_PX - PARTICLE_MIN_PX), PARTICLE_MIN_PX, PARTICLE_MAX_PX);
         const alphaTier = (Math.random() * ALPHA_LEVELS.length) | 0;
         pBucket[slot] = (dir < 0 ? 0 : 4) + (alphaTier & 3);
@@ -988,33 +1090,49 @@
     function preseedEdges() {
       clearPool();
       if (!activeEdges.length) return;
-      // Seed real-traffic edges first so heavy links always receive full visual density before sparse heartbeat slots
-      for (let pass = 0; pass < 2; pass++) {
-        const wantHb = pass === 1;
-        for (let ei = 0; ei < activeEdges.length; ei++) {
-          const e = activeEdges[ei];
-          if (Boolean(e.isHeartbeat) !== wantHb) continue;
-          const len = e.lut.totalLen;
-          if (e.isHeartbeat) {
-            spawnOnEdge(ei, 1, 0.22 + Math.random() * 0.56);
-            if (Math.random() < 0.45) spawnOnEdge(ei, -1, 0.22 + Math.random() * 0.56);
-            continue;
+      ensureEdgeSlotCounts(activeEdges.length);
+      computeEdgeSlotBudgets();
+
+      // Pass 0: Guarantee EVERY edge (real-traffic & standby heartbeat) receives its fair minimum floor first
+      for (let ei = 0; ei < activeEdges.length; ei++) {
+        const e = activeEdges[ei];
+        const floor = e.slotFloor || 1;
+        if (e.isHeartbeat) {
+          for (let k = 0; k < floor; k++) {
+            const dir = k % 2 === 0 ? 1 : -1;
+            spawnOnEdge(ei, dir, (k + 0.25 + Math.random() * 0.5) / floor);
           }
-          if (e.dnRate > 0) {
-            const avgTravelSec = len / Math.max(14, e.dnSpeed);
-            const cnt = Math.min(isCoarsePointer() ? 42 : 96, Math.max(1, Math.round(e.dnRate * avgTravelSec * 0.95)));
-            for (let k = 0; k < cnt; k++) {
-              spawnOnEdge(ei, 1, (k + Math.random() * 0.92) / cnt);
-            }
-          }
-          if (e.upRate > 0) {
-            const avgTravelSec = len / Math.max(14, e.upSpeed);
-            const cnt = Math.min(isCoarsePointer() ? 42 : 96, Math.max(1, Math.round(e.upRate * avgTravelSec * 0.95)));
-            for (let k = 0; k < cnt; k++) {
-              spawnOnEdge(ei, -1, (k + Math.random() * 0.92) / cnt);
-            }
-          }
+          continue;
         }
+        const hasDn = e.dnRate > 0;
+        const hasUp = e.upRate > 0;
+        if (hasDn && hasUp) {
+          const dnFloor = Math.max(1, Math.ceil(floor / 2));
+          const upFloor = Math.max(1, floor - dnFloor);
+          for (let k = 0; k < dnFloor; k++) spawnOnEdge(ei, 1, (k + Math.random() * 0.85) / dnFloor);
+          for (let k = 0; k < upFloor; k++) spawnOnEdge(ei, -1, (k + Math.random() * 0.85) / upFloor);
+        } else if (hasDn) {
+          for (let k = 0; k < floor; k++) spawnOnEdge(ei, 1, (k + Math.random() * 0.85) / floor);
+        } else if (hasUp) {
+          for (let k = 0; k < floor; k++) spawnOnEdge(ei, -1, (k + Math.random() * 0.85) / floor);
+        }
+      }
+
+      // Pass 1: Fill real-traffic edges up to their throughput-weighted slotCap
+      for (let ei = 0; ei < activeEdges.length; ei++) {
+        const e = activeEdges[ei];
+        if (e.isHeartbeat) continue;
+        const len = e.lut.totalLen;
+        const capRem = Math.max(0, (e.slotCap || 1) - (edgeSlotCounts[ei] || 0));
+        if (capRem <= 0) continue;
+        const dnWant = e.dnRate > 0 ? Math.max(0, Math.round(e.dnRate * (len / Math.max(14, e.dnSpeed)) * 0.90) - 1) : 0;
+        const upWant = e.upRate > 0 ? Math.max(0, Math.round(e.upRate * (len / Math.max(14, e.upSpeed)) * 0.90) - 1) : 0;
+        const sumWant = dnWant + upWant;
+        if (sumWant <= 0) continue;
+        const dnAdd = Math.min(dnWant, Math.round((capRem * dnWant) / sumWant));
+        const upAdd = Math.min(upWant, Math.max(0, capRem - dnAdd));
+        for (let k = 0; k < dnAdd; k++) spawnOnEdge(ei, 1, (k + Math.random() * 0.92) / Math.max(1, dnAdd));
+        for (let k = 0; k < upAdd; k++) spawnOnEdge(ei, -1, (k + Math.random() * 0.92) / Math.max(1, upAdd));
       }
     }
 
@@ -1154,6 +1272,8 @@
 
       if (topologyEdgesChanged || !hadTrafficBefore) {
         preseedEdges();
+      } else {
+        computeEdgeSlotBudgets();
       }
       reconcileLoop();
       drawFrame();
@@ -1230,34 +1350,41 @@
         return;
       }
 
-      // 1. Spawn particles independently for Upload (blue, R->L) and Download (green, L->R)
-      //    Real-traffic edges spawn first so heavy links always get pool priority over calm keepalive ticks
-      for (let pass = 0; pass < 2; pass++) {
-        const wantHb = pass === 1;
-        for (let ei = 0; ei < activeEdges.length; ei++) {
-          const e = activeEdges[ei];
-          if (Boolean(e.isHeartbeat) !== wantHb) continue;
-          const dnParentHandoff = !e.isHeartbeat && e.parentIdx >= 0 && activeEdges[e.parentIdx] && activeEdges[e.parentIdx].dnRate > 0;
-          if (e.dnRate > 0) {
-            const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.72) : e.dnRate;
-            if (spawnRate > 0) {
-              e.dnAcc += spawnRate * dtSec;
-              let count = e.dnAcc | 0;
-              if (count > 12) count = 12;
-              e.dnAcc -= count;
-              for (let k = 0; k < count; k++) spawnOnEdge(ei, 1);
-            }
+      // 1. Spawn particles with round-robin fairness & per-edge slot quotas (zero tail-edge starvation!)
+      const edgeCount = activeEdges.length;
+      const startOff = edgeCount > 0 ? (spawnRoundRobin % edgeCount) : 0;
+      spawnRoundRobin = (spawnRoundRobin + 1) % Math.max(1, edgeCount);
+      for (let step = 0; step < edgeCount; step++) {
+        const ei = (startOff + step) % edgeCount;
+        const e = activeEdges[ei];
+        const dnParentHandoff = !e.isHeartbeat && e.parentIdx >= 0 && activeEdges[e.parentIdx] && activeEdges[e.parentIdx].dnRate > 0;
+        if (e.dnRate > 0) {
+          const spawnRate = dnParentHandoff ? Math.max(0, e.dnRate * 0.72) : e.dnRate;
+          if (spawnRate > 0) {
+            e.dnAcc += spawnRate * dtSec;
+            let count = e.dnAcc | 0;
+            if (count > 10) count = 10;
+            e.dnAcc -= count;
+            for (let k = 0; k < count; k++) spawnOnEdge(ei, 1);
           }
-          const upChildHandoff = !e.isHeartbeat && e.childIdxs.length > 0;
-          if (e.upRate > 0) {
-            const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.72) : e.upRate;
-            if (spawnRate > 0) {
-              e.upAcc += spawnRate * dtSec;
-              let count = e.upAcc | 0;
-              if (count > 12) count = 12;
-              e.upAcc -= count;
-              for (let k = 0; k < count; k++) spawnOnEdge(ei, -1);
-            }
+        }
+        const upChildHandoff = !e.isHeartbeat && e.childIdxs.length > 0;
+        if (e.upRate > 0) {
+          const spawnRate = upChildHandoff ? Math.max(0, e.upRate * 0.72) : e.upRate;
+          if (spawnRate > 0) {
+            e.upAcc += spawnRate * dtSec;
+            let count = e.upAcc | 0;
+            if (count > 10) count = 10;
+            e.upAcc -= count;
+            for (let k = 0; k < count; k++) spawnOnEdge(ei, -1);
+          }
+        }
+        // Keep online standby / trickle edges gently alive without bursting
+        if (edgeSlotCounts[ei] === 0) {
+          if (e.isHeartbeat) {
+            spawnOnEdge(ei, Math.random() < 0.6 ? 1 : -1);
+          } else if (e.smoothDown > 0 || e.smoothUp > 0) {
+            spawnOnEdge(ei, e.smoothDown >= e.smoothUp ? 1 : -1);
           }
         }
       }
@@ -1285,7 +1412,9 @@
             if (e.childIdxs.length > 0) {
               const nextIdx = pickWeightedChild(e);
               const nextE = activeEdges[nextIdx];
-              if (nextE && nextE.lut && nextE.smoothDown > 0) {
+              if (nextE && nextE.lut && nextE.smoothDown > 0 && edgeSlotCounts[nextIdx] < (nextE.slotCap || 4)) {
+                if (edgeSlotCounts[ei] > 0) edgeSlotCounts[ei] -= 1;
+                edgeSlotCounts[nextIdx] += 1;
                 pEdge[i] = nextIdx;
                 pS[i] = Math.min(nextS - len, nextE.lut.totalLen * 0.2);
                 pSpeed[i] = nextE.dnSpeed * (0.86 + Math.random() * 0.28);
@@ -1303,7 +1432,9 @@
           if (nextS <= 0) {
             if (e.parentIdx >= 0) {
               const parE = activeEdges[e.parentIdx];
-              if (parE && parE.lut && parE.smoothUp > 0) {
+              if (parE && parE.lut && parE.smoothUp > 0 && edgeSlotCounts[e.parentIdx] < (parE.slotCap || 4)) {
+                if (edgeSlotCounts[ei] > 0) edgeSlotCounts[ei] -= 1;
+                edgeSlotCounts[e.parentIdx] += 1;
                 pEdge[i] = e.parentIdx;
                 pS[i] = Math.max(parE.lut.totalLen * 0.8, parE.lut.totalLen + nextS);
                 pSpeed[i] = parE.upSpeed * (0.86 + Math.random() * 0.28);
@@ -1534,6 +1665,10 @@
     }
 
     function getDiagnostics() {
+      let starvedEdgeCount = 0;
+      for (let ei = 0; ei < activeEdges.length; ei++) {
+        if ((edgeSlotCounts[ei] || 0) === 0) starvedEdgeCount += 1;
+      }
       return {
         tier: baseProfile.tier,
         maxPool,
@@ -1543,6 +1678,7 @@
         degradedLevel,
         avgDrawMs: +avgDrawMs.toFixed(2),
         activeEdgeCount: activeEdges.length,
+        starvedEdgeCount,
         running: Boolean(rafId)
       };
     }
