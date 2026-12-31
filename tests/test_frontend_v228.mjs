@@ -2904,7 +2904,7 @@ await test("v3.3.0: Links Phase 01 — 1:1 SVG viewport, dynamic height, site gr
   assert.ok(topoJs.includes("computeCanvasHeight") && topoJs.includes("computeFitTransform") && topoJs.includes("centerTopoView") && topoJs.includes("syncZoomReadout"), "Fit-to-view, dynamic height, one-click center & zoom readout implemented");
   assert.ok(topoJs.includes("layoutHorizontalTree") && topoJs.includes("buildHorizontalBezier") && topoJs.includes("topo-hnode"), "Horizontal flow tree layout with frameless HTML/CSS nodes replaces legacy site group boxes");
   assert.ok(topoJs.includes("structSig") && topoJs.includes("patchNodeElement") && topoJs.includes("patchEdgeElement"), "In-place SVG patching keyed by structural signature avoids full rebuild on refresh");
-  assert.ok(topoJs.includes("if (!e.ctrlKey && !e.metaKey) return;"), "Plain wheel preserves native page scroll; Ctrl/Cmd+wheel zooms canvas (L07)");
+  assert.ok(topoJs.includes('stage.classList.contains("topo-stage-pure")') && topoJs.includes("e.ctrlKey") && topoJs.includes("e.metaKey"), "Pure full-viewport/fullscreen canvas supports direct mouse wheel zoom while embedded fallback retains Ctrl/Cmd+wheel (L07/v3.20.38)");
   assert.ok(topoJs.includes("DRAG_THRESHOLD_PX") && topoJs.includes("enterFullscreen") && topoJs.includes("exitFullscreen") && topoJs.includes("destroy"), "Drag threshold, fullscreen save/restore & teardown cleanup implemented");
   assert.ok(topoJs.includes("ResizeObserver") && topoJs.includes("requestAnimationFrame"), "Coalesced ResizeObserver wired on canvas container");
   assert.ok(APP_JS.includes("topologyModule.isFullscreen()") && APP_JS.includes("topologyModule.exitFullscreen()") && APP_JS.includes("topologyModule.destroy()"), "app.js wires ESC fullscreen exit, tab-leave exit & pagehide teardown");
@@ -5289,6 +5289,23 @@ await test("v3.20.37: Fair-share particle pool budgeting guarantees zero starved
   assert.equal(diag.starvedEdgeCount, 0, "Zero edges starved to 0 particles even under heavy 15 Mbps trunk traffic");
   assert.ok(diag.activeParticleCount <= diag.effectivePoolCap, "Pool strictly stays within effectivePoolCap");
   flow.destroy();
+});
+
+await test("v3.20.38: Topology canvas supports direct mouse wheel zoom (without Ctrl) around cursor on pure/fullscreen stage", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  assert.equal(topoJs.includes(".style."), false, "portal-topology.js keeps zero inline style mutations");
+  assert.ok(
+    topoJs.includes('stage.classList.contains("topo-stage-pure") ||') &&
+    topoJs.includes("const normDy = e.deltaMode === 1 ? dy * 28 : (e.deltaMode === 2 ? dy * 240 : dy);") &&
+    topoJs.includes("const factor = Math.exp(clamp(-normDy, -180, 180) * 0.0014);") &&
+    topoJs.includes("zoomAroundPoint(topoScale * factor, e.clientX - rect.left, e.clientY - rect.top, false);"),
+    "Pure topology canvas smoothly zooms around cursor on plain mouse wheel & trackpad scroll (handling Chrome/Edge/Firefox deltaMode)"
+  );
+  // Behavioral math check: scroll up zooms in (~15%), scroll down zooms out (~13%), zero delta no-op
+  const upFactor = Math.exp(Math.max(-180, Math.min(180, -(-100))) * 0.0014);
+  const dnFactor = Math.exp(Math.max(-180, Math.min(180, -(100))) * 0.0014);
+  assert.ok(upFactor > 1.12 && upFactor < 1.20, `Wheel-up factor ${upFactor.toFixed(3)} zooms in smoothly`);
+  assert.ok(dnFactor > 0.82 && dnFactor < 0.90, `Wheel-down factor ${dnFactor.toFixed(3)} zooms out smoothly`);
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

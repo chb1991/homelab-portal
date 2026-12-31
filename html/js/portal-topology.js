@@ -7593,10 +7593,20 @@
       });
 
       on(wrap, "wheel", (e) => {
-        if (!e.ctrlKey && !e.metaKey) return;
+        const allowPlainWheel = Boolean(
+          stage.classList.contains("topo-stage-pure") ||
+          isFullscreen() ||
+          e.ctrlKey ||
+          e.metaKey
+        );
+        if (!allowPlainWheel) return;
+        const dy = Number(e.deltaY) || 0;
+        if (dy === 0) return;
         e.preventDefault();
         const rect = wrap.getBoundingClientRect();
-        zoomAroundPoint(topoScale * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - rect.left, e.clientY - rect.top, false);
+        const normDy = e.deltaMode === 1 ? dy * 28 : (e.deltaMode === 2 ? dy * 240 : dy);
+        const factor = Math.exp(clamp(-normDy, -180, 180) * 0.0014);
+        zoomAroundPoint(topoScale * factor, e.clientX - rect.left, e.clientY - rect.top, false);
       }, { passive: false });
 
       on(wrap, "pointerdown", (e) => {
