@@ -3087,7 +3087,7 @@
       // Structural sync when /api/clients arrives or the set of online terminals changes (never on pure rate ticks!)
       if (lastModel && topoPerspective !== "client" && clients && clients.ok && Array.isArray(clients.clients)) {
         const curClientSig = computeClientsOnlineSig(clients);
-        if (curClientSig && curClientSig !== lastClientsOnlineSig) {
+        if (curClientSig !== lastClientsOnlineSig && (curClientSig || lastClientsOnlineSig)) {
           lastClientsOnlineSig = curClientSig;
           renderTopology({ reason: "clients_init" });
           return;

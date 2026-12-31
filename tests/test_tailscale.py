@@ -149,6 +149,72 @@ class TestTailscale(unittest.TestCase):
                 self.assertFalse(r3["siteLinks"]["RemoteSite"]["trafficAvailable"])
                 self.assertIsNone(r3["siteLinks"]["RemoteSite"]["txBps"])
 
+    def test_sample_peer_traffic_lightweight(self):
+        cfg = {
+            "local_site": "local",
+            "sites": [
+                {"id": "local", "name": "LocalSite", "cidrs": ["192.168.31.0/24"]},
+                {"id": "remote", "name": "RemoteSite", "cidrs": ["192.168.2.0/24"]},
+            ],
+        }
+        raw1 = {
+            "BackendState": "Running",
+            "Self": {"ID": "self-1", "HostName": "portal-host", "TailscaleIPs": ["100.64.0.1"]},
+            "Peer": {
+                "p1": {
+                    "ID": "peer-rem-1",
+                    "HostName": "remote-nas",
+                    "Online": True,
+                    "TailscaleIPs": ["100.64.0.10"],
+                    "PrimaryRoutes": ["192.168.2.0/24"],
+                    "TxBytes": 50000,
+                    "RxBytes": 100000,
+                },
+                "p2": {
+                    "ID": "peer-off-2",
+                    "HostName": "offline-node",
+                    "Online": False,
+                    "TailscaleIPs": ["100.64.0.20"],
+                    "TxBytes": 1000,
+                    "RxBytes": 1000,
+                },
+            },
+        }
+        raw2 = {
+            "BackendState": "Running",
+            "Self": raw1["Self"],
+            "Peer": {
+                "p1": {**raw1["Peer"]["p1"], "TxBytes": 75000, "RxBytes": 200000},
+                "p2": raw1["Peer"]["p2"],
+            },
+        }
+        collector = TailscaleCollector(sock_path="/nonexistent")
+        t_val = [2000.0]
+        with patch("portal.tailscale.time.monotonic", side_effect=lambda: t_val[0]):
+            with patch.object(collector, "fetch_prefs", side_effect=AssertionError("must not call fetch_prefs")), \
+                 patch.object(collector, "fetch_derp_map", side_effect=AssertionError("must not call fetch_derp_map")):
+                with patch.object(collector, "fetch_raw_status", return_value=(None, "socket_not_found", "")):
+                    unavail = collector.sample_peer_traffic(cfg)
+                    self.assertFalse(unavail["available"])
+
+                with patch.object(collector, "fetch_raw_status", return_value=(raw1, "", "2026-12-31T00:00:00Z")):
+                    s1 = collector.sample_peer_traffic(cfg)
+                    self.assertTrue(s1["available"])
+                    self.assertNotIn("LocalSite", s1["siteLinks"])
+                    self.assertFalse(s1["siteLinks"]["RemoteSite"]["trafficAvailable"])
+
+                t_val[0] = 2005.0
+                with patch.object(collector, "fetch_raw_status", return_value=(raw2, "", "2026-12-31T00:00:05Z")):
+                    s2 = collector.sample_peer_traffic(cfg)
+                    self.assertTrue(s2["available"])
+                    sl = s2["siteLinks"]["RemoteSite"]
+                    self.assertTrue(sl["trafficAvailable"])
+                    self.assertEqual(sl["txBps"], 5000.0)
+                    self.assertEqual(sl["rxBps"], 20000.0)
+                    off = next(p for p in s2["peers"] if p["hostname"] == "offline-node")
+                    self.assertFalse(off["trafficAvailable"])
+                    self.assertIsNone(off["txBps"])
+
 
 if __name__ == "__main__":
     unittest.main()

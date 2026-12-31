@@ -960,6 +960,88 @@ class TailscaleCollector:
             "peers": norm_peers,
         }
 
+    def sample_peer_traffic(self, config):
+        """Lightweight 5s-cached local Unix-socket read of per-peer & remote-site Tailscale byte/s rates.
+        Zero network packets sent; never wakes remote peers or reads prefs/DERP map."""
+        raw, err, fetched_iso = self.fetch_raw_status(force=False)
+        if not isinstance(raw, dict):
+            return {"available": False, "error": err or "unavailable", "peers": [], "siteLinks": {}}
+        now_m = time.monotonic()
+        with self._lock:
+            ok_at = self._cached_ok_at
+            obs_key = (id(raw), ok_at, fetched_iso)
+            if obs_key != self._last_traffic_obs_key:
+                self._update_peer_traffic_samples_locked(raw, now_m)
+                self._last_traffic_obs_key = obs_key
+            samples = {k: dict(v) for k, v in self._peer_byte_samples.items()}
+        age_sec = max(0, int(now_m - ok_at)) if ok_at > 0 else None
+        stale = bool(err or (age_sec is not None and age_sec > max(60.0, self.cache_ttl * 6)))
+        peers_raw = raw.get("Peer") if isinstance(raw.get("Peer"), dict) else {}
+        self_node = raw.get("Self") if isinstance(raw.get("Self"), dict) else {}
+
+        peer_entries = []
+        peer_rate_by_obj = {}
+        for raw_key, peer in peers_raw.items():
+            if not isinstance(peer, dict):
+                continue
+            ips = [normalize_ip(x) for x in (peer.get("TailscaleIPs") or []) if normalize_ip(x)]
+            hostname = str(peer.get("HostName") or "").strip()
+            pkey = _stable_peer_id(peer, ips, hostname) or str(raw_key)[:128]
+            online = bool(peer.get("Online"))
+            sample = samples.get(pkey) if pkey else None
+            avail = bool(
+                sample is not None
+                and online
+                and sample.get("available")
+                and (now_m - sample.get("ts", 0.0)) <= 120.0
+            )
+            rec = {
+                "peerId": pkey,
+                "hostname": hostname,
+                "ips": ips,
+                "online": online,
+                "txBps": sample.get("txBps") if avail else None,
+                "rxBps": sample.get("rxBps") if avail else None,
+                "trafficAvailable": avail,
+            }
+            peer_entries.append(rec)
+            peer_rate_by_obj[id(peer)] = rec
+
+        sites_cfg = (config or {}).get("sites") or []
+        local_site_cfg = (config or {}).get("local_site") or ""
+        local_site_name, local_site_id = self._resolve_local_site(sites_cfg, local_site_cfg, self_node)
+        site_links = {}
+        for site in sites_cfg:
+            sname = site.get("name") or site.get("id") or ""
+            if not sname:
+                continue
+            is_local = (
+                (local_site_id and site.get("id") == local_site_id)
+                or (local_site_name and sname == local_site_name)
+                or (local_site_cfg and (site.get("id") == local_site_cfg or sname == local_site_cfg))
+            )
+            if is_local:
+                continue
+            peer = find_peer_for_cidrs(peers_raw, site.get("cidrs") or [], site.get("router_hostname_hint") or "")
+            rec = peer_rate_by_obj.get(id(peer)) if peer is not None else None
+            if rec is not None:
+                site_links[sname] = {
+                    "isLocal": False,
+                    "peerId": rec["peerId"],
+                    "hostname": rec["hostname"],
+                    "online": rec["online"],
+                    "txBps": rec["txBps"],
+                    "rxBps": rec["rxBps"],
+                    "trafficAvailable": rec["trafficAvailable"],
+                }
+        return {
+            "available": True,
+            "stale": stale,
+            "ageSec": age_sec,
+            "peers": peer_entries,
+            "siteLinks": site_links,
+        }
+
     @staticmethod
     def _detect_host_lan_ips():
         ips = []

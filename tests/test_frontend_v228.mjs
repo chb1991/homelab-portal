@@ -5140,5 +5140,77 @@ await test("v3.20.35: Topology branch pills center titles & SVG glyphs with refi
   );
 });
 
+await test("v3.20.36: Topology live sync unifies 5s local / 15s remote cadence across PC & mobile and eliminates SWR 1-cycle probe lag", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  // 1. Behavioral test of reconcileTopologyLivePolling() across tabs and power modes
+  const started = [];
+  const stopped = [];
+  const liveCode = [
+    'let activeTab = "devices";',
+    'let topoLiveMode = "off";',
+    'let powerMode = "local";',
+    "const document = { hidden: false };",
+    "const navigator = { onLine: true };",
+    "const activeMap = new Set();",
+    "const refreshScheduler = { start: (n, ms) => { activeMap.add(n); started.push([n, ms]); }, stop: (n) => { activeMap.delete(n); stopped.push(n); }, isActive: (n) => activeMap.has(n) };",
+    "function getPowerAccessMode() { return powerMode; }",
+    "function runTopologyLiveTick() { return Promise.resolve(true); }",
+    extractFn(APP_JS, "stopTopologyLivePolling"),
+    extractFn(APP_JS, "reconcileTopologyLivePolling"),
+    "({ reconcileTopologyLivePolling, setState: (t, m, h) => { activeTab = t; powerMode = m; document.hidden = Boolean(h); }, isActive: () => activeMap.has('topoLive') })"
+  ].join("\n");
+  const lCtx = vm.runInNewContext(liveCode, { Set, Boolean, Promise, started, stopped });
+
+  // Non-links tab -> must NOT start topoLive
+  lCtx.setState("devices", "local", false);
+  lCtx.reconcileTopologyLivePolling();
+  assert.equal(lCtx.isActive(), false);
+  assert.equal(started.length, 0);
+
+  // Links tab in local mode -> 5000ms live sync
+  lCtx.setState("links", "local", false);
+  lCtx.reconcileTopologyLivePolling();
+  assert.equal(lCtx.isActive(), true);
+  assert.deepEqual(Array.from(started[started.length - 1]), ["topoLive", 5000]);
+
+  // Links tab in remote Tailscale mode -> gentle 15000ms sync
+  lCtx.setState("links", "remote", false);
+  lCtx.reconcileTopologyLivePolling();
+  assert.equal(lCtx.isActive(), true);
+  assert.deepEqual(Array.from(started[started.length - 1]), ["topoLive", 15000]);
+
+  // Leaving Links tab or hiding page -> stops immediately
+  lCtx.setState("devices", "remote", false);
+  lCtx.reconcileTopologyLivePolling();
+  assert.equal(lCtx.isActive(), false);
+
+  lCtx.setState("links", "local", true);
+  lCtx.reconcileTopologyLivePolling();
+  assert.equal(lCtx.isActive(), false);
+
+  // 2. Behavioral test of applyTailscaleTrafficDelta() in-place patching
+  const deltaCode = [
+    "let statusPayload = { tailscale: { available: true, peers: [{ peerId: 'p1', hostname: 'CHB_NAS', online: true, txBps: 0, rxBps: 0, trafficAvailable: false }], siteLinks: { Remote: { isLocal: false, online: true, txBps: 0, rxBps: 0, trafficAvailable: false } } } };",
+    extractFn(APP_JS, "applyTailscaleTrafficDelta"),
+    "({ applyTailscaleTrafficDelta, getTs: () => statusPayload.tailscale })"
+  ].join("\n");
+  const dCtx = vm.runInNewContext(deltaCode, { Map, Array, Object, String, Boolean });
+  dCtx.applyTailscaleTrafficDelta({
+    available: true,
+    stale: false,
+    peers: [{ peerId: "p1", hostname: "CHB_NAS", online: true, txBps: 12500, rxBps: 50000, trafficAvailable: true }],
+    siteLinks: { Remote: { isLocal: false, online: true, txBps: 12500, rxBps: 50000, trafficAvailable: true } }
+  });
+  assert.equal(dCtx.getTs().peers[0].txBps, 12500);
+  assert.equal(dCtx.getTs().siteLinks.Remote.rxBps, 50000);
+  assert.equal(dCtx.getTs().siteLinks.Remote.trafficAvailable, true);
+
+  // 3. Static contracts: SWR auto-poll follow-up, mobile manual traffic refresh, topoRefreshBtn unified, N->0 client sig
+  const refFn = extractFn(APP_JS, "refreshStatus");
+  assert.ok(refFn.includes("if (!isFollowup) probeFollowupCount = 0;") && refFn.includes("const maxProbeFollowups = (manual || force) ? 3 : 2;"), "Auto-poll SWR triggers bounded 2-step followup without 30s lag");
+  assert.ok(APP_JS.includes('fetchInternetTraffic(true)') && APP_JS.includes('/api/internet/traffic?ts=1') && APP_JS.includes('if (topoRefreshBtn) topoRefreshBtn.addEventListener("click", () => runContextAwareRefresh());'), "Topology live & manual refresh include WAN + Tailscale ?ts=1 + clients");
+  assert.ok(topoJs.includes("if (curClientSig !== lastClientsOnlineSig && (curClientSig || lastClientsOnlineSig))"), "Topology clears stale client branch on N -> 0 drop");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -1104,7 +1104,15 @@ def make_handler(app: PortalApp):
                 return
 
             if path == "/api/internet/traffic":
-                self.send_json(200, {"ok": True, "traffic": app.internet.sample_traffic()})
+                qs = parse_qs(parsed.query)
+                want_ts = qs.get("ts", ["0"])[0] in ("1", "true")
+                resp_body = {"ok": True, "traffic": app.internet.sample_traffic()}
+                if want_ts and hasattr(app.ts, "sample_peer_traffic"):
+                    try:
+                        resp_body["tailscaleTraffic"] = app.ts.sample_peer_traffic(app.config)
+                    except Exception:
+                        resp_body["tailscaleTraffic"] = {"available": False, "error": "sample_failed", "peers": [], "siteLinks": {}}
+                self.send_json(200, resp_body)
                 return
 
             if path == "/api/internet/speedtest":

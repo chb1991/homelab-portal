@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.35";
+  const CLIENT_APP_VERSION = "3.20.36";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2725,6 +2725,7 @@
       window.HomelabClients.deactivate();
     }
     if (prevTab === "links" && tab !== "links") {
+      stopTopologyLivePolling();
       if (window.HomelabClients && typeof window.HomelabClients.stopHomeSync === "function") {
         window.HomelabClients.stopHomeSync();
       }
@@ -2845,9 +2846,13 @@
       renderTopology();
       renderDiagnostics();
       if (topologyModule && typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(true);
-      if (!isRemoteLowPowerMode() && window.HomelabClients) {
-        if (typeof window.HomelabClients.prefetch === "function") window.HomelabClients.prefetch();
-        if (typeof window.HomelabClients.startHomeSync === "function") window.HomelabClients.startHomeSync();
+      if (navigator.onLine) {
+        if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+          window.HomelabClients.refresh(false);
+        }
+        if (!internetPayload || !internetPayload.traffic || !internetPayload.traffic.available || (Date.now() - lastInternetAutoAt) > 4000) {
+          fetchInternetTraffic(true);
+        }
       }
       requestAnimationFrame(() => {
         if (topologyModule && typeof topologyModule.scheduleResize === "function") topologyModule.scheduleResize();
@@ -2882,6 +2887,7 @@
       loadSettingsView();
     }
     reconcileInternetPolling();
+    reconcileTopologyLivePolling();
     if (typeof infraModule !== "undefined" && infraModule) infraModule.reconcilePolling();
     if (!spec.focus) {
       const savedY = tabScrollY[scrollKeyForCurrentView()] || 0;
@@ -4096,7 +4102,7 @@
       if (manual) showToast(`已显示最新状态 (${lastProbedClock})`);
       return;
     }
-    if (force || manual) probeFollowupCount = 0;
+    if (!isFollowup) probeFollowupCount = 0;
 
     const mySeq = ++checkSeq;
     isChecking = true;
@@ -4182,6 +4188,7 @@
             startPolling(desiredMs);
           }
           reconcileInternetPolling();
+          reconcileTopologyLivePolling();
           if (typeof infraModule !== "undefined" && infraModule) {
             infraModule.renderSection();
             infraModule.reconcilePolling();
@@ -4252,8 +4259,9 @@
       // Single coalesced frame refresh (no duplicate updateTopbarContext call!)
       scheduleViewRefresh({ summary: true, devices: true, services: true, overview: true, topology: true, diagnostics: true, internet: true, drawer: true });
 
-      // Bounded follow-up ONLY for explicit manual/force refresh or cold empty probe — passes isFollowup=true (NOT manual=true) so 2.5s debounce is bypassed without spurious toasts
-      if (payload.probeRefreshing && !document.hidden && (manual || force || isFollowup || !payload.probedAt) && probeFollowupCount < 3) {
+      // Bounded SWR follow-up: eliminates the 1-cycle (30s) lag when a poll triggers background probe refresh
+      const maxProbeFollowups = (manual || force) ? 3 : 2;
+      if (payload.probeRefreshing && !document.hidden && probeFollowupCount < maxProbeFollowups) {
         probeFollowupCount += 1;
         clearTimeout(probeFollowupTimer);
         probeFollowupTimer = setTimeout(() => {
@@ -4416,10 +4424,12 @@
           tasks.push(window.HomelabClients.refresh(true));
         }
       } else if (activeTab === "links") {
-        // Refresh link snapshot; also refresh live terminal/WAN rates when visible in browser (never auto-run Speedtest)
+        // Refresh link snapshot + live WAN/Tailscale/terminal rates together across both PC and mobile
         tasks.push(refreshStatus(true, true));
         if (isInternetVisible()) {
           tasks.push(fetchInternetSnapshot(true, false));
+        } else if (typeof fetchInternetTraffic === "function") {
+          tasks.push(fetchInternetTraffic(true));
         }
         if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
           tasks.push(window.HomelabClients.refresh(true));
@@ -11336,7 +11346,7 @@
       });
     }
     const topoRefreshBtn = document.getElementById("topoRefreshBtn");
-    if (topoRefreshBtn) topoRefreshBtn.addEventListener("click", () => refreshStatus(true, true));
+    if (topoRefreshBtn) topoRefreshBtn.addEventListener("click", () => runContextAwareRefresh());
     const diagRefreshBtn = document.getElementById("diagRefreshBtn");
     if (diagRefreshBtn) {
       diagRefreshBtn.addEventListener("click", async () => {
@@ -12086,7 +12096,7 @@
           if (vis && window.innerWidth < 960 && activeTab === "devices") {
             scheduleViewRefresh({ internet: true });
             const needPubIpResume = Boolean(internetPayload && internetPayload.refreshing && internetPayload.refreshing.publicIp && !inetFollowupTimer);
-            if ((!internetPayload || needPubIpResume) && navigator.onLine) {
+            if ((!internetPayload || internetPayload._trafficOnly || needPubIpResume) && navigator.onLine) {
               fetchInternetSnapshot(false, false, "internet", needPubIpResume);
             }
             if (getProxyEgressConfig().enabled) {
@@ -12992,6 +13002,7 @@
     const gRefBtn = document.getElementById("globalRefreshBtn");
     if (gRefBtn) gRefBtn.classList.remove("spinning");
     stopInetPolling();
+    stopTopologyLivePolling();
     if (typeof infraModule !== "undefined" && infraModule && typeof infraModule.clearFollowup === "function") {
       infraModule.clearFollowup();
     }
@@ -13074,6 +13085,10 @@
     }
     startPolling(getConfiguredPollMs());
     reconcileInternetPolling();
+    reconcileTopologyLivePolling();
+    if (activeTab === "links" && navigator.onLine && !document.hidden) {
+      runTopologyLiveTick(false);
+    }
     if (typeof infraModule !== "undefined" && infraModule) {
       infraModule.reconcilePolling();
       const infraRecvAt = typeof infraModule.getLastReceivedAt === "function" ? infraModule.getLastReceivedAt() : 0;
@@ -13087,7 +13102,7 @@
     const inetElapsedMs = lastInternetAutoAt ? Math.max(0, Date.now() - lastInternetAutoAt) : Infinity;
     const inetShouldFetch = isInternetVisible()
       && (!lowPower || window.innerWidth >= 960 || homeInternetInView)
-      && (!internetPayload || fromBfCache || fromOnline || isStale || inetElapsedMs > staleThreshold);
+      && (!internetPayload || internetPayload._trafficOnly || fromBfCache || fromOnline || isStale || inetElapsedMs > staleThreshold);
     if (inetShouldFetch && navigator.onLine) {
       fetchInternetSnapshot(false, false);
     }
@@ -13466,7 +13481,7 @@
     if (!isBooting) {
       if (isInternetVisible()) {
         renderInternetSidebar();
-        if (!internetPayload) fetchInternetSnapshot(false, false);
+        if (!internetPayload || internetPayload._trafficOnly) fetchInternetSnapshot(false, false);
         if (getProxyEgressConfig().enabled && (!proxyEgressPayload || !proxyEgressPayload.enabled)) {
           fetchProxyEgress(false, false);
         }
@@ -13538,6 +13553,7 @@
       stopInetPolling(true);
       inetPollingMode = "remote10";
       refreshScheduler.start("inetTraffic", 10000, () => {
+        if (activeTab === "links" && refreshScheduler.isActive("topoLive")) return true;
         if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
           return fetchInternetTraffic();
         }
@@ -13549,6 +13565,7 @@
     stopInetPolling(true);
     inetPollingMode = "live5";
     refreshScheduler.start("inetTraffic", 5000, () => {
+      if (activeTab === "links" && refreshScheduler.isActive("topoLive")) return true;
       if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
         return fetchInternetTraffic();
       }
@@ -13560,6 +13577,82 @@
       }
       return true;
     }, { maxBackoffMs: 120000 });
+  }
+
+  let topoLiveMode = "off";
+
+  function stopTopologyLivePolling() {
+    topoLiveMode = "off";
+    refreshScheduler.stop("topoLive");
+  }
+
+  async function runTopologyLiveTick(remoteMode = false) {
+    if (activeTab !== "links" || document.hidden || !navigator.onLine) return true;
+    const tasks = [fetchInternetTraffic(true)];
+    if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+      tasks.push(window.HomelabClients.refresh(false));
+    }
+    if (remoteMode && (Date.now() - lastStatusAutoAt) >= 28000) {
+      tasks.push(refreshStatus(false, false));
+    }
+    const results = await Promise.allSettled(tasks);
+    return results.some((r) => r.status === "fulfilled" && r.value !== false && r.value !== null);
+  }
+
+  function reconcileTopologyLivePolling() {
+    const mode = getPowerAccessMode();
+    if (activeTab !== "links" || document.hidden || mode === "pending") {
+      stopTopologyLivePolling();
+      return;
+    }
+    if (mode === "remote") {
+      if (topoLiveMode === "remote15" && refreshScheduler.isActive("topoLive")) return;
+      stopTopologyLivePolling();
+      topoLiveMode = "remote15";
+      refreshScheduler.start("topoLive", 15000, () => runTopologyLiveTick(true), { maxBackoffMs: 60000 });
+      return;
+    }
+    if (topoLiveMode === "live5" && refreshScheduler.isActive("topoLive")) return;
+    stopTopologyLivePolling();
+    topoLiveMode = "live5";
+    refreshScheduler.start("topoLive", 5000, () => runTopologyLiveTick(false), { maxBackoffMs: 25000 });
+  }
+
+  function applyTailscaleTrafficDelta(tsTraffic) {
+    if (!tsTraffic || !tsTraffic.available || tsTraffic.stale) return;
+    if (!statusPayload || !statusPayload.tailscale || !statusPayload.tailscale.available) return;
+    const ts = statusPayload.tailscale;
+    if (Array.isArray(tsTraffic.peers) && Array.isArray(ts.peers)) {
+      const byId = new Map();
+      const byHost = new Map();
+      for (const p of tsTraffic.peers) {
+        if (!p) continue;
+        if (p.peerId) byId.set(String(p.peerId), p);
+        const h = String(p.hostname || "").trim().toLowerCase();
+        if (h) byHost.set(h, p);
+      }
+      for (const p of ts.peers) {
+        if (!p) continue;
+        const m = (p.peerId && byId.get(String(p.peerId)))
+          || (p.hostname && byHost.get(String(p.hostname).trim().toLowerCase()))
+          || null;
+        if (!m) continue;
+        p.online = Boolean(m.online);
+        p.txBps = m.txBps;
+        p.rxBps = m.rxBps;
+        p.trafficAvailable = Boolean(m.trafficAvailable);
+      }
+    }
+    if (tsTraffic.siteLinks && typeof tsTraffic.siteLinks === "object" && ts.siteLinks && typeof ts.siteLinks === "object") {
+      for (const [sName, upd] of Object.entries(tsTraffic.siteLinks)) {
+        const cur = ts.siteLinks[sName];
+        if (!cur || !upd || cur.isLocal) continue;
+        cur.online = Boolean(upd.online);
+        cur.txBps = upd.txBps;
+        cur.rxBps = upd.rxBps;
+        cur.trafficAvailable = Boolean(upd.trafficAvailable);
+      }
+    }
   }
 
   async function fetchInternetSnapshot(force = false, manual = false, channel = "internet", isFollowup = false) {
@@ -13660,14 +13753,22 @@
     return null;
   }
 
-  async function fetchInternetTraffic() {
+  async function fetchInternetTraffic(includeTs = false) {
     const reqSiteSeq = inetSiteSwitchSeq;
+    const url = includeTs ? "/api/internet/traffic?ts=1" : "/api/internet/traffic";
     try {
-      const { res, data } = await fetchJsonWithTimeout("/api/internet/traffic", { cache: "no-store" }, 3000, "traffic", true);
+      const { res, data } = await fetchJsonWithTimeout(url, { cache: "no-store" }, 3000, "traffic", true);
       if (!res.ok) return false;
-      if (data.ok && data.traffic && internetPayload) {
-        internetPayload.traffic = data.traffic;
-        saveInternetCache(internetPayload, false);
+      if (data.ok && data.tailscaleTraffic) {
+        applyTailscaleTrafficDelta(data.tailscaleTraffic);
+      }
+      if (data.ok && data.traffic) {
+        if (!internetPayload) {
+          internetPayload = { ok: true, traffic: data.traffic, _fromCache: true, _trafficOnly: true };
+        } else {
+          internetPayload.traffic = data.traffic;
+          if (!internetPayload._trafficOnly) saveInternetCache(internetPayload, false);
+        }
         const sites = getInternetSites();
         const ts = (statusPayload && statusPayload.tailscale) || {};
         const curSite = resolveSelectedInternetSite(sites, ts);
@@ -13676,6 +13777,9 @@
           else renderInternetTrafficOnly();
         } else {
           renderHomeNetworkSummary();
+          if (topologyModule && activeTab === "links" && typeof topologyModule.syncTraffic === "function") {
+            topologyModule.syncTraffic();
+          }
         }
       }
       return true;
