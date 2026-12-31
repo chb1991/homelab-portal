@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.20.34 (2026-12-31)
+
+- 提升拓扑图中高流量链路的粒子颗粒密度与均匀度，大流量更绵密流畅、小流量仍保持稀疏对比
+
 ## v3.20.33 (2026-12-31)
 
 - **首页「在线终端」与「终端」页实现同源数据与双向深度联动（`html/js/portal-porcelain.js`、`html/js/portal-clients.js`、`html/css/clients-view.css`、`html/css/porcelain-os.css`、`html/app.js`）**：

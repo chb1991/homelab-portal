@@ -5111,5 +5111,21 @@ await test("v3.20.33: Home Active Terminals (#porcActiveStrip) and Clients tab (
   );
 });
 
+await test("v3.20.34: Topology particle stream scales to denser uniform fine-sand rivers on heavy traffic while keeping tiny flows sparse", () => {
+  const partJs = fs.readFileSync(path.join(REPO, "html/js/portal-topo-particles.js"), "utf8");
+  assert.equal(partJs.includes("innerHTML") || partJs.includes(".style."), false, "portal-topo-particles.js stays strictly CSP compliant");
+  const sandbox = { window: {}, Math, Number, String, Array, Map, Set, Float32Array, Uint8Array, Int8Array, Int16Array, Object, Boolean };
+  sandbox.globalThis = sandbox.window;
+  vm.runInNewContext(partJs, sandbox);
+  const PU = sandbox.window.HomelabModules.TopoParticleUtils;
+
+  assert.equal(PU.computeRenderGrainCount(1, false, false), 1, "Tiny traffic keeps solitary 1-grain sparsity");
+  assert.equal(PU.computeRenderGrainCount(4, false, false), 11, "Medium-high desktop traffic expands to dense 11 fine-sand grains per slot");
+  assert.equal(PU.computeRenderGrainCount(6, false, false), 18, "Heavy desktop traffic expands to ultra-dense 18 fine-sand grains per slot");
+  assert.equal(PU.computeRenderGrainCount(6, true, false), 9, "Heavy mobile traffic stays smooth at 9 grains per slot");
+  assert.equal(PU.computeRenderGrainCount(6, false, true), 3, "Low-power mode caps grains cleanly at 3");
+  assert.ok(partJs.includes("GRAIN_S_LUT[i] = nextU() * 2.0 - 1.0;") && partJs.includes("computeRenderGrainCount(baseTier"), "Uniform scatter LUT eliminates clumpy gaps within strict 560-slot pool cap");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

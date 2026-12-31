@@ -3,6 +3,7 @@
   "use strict";
   var root = (global.HomelabModules = global.HomelabModules || {});
   root.CHANGELOG_NOTES = [
+        ["v3.20.34", "提升拓扑图中高流量链路的粒子颗粒密度与均匀度，大流量更绵密流畅、小流量仍保持稀疏对比。"],
         ["v3.20.33", "首页「在线终端」与「终端」页全面同源双向联动（`html/js/portal-porcelain.js`、`html/js/portal-clients.js`、`html/css/clients-view.css`、`html/css/porcelain-os.css`、`html/app.js`）：① 接入路由器时首页与「终端」页共享同一 `/api/clients` 数据源，在线/总数、实拍图标、别名与流量排序 1:1 严格一致；② 点击首页任意终端瓷片直达「终端」页并自动滚动聚焦高亮该行，点击「查看全部」/「在线计数」直达对应视图，保留「展开 / 收起」原地预览；③ 修复在「终端」页改名或隐藏后切回首页未即时同步的问题。"],
         ["v3.20.32", "修复 PC 端拓扑图无框分支设备（如 `Dell 3681`）右侧出线锚点悬空留白（`html/js/portal-topology.js`）：为存在下级分支的无框设备节点新增预布局字体实测收紧与渲染/速率刷新后的 DOM 实宽动态校准，使右侧贝塞尔曲线、链路标签与动态粒子流起点紧贴设备文案与速率右侧（对称留白 `10px`），彻底消除断层感。"],
         ["v3.20.31", "小米主路由 WAN 实时流量精度、去重与开屏连续波形优化（`portal/internet.py`、`portal/activity_history.py`、`html/js/portal-porcelain.js`）：① 采样与重采样全链路精度由 `10 Kbps` 提升至 `1 Kbps`（`0.001 Mbps`），消除整十跳动；② 针对小米固件 5 秒内部缓存周期增加同快照去重（消除重复等高假平台柱）与累计字节 HWNAT 零速率兜底校正；③ 复用既有低功耗后台采样线程每 30 秒在无前台浏览时轻采局域网 WAN（零新线程、零远端唤醒），扩容 360 点序列，打开首页即呈现完整连续的近 30 分钟波形。"],
