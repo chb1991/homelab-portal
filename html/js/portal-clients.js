@@ -26,6 +26,9 @@
   let wired = false;
   let editingMac = "";
   let savingAlias = false;
+  let pendingFocusTarget = null;   // { mac, ip } awaiting one-shot scrollIntoView
+  let activeFocusHighlight = null; // { mac, ip, until } survives routine re-renders without flicker
+  let focusHighlightTimer = null;
 
   function isRemoteLowPower() {
     return typeof window.isPortalRemoteLowPower === "function" && Boolean(window.isPortalRemoteLowPower());
@@ -705,9 +708,23 @@
     }
 
     const frag = document.createDocumentFragment();
+    const nowMs = Date.now();
+    const hlTarget = (activeFocusHighlight && nowMs < activeFocusHighlight.until) ? activeFocusHighlight : null;
+    if (!hlTarget && activeFocusHighlight) activeFocusHighlight = null;
+    let focusScrollRow = null;
+
     rows.forEach((c) => {
+      const cMac = c.mac ? String(c.mac).trim().toUpperCase() : "";
+      const cIp = c.ip ? String(c.ip).trim() : "";
+      const matchesTarget = (tgt) => Boolean(tgt && ((tgt.mac && cMac && tgt.mac === cMac) || (!tgt.mac && tgt.ip && cIp && tgt.ip === cIp) || (tgt.ip && cIp && tgt.ip === cIp && (!cMac || !tgt.mac))));
+      const isFocused = matchesTarget(hlTarget) || matchesTarget(pendingFocusTarget);
       const row = document.createElement("div");
-      row.className = "clients-row" + (c.online ? "" : " is-offline") + (c.portalDeviceId ? " is-clickable" : "");
+      row.className = "clients-row" + (c.online ? "" : " is-offline") + (c.portalDeviceId ? " is-clickable" : "") + (isFocused ? " is-focus-highlight" : "");
+      if (cMac) row.dataset.clientMac = cMac;
+      if (cIp) row.dataset.clientIp = cIp;
+      if (pendingFocusTarget && !focusScrollRow && matchesTarget(pendingFocusTarget)) {
+        focusScrollRow = row;
+      }
       if (c.portalDeviceId) {
         row.title = "点击查看 Portal 中的设备详情";
         row.addEventListener("click", () => {
@@ -960,6 +977,32 @@
       frag.appendChild(row);
     });
     listEl.replaceChildren(frag);
+
+    if (isActiveView && focusScrollRow) {
+      const targetRef = pendingFocusTarget;
+      pendingFocusTarget = null;
+      if (targetRef) {
+        activeFocusHighlight = { mac: targetRef.mac || "", ip: targetRef.ip || "", until: Date.now() + 2400 };
+        if (focusHighlightTimer !== null) clearTimeout(focusHighlightTimer);
+        focusHighlightTimer = setTimeout(() => {
+          focusHighlightTimer = null;
+          activeFocusHighlight = null;
+          document.querySelectorAll("#clientsList .clients-row.is-focus-highlight").forEach((el) => {
+            el.classList.remove("is-focus-highlight");
+          });
+        }, 2400);
+      }
+      const scrollEl = focusScrollRow;
+      requestAnimationFrame(() => {
+        if (scrollEl && scrollEl.isConnected && typeof scrollEl.scrollIntoView === "function") {
+          try {
+            scrollEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          } catch {
+            scrollEl.scrollIntoView();
+          }
+        }
+      });
+    }
   }
 
   async function fetchClients(force) {
@@ -1171,6 +1214,45 @@
     },
     setHidden(mac, hidden) {
       return setClientHidden(mac, hidden);
+    },
+    focusClient(opts) {
+      wireControls();
+      const o = opts && typeof opts === "object" ? opts : {};
+      editingMac = "";
+      const mac = o.mac ? String(o.mac).trim().toUpperCase() : "";
+      const ip = o.ip ? String(o.ip).trim() : "";
+      const reqFilter = o.filter ? String(o.filter).trim() : "";
+
+      if (mac || ip) {
+        pendingFocusTarget = { mac, ip };
+        activeFocusHighlight = { mac, ip, until: Date.now() + 3600 };
+        const allClients = (lastPayload && Array.isArray(lastPayload.clients)) ? lastPayload.clients : [];
+        const matched = allClients.find((c) => {
+          if (!c) return false;
+          const cm = c.mac ? String(c.mac).trim().toUpperCase() : "";
+          const ci = c.ip ? String(c.ip).trim() : "";
+          return (mac && cm && cm === mac) || (ip && ci && ci === ip);
+        });
+        const curVisible = matched ? filterAndSort(allClients).includes(matched) : false;
+        if (matched && matched.hidden) {
+          activeFilter = "hidden";
+          searchQuery = "";
+        } else if (!curVisible) {
+          activeFilter = "all";
+          searchQuery = "";
+        }
+        const searchEl = document.getElementById("clientsSearchInput");
+        if (searchEl && searchEl.value !== searchQuery) searchEl.value = searchQuery;
+      } else {
+        pendingFocusTarget = null;
+        if (reqFilter) activeFilter = reqFilter;
+        if (o.clearSearch !== false) {
+          searchQuery = "";
+          const searchEl = document.getElementById("clientsSearchInput");
+          if (searchEl) searchEl.value = "";
+        }
+      }
+      if (isActiveView) render();
     },
     getCachedPayload() {
       return lastPayload;

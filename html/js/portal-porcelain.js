@@ -1143,7 +1143,21 @@
     var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
     if (icoBox) {
       icoBox.textContent = "";
-      if (cliApi && typeof cliApi.buildIconSvg === "function") {
+      if (it._clientRec && it._clientRec.portalImage) {
+        var mImg = document.createElement("img");
+        mImg.className = "porc-term-modal-img";
+        mImg.src = it._clientRec.portalImage;
+        mImg.alt = "";
+        mImg.addEventListener("error", function () {
+          icoBox.textContent = "";
+          if (cliApi && typeof cliApi.buildIconSvg === "function") {
+            icoBox.appendChild(cliApi.buildIconSvg(richKind));
+          } else {
+            icoBox.appendChild(makeTerminalGlyphSvg(inferTerminalIconKey(it)));
+          }
+        }, { once: true });
+        icoBox.appendChild(mImg);
+      } else if (cliApi && typeof cliApi.buildIconSvg === "function") {
         icoBox.appendChild(cliApi.buildIconSvg(richKind));
       } else {
         icoBox.appendChild(makeTerminalGlyphSvg(inferTerminalIconKey(it)));
@@ -1243,6 +1257,7 @@
   }
 
   var clientsStripBound = false;
+  var activeStripClientsDirty = false;
 
   function fmtCompactBytes(bytes) {
     var v = Number(bytes) || 0;
@@ -1282,6 +1297,8 @@
         online: Boolean(c.online),
         hidden: Boolean(c.hidden),
         portalDeviceId: c.portalDeviceId || "",
+        portalImage: c.portalImage || "",
+        uplinkName: c.uplinkName || "",
         uplinkMedium: c.uplinkMedium || "",
         totalUpBytes: totalUp,
         totalDownBytes: totalDown,
@@ -1298,54 +1315,39 @@
   }
 
   function mergeSyncedTerminals(presenceItems, trafficMap) {
-    var out = [];
-    var seenMac = {};
-    var seenIp = {};
-    var pList = Array.isArray(presenceItems) ? presenceItems : [];
-
-    for (var i = 0; i < pList.length; i++) {
-      var it = pList[i];
-      if (!it) continue;
-      var tr = lookupTerminalTraffic(it, trafficMap);
-      if (tr && tr.hidden) continue; // Synced hide from Clients tab
-      var merged = Object.assign({}, it);
-      if (tr) {
-        if (tr.customAlias) merged.name = tr.customAlias;
-        else if (!merged.name && tr.name) merged.name = tr.name;
-        if (!merged.mac && tr.mac) merged.mac = tr.mac;
-        if (!merged.ip && tr.ip) merged.ip = tr.ip;
-        merged.online = Boolean(tr.online || it.online);
-        merged._clientRec = tr;
-        if (tr.mac) seenMac[tr.mac] = true;
-        if (tr.ip) seenIp[tr.ip] = true;
-      }
-      if (merged.mac) seenMac[String(merged.mac).trim().toUpperCase()] = true;
-      if (merged.ip) seenIp[String(merged.ip).trim()] = true;
-      out.push(merged);
-    }
-
-    // Automatically bring in all live visible router clients (excluding core Portal device cards already shown below)
+    // Single Source of Truth: when /api/clients has live router data, mirror Tab 2 ("终端")
+    // 1:1 (exact same visible devices, online/total counts, aliases, hardware images & traffic).
     if (trafficMap && trafficMap.hasData) {
+      var synced = [];
       for (var j = 0; j < trafficMap.list.length; j++) {
         var c = trafficMap.list[j];
-        if (!c || c.hidden || c.portalDeviceId) continue;
+        if (!c || c.hidden) continue;
         var mac = c.mac ? String(c.mac).trim().toUpperCase() : "";
         var ip = c.ip ? String(c.ip).trim() : "";
-        if ((mac && seenMac[mac]) || (ip && seenIp[ip])) continue;
         var rec = (mac && trafficMap.byMac[mac]) || (ip && trafficMap.byIp[ip]) || null;
-        if (mac) seenMac[mac] = true;
-        if (ip) seenIp[ip] = true;
-        out.push({
+        synced.push({
           id: "cli:" + (mac || ip || j),
-          name: c.name || c.oname || ip || mac,
+          name: c.customAlias || c.name || c.oname || ip || mac,
           hostname: c.oname || "",
           ip: ip,
           mac: mac,
           online: Boolean(c.online),
           source: c.uplinkName || "路由器实时客户端",
+          portalDeviceId: c.portalDeviceId || "",
+          portalImage: c.portalImage || "",
           _clientRec: rec
         });
       }
+      return synced;
+    }
+
+    // Fallback when router /api/clients is unconfigured or unavailable: render legacy presence items
+    var out = [];
+    var pList = Array.isArray(presenceItems) ? presenceItems : [];
+    for (var i = 0; i < pList.length; i++) {
+      var it = pList[i];
+      if (!it) continue;
+      out.push(Object.assign({}, it));
     }
     return out;
   }
@@ -1403,6 +1405,37 @@
     return null;
   }
 
+  function jumpToClientsView(opts) {
+    var o = opts && typeof opts === "object" ? opts : { filter: "all" };
+    var hasTarget = Boolean(o.mac || o.ip);
+    var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
+    if (cliApi && typeof cliApi.focusClient === "function") {
+      cliApi.focusClient(o);
+    }
+    if (lastPresenceCtx && typeof lastPresenceCtx.switchTab === "function") {
+      lastPresenceCtx.switchTab("clients", { focus: hasTarget ? "client" : "top" });
+      if (!hasTarget && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(function () { window.scrollTo(0, 0); });
+      }
+      return true;
+    }
+    var navBtn = document.querySelector('[data-tab="clients"]');
+    if (navBtn) {
+      navBtn.click();
+      return true;
+    }
+    return false;
+  }
+
+  function syncActiveTerminalsIfDirty() {
+    if (!activeStripClientsDirty) return;
+    activeStripClientsDirty = false;
+    var row = document.getElementById("porcActiveRow");
+    if (row) row.dataset.sig = "";
+    if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+    if (lastMobTelemetryCtx) renderMobileHeroTelemetry();
+  }
+
   function renderActiveTerminalsStrip(ctx) {
     lastPresenceCtx = ctx;
     if (!clientsStripBound && typeof window !== "undefined") {
@@ -1410,12 +1443,19 @@
       window.addEventListener("homelab:clients-updated", function () {
         var devPane = document.getElementById("view-devices");
         var homeActive = !devPane || devPane.classList.contains("active");
-        if (homeActive && lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
-        if (homeActive && lastMobTelemetryCtx) renderMobileHeroTelemetry();
+        if (homeActive) {
+          activeStripClientsDirty = false;
+          if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+          if (lastMobTelemetryCtx) renderMobileHeroTelemetry();
+        } else {
+          // Mark dirty when Clients tab mutates aliases / hidden state so returning Home updates at 0ms
+          activeStripClientsDirty = true;
+        }
       });
     }
     var devPaneNow = document.getElementById("view-devices");
     if (devPaneNow && !devPaneNow.classList.contains("active")) return;
+    activeStripClientsDirty = false;
     if (typeof window !== "undefined" && window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
       window.HomelabClients.prefetch();
     }
@@ -1433,6 +1473,7 @@
     var presence = (ctx && ctx.presence) || null;
     var rawPresenceItems = (presence && Array.isArray(presence.items)) ? presence.items : [];
     var trafficMap = buildClientTrafficLookup();
+    var hasClientsData = Boolean(trafficMap && trafficMap.hasData);
     var items = mergeSyncedTerminals(rawPresenceItems, trafficMap);
     var onlineItems = items.filter(function (it) { return it && it.online; });
     if (!items.length) {
@@ -1442,31 +1483,72 @@
     sec.hidden = false;
 
     var DESKTOP_TOP_LIMIT = 12;
-    if (cntEl) cntEl.textContent = onlineItems.length + " / " + items.length + " 在线";
+    if (cntEl) {
+      cntEl.textContent = onlineItems.length + " / " + items.length + " 在线";
+      cntEl.classList.toggle("is-clickable", hasClientsData);
+      cntEl.title = hasClientsData ? "点击前往「终端」查看在线设备" : "";
+      if (!cntEl.dataset.bound) {
+        cntEl.dataset.bound = "1";
+        cntEl.addEventListener("click", function () {
+          var tm = buildClientTrafficLookup();
+          if (tm && tm.hasData) jumpToClientsView({ filter: "online" });
+        });
+      }
+    }
     if (allBtn && !allBtn.dataset.bound) {
       allBtn.dataset.bound = "1";
       allBtn.addEventListener("click", function () {
+        var tm = buildClientTrafficLookup();
+        if (tm && tm.hasData) {
+          jumpToClientsView({ filter: "all" });
+          return;
+        }
         activeTermShowAll = !activeTermShowAll;
         row.dataset.sig = "";
         if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
       });
     }
+    var offCnt = items.length - onlineItems.length;
+    var isMobView = typeof window !== "undefined" && window.innerWidth < 720;
+    var hasOverflow = isMobView ? (items.length > 4 || offCnt > 0) : (onlineItems.length > DESKTOP_TOP_LIMIT || offCnt > 0);
     if (allBtn) {
-      var offCnt = items.length - onlineItems.length;
-      var isMobView = typeof window !== "undefined" && window.innerWidth < 720;
-      var hasOverflow = isMobView ? (items.length > 4 || offCnt > 0) : (onlineItems.length > DESKTOP_TOP_LIMIT || offCnt > 0);
-      allBtn.hidden = !hasOverflow;
-      allBtn.textContent = activeTermShowAll
-        ? (isMobView ? "收起" : "仅看高流量")
-        : (isMobView ? "查看全部" : ("查看全部 (" + items.length + ")"));
+      if (hasClientsData) {
+        allBtn.hidden = false;
+        allBtn.textContent = isMobView ? "查看全部" : ("查看全部 (" + items.length + ")");
+        allBtn.title = "前往「终端」页查看全部接入设备与流量明细";
+      } else {
+        allBtn.hidden = !hasOverflow;
+        allBtn.textContent = activeTermShowAll
+          ? (isMobView ? "收起" : "仅看高流量")
+          : (isMobView ? "查看全部" : ("查看全部 (" + items.length + ")"));
+        allBtn.removeAttribute("title");
+      }
     }
     row.classList.toggle("is-expanded", activeTermShowAll);
     if (manageBtn && !manageBtn.dataset.bound) {
       manageBtn.dataset.bound = "1";
       manageBtn.addEventListener("click", function () {
+        var tm = buildClientTrafficLookup();
+        if (tm && tm.hasData) {
+          activeTermShowAll = !activeTermShowAll;
+          row.dataset.sig = "";
+          if (lastPresenceCtx) renderActiveTerminalsStrip(lastPresenceCtx);
+          return;
+        }
         var mBtn = document.getElementById("presenceManageBtn");
         if (mBtn) mBtn.click();
       });
+    }
+    if (manageBtn) {
+      if (hasClientsData) {
+        manageBtn.hidden = !hasOverflow;
+        manageBtn.textContent = activeTermShowAll ? "收起" : "展开";
+        manageBtn.title = activeTermShowAll ? "收起首页终端预览" : "在首页展开全部终端图标";
+      } else {
+        manageBtn.hidden = false;
+        manageBtn.textContent = "管理";
+        manageBtn.removeAttribute("title");
+      }
     }
 
     var basePool = activeTermShowAll ? items : onlineItems;
@@ -1497,11 +1579,12 @@
       shown = shown.slice(0, DESKTOP_TOP_LIMIT);
     }
 
-    var sig = activeTermFilter + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
+    var sig = activeTermFilter + "|" + (hasClientsData ? "c1" : "p0") + "|" + (activeTermShowAll ? "1" : "0") + "|" + shown.map(function (it) {
       var tr = it._clientRec || lookupTerminalTraffic(it, trafficMap);
       var rk = resolveRichTerminalKind(it, tr);
+      var imgTag = (it.portalImage || (tr && tr.portalImage) || "");
       var tTag = tr ? (fmtCompactBytes(tr.totalBytes) + "/" + (tr.liveBps >= 2048 ? 1 : 0)) : "-";
-      return [it.id || it.mac || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, rk, tTag].join(":");
+      return [it.id || it.mac || it.ip || "", it.name || "", it.ip || "", it.online ? 1 : 0, rk, imgTag, tTag].join(":");
     }).join("|");
     if (row.dataset.sig === sig) return;
     row.dataset.sig = sig;
@@ -1523,12 +1606,28 @@
         tile.className = "porc-active-tile" + (it.online ? "" : " is-offline");
         var label = it.name || it.hostname || it.ip || "终端";
         var trTip = tr ? (" · 累计 " + fmtCompactBytes(tr.totalBytes) + (tr.liveBps > 0 ? " · 实时 " + fmtCompactBps(tr.liveBps) : "")) : "";
-        tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + "（点击查看终端详情）";
+        tile.title = label + (it.ip ? " · " + it.ip : "") + trTip + (hasClientsData ? "（点击在「终端」页定位）" : "（点击查看终端详情）");
         var ico = document.createElement("div");
         ico.className = "porc-active-ico";
         var richKind = resolveRichTerminalKind(it, tr);
+        var portalImg = it.portalImage || (tr && tr.portalImage) || "";
         var cliApi = typeof window !== "undefined" ? window.HomelabClients : null;
-        if (cliApi && typeof cliApi.buildIconSvg === "function") {
+        if (portalImg) {
+          var imgEl = document.createElement("img");
+          imgEl.className = "porc-active-img";
+          imgEl.src = portalImg;
+          imgEl.alt = "";
+          imgEl.loading = "lazy";
+          imgEl.addEventListener("error", function () {
+            if (imgEl.parentNode === ico) ico.removeChild(imgEl);
+            if (cliApi && typeof cliApi.buildIconSvg === "function") {
+              ico.insertBefore(cliApi.buildIconSvg(richKind), ico.firstChild);
+            } else {
+              ico.insertBefore(makeTerminalGlyphSvg(inferTerminalIconKey(it)), ico.firstChild);
+            }
+          }, { once: true });
+          ico.appendChild(imgEl);
+        } else if (cliApi && typeof cliApi.buildIconSvg === "function") {
           ico.appendChild(cliApi.buildIconSvg(richKind));
         } else {
           var cat = inferTerminalIconKey(it);
@@ -1557,7 +1656,13 @@
         }
 
         tile.append(ico, nameSp, subSp);
-        tile.addEventListener("click", function () { openTerminalDetailModal(it); });
+        tile.addEventListener("click", function () {
+          if (hasClientsData && (it.mac || it.ip)) {
+            jumpToClientsView({ mac: it.mac || "", ip: it.ip || "" });
+          } else {
+            openTerminalDetailModal(it);
+          }
+        });
         rowFrag.appendChild(tile);
       })(shown[i]);
     }
@@ -1964,6 +2069,7 @@
     renderThroughputHero: renderThroughputHero,
     renderMobileHeroTelemetry: renderMobileHeroTelemetry,
     renderActiveTerminalsStrip: renderActiveTerminalsStrip,
+    syncActiveTerminalsIfDirty: syncActiveTerminalsIfDirty,
     renderNetworkTimeline: renderNetworkTimeline,
     renderSpeedtestHistory: renderSpeedtestHistory,
     syncRailTabVisibility: syncRailTabVisibility

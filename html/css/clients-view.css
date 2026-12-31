@@ -251,6 +251,42 @@
   cursor: pointer;
 }
 
+@keyframes clientsRowFocusPulse {
+  0% {
+    background-color: rgba(37, 99, 235, 0.16);
+    box-shadow: inset 3px 0 0 var(--accent, #2563eb);
+  }
+  70% {
+    background-color: rgba(37, 99, 235, 0.08);
+    box-shadow: inset 3px 0 0 var(--accent, #2563eb);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 3px 0 0 transparent;
+  }
+}
+
+.clients-row.is-focus-highlight {
+  background-color: rgba(37, 99, 235, 0.10);
+  box-shadow: inset 3px 0 0 var(--accent, #2563eb);
+  animation: clientsRowFocusPulse 2.4s ease-out both;
+}
+
+:root[data-theme="dark"] .clients-row.is-focus-highlight {
+  background-color: rgba(96, 165, 250, 0.14);
+  box-shadow: inset 3px 0 0 #60a5fa;
+}
+
+body[data-motion="off"] .clients-row.is-focus-highlight {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clients-row.is-focus-highlight {
+    animation: none;
+  }
+}
+
 /* Column 1: Device */
 .clients-dev-cell {
   display: flex;

@@ -421,6 +421,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.porc-active-count.is-clickable {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 1px 5px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.porc-active-count.is-clickable:hover {
+  background: var(--accent-soft, rgba(0, 111, 255, 0.09));
+  color: var(--accent, #006FFF);
+}
+
 .porc-active-actions {
   display: inline-flex;
   align-items: center;
@@ -685,9 +697,12 @@
     border-radius: 10px;
   }
 
-  .porc-active-ico svg {
+  .porc-active-ico svg,
+  .porc-active-ico img {
     width: 32px;
     height: 32px;
+    object-fit: contain;
+    display: block;
   }
 
   .porc-active-name {
@@ -719,9 +734,12 @@
   color: var(--text-secondary);
 }
 
-.porc-active-ico svg {
+.porc-active-ico svg,
+.porc-active-ico img {
   width: 38px;
   height: 38px;
+  object-fit: contain;
+  display: block;
 }
 
 .porc-active-dot {
@@ -2131,7 +2149,19 @@
     color: var(--text-muted);
   }
 
-  :root[data-skin="porcelain-os"] .porc-active-actions {
+  :root[data-skin="porcelain-os"] .porc-active-count.is-clickable {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 1px 5px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.porc-active-count.is-clickable:hover {
+  background: var(--accent-soft, rgba(0, 111, 255, 0.09));
+  color: var(--accent, #006FFF);
+}
+
+.porc-active-actions {
     gap: 12px;
   }
 

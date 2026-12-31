@@ -5086,5 +5086,30 @@ await test("v3.20.32: Frameless branching topology devices tighten outgoing curv
   );
 });
 
+await test("v3.20.33: Home Active Terminals (#porcActiveStrip) and Clients tab (#view-clients) share single /api/clients source & bidirectional focus linkage", () => {
+  const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html/js/portal-clients.js"), "utf8");
+  const cliCss = fs.readFileSync(path.join(REPO, "html/css/clients-view.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.equal(cliCss.split("{").length, cliCss.split("}").length, "clients-view.css braces balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+  assert.ok(
+    porcJs.includes("function jumpToClientsView(") &&
+    porcJs.includes("function syncActiveTerminalsIfDirty(") &&
+    porcJs.includes("activeStripClientsDirty = true;") &&
+    porcJs.includes("portalImage: c.portalImage || \"\"") &&
+    !porcJs.includes("if (!c || c.hidden || c.portalDeviceId) continue;"),
+    "Home active terminals mirrors all visible /api/clients entries 1:1 (including portal hardware photos & counts) and syncs mutations across tab switches"
+  );
+  assert.ok(
+    cliJs.includes("focusClient(opts) {") &&
+    cliJs.includes("is-focus-highlight") &&
+    cliJs.includes("row.dataset.clientMac = cMac;") &&
+    cliCss.includes(".clients-row.is-focus-highlight {") &&
+    APP_JS.includes("porcOnHome.syncActiveTerminalsIfDirty();"),
+    "Clients tab supports focusClient() jump-to-row scroll + highlight pulse and Home syncs dirty state on return"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
