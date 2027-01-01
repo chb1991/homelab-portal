@@ -11581,8 +11581,10 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
   display: none;
 }
 
-.ios-disclosure-head:hover {
-  background: var(--hover-neutral);
+@media (hover: hover) and (pointer: fine) {
+  .ios-disclosure-head:hover {
+    background: var(--hover-neutral);
+  }
 }
 
 .ios-chev {
@@ -11633,8 +11635,8 @@ body[data-motion="off"] .ipe-icon-btn.spinning svg {
 
   .ios-set-group > .ios-set-row > .u-select {
     width: 100%;
-    height: 38px;
-    font-size: 16px;
+    height: 36px;
+    font-size: 13px;
     padding: 0 30px 0 11px;
   }
 
@@ -22899,10 +22901,301 @@ body[data-motion="light"] .home-anom-bar {
   }
 
   .settings-search-box {
-    height: 38px;
+    height: 36px;
   }
 
   .settings-search-box input {
-    font-size: 16px;
+    font-size: 13.5px !important;
+  }
+
+  /* v3.20.41 Unified Mobile Settings Typography & Layout Discipline */
+  #view-settings .view-title {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  #view-settings .settings-heading {
+    font-size: 15.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+    padding: 0 4px 8px;
+  }
+
+  #view-settings .setting-label {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  #view-settings .setting-desc,
+  #view-settings .pwa-diag-note,
+  #view-settings .field-hint,
+  #view-settings .muted-12 {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  #view-settings .settings-cat-nav {
+    gap: 6px;
+    padding: 2px 22px 4px 0;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+  }
+
+  #view-settings .settings-cat-btn {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  #view-settings .settings-cat-btn.active {
+    font-weight: 600;
+  }
+
+  #view-settings .ios-settings-wrap {
+    gap: 18px;
+  }
+
+  #view-settings .ios-set-group > .ios-set-row {
+    padding: 13px 14px;
+    gap: 10px;
+  }
+
+  #view-settings .ios-disclosure-head {
+    padding: 13px 14px;
+    min-height: 54px;
+  }
+
+  #view-settings .ios-row-main {
+    align-items: flex-start;
+    gap: 11px;
+  }
+
+  #view-settings .ios-row-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    margin-top: 1px;
+  }
+
+  #view-settings .ios-set-group > .ios-set-row + .ios-set-row::before,
+  #view-settings .ios-set-group > .ios-set-row + .ios-disclosure::before,
+  #view-settings .ios-set-group > .ios-disclosure + .ios-set-row::before,
+  #view-settings .ios-set-group > .ios-disclosure + .ios-disclosure::before {
+    left: 55px;
+    right: 14px;
+  }
+
+  /* Unified full-width equal-column segmented controls across Appearance */
+  #view-settings .ios-set-row > .seg-group {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--bg-subtle);
+  }
+
+  #view-settings .ios-set-row > .seg-group button {
+    height: 30px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 8px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  #view-settings .ios-set-row > .seg-group button.active {
+    font-weight: 600;
+  }
+
+  /* Unified 13px controls: select, buttons, inputs */
+  #view-settings .u-select,
+  #view-settings .ios-disclosure-body .u-select,
+  #view-settings .field select {
+    height: 38px;
+    min-height: 38px;
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 10px;
+  }
+
+  #view-settings .btn {
+    font-size: 13px;
+    font-weight: 500;
+    border-radius: 10px;
+  }
+
+  #view-settings .ios-set-row > .btn {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 0;
+    background: color-mix(in srgb, var(--brand) 10%, transparent);
+    color: var(--brand);
+  }
+
+  /* Equal-column action button grids: 2-col, 3-col, or balanced 2x2 for 4 buttons (eliminates 3+1 orphan button) */
+  #view-settings .ios-set-row > .setting-actions-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  #view-settings .ios-set-row > .setting-actions-row:has(> .btn:nth-child(3)):not(:has(> .btn:nth-child(4))) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #view-settings .ios-set-row > .setting-actions-row > .btn {
+    width: 100%;
+    height: 36px;
+    padding: 0 8px;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* Native iOS toggle switch for row-level boolean preference (#prioritizeLocalCheck) */
+  #view-settings .ios-set-row > label.check-row {
+    align-self: center;
+    margin-left: auto;
+    padding: 0;
+    gap: 0;
+  }
+
+  #view-settings .ios-set-row > label.check-row > input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 44px;
+    height: 26px;
+    margin: 0;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(120, 120, 128, 0.28);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 180ms var(--ease);
+  }
+
+  #view-settings .ios-set-row > label.check-row > input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+    transition: transform 180ms var(--ease);
+  }
+
+  #view-settings .ios-set-row > label.check-row > input[type="checkbox"]:checked {
+    background: var(--brand);
+  }
+
+  #view-settings .ios-set-row > label.check-row > input[type="checkbox"]:checked::after {
+    transform: translateX(18px);
+  }
+
+  /* Admin token row: full-width crisp input + balanced action row */
+  #view-settings #tokenRow .flex-wrap-8 {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #view-settings #tokenRow .token-input {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 13.5px !important;
+  }
+
+  #view-settings #tokenRow #saveTokenBtn:has(+ #clearTokenBtn[hidden]) {
+    grid-column: 1 / -1;
+  }
+
+  #view-settings #tokenRow .flex-wrap-8 > .btn {
+    width: 100%;
+    height: 36px;
+    justify-content: center;
+  }
+
+  #view-settings #tokenRow #clearTokenBtn {
+    background: var(--bg-subtle);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+
+  #view-settings #tokenRow .check-row {
+    gap: 8px;
+    align-items: center;
+  }
+
+  /* Clean refined backup snapshot list */
+  #view-settings #backupList {
+    width: 100%;
+    margin-top: 2px;
+  }
+
+  #view-settings .backup-row {
+    padding: 9px 11px;
+    border-radius: 12px;
+    border-color: var(--border-subtle);
+    margin-bottom: 8px;
+    gap: 10px;
+  }
+
+  #view-settings .backup-row:last-child {
+    margin-bottom: 0;
+  }
+
+  #view-settings .backup-row > .mono {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    letter-spacing: -0.01em;
+  }
+
+  #view-settings .backup-row > .btn {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 0;
+    background: color-mix(in srgb, var(--brand) 10%, transparent);
+    color: var(--brand);
+  }
+
+  /* PWA diagnostics grid polish */
+  #view-settings .pwa-diag-grid {
+    border-radius: 12px;
+    padding: 8px 12px;
+    margin: 4px 0 8px;
+  }
+
+  #view-settings .pwa-diag-k,
+  #view-settings .pwa-diag-v {
+    font-size: 12px;
   }
 }

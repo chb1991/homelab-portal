@@ -5446,5 +5446,30 @@ await test("v3.20.40: Mobile vertical topology locks fixed 1-screen compact layo
   }
 });
 
+await test("v3.20.41: Mobile Settings enforces strict monotonic typography scale, unified controls, iOS toggle & balanced button grids", () => {
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+
+  // 1. Strict monotonic mobile Settings type scale: 20px page > 15.5px section > 14px row title > 13px controls > 12px desc/backup
+  assert.ok(
+    CSS.includes("#view-settings .view-title {\n    font-size: 20px;") &&
+    CSS.includes("#view-settings .settings-heading {\n    font-size: 15.5px;") &&
+    CSS.includes("#view-settings .setting-label {\n    font-size: 14px;") &&
+    CSS.includes("#view-settings .ios-set-row > .seg-group button {\n    height: 30px;\n    padding: 0 6px;\n    font-size: 13px;") &&
+    CSS.includes("#view-settings .backup-row > .mono {\n    font-family: var(--font-sans);\n    font-variant-numeric: tabular-nums;\n    font-size: 12px;"),
+    "Mobile Settings enforces strictly monotonic 20 / 15.5 / 14 / 13 / 12px typography hierarchy and refined sans backup rows"
+  );
+  // 2. Equal-column grids, native iOS switch, full-width token input, hover media guard & Porcelain 20px cards
+  assert.ok(
+    CSS.includes("@media (hover: hover) and (pointer: fine) {\n  .ios-disclosure-head:hover {") &&
+    CSS.includes("#view-settings .ios-set-row > .setting-actions-row:has(> .btn:nth-child(3)):not(:has(> .btn:nth-child(4)))") &&
+    CSS.includes("#view-settings .ios-set-row > label.check-row > input[type=\"checkbox\"] {") &&
+    CSS.includes("#view-settings #tokenRow .token-input {") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-settings .ios-set-group {'),
+    "Settings uses touch-safe hover, exact 2/3/2x2 button grids, iOS toggle switch, unclipped token row & 20px Porcelain cards"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

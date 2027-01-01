@@ -3791,6 +3791,46 @@
   :root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-canvas-wrap {
     border-radius: 0 0 20px 20px;
   }
+
+  /* Mobile Settings unified iOS 26 Porcelain OS cards, search pill & dark surface harmony */
+  :root[data-skin="porcelain-os"] #view-settings .settings-search-box {
+    border-radius: 12px;
+    background: var(--surface);
+    border-color: rgba(15, 23, 42, 0.06);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-settings .settings-search-box {
+    background: var(--surface);
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: none;
+  }
+
+  :root[data-skin="porcelain-os"] #view-settings .ios-set-group {
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1px solid rgba(15, 23, 42, 0.055);
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.038);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-settings .ios-set-group {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.36);
+  }
+
+  :root[data-skin="porcelain-os"] #view-settings .ios-set-row > .setting-actions-row > .btn-secondary,
+  :root[data-skin="porcelain-os"] #view-settings .ios-set-row > .setting-actions-row > .btn-ghost {
+    background: #F1F3F7;
+    border-color: transparent;
+    color: var(--text);
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-settings .ios-set-row > .setting-actions-row > .btn-secondary,
+  :root[data-skin="porcelain-os"][data-theme="dark"] #view-settings .ios-set-row > .setting-actions-row > .btn-ghost {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
 }
 
 /* Compact landscape mobile dock so short landscape viewports keep comfortable vertical reading room */
