@@ -1482,12 +1482,12 @@
       const lowZoomMul = viewScale < 0.55 ? clamp(0.32 + viewScale * 1.24, 0.44, 1.0) : 1.0;
       const getDrawWidth = (e) => {
         if (isVerticalLayout) {
-          return clamp(e.screenWidth * 0.66 * lowZoomMul, 5.5, 14.0);
+          return clamp(e.screenWidth * 0.44 * lowZoomMul, 4.8, 9.2);
         }
         return viewScale < 0.55 ? Math.max(4.5, e.screenWidth * lowZoomMul) : e.screenWidth;
       };
 
-      // Pass 1: Semi-transparent traffic channels (10–24px standard; slimmed cleanly on low zoom & vertical spines)
+      // Pass 1: Semi-transparent traffic channels (10–24px standard; slimmed cleanly on low zoom & vertical rails)
       ctx2d.lineCap = "round";
       ctx2d.lineJoin = "round";
       for (let ei = 0; ei < activeEdges.length; ei++) {
@@ -1503,7 +1503,7 @@
         ctx2d.strokeStyle = e.dimmed ? chanFillDim : chanTiers[tierIdx];
         ctx2d.lineWidth = getDrawWidth(e);
         if (isVerticalLayout && !e.dimmed) {
-          ctx2d.globalAlpha = e.isTrunk ? 0.86 : 0.52;
+          ctx2d.globalAlpha = e.isTrunk ? 0.65 : 0.36;
         }
         ctx2d.stroke();
         if (isVerticalLayout && !e.dimmed) {

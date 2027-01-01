@@ -5381,9 +5381,69 @@ await test("v3.20.39: Mobile portrait vertical indented flow tree, one-tap orien
   }
   const deepest = res.flatNodes.find((n) => n.id === "dev_nas");
   assert.ok(deepest && deepest.w >= 220, `Depth-4 device still retains ${deepest && deepest.w}px full readable width`);
-  const pathSpec = vCtx.buildVerticalBranchPath(tree.vOutX, tree.vOutY, res.flatNodes[1].anchorLeftX, res.flatNodes[1].anchorY, "局域网");
+  const pathSpec = vCtx.buildVerticalBranchPath(tree.vOutX, tree.vOutY, res.flatNodes[1].anchorLeftX, res.flatNodes[1].anchorY);
   const lut = PU.sampleSvgPathToLut(pathSpec.dPath, 4);
-  assert.ok(lut && lut.count >= 12 && lut.totalLen > 30, "Vertical rounded-elbow path produces smooth arc-length LUT for particle flow");
+  assert.ok(lut && lut.count >= 12 && lut.totalLen > 24, "Vertical rounded-elbow path produces smooth arc-length LUT for particle flow");
+});
+
+await test("v3.20.40: Mobile vertical topology locks fixed 1-screen compact layout with zero label overlaps and docked header bar", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces balanced");
+
+  // 1. Fixed lock & zero floating edge labels in vertical mode + docked header bar
+  assert.ok(
+    HTML.includes('<span class="topo-vert-title" aria-hidden="true">网络拓扑</span>') &&
+    topoJs.includes('label: isVertTree ? "" : es.label,') &&
+    topoJs.includes('if (lastModel && lastModel.layout === "vertical-tree") return;') &&
+    CSS.includes("#view-links .topo-stage.is-vertical-tree .topo-hw-info {") &&
+    CSS.includes("#view-links .topo-stage.is-vertical-tree .topo-float-ctrls {") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-float-ctrls'),
+    "Vertical mode docks clean header bar, merges link labels into sublines, uses 2-col row grids & locks canvas pan/zoom"
+  );
+
+  // 2. Full 11-node realistic HomeLab tree fits cleanly inside a single iPhone screen (<= 550px) with zero overlaps
+  const vCode = [
+    extractFn(topoJs, "layoutVerticalIndentedTree"),
+    "({ layoutVerticalIndentedTree })"
+  ].join("\n");
+  const vCtx = vm.runInNewContext(vCode, { Math, Number, String, Array, Set, Infinity });
+  const fullTree = {
+    id: "gw", kind: "gateway_root", w: 214, h: 64, anchorOffsetY: 32,
+    children: [
+      {
+        id: "site_home", kind: "site", sub: "192.168.31.0/24", w: 190, h: 68, anchorOffsetY: 18,
+        children: [
+          { id: "d1", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] },
+          { id: "d2", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] },
+          { id: "d3", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] },
+          {
+            id: "d4", kind: "device", w: 214, h: 58, anchorOffsetY: 29,
+            children: [
+              {
+                id: "site_rem", kind: "site", sub: "TS 直连 · 192.168.2.0/24", w: 190, h: 68, anchorOffsetY: 18,
+                children: [
+                  { id: "r1", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] },
+                  { id: "r2", kind: "device", w: 214, h: 58, anchorOffsetY: 29, children: [] }
+                ]
+              },
+              { id: "site_5g", kind: "site", sub: "链路待确认", w: 190, h: 68, anchorOffsetY: 18, children: [] }
+            ]
+          }
+        ]
+      },
+      { id: "cg_home", kind: "client_group", sub: "", w: 190, h: 68, anchorOffsetY: 18, children: [] }
+    ]
+  };
+  const res = vCtx.layoutVerticalIndentedTree(fullTree, 362, { rowGap: 4, branchGap: 8 });
+  assert.equal(res.flatNodes.length, 11, "All 11 default nodes positioned cleanly");
+  assert.ok(res.bounds.height <= 550, `11-node vertical tree height (${res.bounds.height}px) fits inside one single iPhone screen`);
+  for (let i = 1; i < res.flatNodes.length; i++) {
+    const prev = res.flatNodes[i - 1];
+    const cur = res.flatNodes[i];
+    assert.ok(cur.y >= prev.y + prev.h, `Zero overlap between ${prev.id} and ${cur.id}`);
+  }
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

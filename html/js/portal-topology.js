@@ -2517,27 +2517,26 @@
 
   /**
    * Smooth rounded-elbow path for mobile vertical indented flow tree:
-   * Drops straight down the parent's flow spine and curves smoothly into child's left anchor.
+   * Drops cleanly down the parent's vertical rail and curves smoothly into the child's left edge.
    */
-  function buildVerticalBranchPath(x0, y0, x1, y1, labelText) {
-    const dx = Math.max(8, x1 - x0);
-    const dy = Math.max(10, y1 - y0);
-    const r = Math.min(12, dx * 0.72, dy * 0.45);
+  function buildVerticalBranchPath(x0, y0, x1, y1) {
+    const dx = Math.max(6, x1 - x0);
+    const dy = Math.max(8, y1 - y0);
+    const r = Math.min(9, dx * 0.72, dy * 0.45);
     const cornerY = y1 - r;
     const cornerX = x0 + r;
     const dPath = `M ${x0.toFixed(1)} ${y0.toFixed(1)} L ${x0.toFixed(1)} ${cornerY.toFixed(1)} Q ${x0.toFixed(1)} ${y1.toFixed(1)}, ${cornerX.toFixed(1)} ${y1.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-    const pw = labelText ? Math.max(54, Math.ceil(measureSvgText(labelText, 11)) + 18) : 54;
     return {
       dPath,
-      lx: x1 + Math.min(54, pw * 0.5 + 2),
-      ly: y1 - 15
+      lx: x1,
+      ly: y1
     };
   }
 
   /**
-   * Mobile portrait Top-to-Bottom Indented Flow Tree auto-layout:
-   * Keeps every node at crisp ~100% readable scale within the phone's viewport width
-   * while preserving continuous parent-to-child rounded curves for Canvas 2D particle flow.
+   * Mobile portrait fixed Top-to-Bottom Indented Flow Tree auto-layout:
+   * Compact two-column rows (title/sub left, live rates right) fit the entire default
+   * HomeLab hierarchy cleanly on one screen at 100% native scale with zero overlaps.
    */
   function layoutVerticalIndentedTree(rootNode, containerW, opts = {}) {
     if (!rootNode) {
@@ -2546,39 +2545,49 @@
     const padX = 10;
     const cw = Math.max(300, Math.round(containerW || 360));
     const usableW = Math.max(280, cw - padX * 2);
-    const indentStep = cw < 350 ? 22 : 26;
-    const spineOff = cw < 350 ? 10 : 12;
-    const rowGap = typeof opts.rowGap === "number" ? opts.rowGap : 10;
-    const branchGap = typeof opts.branchGap === "number" ? opts.branchGap : 16;
-    const labelSet = opts.labeledChildIds || new Set();
+    const indentStep = cw < 350 ? 16 : 18;
+    const spineOff = cw < 350 ? 8 : 9;
+    const rowGap = typeof opts.rowGap === "number" ? opts.rowGap : 4;
+    const branchGap = typeof opts.branchGap === "number" ? opts.branchGap : 8;
 
     const flatNodes = [];
-    let curY = 8;
+    let curY = 6;
 
     const visit = (node, depth, isFirstOverall) => {
       node.depth = depth;
+      node.vertical = true;
+      const isPill = node.kind === "site" || node.kind === "subnet" || node.kind === "client_group" || node.kind === "client_band";
+      const isRoot = node.kind === "gateway_root" || node.kind === "portal" || node.kind === "root" || node.kind === "client";
+      const isTerm = node.kind === "terminal";
       if (!isFirstOverall) {
-        const extraLabel = labelSet.has(node.id) ? 20 : 0;
-        const gap = (depth <= 1 ? branchGap : rowGap) + extraLabel;
-        curY += gap;
+        curY += (isPill ? branchGap : rowGap);
       }
       const x = padX + depth * indentStep;
-      const w = Math.max(190, usableW - depth * indentStep);
-      const isPill = node.kind === "site" || node.kind === "subnet" || node.kind === "client_group" || node.kind === "client_band";
+      const w = Math.max(200, usableW - depth * indentStep);
       node.x = x;
       node.y = curY;
       node.w = w;
-      if (isPill) {
-        node.h = node.sub ? 66 : 54;
-        node.anchorOffsetY = 19;
+      if (isRoot) {
+        node.h = 52;
+        node.anchorOffsetY = 26;
+      } else if (isPill) {
+        const hasFooter = Boolean(node.sub) || node.kind === "client_group" || node.kind === "client_band";
+        node.h = hasFooter ? 46 : 34;
+        node.anchorOffsetY = 17;
+      } else if (isTerm) {
+        node.h = 36;
+        node.anchorOffsetY = 18;
+      } else {
+        node.h = 40;
+        node.anchorOffsetY = 20;
       }
-      node.anchorLeftInset = isPill ? 3 : 2;
+      node.anchorLeftInset = isPill ? 2 : 1;
       node.anchorRightInset = 0;
       node.anchorLeftX = node.x + node.anchorLeftInset;
       node.anchorRightX = node.x + node.w;
       node.anchorY = node.y + node.anchorOffsetY;
       node.vOutX = node.x + spineOff;
-      node.vOutY = isPill ? (node.y + 36) : (node.y + node.h - 2);
+      node.vOutY = isPill ? (node.y + 32) : (node.y + node.h - 2);
       flatNodes.push(node);
       curY += node.h;
 
@@ -2606,7 +2615,7 @@
         minX: Math.floor(minX),
         minY: Math.floor(minY),
         width: Math.ceil(maxX - minX),
-        height: Math.ceil(maxY - minY) + 18
+        height: Math.ceil(maxY - minY) + 12
       }
     };
   }
@@ -3492,6 +3501,9 @@
       const vh = global.innerHeight || 800;
 
       if (isPure) {
+        if (lastModel && lastModel.layout === "vertical-tree") {
+          return Math.max(240, Math.ceil((bounds.height || 420) + 10));
+        }
         const dock = typeof document !== "undefined" ? document.querySelector(".mobile-tabbar") : null;
         const dockTop = dock && dock.offsetHeight > 0 && typeof dock.getBoundingClientRect === "function"
           ? Math.round(dock.getBoundingClientRect().top) : 0;
@@ -3543,12 +3555,14 @@
       if (particleFlow) particleFlow.syncViewport(lastCanvasW, lastCanvasH, topoScale, topoPanX, topoPanY);
       const stage = getStage();
       if (stage) {
-        const unlocked = ctx.isTopoTouchPanAllowed({
-          isFullscreen: stage.classList.contains("topo-fullscreen"),
-          isPure: stage.classList.contains("topo-stage-pure"),
-          scale: topoScale,
-          fitScale: topoFitScale
-        });
+        const unlocked = Boolean(lastModel && lastModel.layout === "vertical-tree")
+          ? false
+          : ctx.isTopoTouchPanAllowed({
+              isFullscreen: stage.classList.contains("topo-fullscreen"),
+              isPure: stage.classList.contains("topo-stage-pure"),
+              scale: topoScale,
+              fitScale: topoFitScale
+            });
         stage.classList.toggle("topo-pan-unlocked", unlocked);
       }
     }
@@ -3559,14 +3573,11 @@
       const isVert = Boolean(lastModel && lastModel.layout === "vertical-tree");
       if (isVert) {
         const padX = 8;
-        const padTop = 10;
-        const padBottom = fs ? 62 : 58;
+        const padTop = 4;
         const availW = Math.max(180, cw - padX * 2);
-        const availH = Math.max(140, ch - padTop - padBottom);
-        const scale = +clamp(availW / bw, 0.78, 1.04).toFixed(3);
+        const scale = +clamp(availW / bw, 0.86, 1.0).toFixed(3);
         const panX = (cw - bw * scale) / 2 - (bounds.minX || 0) * scale;
-        const scaledH = bh * scale;
-        const panY = (scaledH <= availH ? padTop + Math.min(28, (availH - scaledH) * 0.25) : padTop) - (bounds.minY || 0) * scale;
+        const panY = padTop - (bounds.minY || 0) * scale;
         return { scale, panX, panY };
       }
       const padX = compact ? 10 : (fs ? 28 : 16);
@@ -4357,14 +4368,27 @@
 
       let layoutRes;
       if (isVertTree) {
-        const labeledChildIds = new Set();
+        // Fold meaningful remote link labels (e.g. TS 直连 / 链路待确认) directly into branch sublines
+        // so vertical mode has ZERO overlapping floating edge pills above node icons
+        const edgeLabelByToId = new Map();
         for (const es of edgeSpecs) {
-          if (es.label) labeledChildIds.add(es.toId);
+          if (es.label) edgeLabelByToId.set(es.toId, es.label);
         }
+        const mergeBranchLabels = (node) => {
+          if (!node) return;
+          if (node.kind === "site") {
+            const lbl = edgeLabelByToId.get(node.id) || "";
+            if (lbl && lbl !== "局域网") {
+              node.sub = node.sub ? `${lbl} · ${node.sub}` : lbl;
+            }
+          }
+          for (const ch of (node.children || [])) mergeBranchLabels(ch);
+        };
+        mergeBranchLabels(rootTree);
+
         layoutRes = layoutVerticalIndentedTree(rootTree, cw, {
-          rowGap: 8,
-          branchGap: 14,
-          labeledChildIds
+          rowGap: 4,
+          branchGap: 8
         });
       } else {
         // Tighten frameless branching device nodes (e.g. Dell 3681 Portal hub) to their actual text/rate width
@@ -4416,10 +4440,11 @@
         const tn = nodeById.get(es.toId);
         if (!fn || !tn) continue;
         const bez = isVertTree
-          ? buildVerticalBranchPath(fn.vOutX, fn.vOutY, tn.anchorLeftX, tn.anchorY, es.label)
+          ? buildVerticalBranchPath(fn.vOutX, fn.vOutY, tn.anchorLeftX, tn.anchorY)
           : buildHorizontalBezier(fn.anchorRightX, fn.anchorY, tn.anchorLeftX, tn.anchorY);
         edges.push({
           ...es,
+          label: isVertTree ? "" : es.label,
           dPath: bez.dPath,
           lx: bez.lx,
           ly: bez.ly
@@ -6736,10 +6761,13 @@
 
     function computeHwSvgLayout(spec) {
       const isCompactNode = Boolean(spec.compact);
+      const isVertNode = Boolean(spec.vertical);
       const isRootCard = spec.kind === "portal" || spec.kind === "root" || spec.kind === "client" || spec.kind === "gateway_root";
       const isTerm = spec.kind === "terminal";
-      const padS = isTerm ? (isCompactNode ? 30 : 36) : (isCompactNode ? 34 : 42);
-      const padLeft = isRootCard ? (isCompactNode ? 6 : 8) : (isCompactNode ? 4 : 6);
+      const padS = isVertNode
+        ? (isRootCard ? 34 : (isTerm ? 24 : 28))
+        : (isTerm ? (isCompactNode ? 30 : 36) : (isCompactNode ? 34 : 42));
+      const padLeft = isRootCard ? (isVertNode ? 8 : (isCompactNode ? 6 : 8)) : (isVertNode ? 3 : (isCompactNode ? 4 : 6));
       const padX = spec.x + padLeft;
       const padY = spec.y + Math.round((spec.h - padS) / 2);
       const isFallback = Boolean(spec.thumbSrc && String(spec.thumbSrc).startsWith("fallback/"));
@@ -6747,18 +6775,18 @@
       const imgS = isFallback ? Math.round(padS * 0.62) : Math.round(padS * (isBareDevicePhoto ? 0.88 : 0.78));
       const imgX = padX + Math.round((padS - imgS) / 2);
       const imgY = padY + Math.round((padS - imgS) / 2);
-      const glyphS = isTerm ? (isCompactNode ? 15 : 16) : (isCompactNode ? 16 : 18);
+      const glyphS = isVertNode ? (isTerm ? 13 : 15) : (isTerm ? (isCompactNode ? 15 : 16) : (isCompactNode ? 16 : 18));
       const glyphX = padX + Math.round((padS - glyphS) / 2);
       const glyphY = padY + Math.round((padS - glyphS) / 2);
-      const textGap = isCompactNode ? 7 : 10;
+      const textGap = isVertNode ? 8 : (isCompactNode ? 7 : 10);
       const textX = padX + padS + textGap;
-      const rightPad = isRootCard ? (isCompactNode ? 6 : 10) : (isCompactNode ? 2 : 6);
+      const rightPad = isRootCard ? (isVertNode ? 10 : (isCompactNode ? 6 : 10)) : (isVertNode ? 6 : (isCompactNode ? 2 : 6));
       const textW = Math.max(40, spec.w - (padLeft + padS + textGap) - rightPad);
-      const dotR = isCompactNode ? 3.8 : 4.4;
+      const dotR = isVertNode ? (isRootCard ? 3.6 : 3.1) : (isCompactNode ? 3.8 : 4.4);
       const dotCx = padX + padS - 1;
       const dotCy = padY + 1;
-      const padRx = isTerm ? 8 : (isCompactNode ? 9 : 11);
-      const bgRx = isRootCard ? 14 : 11;
+      const padRx = isTerm ? 7 : (isVertNode ? 8 : (isCompactNode ? 9 : 11));
+      const bgRx = isRootCard ? 14 : 10;
       return { isRootCard, padS, padX, padY, padRx, bgRx, imgS, imgX, imgY, glyphS, glyphX, glyphY, textX, textW, dotR, dotCx, dotCy };
     }
 
@@ -6946,6 +6974,7 @@
     function patchNodeGeometry(ref, spec) {
       ref.x = spec.x; ref.y = spec.y; ref.w = spec.w; ref.h = spec.h;
       ref.compact = Boolean(spec.compact);
+      ref.vertical = Boolean(spec.vertical);
       if (ref.isBranch) {
         setAttrIfChanged(ref.fo, "x", spec.x);
         setAttrIfChanged(ref.fo, "y", spec.y);
@@ -7252,7 +7281,7 @@
           ref.collapseAttrType === (ns.collapseAttrType || "")
         );
         if (canReuse) {
-          if (ref.x !== ns.x || ref.y !== ns.y || ref.w !== ns.w || ref.h !== ns.h) {
+          if (ref.x !== ns.x || ref.y !== ns.y || ref.w !== ns.w || ref.h !== ns.h || ref.vertical !== Boolean(ns.vertical)) {
             patchNodeGeometry(ref, ns);
           }
           patchNodeElement(ref, ns);
@@ -7267,7 +7296,8 @@
       lastCompact = model.compact;
 
       const reason = opts.reason || "";
-      if (hadPrev && reason !== "orient" && (reason === "perspective" || (topoUserAdjusted && reason !== "mode"))) {
+      const isVertNow = model.layout === "vertical-tree";
+      if (!isVertNow && hadPrev && reason !== "orient" && (reason === "perspective" || (topoUserAdjusted && reason !== "mode"))) {
         syncCanvasSize(isFullscreen());
         topoPanX += prevCw ? (lastCanvasW - prevCw) / 2 : 0;
         topoPanY += prevCh ? (lastCanvasH - prevCh) / 2 : 0;
@@ -7736,6 +7766,7 @@
       );
 
       on(wrap, "touchstart", (e) => {
+        if (lastModel && lastModel.layout === "vertical-tree") return;
         if (e.touches.length === 2) {
           topoDragging = false;
           pointerPending = null;
@@ -7762,6 +7793,7 @@
         }
       }, { passive: true });
       on(wrap, "touchmove", (e) => {
+        if (lastModel && lastModel.layout === "vertical-tree") return;
         if (e.touches.length === 2 && pinchStartDist > 0) {
           e.preventDefault();
           const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
@@ -7771,11 +7803,13 @@
       on(wrap, "touchend", () => { pinchStartDist = 0; }, { passive: true });
 
       on(wrap, "dblclick", (e) => {
+        if (lastModel && lastModel.layout === "vertical-tree") return;
         if (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable")) return;
         fitTopoToView(true);
       });
 
       on(wrap, "wheel", (e) => {
+        if (lastModel && lastModel.layout === "vertical-tree") return;
         const allowPlainWheel = Boolean(
           stage.classList.contains("topo-stage-pure") ||
           isFullscreen() ||
@@ -7793,11 +7827,9 @@
       }, { passive: false });
 
       on(wrap, "pointerdown", (e) => {
+        if (lastModel && lastModel.layout === "vertical-tree") return;
         if (e.pointerType === "mouse" && e.button !== 0) return;
-        if (e.target.closest("button") || e.target.closest(".topo-collapse-btn")) return;
-        const isVertNow = Boolean(lastModel && lastModel.layout === "vertical-tree");
-        // In horizontal desktop mode, keep node/edge clicks crisp; in touch/vertical mode allow swiping starting anywhere on cards
-        if (e.pointerType !== "touch" && !isVertNow && (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable"))) return;
+        if (e.target.closest(".topo-node") || e.target.closest(".topo-edge.is-clickable") || e.target.closest("button")) return;
         if (isTargetPickerOpen()) closeTargetPicker(false);
         const canPan = e.pointerType !== "touch" || ctx.isTopoTouchPanAllowed({
           isFullscreen: isFullscreen(),
