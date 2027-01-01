@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from .security import safe_http_request
 from .storage import _atomic_write_json
 
 MAX_HISTORY_RECORDS = 300
@@ -134,6 +135,9 @@ def evaluate_raw_audit(raw, checked_at="", duration_ms=0, source="host-agent"):
 
     s_sys = 100
     d_sys = []
+    if temp_c is None and mem_used_pct is None and uptime_sec is None and not sys_r:
+        s_sys = 60
+        d_sys.append("系统指标采集缺失")
     if temp_c is not None:
         if temp_c >= 82:
             s_sys -= 35
@@ -525,7 +529,7 @@ def evaluate_raw_audit(raw, checked_at="", duration_ms=0, source="host-agent"):
     return snapshot
 
 
-def _collect_local_fallback():
+def _collect_local_fallback(disk_path=None):
     """Minimal read-only fallback when optional host audit agent env is not configured."""
     t0 = time.monotonic()
     uptime_sec = None
@@ -559,7 +563,8 @@ def _collect_local_fallback():
         pass
     max_disk_pct = 0
     try:
-        du = shutil.disk_usage("/")
+        target_disk = disk_path if (disk_path and os.path.exists(disk_path)) else "/"
+        du = shutil.disk_usage(target_disk)
         if du.total > 0:
             max_disk_pct = int(round((du.used * 100.0) / du.total))
     except OSError:
@@ -636,20 +641,30 @@ class HealthAuditManager:
 
     def _call_host_agent(self):
         if not self.agent_url:
-            return _collect_local_fallback()
+            return _collect_local_fallback(self.data_dir)
         parsed_u = urllib.parse.urlparse(self.agent_url)
         if parsed_u.scheme not in ("http", "https") or not parsed_u.netloc:
             raise RuntimeError("agent_invalid_scheme")
         headers = {"Accept": "application/json"}
-        if self.agent_token:
-            headers["Authorization"] = f"Bearer {self.agent_token}"
-        req = urllib.request.Request(self.agent_url, headers=headers, method="GET")
+        auth_hdr = f"Bearer {self.agent_token}" if self.agent_token else None
         try:
-            with self._opener.open(req, timeout=DEFAULT_AGENT_TIMEOUT_SEC) as resp:
-                raw_bytes = resp.read(512 * 1024)
+            st, _, raw_bytes = safe_http_request(
+                self.agent_url,
+                policy="private",
+                method="GET",
+                headers=headers,
+                auth_header=auth_hdr,
+                timeout=DEFAULT_AGENT_TIMEOUT_SEC,
+                max_bytes=512 * 1024,
+                allow_redirects=False,
+            )
+            if st < 200 or st >= 300:
+                raise RuntimeError(f"agent_http_{st}")
             data = json.loads(raw_bytes.decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"agent_http_{exc.code}") from exc
+        except RuntimeError:
+            raise
+        except ValueError as exc:
+            raise RuntimeError(f"agent_policy_blocked:{exc}") from exc
         except (urllib.error.URLError, socket.timeout, OSError) as exc:
             raise RuntimeError(f"agent_unreachable:{type(exc).__name__}") from exc
         if not isinstance(data, dict) or not data.get("ok"):

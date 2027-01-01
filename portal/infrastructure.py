@@ -601,6 +601,9 @@ class InfrastructureMonitor:
         self._prev_cpu_sample = None  # (total, idle) for zero-blocking local CPU delta
         self._prev_net_sample = None  # (mono, iface, rx_bytes, tx_bytes) for local /proc/net/dev
         self._local_ip_cache = ("", 0.0)
+        self._ssh_bin_checked = False
+        self._ssh_bin_path = ""
+        self._ssh_env_cache = (None, None)  # (stat_sig, status_dict)
         self._refreshing = False
         self._generation = 0
         self.enabled = True
@@ -625,16 +628,45 @@ class InfrastructureMonitor:
     def _ssh_env_status(self):
         key_p = self._ssh_key_path()
         kh_p = self._known_hosts_path()
-        ssh_bin = shutil.which("ssh") or ("/usr/bin/ssh" if os.path.isfile("/usr/bin/ssh") else "")
-        key_ok = bool(key_p and os.path.isfile(key_p) and os.access(key_p, os.R_OK))
-        kh_ok = bool(kh_p and os.path.isfile(kh_p) and os.access(kh_p, os.R_OK))
+        if not self._ssh_bin_checked:
+            self._ssh_bin_path = shutil.which("ssh") or ("/usr/bin/ssh" if os.path.isfile("/usr/bin/ssh") else "")
+            self._ssh_bin_checked = True
+
+        def _stat_key(path):
+            if not path:
+                return (False, 0, 0)
+            try:
+                st = os.stat(path)
+                return (os.path.isfile(path) and os.access(path, os.R_OK), st.st_mtime_ns, st.st_size)
+            except OSError:
+                return (False, 0, 0)
+
+        sig = (self._ssh_bin_path, _stat_key(key_p), _stat_key(kh_p))
+        cached_sig, cached_val = self._ssh_env_cache
+        if cached_sig == sig and cached_val is not None:
+            return {
+                "sshBinAvailable": cached_val["sshBinAvailable"],
+                "sshKeyReady": cached_val["sshKeyReady"],
+                "knownHostsReady": cached_val["knownHostsReady"],
+                "pinnedHosts": list(cached_val["pinnedHosts"]),
+            }
+
+        key_ok = bool(sig[1][0])
+        kh_ok = bool(sig[2][0])
         pinned = _read_pinned_hosts(kh_p) if kh_ok else []
         has_any_kh = bool(pinned) or (kh_ok and _known_hosts_has_any_entry(kh_p))
-        return {
-            "sshBinAvailable": bool(ssh_bin),
+        res = {
+            "sshBinAvailable": bool(self._ssh_bin_path),
             "sshKeyReady": key_ok,
             "knownHostsReady": kh_ok and has_any_kh,
             "pinnedHosts": pinned,
+        }
+        self._ssh_env_cache = (sig, res)
+        return {
+            "sshBinAvailable": res["sshBinAvailable"],
+            "sshKeyReady": res["sshKeyReady"],
+            "knownHostsReady": res["knownHostsReady"],
+            "pinnedHosts": list(res["pinnedHosts"]),
         }
 
     def _default_local_node(self):
@@ -783,7 +815,7 @@ class InfrastructureMonitor:
         except OSError:
             return None
 
-    def _collect_local(self, node):
+    def _collect_local(self, node, update_baseline=True):
         if callable(self._local_reader):
             return self._local_reader(node)
 
@@ -808,8 +840,9 @@ class InfrastructureMonitor:
                 dt = s1[0] - prev[0]
                 di = max(0, s1[1] - prev[1])
                 cpu_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
-                with self._lock:
-                    self._prev_cpu_sample = s1
+                if update_baseline:
+                    with self._lock:
+                        self._prev_cpu_sample = s1
             else:
                 time.sleep(0.12)
                 s2 = self._read_proc_cpu_sample()
@@ -817,9 +850,10 @@ class InfrastructureMonitor:
                     dt = s2[0] - s1[0]
                     di = max(0, s2[1] - s1[1])
                     cpu_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
-                    with self._lock:
-                        self._prev_cpu_sample = s2
-                else:
+                    if update_baseline:
+                        with self._lock:
+                            self._prev_cpu_sample = s2
+                elif update_baseline:
                     with self._lock:
                         self._prev_cpu_sample = s1
 
@@ -904,7 +938,7 @@ class InfrastructureMonitor:
                         continue
                     with open(tfile, "r", encoding="utf-8", errors="ignore") as f:
                         ztype = f.read().strip().lower()
-                    if any(k in ztype for k in ("cpu", "soc", "pkg_temp", "coretemp", "k10temp")):
+                    if any(k in ztype for k in ("cpu", "soc", "pkg_temp", "coretemp", "k10temp", "aml_thermal", "bcm2835", "acpitz", "x86_pkg")):
                         with open(vfile, "r", encoding="utf-8", errors="ignore") as f:
                             raw_t = int(f.read().strip())
                         if 0 <= raw_t <= 150000:
@@ -1494,7 +1528,7 @@ class InfrastructureMonitor:
     def test_node(self, raw_node):
         """Synchronously validate and test a single infrastructure node configuration (for Settings UI)."""
         node = sanitize_infra_node(raw_node, idx=0, strict=True)
-        res = self._collect_node(node)
+        res = self._collect_local(node, update_baseline=False) if node.get("source") == "local" else self._collect_node(node)
         if res.get("ok"):
             # Warm cache only if this test matches BOTH the saved node ID and its connection identity
             # (prevents testing an unsaved draft host/port from polluting live cards & 24h history)

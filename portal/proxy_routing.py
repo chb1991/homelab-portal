@@ -41,11 +41,12 @@ from .storage import _atomic_write_json
 OVERVIEW_TTL_SEC = 3.0
 CONNECTIONS_TTL_SEC = 2.0
 META_TTL_SEC = 60.0
+RULES_TTL_SEC = 600.0
 PROXIES_TTL_SEC = 15.0
 MAX_THROUGHPUT_POINTS = 200
 MAX_TRACKED_CONNS = 4096
 MAX_HISTORY_DAYS = 90
-SAVE_THROTTLE_SEC = 30.0
+SAVE_THROTTLE_SEC = 180.0
 MAX_DAILY_DOMAINS = 150
 MAX_DAILY_RULES = 100
 MAX_DAILY_NODES = 80
@@ -793,6 +794,11 @@ class ProxyRoutingCollector:
         self._ip_geo_cache = {}  # ip_str -> (country_code_or_empty, epoch_ts)
         self._geo_job_running = False
         self._last_geo_batch_mono = 0.0
+        self._rules_at = 0.0
+        self._loaded_existing_history = False
+        self._healed_after_proxies = False
+        self._conn_seeded = False
+        self._overview_bg_running = False
         self._dirty = False
         self._last_save_mono = 0.0
         self.degraded_reason = ""
@@ -898,6 +904,8 @@ class ProxyRoutingCollector:
                     if len(loaded_geo) >= MAX_IP_GEO_CACHE:
                         break
                 self._ip_geo_cache = loaded_geo
+            if self._days or self._hours:
+                self._loaded_existing_history = True
         except Exception as exc:
             self.degraded_reason = f"corrupt_history:{type(exc).__name__}"
             try:
@@ -997,67 +1005,78 @@ class ProxyRoutingCollector:
                 parsed = None
         return status, parsed, ctrl_url, source
 
-    def _refresh_meta_if_needed(self, force=False):
+    def _refresh_meta_if_needed(self, force=False, include_rules=True):
         now_m = time.monotonic()
         with self._lock:
-            if not force and self._meta_at > 0 and (now_m - self._meta_at) < META_TTL_SEC:
+            need_meta = force or self._meta_at <= 0 or (now_m - self._meta_at) >= META_TTL_SEC
+            need_rules = (include_rules or self._rules_count == 0) and (
+                force or self._rules_at <= 0 or (now_m - self._rules_at) >= RULES_TTL_SEC
+            )
+            if not need_meta and not need_rules:
                 return
         ver = {}
         cfg = {}
         rules_count = 0
         rules_sample = []
         rules_summary = {}
-        ok_any = False
+        ok_meta = False
+        ok_rules = False
 
-        try:
-            st, d, _, _ = self._api_request("/version", timeout=2.0, max_bytes=32768)
-            if st == 200 and isinstance(d, dict):
-                ver = d
-                ok_any = True
-        except Exception:
-            pass
+        if need_meta:
+            try:
+                st, d, _, _ = self._api_request("/version", timeout=2.0, max_bytes=32768)
+                if st == 200 and isinstance(d, dict):
+                    ver = d
+                    ok_meta = True
+            except Exception:
+                pass
 
-        try:
-            st, d, _, _ = self._api_request("/configs", timeout=2.0, max_bytes=65536)
-            if st == 200 and isinstance(d, dict):
-                cfg = d
-                ok_any = True
-        except Exception:
-            pass
+            try:
+                st, d, _, _ = self._api_request("/configs", timeout=2.0, max_bytes=65536)
+                if st == 200 and isinstance(d, dict):
+                    cfg = d
+                    ok_meta = True
+            except Exception:
+                pass
 
-        try:
-            st, d, _, _ = self._api_request("/rules", timeout=3.5, max_bytes=4194304)
-            if st == 200 and isinstance(d, dict) and isinstance(d.get("rules"), list):
-                rlist = d["rules"]
-                rules_count = len(rlist)
-                type_cnt = collections.Counter()
-                for r in rlist:
-                    if isinstance(r, dict):
-                        type_cnt[str(r.get("type") or "OTHER")] += 1
-                rules_summary = dict(type_cnt.most_common(12))
-                rules_sample = [
-                    {
-                        "type": str(r.get("type") or ""),
-                        "payload": str(r.get("payload") or ""),
-                        "proxy": str(r.get("proxy") or ""),
-                    }
-                    for r in rlist[:160]
-                    if isinstance(r, dict)
-                ]
-                ok_any = True
-        except Exception:
-            pass
+        if need_rules:
+            try:
+                st, d, _, _ = self._api_request("/rules", timeout=3.5, max_bytes=4194304)
+                if st == 200 and isinstance(d, dict) and isinstance(d.get("rules"), list):
+                    rlist = d["rules"]
+                    rules_count = len(rlist)
+                    type_cnt = collections.Counter()
+                    for r in rlist:
+                        if isinstance(r, dict):
+                            type_cnt[str(r.get("type") or "OTHER")] += 1
+                    rules_summary = dict(type_cnt.most_common(12))
+                    rules_sample = [
+                        {
+                            "type": str(r.get("type") or ""),
+                            "payload": str(r.get("payload") or ""),
+                            "proxy": str(r.get("proxy") or ""),
+                        }
+                        for r in rlist[:160]
+                        if isinstance(r, dict)
+                    ]
+                    ok_rules = True
+            except Exception:
+                pass
 
-        if ok_any:
+        if ok_meta or ok_rules:
+            now_done = time.monotonic()
             with self._lock:
                 if ver:
                     self._version_info = ver
                 if cfg:
                     self._configs_info = cfg
-                if rules_count or rules_sample:
+                if ok_meta:
+                    self._meta_at = now_done
+                if ok_rules:
                     self._rules_count = rules_count
                     self._rules_sample = rules_sample
                     self._rules_summary = rules_summary
+                    self._rules_at = now_done
                 self._meta_at = time.monotonic()
 
     def _refresh_proxies_if_needed(self, force=False):
@@ -1078,6 +1097,12 @@ class ProxyRoutingCollector:
                     self._last_err_at = 0.0
                     self._last_ctrl_url = ctrl_url
                     self._last_ctrl_source = source
+                    if not self._healed_after_proxies and (self._days or self._hours):
+                        self._healed_after_proxies = True
+                        for dv in self._days.values():
+                            self._heal_day_regions_locked(dv)
+                        for hv in self._hours.values():
+                            self._heal_day_regions_locked(hv)
                 return True
             if st in (401, 403):
                 with self._lock:
@@ -1157,7 +1182,12 @@ class ProxyRoutingCollector:
             prev = self._conn_seen.get(cid)
             is_new = prev is None
             if is_new:
-                du, dd = cu, cd
+                # On first poll after a Portal restart with persisted history, seed pre-existing Mihomo
+                # long-lived connections as zero-delta baseline to avoid double-counting pre-restart bytes.
+                if (not self._conn_seeded) and self._loaded_existing_history and (cu > 0 or cd > 0):
+                    du, dd = 0, 0
+                else:
+                    du, dd = cu, cd
             else:
                 du = max(0, cu - prev[0])
                 dd = max(0, cd - prev[1])
@@ -1235,8 +1265,10 @@ class ProxyRoutingCollector:
                         do["region"] = region
                     if dst_ip and is_public_routable_ip(dst_ip):
                         do["dstIp"] = dst_ip
-                    do["route"] = route_label
-                    do["isDirect"] = direct
+                    dom_total = do["up"] + do["down"]
+                    if not do.get("route") or (tot_delta > 0 and tot_delta * 2 >= dom_total):
+                        do["route"] = route_label
+                        do["isDirect"] = direct
 
                 rm = bucket.setdefault("rules", {})
                 ro = rm.get(rule_key)
@@ -1248,8 +1280,10 @@ class ProxyRoutingCollector:
                 ro["conns"] += conn_inc
                 if region != "OTHER" or ro.get("region") in (None, "", "OTHER"):
                     ro["region"] = region
-                ro["route"] = route_label
-                ro["isDirect"] = direct
+                rule_total = ro["up"] + ro["down"]
+                if not ro.get("route") or (tot_delta > 0 and tot_delta * 2 >= rule_total):
+                    ro["route"] = route_label
+                    ro["isDirect"] = direct
 
                 nm = bucket.setdefault("nodes", {})
                 no = nm.get(route_label)
@@ -1273,10 +1307,18 @@ class ProxyRoutingCollector:
                     co["conns"] += conn_inc
                     if region != "OTHER" or co.get("region") in (None, "", "OTHER"):
                         co["region"] = region
-                    co["route"] = route_label
-                    co["isDirect"] = direct
+                    cli_total = co["up"] + co["down"]
+                    if not co.get("route") or (tot_delta > 0 and tot_delta * 2 >= cli_total):
+                        co["route"] = route_label
+                        co["isDirect"] = direct
 
             self._dirty = True
+
+        # Prune closed connection IDs so _conn_seen stays tightly bounded to active connections
+        if active_ids or self._conn_seen:
+            for stale_cid in [k for k in self._conn_seen if k not in active_ids]:
+                self._conn_seen.pop(stale_cid, None)
+        self._conn_seeded = True
 
     def _cached_egress_region(self):
         if callable(self._get_egress_region):
@@ -1667,19 +1709,20 @@ class ProxyRoutingCollector:
             if rk == "24h":
                 hr_sel = [(k, v) for k, v in self._hours.items() if k >= hr_cutoff]
                 hr_sel.sort(key=lambda kv: kv[0])
-                for _, v in hr_sel:
-                    uips = self._heal_day_regions_locked(v)
-                    if uips:
-                        unresolved_ips.extend(uips)
-                    selected.append(v)
+                selected = [v for _, v in hr_sel]
             if not selected:
                 day_sel = [(k, v) for k, v in self._days.items() if k >= cutoff]
                 day_sel.sort(key=lambda kv: kv[0])
-                for _, v in day_sel:
-                    uips = self._heal_day_regions_locked(v)
-                    if uips:
-                        unresolved_ips.extend(uips)
-                    selected.append(v)
+                selected = [v for _, v in day_sel]
+            # Collect unresolved OTHER public destination IPs cheaply without rescanning/rebuilding 90 days on every read
+            for d in selected:
+                for dv in (d.get("domains") or {}).values():
+                    if not isinstance(dv, dict):
+                        continue
+                    if str(dv.get("region") or "OTHER").upper() == "OTHER":
+                        dip = str(dv.get("dstIp") or "").strip()
+                        if dip and dip not in self._ip_geo_cache and is_public_routable_ip(dip):
+                            unresolved_ips.append(dip)
 
             for d in selected:
                 proxy_bytes += int(d.get("proxyBytes", 0))
@@ -1805,11 +1848,7 @@ class ProxyRoutingCollector:
                 pass
         return {}
 
-    def get_overview(self, range_key="24h", force=False):
-        rk = str(range_key or "24h").lower()
-        if rk not in ("24h", "7d", "30d", "90d"):
-            rk = "24h"
-        # Populate /proxies BEFORE ingesting /connections so chain group/leaf resolution is 100% accurate on poll #1
+    def _refresh_overview_sync(self, force=False):
         with self._lock:
             need_proxies_first = not bool(self._proxies_raw)
         proxies_reachable = True
@@ -1818,9 +1857,51 @@ class ProxyRoutingCollector:
         if proxies_reachable:
             self._refresh_connections_if_needed(force=force, ttl=OVERVIEW_TTL_SEC)
         if self._last_connected:
-            self._refresh_meta_if_needed(force=force)
+            self._refresh_meta_if_needed(force=force, include_rules=False)
             if not need_proxies_first:
                 self._refresh_proxies_if_needed(force=force)
+
+    def _trigger_overview_bg_refresh(self):
+        with self._lock:
+            if self._overview_bg_running:
+                return
+            self._overview_bg_running = True
+
+        def _worker():
+            try:
+                self._refresh_overview_sync(force=False)
+            finally:
+                with self._lock:
+                    self._overview_bg_running = False
+
+        try:
+            t = threading.Thread(target=_worker, daemon=True, name="portal-proxy-swr")
+            t.start()
+        except Exception:
+            with self._lock:
+                self._overview_bg_running = False
+
+    def get_overview(self, range_key="24h", force=False):
+        rk = str(range_key or "24h").lower()
+        if rk not in ("24h", "7d", "30d", "90d"):
+            rk = "24h"
+        now_m = time.monotonic()
+        with self._lock:
+            has_warm = self._last_conns_payload is not None and bool(self._proxies_raw)
+            is_fresh = (
+                has_warm
+                and self._conn_at > 0
+                and (now_m - self._conn_at) < OVERVIEW_TTL_SEC
+                and self._meta_at > 0
+                and (now_m - self._meta_at) < META_TTL_SEC
+                and self._proxies_at > 0
+                and (now_m - self._proxies_at) < PROXIES_TTL_SEC
+            )
+        if not force and has_warm:
+            if not is_fresh:
+                self._trigger_overview_bg_refresh()
+        else:
+            self._refresh_overview_sync(force=force)
 
         with self._lock:
             connected = self._last_connected
@@ -2026,6 +2107,7 @@ class ProxyRoutingCollector:
             last_err = self._last_error
             payload = self._last_conns_payload
             ok_iso = self._last_ok_iso
+            geo_cache = dict(self._ip_geo_cache)
 
         ip_names = self._client_name_lookup()
         fb_reg = self._cached_egress_region()
@@ -2055,7 +2137,7 @@ class ProxyRoutingCollector:
                 dest_geoip=meta.get("destinationGeoIP"),
                 fallback_proxy_region=fb_reg,
                 dest_ip=dst_ip,
-                ip_geo_cache=self._ip_geo_cache,
+                ip_geo_cache=geo_cache,
             )
             rm = REGION_META.get(rc) or REGION_META["OTHER"]
             up_b = _safe_int(c.get("upload"), 0)

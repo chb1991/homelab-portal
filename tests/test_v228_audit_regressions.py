@@ -396,6 +396,10 @@ class TestV228AuditRegressions(unittest.TestCase):
             self.assertTrue(pub_nc["webhookConfigured"])
             self.assertNotIn("barkUrl", pub_nc)
             self.assertNotIn("webhookUrl", pub_nc)
+            ev = getattr(app.probe, "_inflight_event", None)
+            if ev is not None:
+                ev.wait(timeout=2.0)
+            app.flush_state()
 
     # ---------- C02: Env overrides NEVER written back to config.json ----------
     def test_c02_env_overrides_never_persisted_to_disk(self):

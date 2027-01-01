@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.20.41";
+  const CLIENT_APP_VERSION = "3.21.0";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1417,11 +1417,8 @@
     return [];
   }
 
-  function recordVisit(name, url) {
-    if (!name || !isSafeHttpUrl(url)) return;
-    recentVisits = [{ name, url, at: Date.now() }, ...recentVisits.filter((x) => x.url !== url)].slice(0, 6);
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentVisits)); } catch {}
-    renderRecentSection();
+  function recordVisit() {
+    // Recent visits strip was removed in v2.33.4; kept as a zero-I/O no-op for drawer contract compatibility
   }
 
   function normalizeHttpUrlInput(urlStr) {
@@ -1733,6 +1730,9 @@
     },
     brands: {
       "阿里 DNS": "brands/alidns.svg",
+      "腾讯 DNS": "brands/dnspod.svg",
+      "Apple": "brands/apple.svg",
+      "GitHub": "brands/github.svg",
       "Google": "brands/google.svg",
       "中国移动": "brands/china-mobile.svg",
       "中国联通": "brands/china-unicom.svg",
@@ -1768,7 +1768,7 @@
 
   async function loadAssetMap() {
     try {
-      const { res, data } = await fetchJsonWithTimeout("asset-map.json", { cache: "no-cache" }, 3000, "assetMap");
+      const { res, data } = await fetchJsonWithTimeout("asset-map.json", { cache: "default" }, 3000, "assetMap");
       if (!res.ok) return;
       if (data && data.devices && data.brands && data.fallback) {
         const changed = JSON.stringify(ASSET_MAP) !== JSON.stringify(data);
@@ -1888,6 +1888,7 @@
   let lastStatusAutoAt = 0;
   let lastStatusForceAt = 0;
   let lastInternetAutoAt = 0;
+  let lastTrafficAutoAt = 0;
   let lastPresenceAutoAt = 0;
   let backupsCache = { rev: -1, at: 0, list: null };
   let updateCheckInFlight = false;
@@ -2789,6 +2790,10 @@
             infraModule.fetchInfra(false, false);
           }
         }
+        if (typeof healthAuditModule !== "undefined" && healthAuditModule && typeof healthAuditModule.load === "function") {
+          const iSec = document.getElementById("infraSection");
+          if (!iSec || iSec.dataset.layoutHidden !== "1") healthAuditModule.load(false);
+        }
         if (typeof rackModule !== "undefined" && rackModule) {
           const rSec = document.getElementById("rackWiringSection");
           if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
@@ -2821,6 +2826,9 @@
         const d = getDeviceById(id);
         if (d) openDeviceDrawer(d);
       };
+      window.openGenericClientDrawer = (title, subtitle, rows) => {
+        openGenericNodeDrawer(title, subtitle, rows);
+      };
       window.getPortalAuthHeaders = authHeaders;
       window.portalShowToast = showToast;
       if (window.HomelabClients && typeof window.HomelabClients.activate === "function") {
@@ -2847,10 +2855,13 @@
       renderDiagnostics();
       if (topologyModule && typeof topologyModule.setTabActive === "function") topologyModule.setTabActive(true);
       if (navigator.onLine) {
-        if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
+        if (window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
+          window.HomelabClients.prefetch(4000);
+        } else if (window.HomelabClients && typeof window.HomelabClients.refresh === "function") {
           window.HomelabClients.refresh(false);
         }
-        if (!internetPayload || !internetPayload.traffic || !internetPayload.traffic.available || (Date.now() - lastInternetAutoAt) > 4000) {
+        const lastTfAt = Math.max(lastInternetAutoAt, lastTrafficAutoAt);
+        if (!internetPayload || !internetPayload.traffic || !internetPayload.traffic.available || (Date.now() - lastTfAt) > 4000) {
           fetchInternetTraffic(true);
         }
       }
@@ -4778,11 +4789,10 @@
         renderSiteTabs();
         if (activeTab === "devices") {
           renderPinnedSection();
-          renderRecentSection();
-        }
-        renderDevices();
-        if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
-          rackModule.renderSection();
+          renderDevices();
+          if (typeof rackModule !== "undefined" && rackModule) {
+            rackModule.renderSection();
+          }
         }
       }
       if (d.presence && activeTab === "devices") renderPresenceSection();
@@ -7794,6 +7804,9 @@
       dEl.style.transform = "";
     }
     if (drawerModule) drawerModule.closeDrawer();
+    if (topologyModule && typeof topologyModule.hasSelection === "function" && topologyModule.hasSelection()) {
+      topologyModule.clearSelection();
+    }
   }
 
   /* ==================== Overview View (Real Data Only) ==================== */
@@ -9227,75 +9240,17 @@
         });
       }
     }
-    if (!linksIntelModule && typeof window !== "undefined" && window.HomelabModules && window.HomelabModules.LinksIntel && typeof window.HomelabModules.LinksIntel.createController === "function") {
-      linksIntelModule = window.HomelabModules.LinksIntel.createController({
-        getDevices: () => devices,
-        getStatusPayload: () => statusPayload,
-        getPublicConfig: () => publicConfig,
-        getNetworkGen: () => networkGen,
-        getAddrPref: () => addrPref,
-        getIsStale: () => Boolean(isStale || !navigator.onLine),
-        getLastProbedClock: () => lastProbedClock,
-        getVersion: () => (publicConfig && publicConfig.version) || CLIENT_APP_VERSION,
-        getOrderedSites,
-        detectPortalEntry,
-        getAddrModeSummary,
-        getDeviceUrlMap,
-        resolveDeviceTarget,
-        resolveDeviceAdminUrl,
-        getServerLinkStatus,
-        getClientProbeEntry,
-        setClientProbeEntry: (devId, rec) => {
-          if (!devId) return;
-          if (!rec) delete clientProbes[devId];
-          else clientProbes[devId] = rec;
-        },
-        getServiceStatus,
-        isDeviceAbnormal,
-        getHealthSummaryCounts,
-        formatLink,
-        ipMatchesCidr,
-        explainErrorZh,
-        URL_KEY_LABELS,
-        makeKvRow,
-        makeStatusInline,
-        authHeaders,
-        copyText,
-        showToast,
-        getTopologyModule: () => topologyModule,
-        focusTopologyNode,
-        openDeviceDrawer,
-        refreshStatus: (force, manual) => refreshStatus(force, manual),
-        getDiagRedactEnabled: () => Boolean(diagRedactEnabled),
-        setDiagRedactEnabled: (val) => {
-          diagRedactEnabled = Boolean(val);
-          try { localStorage.setItem(DIAG_REDACT_KEY, diagRedactEnabled ? "1" : "0"); } catch {}
-          syncDiagRedactBtn();
-        },
-        openModal: (el) => { if (typeof openTrueModal === "function") openTrueModal(el); else if (el) el.classList.add("open"); },
-        closeModal: (el) => { if (typeof closeTrueModal === "function") closeTrueModal(el); else if (el) el.classList.remove("open"); },
-        onStateChange: () => {
-          if (topologyModule && typeof topologyModule.refreshSelectionDetails === "function") {
-            topologyModule.refreshSelectionDetails();
-          }
-          syncDiagSingleBtn();
-          scheduleViewRefresh({ devices: true, diagnostics: true, drawer: true });
-        }
-      });
-    }
-    if (!linksModulesBound && (topologyModule || linksIntelModule) && typeof document !== "undefined" && document.getElementById("topoSvg")) {
-      if (topologyModule) topologyModule.bindControls();
-      if (linksIntelModule) linksIntelModule.bindControls();
-      if (topologyModule && linksIntelModule) linksModulesBound = true;
+    if (!linksModulesBound && topologyModule && typeof document !== "undefined" && document.getElementById("topoSvg")) {
+      topologyModule.bindControls();
+      linksModulesBound = true;
     }
   }
 
   function ensureLinksModulesLoaded() {
     initLinksModulesIfReady();
-    const pane = typeof document !== "undefined" ? document.getElementById("view-links") : null;
-    const intelSrc = (pane && pane.dataset && pane.dataset.lazyIntel) || "";
-    if (topologyModule && (!intelSrc || linksIntelModule)) return Promise.resolve();
+    if (topologyModule) return Promise.resolve();
     if (_linksModulesPromise) return _linksModulesPromise;
+    const pane = typeof document !== "undefined" ? document.getElementById("view-links") : null;
     const topoSrc = (pane && pane.dataset && pane.dataset.lazyTopo) || `js/portal-topology.js?v=${CLIENT_APP_VERSION}`;
     const particlesSrc = (pane && pane.dataset && pane.dataset.lazyParticles) || `js/portal-topo-particles.js?v=${CLIENT_APP_VERSION}`;
     const wrap = typeof document !== "undefined" ? document.getElementById("topoCanvasWrap") : null;
@@ -9307,9 +9262,8 @@
       hint.textContent = "正在加载拓扑图...";
       wrap.appendChild(hint);
     }
-    let chain = loadScriptOnce(particlesSrc).then(() => loadScriptOnce(topoSrc));
-    if (intelSrc) chain = chain.then(() => loadScriptOnce(intelSrc));
-    _linksModulesPromise = chain
+    // Both scripts use async=false so browser downloads in parallel while preserving particles -> topology execution order
+    _linksModulesPromise = Promise.all([loadScriptOnce(particlesSrc), loadScriptOnce(topoSrc)])
       .then(() => {
         initLinksModulesIfReady();
         const oldHint = document.getElementById("topoLazyHint");
@@ -9910,6 +9864,7 @@
 
   const VERSION_DRIFT_DISMISS_KEY = "homelab_ver_drift_dismissed";
   let lastVersionDriftTarget = "";
+  let lastDriftSwCheckTarget = "";
 
   function checkServerVersionDrift(serverVersion) {
     const bar = document.getElementById("versionDriftBanner");
@@ -9922,6 +9877,11 @@
       return;
     }
     lastVersionDriftTarget = srv;
+    // Proactively trigger SW update so the new shell downloads once before the user clicks Reload
+    if (lastDriftSwCheckTarget !== srv) {
+      lastDriftSwCheckTarget = srv;
+      checkSwUpdateThrottled(true);
+    }
     let dismissed = "";
     try { dismissed = sessionStorage.getItem(VERSION_DRIFT_DISMISS_KEY) || ""; } catch {}
     if (dismissed === srv || isUserEditingOrBusy()) return;
@@ -13553,7 +13513,7 @@
       stopInetPolling(true);
       inetPollingMode = "remote10";
       refreshScheduler.start("inetTraffic", 10000, () => {
-        if (activeTab === "links" && refreshScheduler.isActive("topoLive")) return true;
+        if (activeTab !== "devices") return true;
         if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
           return fetchInternetTraffic();
         }
@@ -13565,7 +13525,8 @@
     stopInetPolling(true);
     inetPollingMode = "live5";
     refreshScheduler.start("inetTraffic", 5000, () => {
-      if (activeTab === "links" && refreshScheduler.isActive("topoLive")) return true;
+      // Throughput hero & mobile live counters exist only on Home; Links uses dedicated topoLive
+      if (activeTab !== "devices") return true;
       if (isInternetVisible() && !document.hidden && navigator.onLine && isSelectedInternetSiteLocal()) {
         return fetchInternetTraffic();
       }
@@ -13677,6 +13638,7 @@
       if (seq !== inetReqSeq && channel === "internet") return null;
       if (data.ok) {
         lastInternetAutoAt = Date.now();
+        lastTrafficAutoAt = lastInternetAutoAt;
         // Preserve prior valid recent traffic series if a refresh returns transient calibrating/empty traffic
         if (prevTraffic && prevTraffic.available && Array.isArray(prevTraffic.series) && prevTraffic.series.length >= 2) {
           const prevLast = prevTraffic.series[prevTraffic.series.length - 1];
@@ -13763,6 +13725,7 @@
         applyTailscaleTrafficDelta(data.tailscaleTraffic);
       }
       if (data.ok && data.traffic) {
+        lastTrafficAutoAt = Date.now();
         if (!internetPayload) {
           internetPayload = { ok: true, traffic: data.traffic, _fromCache: true, _trafficOnly: true };
         } else {
@@ -19239,6 +19202,13 @@
     swStatusInfo.updateReady = true;
     if (activeTab === "settings") renderPwaStatus();
     if (isUserEditingOrBusy()) return;
+    // Surface persistent banner in addition to toast so missing a 4.8s toast never strands a waiting SW
+    const bar = document.getElementById("versionDriftBanner");
+    const txt = document.getElementById("versionDriftText");
+    if (bar && bar.hidden) {
+      if (txt) txt.textContent = "新版本离线应用资源已就绪，点击「立即刷新」切换至新版。";
+      bar.hidden = false;
+    }
     showToast("新版本应用资源已就绪", "更新", () => applyWaitingSwUpdate());
   }
 
@@ -19387,6 +19357,7 @@
   const htsRightBtn = document.getElementById("htsRightBtn");
   if (htsRightBtn) htsRightBtn.addEventListener("click", () => switchTab("links"));
 
+  window.__portalBootSettled = false;
   initCraftGlideIndicators();
   refreshActiveViews();
   isBooting = false;
@@ -19396,8 +19367,16 @@
     renderInternetTrafficOnly();
   }
   Promise.allSettled([loadDevicesFromServer(), refreshStatus(false, false)]).finally(() => {
+    window.__portalBootSettled = true;
     // Wait for first /api/status entry classification BEFORE starting periodic timers or fetching secondary modules
     const lowPower = isRemoteLowPowerMode();
+    if (typeof healthAuditModule !== "undefined" && healthAuditModule && activeTab === "devices") {
+      const iSec = document.getElementById("infraSection");
+      if (!iSec || iSec.dataset.layoutHidden !== "1") {
+        if (typeof healthAuditModule.load === "function") healthAuditModule.load(false);
+        else healthAuditModule.fetchState(false);
+      }
+    }
     if (typeof rackModule !== "undefined" && rackModule && activeTab === "devices") {
       const rSec = document.getElementById("rackWiringSection");
       if (!rSec || rSec.dataset.layoutHidden !== "1") rackModule.load(false);
@@ -19405,6 +19384,9 @@
     if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && activeTab === "devices") {
       const qSec = document.getElementById("qbMonitorSection");
       if (!qSec || qSec.dataset.layoutHidden !== "1") qbMonitorModule.load(false);
+    }
+    if (activeTab === "devices" && !lowPower && window.HomelabClients && typeof window.HomelabClients.prefetch === "function") {
+      window.HomelabClients.prefetch(12000);
     }
     const tpHeroEl = document.getElementById("porcThroughputHero");
     const hasTopThroughput = Boolean(activeTab === "devices" && tpHeroEl && tpHeroEl.dataset.layoutHidden !== "1");

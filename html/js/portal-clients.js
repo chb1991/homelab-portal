@@ -53,10 +53,21 @@
     return null;
   }
 
-  function saveCachedPayload(payload) {
+  let lastCacheSaveAt = 0;
+  let lastCacheSig = "";
+
+  function saveCachedPayload(payload, forceSave = false) {
     try {
       if (!payload || !payload.ok || !Array.isArray(payload.clients)) return;
-      if (window.localStorage) localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+      const now = Date.now();
+      const s = payload.summary || {};
+      const sig = `${s.online || 0}|${s.total || payload.clients.length}|${s.hiddenCount || 0}|${payload.clients.map((c) => `${c.mac}:${c.online ? 1 : 0}:${c.alias || ""}`).join(",")}`;
+      if (!forceSave && sig === lastCacheSig && (now - lastCacheSaveAt) < 15000) return;
+      if (window.localStorage) {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+        lastCacheSaveAt = now;
+        lastCacheSig = sig;
+      }
     } catch {}
   }
 
@@ -487,12 +498,14 @@
       const uH = u > 0 ? Math.max(1.8, Math.pow(Math.min(1, u / scale), 0.6) * 10.5) : 1.0;
       const dH = d > 0 ? Math.max(1.8, Math.pow(Math.min(1, d / scale), 0.6) * 10.5) : 1.0;
       svg.appendChild(createSvgEl("rect", {
+        class: "clients-spark-up",
         x, y: +(mid - 0.8 - uH).toFixed(1), width: barW, height: +uH.toFixed(1), rx: 0.7,
-        fill: "#2563eb", opacity: u > 0 ? "0.9" : "0.22",
+        opacity: u > 0 ? "0.9" : "0.22",
       }));
       svg.appendChild(createSvgEl("rect", {
+        class: "clients-spark-down",
         x, y: +(mid + 0.8).toFixed(1), width: barW, height: +dH.toFixed(1), rx: 0.7,
-        fill: "#16a34a", opacity: d > 0 ? "0.9" : "0.22",
+        opacity: d > 0 ? "0.9" : "0.22",
       }));
     }
     return svg;
@@ -719,20 +732,48 @@
       const matchesTarget = (tgt) => Boolean(tgt && ((tgt.mac && cMac && tgt.mac === cMac) || (!tgt.mac && tgt.ip && cIp && tgt.ip === cIp) || (tgt.ip && cIp && tgt.ip === cIp && (!cMac || !tgt.mac))));
       const isFocused = matchesTarget(hlTarget) || matchesTarget(pendingFocusTarget);
       const row = document.createElement("div");
-      row.className = "clients-row" + (c.online ? "" : " is-offline") + (c.portalDeviceId ? " is-clickable" : "") + (isFocused ? " is-focus-highlight" : "");
+      row.className = "clients-row is-clickable" + (c.online ? "" : " is-offline") + (isFocused ? " is-focus-highlight" : "");
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
       if (cMac) row.dataset.clientMac = cMac;
       if (cIp) row.dataset.clientIp = cIp;
       if (pendingFocusTarget && !focusScrollRow && matchesTarget(pendingFocusTarget)) {
         focusScrollRow = row;
       }
-      if (c.portalDeviceId) {
-        row.title = "点击查看 Portal 中的设备详情";
-        row.addEventListener("click", () => {
-          if (typeof window.openDeviceDrawerById === "function") {
-            window.openDeviceDrawerById(c.portalDeviceId);
-          }
-        });
-      }
+      const openClientRowDetail = () => {
+        if (editingMac && editingMac === c.mac) return;
+        if (c.portalDeviceId && typeof window.openDeviceDrawerById === "function") {
+          window.openDeviceDrawerById(c.portalDeviceId);
+          return;
+        }
+        if (typeof window.openGenericClientDrawer === "function") {
+          const bandLbl = c.band === "5g" ? "5G Wi-Fi" : (c.band === "2.4g" ? "2.4G Wi-Fi" : (c.band === "wired" ? "有线以太网" : (c.uplinkMedium || "局域网")));
+          const sec = Number(c.onlineSec) || 0;
+          const durTxt = !c.online ? "当前离线" : (sec >= 86400 ? `${Math.floor(sec / 86400)}天 ${Math.floor((sec % 86400) / 3600)}小时` : (sec >= 3600 ? `${Math.floor(sec / 3600)}小时 ${Math.floor((sec % 3600) / 60)}分` : (sec > 0 ? `${Math.max(1, Math.floor(sec / 60))}分钟` : "在线")));
+          const detailRows = [
+            ["在线状态", c.online ? "在线" : "离线"],
+            ["IPv4 地址", `${c.ip || "—"}${c.staticIp ? "（固定 IP）" : ""}`],
+            ["MAC 地址", c.mac || "—"],
+            ["接入方式", `${c.uplinkMedium || bandLbl}`],
+            ["上联节点", c.uplinkName || "—"],
+            ["信号强度", c.rssi != null ? `${c.rssi} dBm` : "路由器未上报"],
+            ["网络策略", c.egressMode || "主路由直连"],
+            ["实时速率", `↑ ${formatRate(c.upBps)}/s · ↓ ${formatRate(c.downBps)}/s`],
+            ["累计流量", `↑ ${formatBytes(c.totalUpBytes)} · ↓ ${formatBytes(c.totalDownBytes)}`],
+            ["在线时长", durTxt],
+          ];
+          window.openGenericClientDrawer(c.name || c.ip || c.mac || "局域网终端", `${bandLbl} · ${c.ip || c.mac || ""}`, detailRows);
+        }
+      };
+      row.title = c.portalDeviceId ? "点击查看 Portal 中的设备详情" : "点击查看终端接入与流量详情";
+      row.addEventListener("click", openClientRowDetail);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          if (e.target && e.target !== row) return;
+          e.preventDefault();
+          openClientRowDetail();
+        }
+      });
 
       // Col 1: Device
       const devCell = document.createElement("div");
@@ -895,6 +936,13 @@
       ipVal.className = "clients-ip-val mono";
       ipVal.textContent = c.ip || "—";
       ipCell.appendChild(ipVal);
+      const mobBandText = c.band === "5g" ? "5G" : (c.band === "2.4g" ? "2.4G" : (c.band === "wired" ? "有线" : ""));
+      if (mobBandText) {
+        const mobBand = document.createElement("span");
+        mobBand.className = "clients-mob-band-tag is-band-" + (c.band === "2.4g" ? "24g" : c.band);
+        mobBand.textContent = mobBandText;
+        ipCell.appendChild(mobBand);
+      }
       if (c.staticIp) {
         const fix = document.createElement("span");
         fix.className = "clients-sub-tag";
@@ -1118,10 +1166,19 @@
 
   function resumeAll() {
     if (document.hidden || !navigator.onLine) return;
+    const fresh = lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 1500;
     if (isActiveView) {
-      fetchClients(false).finally(() => scheduleNextClientsPoll());
+      if (fresh) {
+        scheduleNextClientsPoll();
+      } else {
+        fetchClients(false).finally(() => scheduleNextClientsPoll());
+      }
     } else if (homeSyncActive && !isRemoteLowPower()) {
-      fetchClients(false).finally(() => scheduleNextHomeSync());
+      if (fresh) {
+        scheduleNextHomeSync();
+      } else {
+        fetchClients(false).finally(() => scheduleNextHomeSync());
+      }
     }
   }
 
@@ -1157,16 +1214,7 @@
         render();
       });
     }
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        suspendAll();
-      } else {
-        resumeAll();
-      }
-    });
-    window.addEventListener("offline", suspendAll);
-    window.addEventListener("online", resumeAll);
+    // Lifecycle suspend/resume is driven centrally by app.js to prevent duplicate /api/clients wakes
   }
 
   window.HomelabClients = {
@@ -1197,10 +1245,11 @@
       wireControls();
       return fetchClients(Boolean(force));
     },
-    prefetch() {
+    prefetch(ttlMs = 12000) {
       wireControls();
       if (document.hidden || !navigator.onLine) return Promise.resolve(lastPayload);
-      if (lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 12000) {
+      if (isRemoteLowPower() || window.__portalBootSettled === false) return Promise.resolve(lastPayload);
+      if (lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < ttlMs) {
         return Promise.resolve(lastPayload);
       }
       return fetchClients(false);

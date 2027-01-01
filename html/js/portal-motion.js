@@ -37,107 +37,7 @@
   }
 
   /* =========================================================================
-     1. React Bits · Spotlight Card (Desktop fine-pointer only, zero inline CSS)
-     ========================================================================= */
-  const SPOT_SEL = ".u-card, .infra-card, .rack-card";
-  let activeSpotCard = null;
-  let activeSpotOrb = null;
-  let spotAnim = null;
-  let spotRaf = 0;
-  let spotPending = null;
-
-  function clearSpotlight() {
-    if (spotRaf) {
-      cancelAnimationFrame(spotRaf);
-      spotRaf = 0;
-    }
-    spotPending = null;
-    if (activeSpotOrb) {
-      const orb = activeSpotOrb;
-      activeSpotOrb = null;
-      const fade = safeAnimate(orb, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards", easing: "ease-out" });
-      if (fade) {
-        fade.onfinish = () => { if (orb.parentNode) orb.parentNode.removeChild(orb); };
-      } else if (orb.parentNode) {
-        orb.parentNode.removeChild(orb);
-      }
-    }
-    if (spotAnim) {
-      try { spotAnim.cancel(); } catch {}
-      spotAnim = null;
-    }
-    activeSpotCard = null;
-  }
-
-  const SPOTLIGHT_ENABLED = false;
-
-  function flushSpotlight() {
-    spotRaf = 0;
-    if (!spotPending || !activeSpotOrb || !activeSpotCard) return;
-    const { x, y } = spotPending;
-    spotPending = null;
-    if (spotAnim) {
-      try { spotAnim.cancel(); } catch {}
-      spotAnim = null;
-    }
-    spotAnim = safeAnimate(
-      activeSpotOrb,
-      [{ transform: `translate3d(${x}px, ${y}px, 0)`, opacity: 1 }],
-      { duration: 95, fill: "forwards", easing: "cubic-bezier(0.2, 0, 0, 1)" }
-    );
-  }
-
-  function initSpotlight() {
-    if (!SPOTLIGHT_ENABLED) return;
-    if (!finePointerMQ || !finePointerMQ.matches) return;
-    document.addEventListener("pointerover", (e) => {
-      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
-      if (!canAnimate("standard")) return;
-      const card = e.target && e.target.closest ? e.target.closest(SPOT_SEL) : null;
-      if (!card || card === activeSpotCard) return;
-      clearSpotlight();
-      activeSpotCard = card;
-      const orb = document.createElement("span");
-      orb.className = "hl-spot-orb";
-      orb.setAttribute("aria-hidden", "true");
-      card.insertBefore(orb, card.firstChild);
-      activeSpotOrb = orb;
-      const rect = card.getBoundingClientRect();
-      const x = Math.round(e.clientX - rect.left);
-      const y = Math.round(e.clientY - rect.top);
-      safeAnimate(
-        orb,
-        [
-          { transform: `translate3d(${x}px, ${y}px, 0) scale(0.82)`, opacity: 0 },
-          { transform: `translate3d(${x}px, ${y}px, 0) scale(1)`, opacity: 1 }
-        ],
-        { duration: 200, fill: "forwards", easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
-      );
-    }, { passive: true });
-
-    document.addEventListener("pointermove", (e) => {
-      if (!activeSpotCard || !activeSpotOrb) return;
-      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
-      if (!canAnimate("standard")) { clearSpotlight(); return; }
-      const inside = e.target && e.target.closest ? e.target.closest(SPOT_SEL) : null;
-      if (inside !== activeSpotCard) {
-        clearSpotlight();
-        return;
-      }
-      const rect = activeSpotCard.getBoundingClientRect();
-      spotPending = {
-        x: Math.round(e.clientX - rect.left),
-        y: Math.round(e.clientY - rect.top)
-      };
-      if (!spotRaf) spotRaf = requestAnimationFrame(flushSpotlight);
-    }, { passive: true });
-
-    document.addEventListener("pointerleave", () => clearSpotlight(), { passive: true });
-    document.addEventListener("visibilitychange", () => { if (document.hidden) clearSpotlight(); });
-  }
-
-  /* =========================================================================
-     3. Precision Odometer · True Per-Digit Rolling Strip (zero inline styles)
+     1. Precision Odometer · True Per-Digit Rolling Strip (zero inline styles)
      ========================================================================= */
   // inetDownVal / inetUpVal are animated by app.js animateRateValue (single driver — no rAF + MO collision)
   const NUM_IDS = [
@@ -217,7 +117,9 @@
   }
 
   function triggerNumberRoll(el) {
-    if (!canAnimate("light") || document.hidden || !el || el.offsetParent === null) return;
+    if (!canAnimate("light") || document.hidden || !el || !el.isConnected || el.hidden) return;
+    const pane = el.closest ? el.closest(".view-pane") : null;
+    if (pane && !pane.classList.contains("active")) return;
     const raw = (el.textContent || "").replace(/\u00A0/g, " ").trim();
     if (!raw || raw === "—" || raw === "--") return;
     const prev = lastNumState.get(el);
@@ -529,10 +431,10 @@
     }
 
     if (typeof MutationObserver === "function") {
-      document.querySelectorAll(".modal-mask, .cmd-mask").forEach((mask) => {
+      document.querySelectorAll(".modal-mask").forEach((mask) => {
         const mmo = new MutationObserver(() => {
           if (!mask.classList.contains("open") || !canAnimate("light")) return;
-          const box = mask.querySelector(".modal-box, .cmd-box");
+          const box = mask.querySelector(".modal-box");
           if (!box) return;
           safeAnimate(
             box,
@@ -549,7 +451,6 @@
   }
 
   function boot() {
-    initSpotlight();
     initSlidingNumbers();
     initHealthBarSweep();
     initBlurReveal();

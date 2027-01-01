@@ -229,9 +229,13 @@ class RackWiringStore:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         dst = f"{self.data_file}.corrupt.{ts}"
         try:
-            shutil.copy2(self.data_file, dst)
+            os.replace(self.data_file, dst)
         except OSError:
-            pass
+            try:
+                shutil.copy2(self.data_file, dst)
+                os.unlink(self.data_file)
+            except OSError:
+                pass
 
     def _load(self):
         with self._lock:

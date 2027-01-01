@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from . import __version__
-from .security import ALLOWED_URL_KEYS, is_allowed_probe_ip, is_tailscale_ip, parse_networks
+from .security import ALLOWED_URL_KEYS, get_ssl_context, is_allowed_probe_ip, is_tailscale_ip, parse_networks
 
 
 def _is_tailscale_url(url_str):
@@ -44,11 +44,7 @@ def _now_iso():
 
 
 def _create_ssl_context(verify_tls):
-    ctx = ssl.create_default_context()
-    if not verify_tls:
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+    return get_ssl_context(verify_tls=verify_tls)
 
 
 def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
@@ -177,8 +173,9 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
         b_idx += 1
 
     # 2. TCP connect directly to validated IP(s) with automatic IPv6->IPv4 failover
+    # Measure TCP RTT per attempt so an IPv6 failover timeout never inflates IPv4 tcpMs
     deadline = time.monotonic() + timeout
-    t0 = time.monotonic()
+    tcp_ms = None
     raw_sock = None
     resolved_ip = candidates[0][1]
     chosen_family = candidates[0][0]
@@ -186,10 +183,12 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
     for idx, (fam, cand_ip) in enumerate(candidates):
         rem_conn = max(0.3, deadline - time.monotonic())
         per_try = rem_conn if idx == len(candidates) - 1 else min(rem_conn, max(0.8, rem_conn / max(1, len(candidates) - idx)))
+        t_try = time.monotonic()
         try:
             raw_sock = socket.socket(fam, socket.SOCK_STREAM)
             raw_sock.settimeout(per_try)
             raw_sock.connect((cand_ip, port))
+            tcp_ms = max(1, round((time.monotonic() - t_try) * 1000))
             resolved_ip = cand_ip
             chosen_family = fam
             last_err = None
@@ -214,32 +213,32 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
         errno_val = getattr(last_err, "errno", None) if isinstance(last_err, OSError) else None
         return {**base_fail, "serviceState": "unreachable", "error": f"net_{errno_val or 'error'}", "resolvedIp": resolved_ip}
 
-    tcp_ms = max(1, round((time.monotonic() - t0) * 1000))
-
     # 3. HTTP/HTTPS check: use GET directly if URL previously failed HEAD; otherwise try HEAD first
-    # and fall back to GET on unsupported status OR embedded-router HEAD drops/stalls (http_protocol / http_io_error / http_timeout).
+    # and fall back to GET on unsupported status OR embedded-router HEAD drops/stalls (bounded within budget).
     rem = max(0.5, deadline - time.monotonic())
     used_get = bool(prefer_get)
     first_method = "GET" if used_get else "HEAD"
     status, http_ms, http_err = _http_roundtrip(parsed, raw_sock, rem, verify_tls, method=first_method)
     if (not used_get) and (status in (400, 405, 501) or http_err in ("http_protocol", "http_io_error", "http_timeout")):
-        rem2 = max(1.5, min(float(timeout), 3.0)) if float(timeout) > 0.5 else max(0.3, deadline - time.monotonic())
-        retry_sock = None
-        try:
-            t_retry = time.monotonic()
-            retry_sock = socket.socket(chosen_family, socket.SOCK_STREAM)
-            retry_sock.settimeout(rem2)
-            retry_sock.connect((resolved_ip, port))
-            tcp_ms = max(1, round((time.monotonic() - t_retry) * 1000))
-            g_status, g_http_ms, g_http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
+        rem_left = deadline - time.monotonic()
+        rem2 = max(0.8, min(rem_left, 2.0)) if (status in (400, 405, 501) and float(timeout) > 0.5) else max(0.3, min(rem_left, 1.5))
+        if rem_left > 0.15 or status in (400, 405, 501):
             retry_sock = None
-            if g_status is not None or not http_err:
-                status, http_ms, http_err = g_status, g_http_ms, g_http_err
-                if g_status is not None:
-                    used_get = True
-        except Exception:
-            if retry_sock:
-                retry_sock.close()
+            try:
+                t_retry = time.monotonic()
+                retry_sock = socket.socket(chosen_family, socket.SOCK_STREAM)
+                retry_sock.settimeout(rem2)
+                retry_sock.connect((resolved_ip, port))
+                tcp_ms = max(1, round((time.monotonic() - t_retry) * 1000))
+                g_status, g_http_ms, g_http_err = _http_roundtrip(parsed, retry_sock, rem2, verify_tls, method="GET")
+                retry_sock = None
+                if g_status is not None or not http_err:
+                    status, http_ms, http_err = g_status, g_http_ms, g_http_err
+                    if g_status is not None:
+                        used_get = True
+            except Exception:
+                if retry_sock:
+                    retry_sock.close()
 
     # 4. Classify strictly (do NOT treat HTTP 500 or TLS failure as healthy!)
     if http_err == "tls_error":
@@ -796,7 +795,7 @@ class ProbeEngine:
             ):
                 if timeout_sec > 0.5:
                     time.sleep(0.25)
-                retry_res = _call_probe_target(u, eff_to, want_get or bool(res.get("usedGet")))
+                retry_res = _call_probe_target(u, eff_to, want_get or bool(res.get("usedGet")) or res.get("serviceState") == "tcp_only")
                 if retry_res.get("healthy") or (retry_res.get("tcpOk") and not res.get("tcpOk")):
                     res = retry_res
             return res

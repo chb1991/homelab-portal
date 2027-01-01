@@ -219,7 +219,8 @@ process_request() {
   log_line "[INFO] Accepted Docker host update task ${req_tid} -> ${req_ver}"
   write_status "$req_tid" "running" "" "$req_ver" "正在从 GitHub 下载 ${req_ver} 发布包与 SHA256SUMS..." "$started_iso" "" ""
 
-  stage="/tmp/hp-host-upd.$$"
+  mkdir -p "${BASE_DIR}/releases"
+  stage="${BASE_DIR}/releases/.stage.$$"
   rm -rf "$stage"
   mkdir -p "$stage"
   task_finished=0
@@ -232,13 +233,16 @@ process_request() {
   }
   trap on_abort_cleanup EXIT
 
-  # 1. Download release tarball (direct GitHub first, optional host GH_PROXY fallback)
+  # 1. Download release tarball (direct GitHub first, optional host GH_PROXY + mainland mirror fallback)
   tar_ok=0
   tar_urls="https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz https://codeload.github.com/${REPO}/tar.gz/refs/tags/${req_ver}"
   case "$GH_PROXY" in
     https://*)
       gp_clean="${GH_PROXY%/}"
       tar_urls="${tar_urls} ${gp_clean}/https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz"
+      ;;
+    *)
+      tar_urls="${tar_urls} https://gh-proxy.com/https://github.com/${REPO}/archive/refs/tags/${req_ver}.tar.gz"
       ;;
   esac
   for u in $tar_urls; do
@@ -393,15 +397,17 @@ process_request() {
     return 0
   fi
   log_line "[INFO] Recreating container from ${target_dir}"
+  compose_ok=1
   if ! (cd "$BASE_DIR" && docker compose up -d --force-recreate) >> "$LOG_FILE" 2>&1; then
+    compose_ok=0
     log_line "[ERR] docker compose up failed"
   fi
 
-  # 5. Strict health check verifying exact new version
+  # 5. Strict health check verifying exact new version (never pass if docker compose up failed)
   write_status "$req_tid" "running" "" "$req_ver" "容器已启动，正在执行 ${req_ver} 健康检查..." "$started_iso" "" ""
   healthy=0
   tries=0
-  while [ "$tries" -lt 20 ]; do
+  while [ "$compose_ok" -eq 1 ] && [ "$tries" -lt 20 ]; do
     if check_health_exact "$want_num"; then
       healthy=1
       break

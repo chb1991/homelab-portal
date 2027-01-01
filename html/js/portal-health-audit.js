@@ -709,11 +709,18 @@
       }
     }
 
+    let hasLoadedOnce = false;
+
+    function load(force = false) {
+      if (hasLoadedOnce && !force) return Promise.resolve(state);
+      hasLoadedOnce = true;
+      return fetchState(false);
+    }
+
     function bindEvents() {
       if (bound) return;
       bound = true;
       render();
-      fetchState(false);
       global.addEventListener("pagehide", stopPoll);
       global.addEventListener("online", () => {
         if (document.hidden) return;
@@ -738,6 +745,7 @@
 
     return {
       bindEvents,
+      load,
       fetchState,
       triggerRun,
       render,

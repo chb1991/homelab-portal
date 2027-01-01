@@ -112,6 +112,20 @@ def _deep_merge(base, override):
     return result
 
 
+def _fsync_dir(dir_path):
+    """Best-effort parent directory fsync after os.replace() for crash durability on POSIX filesystems."""
+    if not hasattr(os, "O_DIRECTORY"):
+        return
+    try:
+        dfd = os.open(dir_path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
+
+
 def _atomic_write_json(path, payload):
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
@@ -122,6 +136,7 @@ def _atomic_write_json(path, payload):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, path)
+        _fsync_dir(parent)
     except Exception:
         try:
             if os.path.exists(tmp_path):
@@ -303,10 +318,15 @@ def load_config(config_path):
         disk_cfg["config_revision"] = 1
 
     if corrupted:
-        cfg = copy.deepcopy(disk_cfg)
+        cfg = apply_env_overrides(disk_cfg)
         cfg["security"]["private_only"] = True
         cfg["security"]["read_only"] = True
-        cfg["_meta"] = {"corrupted": True, "error": corrupt_error, "diskConfig": {}}
+        cfg["_meta"] = {
+            **(cfg.get("_meta") or {}),
+            "corrupted": True,
+            "error": corrupt_error,
+            "diskConfig": {},
+        }
         return cfg
 
     return apply_env_overrides(disk_cfg)
@@ -884,7 +904,10 @@ class DeviceStore:
         with self._lock:
             out = []
             for p in self._list_backups_newest_first():
-                st = os.stat(p)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
                 out.append({
                     "name": os.path.basename(p),
                     "size": st.st_size,

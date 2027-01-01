@@ -221,7 +221,7 @@ await test("B06/B07: SW install tolerates missing optional image, cleans old cac
   // Image cache hit must NOT trigger background network request
   mode = "live";
   const callsBeforeImg = networkCalls;
-  const imgHit = await env.fireFetch("http://192.168.10.10:5005/devices/fnos-oect.webp?t=123");
+  const imgHit = await env.fireFetch("http://192.168.10.10:5005/assets/devices/refined/fnos-oect.webp?t=123");
   assert.equal(imgHit.handled, true);
   assert.equal(imgHit.response.status, 200);
   assert.equal(networkCalls, callsBeforeImg, "Image cache hit must not trigger network refetch");
@@ -1307,7 +1307,7 @@ await test("v2.29.20: Persistent SW media bucket skips unchanged images, update/
   assert.equal(swEnv.store.has("homelab-portal-media-v1"), true, "Persistent media cache bucket must survive upgrade activate");
 
   const beforeHit = fetchedPaths.length;
-  const hit = await swEnv.fireFetch("http://192.168.10.10:5005/devices/fnos-oect.webp");
+  const hit = await swEnv.fireFetch("http://192.168.10.10:5005/assets/devices/refined/fnos-oect.webp");
   assert.equal(hit.handled, true);
   assert.equal(hit.response.status, 200);
   assert.equal(fetchedPaths.length, beforeHit, "Media fetch hit must serve from persistent bucket with 0 network calls");
@@ -2444,8 +2444,8 @@ await test("v2.37.2 Batch 1: Cross-platform P-06 health parity (Web vs TV ES5), 
   assert.equal(fCtx.formatLowPowerFreshness({ online: true, isLowPower: true, lastSyncAt: 1000, nowMs: 1000 + 125 * 60000 }).label, "缓存 · 2小时前");
   assert.equal(fCtx.formatLowPowerFreshness({ online: true, isLowPower: false, lastSyncAt: 1000, nowMs: 1000 + 5 * 60000 }).kind, "fresh");
 
-  // 4. Static & behavioral contracts for M-01, M-02+P-02, M-04, P-04
-  assert.ok(CSS.includes(".nav-card {") && CSS.includes("-webkit-touch-callout: none;"), "M-01: nav cards suppress Safari touch callout");
+  // 4. Static & behavioral contracts for M-01, M-02+P-02, M-04, P-04 (obsolete #view-nav CSS removed cleanly)
+  assert.equal(CSS.includes(".nav-card {"), false, "Removed legacy #view-nav .nav-card CSS cleanly");
   assert.ok(APP_JS.includes("if (sortMode || e.touches.length !== 1) return;"), "M-01: bindLongPress blocks during sortMode");
   assert.ok(APP_JS.includes('getElementById("globalRefreshBtn").addEventListener("click", () => runContextAwareRefresh())'), "P-02: PC refresh button unified on runContextAwareRefresh");
   assert.ok(!APP_JS.includes("Date.now() - devicesLeftAt) > 8000"), "M-04: 8-second forced device rebuild removed");
@@ -2539,7 +2539,7 @@ await test("v2.37.6 Batch 5: P-05A dead code removed, P-05B/C CSS dedupe & token
   assert.equal(HTML.includes(`<script src="js/portal-topology.js?v=${CURRENT_VERSION}" defer></script>`), false, "v3.4.1: portal-topology.js is no longer eagerly loaded on initial boot");
   assert.ok(installSh.includes('"html/js/portal-drawer.js"') && installSh.includes('"html/js/portal-topology.js"'), "install.sh FILES=() includes split JS modules");
   assert.ok(SW_JS.includes("`/js/portal-drawer.js?v=${APP_VERSION}`") && SW_JS.includes("`/js/portal-topology.js?v=${APP_VERSION}`"), "sw.js CORE_ASSETS caches split JS modules atomically");
-  assert.ok(SW_JS.includes('"/js/portal-drawer.js"') && SW_JS.includes('"/js/portal-topology.js"'), "sw.js ALLOWED_PATHS permits split JS modules");
+  assert.ok(SW_JS.includes("...CORE_ASSETS.map((u) => u.split(\"?\")[0])") && SW_JS.includes('"/js/portal-topology.js"'), "sw.js ALLOWED_PATHS permits split JS modules via CORE_ASSETS + LAZY_ASSET_PATHS");
   // Strict CSP: zero inline <script>
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(HTML), false, "Strict CSP: zero inline scripts in index.html");
 });
@@ -2562,7 +2562,7 @@ await test("v3.0.0: Infrastructure native JS module, strict CSP GPU scaleX bars,
   assert.ok(HTML.includes('id="infraSection"') && HTML.includes('id="settingsInfraDisclosure"'), "Home & Settings markup present");
   assert.ok(HTML.indexOf('id="infraSection"') < HTML.indexOf('id="presenceSection"'), "Infrastructure section placed above Online Terminals");
   assert.ok(installSh.includes('"portal/infrastructure.py"') && installSh.includes('"html/js/portal-infra.js"'), "install.sh includes infrastructure backend and frontend modules");
-  assert.ok(SW_JS.includes("`/js/portal-infra.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-infra.js"'), "sw.js caches and allows portal-infra.js");
+  assert.ok(SW_JS.includes("`/js/portal-infra.js?v=${APP_VERSION}`") && SW_JS.includes("...CORE_ASSETS.map((u) => u.split(\"?\")[0])"), "sw.js caches and allows portal-infra.js");
   assert.ok(APP_JS.includes('{ id: "infra", label: "基础设施", visible: true }'), "Home layout includes infra module");
   assert.ok(tvJs.includes("fetchInfraForTv") && tvJs.includes("icfg.tvEnabled"), "TV footer infra strip stays strictly opt-in");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "Strict CSP: zero inline styles in index.html");
@@ -2929,7 +2929,7 @@ await test("v3.3.2: Links Phase 02 — Interactive Path Explorer (L11–L22) uni
   assert.ok(topoJs.includes("toggleSiteCollapse") && topoJs.includes("setAllSitesCollapsed") && topoJs.includes("selectTargetDevice"), "L17: Per-site collapse, global toggle & auto-expand on device select present");
   assert.ok(APP_JS.includes("topologyModule.isTargetPickerOpen()") && APP_JS.includes("topologyModule.hasSelection()"), "L20: ESC priority covers target picker, drawer, fullscreen & selection");
   assert.ok(drawerJs.includes('!document.body.classList.contains("topo-fs-active")'), "L20: Closing drawer inside fullscreen keeps body drawer-lock intact");
-  assert.ok(CSS.includes(".topo-target-pop") && CSS.includes(".topo-detail-card") && CSS.includes("prefers-contrast: more"), "Phase 02 CSS defines picker popover/sheet, detail card & high-contrast dim rules");
+  assert.ok(CSS.includes(".topo-node.topo-dimmed") && CSS.includes("prefers-contrast: more"), "Phase 02 CSS preserves high-contrast dim rules while dead picker/detail CSS is removed");
 });
 
 await test("v3.3.3: Links Phase 03 — Topology & Access Path Model (L23–L36) pure NetworkModel, dual perspective, entry separation, path summary, CIDR, dedup & SVG root delegation", () => {
@@ -2948,7 +2948,7 @@ await test("v3.3.3: Links Phase 03 — Topology & Access Path Model (L23–L36) 
   // L34: Abnormal card no longer claims all core links healthy when client is unprobed
   assert.equal(APP_JS.includes("所有核心链路与设备服务运行正常，无需干预"), false, "L34: Removed blanket all-healthy claim when client/idle links are unprobed");
   assert.ok(APP_JS.includes("topologyModule.syncSidePanelDedup()"), "L34: renderDiagnostics syncs right-panel dedup state");
-  assert.ok(CSS.includes(".topo-entry-bar") && CSS.includes(".topo-path-summary") && CSS.includes(".topo-compare-box") && CSS.includes("is-dedup-folded"), "Phase 03 CSS rules present");
+  assert.equal(CSS.includes(".topo-path-summary") || CSS.includes(".topo-compare-box"), false, "Removed dead Phase 03 path-summary & compare-box CSS rules cleanly");
 });
 
 await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) peer-relay separation, route table, LPM, on-demand ping/netcheck & CSP", () => {
@@ -2957,9 +2957,9 @@ await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) 
   assert.equal(/\.innerHTML\b/.test(topoJs), false, "portal-topology.js keeps zero innerHTML assignments");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
   assert.equal(HTML.includes("DERP / Peer"), false, "L38: Legacy combined DERP/Peer label absent");
-  assert.ok(CSS.includes("--st-peer:") && CSS.includes(".ts-route-table") && CSS.includes(".ts-dim-grid") && CSS.includes(".ts-layer-chip"), "Phase 04 CSS tokens & styles present");
-  for (const sym of ["normalizeTailscaleState", "buildSubnetRouteTable", "analyzeTargetIpRoute", "diagnoseTailscaleTarget", "redactDiagnosticsText", "runOsRouteCheck", "startPingDiag", "cancelPingDiag", "loadNetcheckCached", "runNetcheckOndemand", "本次检测将主动建立或唤醒对应的 Tailscale 链路", "当前未观察到活跃链路"]) {
-    assert.ok(topoJs.includes(sym), `Phase 04 symbol missing: ${sym}`);
+  assert.ok(CSS.includes("--st-peer:") && !CSS.includes(".ts-route-table"), "Phase 04 --st-peer token preserved while dead #tsRouteTableDetails CSS is pruned");
+  for (const sym of ["normalizeTailscaleState", "buildSubnetRouteTable", "analyzeTargetIpRoute", "diagnoseTailscaleTarget", "redactDiagnosticsText", "当前未观察到活跃链路"]) {
+    assert.ok(topoJs.includes(sym), `Phase 04 pure model symbol missing: ${sym}`);
   }
   const createNodeBody = topoJs.slice(topoJs.indexOf("function createNodeElement("), topoJs.indexOf("function patchNodeGeometry("));
   const createEdgeBody = topoJs.slice(topoJs.indexOf("function createEdgeElement("), topoJs.indexOf("function patchEdgeElement("));
@@ -2967,27 +2967,20 @@ await test("v3.3.4: Links Phase 04 — Tailscale Route Intelligence (L37–L54) 
   assert.equal(createEdgeBody.includes("addEventListener"), false, "createEdgeElement keeps zero per-edge listeners");
 });
 
-await test("v3.4.0: Links Phase 05–08 — Link Intelligence (L55–L108) client diagnostics, RCA, lazy history, reports, CSP & TV isolation", () => {
-  const intelJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-links-intel.js"), "utf8");
-  new vm.Script(intelJs, { filename: "html/js/portal-links-intel.js" });
-  assert.equal(intelJs.includes(".style."), false, "portal-links-intel.js must not mutate inline styles (strict CSP)");
-  assert.equal(/\.innerHTML\b/.test(intelJs), false, "portal-links-intel.js must not assign innerHTML");
+await test("v3.4.0: Orphaned portal-links-intel.js & heavy Links diagnostics chrome cleanly removed while keeping backend link_history.py & TV isolation", () => {
+  assert.equal(fs.existsSync(path.join(REPO, "html", "js", "portal-links-intel.js")), false, "Orphaned portal-links-intel.js deleted");
   assert.equal((HTML.match(/style="[^"]+"/g) || []).length, 0, "index.html keeps zero inline styles");
   assert.equal(HTML.includes('id="linkHistoryDetails"') || HTML.includes('id="linkSnapshotsDetails"') || HTML.includes('id="diagReportModal"'), false, "v3.17.7: Removed heavy diagnostic history/snapshots/report chrome from minimalist Links page");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
-  assert.ok(installSh.includes('"html/js/portal-links-intel.js"') && installSh.includes('"portal/link_history.py"'), "install.sh includes new Phase 05–07 files");
-  assert.ok(SW_JS.includes("`/js/portal-links-intel.js?v=${APP_VERSION}`") && SW_JS.includes('"/js/portal-links-intel.js"'), "sw.js registers portal-links-intel.js");
+  assert.ok(!installSh.includes('"html/js/portal-links-intel.js"') && installSh.includes('"portal/link_history.py"'), "install.sh drops orphaned portal-links-intel.js while keeping portal/link_history.py");
+  assert.equal(SW_JS.includes("portal-links-intel"), false, "sw.js drops orphaned portal-links-intel.js");
   const tvHtml = fs.readFileSync(path.join(REPO, "html", "tv", "index.html"), "utf8");
   assert.equal(tvHtml.includes("portal-topology"), false, "L104: TV does not load portal-topology.js");
   assert.equal(tvHtml.includes("portal-links-intel"), false, "L104: TV does not load portal-links-intel.js");
-  for (const sym of ["detectBrowserCapabilities", "classifyClientEnvironment", "traceAddressSelection", "analyzeCandidateAddresses", "classifyBrowserProbeError", "buildClientServerDiff", "standardizeError", "buildDiagnosticPlan", "analyzeSharedFaults", "runRootCauseRules", "compareDiagnosticRuns", "redactReportConsistently", "buildUnifiedReport", 'credentials: "omit"']) {
-    assert.ok(intelJs.includes(sym), `Phase 05–07 symbol missing: ${sym}`);
-  }
 });
 
-await test("v3.4.1: All-end optimizations — lazy modules/changelog/bookmarks, mobile sheet/stack, PC sticky/legend/recovery, TV peer/night/wakeLock", () => {
+await test("v3.4.1: All-end optimizations — lazy modules/changelog, mobile sheet/stack, PC sticky/legend/recovery, TV peer/night/wakeLock", () => {
   const changelogJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-changelog.js"), "utf8");
-  const intelJs = fs.readFileSync(path.join(REPO, "html", "js", "portal-links-intel.js"), "utf8");
   const installSh = fs.readFileSync(path.join(REPO, "install.sh"), "utf8");
   const tvJs = fs.readFileSync(path.join(REPO, "html", "tv", "tv.js"), "utf8");
   const tvCss = fs.readFileSync(path.join(REPO, "html", "tv", "tv.css"), "utf8");
@@ -3001,8 +2994,6 @@ await test("v3.4.1: All-end optimizations — lazy modules/changelog/bookmarks, 
   assert.ok(APP_JS.includes("function loadScriptOnce(") && APP_JS.includes("function ensureLinksModulesLoaded("), "app.js implements single-flight lazy script loading");
   assert.equal(APP_JS.includes("topologyModule.handleResize"), false, "Pre-existing nonexistent topologyModule.handleResize() call removed");
   assert.equal(HTML.includes('id="diagSingleBtn"'), false, "v3.17.7: Diagnostic header action buttons removed from pure topology view");
-  assert.ok(intelJs.includes("li-recovered-banner") && intelJs.includes('tds.dataset.lbl = "Portal 服务端"'), "Live recovery banner and mobile stacked diff labels present");
-  assert.ok(CSS.includes("100dvh - 36px - env(safe-area-inset-bottom)"), "Report modal uses 100dvh with safe-area-inset-bottom");
   assert.ok(CSS.includes("position: sticky;") && CSS.includes("#view-links .net-diag-topo-col"), "PC topology column is sticky on wide Links view");
   assert.ok(CSS.includes('body[data-motion="light"] .mobile-tabbar') && CSS.includes("backdrop-filter: none !important;"), "Low-motion modes disable backdrop-filter");
   assert.equal(CSS.includes("backdrop-filter: blur(8px);"), false, "Legacy topology backdrop-filter blur(8px) removed");
@@ -3021,9 +3012,8 @@ await test("v3.4.2: Refined industrial hardware WebPs, standalone rollbackable d
   const assetMap = JSON.parse(fs.readFileSync(path.join(REPO, "html", "asset-map.json"), "utf8"));
   const slugs = ["xiaomi-be6500-pro", "jdcloud-ax1800-pro", "fnos-oect", "brother-dcp-1519", "synology-ds220-plus", "zte-ax3000"];
   for (const s of slugs) {
-    const orig = fs.readFileSync(path.join(REPO, "html", "devices", `${s}.webp`));
+    assert.equal(fs.existsSync(path.join(REPO, "html", "devices", `${s}.webp`)), false, `Legacy unrefined ${s}.webp cleanly pruned`);
     const ref = fs.readFileSync(path.join(REPO, "html", "assets", "devices", "refined", `${s}.webp`));
-    assert.equal(orig.subarray(0, 4).toString("ascii"), "RIFF", `Original ${s}.webp preserved`);
     assert.equal(ref.subarray(0, 4).toString("ascii"), "RIFF", `Refined ${s}.webp is valid RIFF`);
     assert.equal(ref.subarray(8, 12).toString("ascii"), "WEBP", `Refined ${s}.webp is valid WEBP`);
     assert.ok(installSh.includes(`"html/assets/devices/refined/${s}.webp"`), `install.sh includes refined ${s}.webp`);
@@ -3039,7 +3029,7 @@ await test("v3.4.2: Refined industrial hardware WebPs, standalone rollbackable d
   assert.equal(studioCss.includes("@keyframes"), false, "device-studio.css has zero continuous/keyframe animations");
   assert.ok(studioCss.includes('data-motion="off"') && studioCss.includes('data-motion="light"') && studioCss.includes("prefers-reduced-motion"), "device-studio.css respects motion tiers");
   assert.ok(HTML.includes(`<link rel="stylesheet" href="css/device-studio.css?v=${CURRENT_VERSION}" />`), "index.html links standalone device-studio.css");
-  assert.ok(installSh.includes('"html/css/device-studio.css"') && SW_JS.includes('"/css/device-studio.css"'), "install.sh & sw.js register device-studio.css");
+  assert.ok(installSh.includes('"html/css/device-studio.css"') && SW_JS.includes("/css/device-studio.css"), "install.sh & sw.js register device-studio.css");
   assert.equal(tvHtml.includes("device-studio"), false, "TV does not load device-studio.css");
 });
 
@@ -3255,9 +3245,11 @@ await test("v3.6.2: Mobile first-tap update check — followup bypasses cooldown
 await test("v3.6.3: Brand app icons (512px & 192px) updated across HTML, manifest, topbar & version-aware SW media cache", () => {
   const icon512 = fs.readFileSync(path.join(REPO, "html/icon.png"));
   const icon192 = fs.readFileSync(path.join(REPO, "html/icon-192.png"));
+  const icon64 = fs.readFileSync(path.join(REPO, "html/icon-64.png"));
   assert.equal(icon512[0], 0x89 && icon512[1] === 0x50 ? 0x89 : -1, "html/icon.png valid PNG");
   assert.equal(icon192[0], 0x89 && icon192[1] === 0x50 ? 0x89 : -1, "html/icon-192.png valid PNG");
-  assert.ok(HTML.includes(`src="icon-192.png?v=${CURRENT_VERSION}"`) && CSS.includes(".brand-logo-img"), "Topbar brand logo uses versioned Apple Layers icon");
+  assert.equal(icon64[0], 0x89 && icon64[1] === 0x50 ? 0x89 : -1, "html/icon-64.png valid lightweight favicon PNG");
+  assert.ok(HTML.includes('href="icon-64.png?v=m1"') && HTML.includes('src="icon-192.png?v=m1"') && CSS.includes(".brand-logo-img"), "Favicon uses lightweight 64px PNG and persistent ?v=m1 media cache key");
   assert.ok(SW_JS.includes('url.searchParams.has("v")'), "SW media cache keys versioned icon URLs independently");
 });
 
@@ -3308,7 +3300,7 @@ await test("v3.9.0: Crafted Motion & Glass Surface System (7 effects) — strict
   const motionCssCode = motionCss.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.equal(/\.mobile-tabbar\s*[,{][^}]*position\s*:\s*relative/.test(motionCssCode), false, "crafted-motion.css never overrides mobile-tabbar fixed positioning");
   assert.ok(motionCss.includes(".hl-spot-orb") && motionCss.includes(".hl-nav-pill-ghost") && motionCss.includes("prefers-reduced-motion") && motionCss.includes('data-motion="off"'), "crafted-motion.css defines spotlight, floating pill & motion accessibility guards");
-  for (const sym of ["initSpotlight", "initSlidingNumbers", "initBlurReveal", "bindFloatingPillGlide", "initSmoothDisclosure", "initMicroIcons"]) {
+  for (const sym of ["initSlidingNumbers", "initBlurReveal", "bindFloatingPillGlide", "initSmoothDisclosure", "initMicroIcons"]) {
     assert.ok(motionJs.includes(sym), `portal-motion.js implements ${sym}`);
   }
   assert.ok(installSh.includes('"html/css/crafted-motion.css"') && installSh.includes('"html/js/portal-motion.js"'), "install.sh includes crafted-motion assets");
@@ -3428,9 +3420,9 @@ await test("P1-11: TV polling watchdog honors exponential backoff and avoids unc
   assert.equal(/\b(const|let)\s+/.test(tvJs) || tvJs.includes("=>"), false, "tv.js remains strictly ES5-compatible for Android 6 / Chromium 56");
 });
 
-await test("P1-06: Disabled Spotlight engine skips pointermove/DOM/WAAPI initialization", () => {
+await test("P1-06: Dead Spotlight engine cleanly pruned from portal-motion.js", () => {
   const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
-  assert.ok(motionJs.includes("const SPOTLIGHT_ENABLED = false;") && motionJs.includes("if (!SPOTLIGHT_ENABLED) return;"), "initSpotlight short-circuits cleanly while visual is disabled");
+  assert.equal(motionJs.includes("initSpotlight"), false, "Disabled Spotlight dead code removed completely");
 });
 
 await test("P1-07: Mirrored throughput reuses pooled SVG rects/ticks, caches width via ResizeObserver, and avoids 3-way rate animation collision", () => {
@@ -3439,7 +3431,7 @@ await test("P1-07: Mirrored throughput reuses pooled SVG rects/ticks, caches wid
   assert.ok(porcJs.includes("svg._barPool") && porcJs.includes("svg._tickPool") && porcJs.includes("_cachedVw"), "renderMirroredThroughput pools SVG rect/tick nodes and caches container width");
   assert.equal(porcJs.includes('barsGrpEl.textContent = "";'), false, "renderMirroredThroughput no longer destroys all SVG bars on every 5s tick");
   assert.equal(motionJs.includes('"inetDownVal"'), false, "portal-motion.js does not collide with app.js animateRateValue on inetDownVal/inetUpVal");
-  assert.ok(motionJs.includes("el.offsetParent === null"), "triggerNumberRoll skips hidden DOM elements");
+  assert.ok(motionJs.includes("!el.isConnected || el.hidden") && !motionJs.includes("el.offsetParent"), "triggerNumberRoll skips hidden DOM elements without triggering forced reflow");
 });
 
 await test("P1-08: flushDirtyViews coalesces syncPorcelainModules to 1x, passes presence to Timeline, and skips hidden legacy presenceSection", () => {
@@ -3489,10 +3481,8 @@ await test("Phase 3 Batch 3 (P2-06b): Dynamic CIDR terminal grouping & sanitized
   assert.equal(httpsDoc.includes("aihibo.com") || httpsDoc.includes("192.168.31.188"), false, "HTTPS-DEPLOYMENT-GUIDE.md removes personal domain and LAN IP");
 });
 
-await test("Product Batch 1 (OPT-01/02/03/04/09): Mobile #links overflow fix, on_demand RCA parity, no undefinedms, site-tabs fade & viewport matchMedia redock", () => {
-  const intelJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
+await test("Product Batch 1 (OPT-01/02/03/04/09): Mobile #links overflow fix, no undefinedms, site-tabs fade & viewport matchMedia redock", () => {
   assert.ok(CSS.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") && CSS.includes("#view-links .net-diag-layout.has-issues .net-diag-side-col {\n    order: 0;"), "OPT-01: Mobile #links action grid wraps 2x2 and keeps topology above fold");
-  assert.ok(intelJs.includes("isOnDemand && p.healthy === false && scope !== \"single\"") && intelJs.includes("abnormalDeviceCount"), "OPT-02: Passive RCA excludes normal on_demand standby while preserving single-target active checks and distinguishing device vs cause counts");
   assert.ok(APP_JS.includes('const rawMs = t.ms != null ? t.ms : t.latencyMs') && APP_JS.includes('if (!raw) {\n      return { short: "—", detail: "未检测" };'), "OPT-03: Network quality latency never renders undefinedms and distinguishes unprobed from timeout");
   assert.ok(CSS.includes("mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent 100%)"), "OPT-04: Mobile .site-tabs adds scroll affordance and right padding");
   assert.ok(APP_JS.includes('_inetViewportMqBound') && APP_JS.includes('window.matchMedia("(min-width: 960px)")'), "OPT-09: Desktop sidebar re-docks synchronously on viewport breakpoint transitions without duplicate listeners");
@@ -3636,10 +3626,6 @@ await test("v3.16.3: summarizeTailscaleCrossSite never treats Home DERP (relay) 
   }, false);
   assert.equal(peerRes.dot, "ts");
   assert.equal(peerRes.label, "Peer 直连");
-
-  // 5. Diagnostic intel export never falls back to home DERP when not actively relayed
-  const intelJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
-  assert.equal(intelJs.includes("sl && (sl.derpRegion || sl.relay)"), false, "portal-links-intel.js never exports home DERP as active derpRegion");
 });
 
 await test("v3.16.4: Mobile Network Activity shows 24H GB/TB volume and clean 4x HH:MM + 现在 X-axis ticks", () => {
@@ -4516,7 +4502,7 @@ await test("v3.20.16: Round 2 P1/P2 SW timeouts, JS read-only/search/poll harden
   assert.ok(haJs.includes("pollFailStreak >= 3") && haJs.includes("finishPollTimeout()"), "Health Audit caps poll failures & stops spinning at deadline");
   assert.ok(prJs.indexOf('err.code === "read_only_mode"') < prJs.indexOf("err.status === 401"), "Proxy Routing checks read_only_mode before 401/403 token prompt");
   assert.ok(rkJs.includes("const validPids = new Set(u.ports.map") && rkJs.includes("if (collapsed) return;"), "Rack editor prunes dangling cables on port preset and skips collapsed SVG render");
-  assert.ok(topoJs.includes("pingPollFailStreak >= 3"), "Topology ping poll bounds consecutive network retries");
+  assert.equal(topoJs.includes("function runOsRouteCheck"), false, "Removed dead side-panel topology diag pollers cleanly");
   assert.ok(infraJs.includes('"__loading__"') && infraJs.includes("infraRevealObs.disconnect()"), "Infra distinguishes loading vs empty and disconnects observer on cleanup");
   assert.ok(qbJs.includes("pendingForce") && qbJs.includes("finally {\n        loading = false;\n        setSpinning(false);\n        reconcilePolling();"), "qBittorrent monitor queues forced refresh and reconciles polling in finally");
   assert.ok(porcJs.includes('ctx.switchTab("devices")') && porcJs.includes('devPaneNow && !devPaneNow.classList.contains("active")'), "Porcelain sidebar hero switches to Home tab before scroll and skips hidden active strip rebuild");
@@ -4559,7 +4545,6 @@ await test("v3.20.18: Round 3 P1/P2 SW fallback, JS concurrency/readOnly/polling
   const swJs = fs.readFileSync(path.join(REPO, "html/sw.js"), "utf8");
   const haJs = fs.readFileSync(path.join(REPO, "html/js/portal-health-audit.js"), "utf8");
   const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
-  const liJs = fs.readFileSync(path.join(REPO, "html/js/portal-links-intel.js"), "utf8");
   const porcJs = fs.readFileSync(path.join(REPO, "html/js/portal-porcelain.js"), "utf8");
   const cliJs = fs.readFileSync(path.join(REPO, "html/js/portal-clients.js"), "utf8");
   const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
@@ -4576,8 +4561,8 @@ await test("v3.20.18: Round 3 P1/P2 SW fallback, JS concurrency/readOnly/polling
   assert.ok(APP_JS.includes("healthAuditModule.fetchState(false)") && APP_JS.includes("renderNetworkTimeline({\n        devices,"), "Context refresh updates Health Audit and Porcelain timeline receives devices");
   assert.ok(APP_JS.includes("reenabledModules") && APP_JS.includes("window.isPortalReadOnly") && APP_JS.includes("只读模式禁止修改检测目标"), "Layout customizer hydrates re-enabled Home modules and readOnly hides/guards mutating controls");
   assert.ok(APP_JS.includes("internetPayload.speedtest = { ...internetPayload.speedtest, running: false }") && APP_JS.includes("{ passive: false }"), "Speedtest poll exhaustion unlocks UI and swipe-to-close prevents passive scroll bleed");
-  assert.ok(haJs.includes("interruptedByOffline") && topoJs.includes("schedulePingPoll(activePingTask.taskId, activePingScope)") && topoJs.includes("netcheckPollCount >= 6"), "Health Audit and Topology diagnostics recover cleanly when returning to foreground");
-  assert.ok(liJs.includes("liveTs.available === false") && liJs.includes("pendingHistoryReset") && liJs.includes("mySeq !== snapViewSeq"), "Links intel uses real tailscale.available flag and guards concurrent history/snapshot loads");
+  assert.ok(haJs.includes("interruptedByOffline"), "Health Audit recovers cleanly when returning to foreground");
+  assert.equal(fs.existsSync(path.join(REPO, "html/js/portal-links-intel.js")), false, "Orphaned portal-links-intel.js stays cleanly removed");
   assert.ok(porcJs.includes("lastPresenceCtx.openTrueModal") && cliJs.includes("window.isPortalReadOnly") && qbJs.includes("fellBackToCache"), "Porcelain modal uses true modal trap, Clients honors readOnly/editingMac reset & qB preserves auth-fallback toast");
   assert.ok(instSh.includes('"UPDATE_STATE_DIR"') && instSh.includes('[ ! -f "${INSTALL_DIR}/docker-compose.yml" ]'), "install.sh excludes UPDATE_STATE_DIR from env migration and preserves existing docker-compose.yml");
   assert.ok(cliCss.includes(".clients-search-input:focus-visible") && cliCss.includes("font-size: 16px;") && cliCss.includes(".clients-rename-act"), "Clients CSS adds search focus ring, wraps mobile totals & sets 16px/36px mobile controls");
@@ -5464,11 +5449,47 @@ await test("v3.20.41: Mobile Settings enforces strict monotonic typography scale
   assert.ok(
     CSS.includes("@media (hover: hover) and (pointer: fine) {\n  .ios-disclosure-head:hover {") &&
     CSS.includes("#view-settings .ios-set-row > .setting-actions-row:has(> .btn:nth-child(3)):not(:has(> .btn:nth-child(4)))") &&
-    CSS.includes("#view-settings .ios-set-row > label.check-row > input[type=\"checkbox\"] {") &&
+    CSS.includes("#view-settings .ios-set-row:not(#tokenRow) > label.check-row > input[type=\"checkbox\"] {") &&
     CSS.includes("#view-settings #tokenRow .token-input {") &&
     porcCss.includes(':root[data-skin="porcelain-os"] #view-settings .ios-set-group {'),
-    "Settings uses touch-safe hover, exact 2/3/2x2 button grids, iOS toggle switch, unclipped token row & 20px Porcelain cards"
+    "Settings uses touch-safe hover, exact 2/3/2x2 button grids, scoped iOS toggle switch, unclipped token row & 20px Porcelain cards"
   );
+});
+
+await test("v3.21.0: Full-stack optimization batch — UX fixes, dead code cleanup, SW icon caching, polling hygiene & mobile Clients/Proxy polish", () => {
+  const topoJs = fs.readFileSync(path.join(REPO, "html/js/portal-topology.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html/js/portal-clients.js"), "utf8");
+  const cliCss = fs.readFileSync(path.join(REPO, "html/css/clients-view.css"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html/js/portal-proxy-routing.js"), "utf8");
+  const prCss = fs.readFileSync(path.join(REPO, "html/css/proxy-routing.css"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html/js/portal-health-audit.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
+
+  // Batch 1: U1/U2/U3/U5/F1
+  assert.ok(APP_JS.includes("topologyModule.clearSelection()"), "U1: Closing drawer clears active topology selection");
+  assert.ok(topoJs.includes("if (hasSelection()) {\n          clearSelection();"), "U1: Blank canvas click clears vertical-tree selection");
+  assert.ok(CSS.includes(".home-anom-bar {\n  position: fixed;\n  top: calc(var(--topbar-h, 52px) + env(safe-area-inset-top, 0px) + 6px);\n  left: 50%;\n  transform: translateX(-50%);\n  z-index: 84;"), "U3: Anomaly banner z-index stays below detailDrawer (90)");
+  assert.ok(CSS.includes(".settings-search-box input {\n    font-size: 16px !important;") && CSS.includes("#view-settings #tokenRow .token-input {") && CSS.includes("font-size: 16px !important;"), "U2: Mobile Settings inputs keep >=16px to prevent iOS Safari zoom");
+  assert.ok(CSS.includes("#view-links .topo-stage.is-vertical-tree .topo-hpill-toggle::before"), "U5: Vertical topology collapse toggle expands touch hitbox");
+  assert.ok(APP_JS.includes('"腾讯 DNS": "brands/dnspod.svg"') && APP_JS.includes('"Apple": "brands/apple.svg"') && APP_JS.includes('"GitHub": "brands/github.svg"'), "F1: Inline ASSET_MAP.brands matches asset-map.json to prevent guaranteed boot rebuild");
+
+  // Batch 2: F2/F3/F4/F5
+  assert.equal(fs.existsSync(path.join(REPO, "html/js/portal-links-intel.js")), false, "F2: Orphaned portal-links-intel.js removed");
+  assert.equal(fs.existsSync(path.join(REPO, "html/devices")), false, "F2: Orphaned html/devices/*.webp removed");
+  assert.ok(fs.existsSync(path.join(REPO, "html/icon-64.png")) && SW_JS.includes('"/icon-64.png?v=m1"') && !SW_JS.includes('"/index.html",\n  `/app.css'), "F3: Lightweight 64px favicon, stable ?v=m1 media keys & deduplicated SW CORE_ASSETS");
+  assert.ok(APP_JS.includes("lastDriftSwCheckTarget !== srv") && APP_JS.includes("checkSwUpdateThrottled(true)"), "F3: Version drift proactively triggers SW update before reload");
+  assert.ok(APP_JS.includes("Promise.all([loadScriptOnce(particlesSrc), loadScriptOnce(topoSrc)])"), "F4: Links lazy scripts download in parallel while preserving execution order");
+  assert.ok(APP_JS.includes('if (activeTab !== "devices") return true;') && APP_JS.includes("window.__portalBootSettled = true;"), "F4: Desktop inetTraffic stops off Home tab and boot low-power gate settles first");
+  assert.ok(haJs.includes("function load(force = false)") && qbJs.includes("(Date.now() - lastFetchedAt) < 15000"), "F4: Health Audit deferred past boot gate & qB monitor enforces 15s load TTL");
+  assert.ok(!cliJs.includes('document.addEventListener("visibilitychange"') && cliJs.includes("(now - lastCacheSaveAt) < 15000"), "F4/F5: Clients removes duplicate wake listeners and throttles localStorage writes");
+  assert.ok(topoJs.includes("Phase 1: Batch all DOM layout reads first"), "F5: syncFramelessOutgoingAnchors batches reads before writes");
+
+  // Batch 4: U4/U6
+  const sparkSlice = cliJs.slice(cliJs.indexOf("function buildRateSparkline"), cliJs.indexOf("function filterAndSort"));
+  assert.ok(APP_JS.includes("window.openGenericClientDrawer =") && cliJs.includes("openGenericClientDrawer(") && sparkSlice.includes("clients-spark-up") && sparkSlice.includes("clients-spark-down") && !sparkSlice.includes("#2563eb") && !sparkSlice.includes("#10b981"), "U4: All LAN clients open detail drawer and use theme-aware sparkline classes");
+  assert.ok(cliCss.includes("@media (max-width: 820px), (hover: none), (pointer: coarse)") && cliCss.includes('.clients-mob-band-tag') && cliCss.includes(':root[data-skin="porcelain-os"] .clients-card'), "U4: Touch devices show client action buttons, mobile band tags & Porcelain 20px cards");
+  assert.ok(CSS.includes("scroll-margin-top: calc(var(--topbar-h, 52px)") && CSS.includes(':root[data-skin="porcelain-os"] .detail-drawer {\n    border-radius: 20px 20px 0 0;'), "U6: Jump targets set scroll-margin-top & mobile Porcelain drawer uses 20px corners");
+  assert.ok(prJs.includes("pr-map-hit-area") && prJs.includes("var mobList = el(\"div\", \"pr-mob-list pr-mobile-only\")") && prCss.includes(".pr-close-conn-btn {\n    min-height: 30px;"), "U6: Proxy Routing adds enlarged map touch hitboxes, mobile rules cards & comfortable disconnect buttons");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

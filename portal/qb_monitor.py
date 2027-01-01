@@ -240,6 +240,7 @@ class QbittorrentMonitor:
         # In-memory SWR cache
         self._last_ok_mono = 0.0
         self._last_err_mono = 0.0
+        self._bg_refreshing = False
         self._last_ok_iso = ""
         self._last_online = False
         self._last_error = ""
@@ -545,18 +546,7 @@ class QbittorrentMonitor:
             "tasks": [dict(t) for t in live["tasks"]],
         }
 
-    def get_status(self, force=False):
-        if not self.configured:
-            with self._lock:
-                return self._build_payload_locked()
-
-        now_m = time.monotonic()
-        with self._lock:
-            if not force and self._last_ok_mono > 0 and (now_m - self._last_ok_mono) < self.swr_ttl_sec and self._last_online:
-                return self._build_payload_locked()
-            if not force and self._last_err_mono > 0 and (now_m - self._last_err_mono) < self.swr_ttl_sec and not self._last_online:
-                return self._build_payload_locked()
-
+    def _refresh_sync(self, force=False):
         with self._fetch_lock:
             now_m = time.monotonic()
             with self._lock:
@@ -598,6 +588,52 @@ class QbittorrentMonitor:
                 self._last_err_mono = time.monotonic()
                 self._last_error = err_code
                 return self._build_payload_locked()
+
+    def _trigger_bg_refresh(self):
+        with self._lock:
+            if self._bg_refreshing:
+                return
+            self._bg_refreshing = True
+
+        def _worker():
+            try:
+                self._refresh_sync(force=False)
+            finally:
+                with self._lock:
+                    self._bg_refreshing = False
+
+        try:
+            t = threading.Thread(target=_worker, daemon=True, name="portal-qb-swr")
+            t.start()
+        except Exception:
+            with self._lock:
+                self._bg_refreshing = False
+
+    def get_status(self, force=False):
+        if not self.configured:
+            with self._lock:
+                return self._build_payload_locked()
+
+        now_m = time.monotonic()
+        with self._lock:
+            has_cache = self._last_ok_mono > 0 or self._last_err_mono > 0
+            if not force and self._last_ok_mono > 0 and (now_m - self._last_ok_mono) < self.swr_ttl_sec and self._last_online:
+                return self._build_payload_locked()
+            if not force and self._last_err_mono > 0 and (now_m - self._last_err_mono) < self.swr_ttl_sec and not self._last_online:
+                return self._build_payload_locked()
+            if not force and has_cache:
+                cached_payload = self._build_payload_locked()
+                cached_payload["stale"] = True
+                cached_payload["refreshing"] = True
+                should_bg = True
+            else:
+                cached_payload = None
+                should_bg = False
+
+        if should_bg:
+            self._trigger_bg_refresh()
+            return cached_payload
+        return self._refresh_sync(force=force)
 
     def refresh(self):
         return self.get_status(force=True)

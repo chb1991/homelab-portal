@@ -258,6 +258,57 @@ class NetworkClientsCollector:
                 pass
             raise
 
+    def _patch_cache_meta_locked(self, mac, *, alias=None, hidden=None):
+        """Patch warm in-memory client cache immediately after alias/hide POST so UI never blocks on MiWiFi HTTP."""
+        snap = self._cache
+        if not isinstance(snap, dict) or not isinstance(snap.get("clients"), list):
+            return
+        pres_by_ip, pres_by_mac = self._build_presence_alias_index()
+        new_clients = []
+        for c in snap["clients"]:
+            if not isinstance(c, dict):
+                continue
+            item = dict(c)
+            if str(item.get("mac") or "").upper() == mac:
+                if alias is not None:
+                    item["customAlias"] = alias
+                    raw_name = str(item.get("rawName") or "")
+                    oname = str(item.get("oname") or "")
+                    ip_addr = str(item.get("ip") or "")
+                    pres_match = pres_by_mac.get(mac) or (pres_by_ip.get(ip_addr) if ip_addr else None)
+                    if alias:
+                        item["name"] = alias
+                    elif pres_match and pres_match.get("name"):
+                        item["name"] = pres_match["name"]
+                    else:
+                        item["name"] = raw_name or ip_addr or mac
+                    if oname and oname.lower() != item["name"].lower():
+                        item["subtitle"] = oname
+                    elif raw_name and raw_name.lower() != item["name"].lower():
+                        item["subtitle"] = raw_name
+                    else:
+                        item["subtitle"] = mac
+                if hidden is not None:
+                    item["hidden"] = bool(hidden)
+            new_clients.append(item)
+        vis = [c for c in new_clients if not c.get("hidden")]
+        old_sum = snap.get("summary") or {}
+        new_sum = {
+            "total": len(vis),
+            "online": sum(1 for c in vis if c.get("online")),
+            "band5g": sum(1 for c in vis if c.get("online") and c.get("band") == "5g"),
+            "band24g": sum(1 for c in vis if c.get("online") and c.get("band") == "2.4g"),
+            "wired": sum(1 for c in vis if c.get("online") and c.get("band") == "wired"),
+            "controlled": sum(1 for c in vis if c.get("controlled")),
+            "hiddenCount": len(new_clients) - len(vis),
+            "totalUpBps": int(old_sum.get("totalUpBps") or 0),
+            "totalDownBps": int(old_sum.get("totalDownBps") or 0),
+        }
+        updated_snap = dict(snap)
+        updated_snap["clients"] = new_clients
+        updated_snap["summary"] = new_sum
+        self._cache = updated_snap
+
     def set_alias(self, raw_mac, raw_name):
         mac = str(raw_mac or "").strip().upper().replace("-", ":")
         if not _MAC_RE.match(mac):
@@ -277,7 +328,7 @@ class NetworkClientsCollector:
             with self._lock:
                 self._aliases = updated
                 self._meta_gen += 1
-                self._cache_at = 0.0
+                self._patch_cache_meta_locked(mac, alias=name)
         return {"mac": mac, "name": name}
 
     def set_hidden(self, raw_mac, hidden):
@@ -299,7 +350,7 @@ class NetworkClientsCollector:
             with self._lock:
                 self._hidden_macs = updated_hidden
                 self._meta_gen += 1
-                self._cache_at = 0.0
+                self._patch_cache_meta_locked(mac, hidden=want_hidden)
         return {"mac": mac, "hidden": want_hidden}
 
     def _build_presence_alias_index(self):
@@ -439,23 +490,24 @@ class NetworkClientsCollector:
                 mac = str(row.get("mac") or "").strip().upper()
                 if not mac:
                     continue
-                ip_entries = row.get("ip") if isinstance(row.get("ip"), list) else []
-                first_ip = ip_entries[0] if ip_entries and isinstance(ip_entries[0], dict) else {}
+                ip_entries = [e for e in (row.get("ip") if isinstance(row.get("ip"), list) else []) if isinstance(e, dict)]
+                first_ip = next((e for e in ip_entries if str(e.get("ip") or "").strip()), (ip_entries[0] if ip_entries else {}))
                 ip_addr = str(first_ip.get("ip") or "").strip()
                 stats = row.get("statistics") if isinstance(row.get("statistics"), dict) else {}
 
                 online = bool(_safe_int(row.get("online")))
-                up_bps = _safe_int(stats.get("upspeed") or first_ip.get("upspeed"))
-                down_bps = _safe_int(stats.get("downspeed") or first_ip.get("downspeed"))
-                online_sec = _safe_int(stats.get("online") or first_ip.get("online"))
+                up_bps = _safe_int(stats.get("upspeed") or first_ip.get("upspeed")) if online else 0
+                down_bps = _safe_int(stats.get("downspeed") or first_ip.get("downspeed")) if online else 0
+                online_sec = _safe_int(stats.get("online") or first_ip.get("online")) if online else 0
 
                 cum = cum_by_mac.get(mac) or {}
                 total_up_bytes = _safe_int(cum.get("upload"))
                 total_down_bytes = _safe_int(cum.get("download"))
-                if up_bps == 0 and cum.get("upspeed"):
-                    up_bps = _safe_int(cum.get("upspeed"))
-                if down_bps == 0 and cum.get("downspeed"):
-                    down_bps = _safe_int(cum.get("downspeed"))
+                if online:
+                    if up_bps == 0 and cum.get("upspeed"):
+                        up_bps = _safe_int(cum.get("upspeed"))
+                    if down_bps == 0 and cum.get("downspeed"):
+                        down_bps = _safe_int(cum.get("downspeed"))
 
                 auth = row.get("authority") if isinstance(row.get("authority"), dict) else {}
                 wan_allowed = _safe_int(auth.get("wan", 1), 1) != 0
@@ -567,8 +619,10 @@ class NetworkClientsCollector:
                             c["portalImage"] = matched_entry["image"]
                         claimed_ids.add(matched_entry["id"])
 
-            total_up_bps = _safe_int(mi.get("wanUpBps")) or sum(c["upBps"] for c in clients)
-            total_down_bps = _safe_int(mi.get("wanDownBps")) or sum(c["downBps"] for c in clients)
+            raw_wan_up = mi.get("wanUpBps")
+            raw_wan_dn = mi.get("wanDownBps")
+            total_up_bps = _safe_int(raw_wan_up) if raw_wan_up is not None else sum(c["upBps"] for c in clients if c["online"])
+            total_down_bps = _safe_int(raw_wan_dn) if raw_wan_dn is not None else sum(c["downBps"] for c in clients if c["online"])
         else:
             sources.append({
                 "id": "miwifi",
@@ -583,9 +637,9 @@ class NetworkClientsCollector:
         summary = {
             "total": len(visible_clients),
             "online": sum(1 for c in visible_clients if c["online"]),
-            "band5g": sum(1 for c in visible_clients if c["band"] == "5g"),
-            "band24g": sum(1 for c in visible_clients if c["band"] == "2.4g"),
-            "wired": sum(1 for c in visible_clients if c["band"] == "wired"),
+            "band5g": sum(1 for c in visible_clients if c["online"] and c["band"] == "5g"),
+            "band24g": sum(1 for c in visible_clients if c["online"] and c["band"] == "2.4g"),
+            "wired": sum(1 for c in visible_clients if c["online"] and c["band"] == "wired"),
             "controlled": sum(1 for c in visible_clients if c["controlled"]),
             "hiddenCount": len(clients) - len(visible_clients),
             "totalUpBps": total_up_bps,

@@ -285,7 +285,7 @@ class PortalUpdater:
             proxy = ""
 
         def _check_github_tags():
-            raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/tags?per_page=100", timeout=3.5)
+            raw = self._fetch_text(f"https://api.github.com/repos/{self.repo}/tags?per_page=30", timeout=3.5)
             tags = json.loads(raw)
             best_ver = None
             best_tag = ""
@@ -386,35 +386,54 @@ class PortalUpdater:
                 except Exception as exc:
                     err = type(exc).__name__
 
-        if latest_tag and is_newer_version(latest_tag, self.current_version):
-            cl_urls = [
-                f"https://gcore.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
-                f"https://cdn.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
-                f"https://fastly.jsdelivr.net/gh/{self.repo}@{latest_tag}/CHANGELOG.md",
-            ]
-            if proxy:
-                cl_urls.append(f"{proxy}https://raw.githubusercontent.com/{self.repo}/{latest_tag}/CHANGELOG.md")
-            cl_urls.append(f"https://raw.githubusercontent.com/{self.repo}/{latest_tag}/CHANGELOG.md")
-            for u in cl_urls:
-                try:
-                    cl_txt = self._fetch_text(u, timeout=3.0)
-                    notes = _extract_latest_changelog(cl_txt, latest_tag)
-                    if notes:
-                        break
-                except Exception:
-                    continue
-
+        # Publish discovered latest_tag IMMEDIATELY so manual checks never stall 10–15s on CHANGELOG.md mirrors
         with self._lock:
             self._checked_at = time.monotonic()
             self._checked_iso = _now_iso()
             if latest_tag:
+                prev_tag = self._latest_tag
                 self._latest_tag = latest_tag
-                self._release_notes = notes
+                if prev_tag != latest_tag:
+                    self._release_notes = ""
                 self._last_error = ""
             else:
                 self._last_error = err or "check_failed"
             self._checking = False
             self._check_done_ev.set()
+
+        if latest_tag and is_newer_version(latest_tag, self.current_version):
+            def _fetch_notes_bg(tag_for_notes, proxy_prefix):
+                cl_urls = [
+                    f"https://gcore.jsdelivr.net/gh/{self.repo}@{tag_for_notes}/CHANGELOG.md",
+                    f"https://cdn.jsdelivr.net/gh/{self.repo}@{tag_for_notes}/CHANGELOG.md",
+                ]
+                if proxy_prefix:
+                    cl_urls.append(f"{proxy_prefix}https://raw.githubusercontent.com/{self.repo}/{tag_for_notes}/CHANGELOG.md")
+                cl_urls.append(f"https://raw.githubusercontent.com/{self.repo}/{tag_for_notes}/CHANGELOG.md")
+                fetched_notes = ""
+                for u in cl_urls:
+                    try:
+                        cl_txt = self._fetch_text(u, timeout=2.5)
+                        fetched_notes = _extract_latest_changelog(cl_txt, tag_for_notes)
+                        if fetched_notes:
+                            break
+                    except Exception:
+                        continue
+                if fetched_notes:
+                    with self._lock:
+                        if self._latest_tag == tag_for_notes:
+                            self._release_notes = fetched_notes
+
+            try:
+                nt = threading.Thread(
+                    target=_fetch_notes_bg,
+                    args=(latest_tag, proxy),
+                    name="portal-upd-notes",
+                    daemon=True,
+                )
+                nt.start()
+            except Exception:
+                pass
 
     def check_update(self, force=False, admin_token_configured=None):
         now = time.monotonic()

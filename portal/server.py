@@ -259,7 +259,13 @@ class PortalApp:
         now = time.monotonic()
         with self._auth_fail_lock:
             if len(self._auth_fails) >= 256 and key not in self._auth_fails:
-                self._auth_fails.clear()
+                expired = [k for k, ts in self._auth_fails.items() if not ts or (now - ts[-1]) >= window_sec]
+                for k in expired:
+                    self._auth_fails.pop(k, None)
+                if len(self._auth_fails) >= 256:
+                    oldest = sorted(self._auth_fails.items(), key=lambda kv: kv[1][-1] if kv[1] else 0.0)
+                    for k, _ in oldest[: max(1, len(self._auth_fails) - 191)]:
+                        self._auth_fails.pop(k, None)
             rec = [t for t in self._auth_fails.get(key, ()) if (now - t) < window_sec]
             rec.append(now)
             self._auth_fails[key] = rec[-16:]
@@ -635,6 +641,14 @@ def make_handler(app: PortalApp):
             except OSError:
                 pass
 
+        def parse_request(self):
+            # Restore per-request active timeout as soon as request line bytes arrive on a keep-alive socket
+            try:
+                self.request.settimeout(REQUEST_TIMEOUT)
+            except OSError:
+                pass
+            return super().parse_request()
+
         def handle_one_request(self):
             self._force_close_conn = False
             self._body_consumed = False
@@ -750,7 +764,7 @@ def make_handler(app: PortalApp):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             use_gz = len(body) >= 512 and self._accepts_gzip()
             if use_gz:
-                body = gzip.compress(body, compresslevel=5)
+                body = gzip.compress(body, compresslevel=2)
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             if use_gz:

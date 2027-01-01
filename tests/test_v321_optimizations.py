@@ -1,0 +1,182 @@
+"""Regression tests for v3.21.0 full-stack optimization batches (O1, B1, B2, B3, O2)."""
+
+import os
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from portal.clients import NetworkClientsCollector
+from portal.health_audit import evaluate_raw_audit
+from portal.proxy_routing import ProxyRoutingCollector
+from portal.qb_monitor import QbittorrentMonitor
+from portal.security import get_ssl_context
+from portal.server import PortalApp
+from portal.storage import load_config
+
+
+class _StubInternet:
+    def __init__(self, payload):
+        self.payload = payload
+        self.calls = 0
+
+    def fetch_miwifi_clients(self):
+        self.calls += 1
+        return self.payload
+
+
+class _StubStore:
+    def list_devices(self):
+        return []
+
+
+class TestV321Optimizations(unittest.TestCase):
+    def test_o1_corrupted_config_preserves_env_admin_token_and_locks_readonly(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = os.path.join(td, "config.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                f.write("{corrupted_json")
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "PORTAL_ADMIN_TOKEN": "env-secret-token-321",
+                    "PORTAL_PRIVATE_ONLY": "0",
+                    "PORTAL_READ_ONLY": "0",
+                },
+                clear=False,
+            ):
+                cfg = load_config(cfg_path)
+            self.assertTrue(cfg["_meta"]["corrupted"])
+            self.assertTrue(cfg["security"]["private_only"])
+            self.assertTrue(cfg["security"]["read_only"])
+            self.assertEqual(cfg["security"]["admin_token"], "env-secret-token-321")
+
+    def test_b2_ssl_context_cached_singleton(self):
+        c1 = get_ssl_context(verify_tls=True)
+        c2 = get_ssl_context(verify_tls=True)
+        u1 = get_ssl_context(verify_tls=False)
+        u2 = get_ssl_context(verify_tls=False)
+        self.assertIs(c1, c2)
+        self.assertIs(u1, u2)
+        self.assertIsNot(c1, u1)
+
+    def test_b3_offline_clients_zero_speed_and_alias_patches_cache_without_http(self):
+        payload = {
+            "ok": True,
+            "enabled": True,
+            "routerLabel": "小米主路由",
+            "wanUpBps": 0,
+            "wanDownBps": 0,
+            "bandMap": {"5g": "Home"},
+            "staticMacs": [],
+            "cumByMac": {"AA:BB:CC:DD:EE:01": {"upload": 100, "download": 200, "upspeed": 9999, "downspeed": 8888}},
+            "rawList": [
+                {
+                    "mac": "AA:BB:CC:DD:EE:01",
+                    "name": "OldPhone",
+                    "oname": "OldPhone",
+                    "online": 0,
+                    "type": 3,
+                    "authority": {"wan": 1},
+                    "pctlv2": 0,
+                    "ip": [{"ip": "10.0.0.88", "downspeed": "8888", "upspeed": "9999", "online": "1200"}],
+                    "statistics": {"downspeed": "8888", "upspeed": "9999", "online": "1200"},
+                },
+                {
+                    "mac": "AA:BB:CC:DD:EE:02",
+                    "name": "LiveLaptop",
+                    "oname": "LiveLaptop",
+                    "online": 1,
+                    "type": 3,
+                    "authority": {"wan": 1},
+                    "pctlv2": 0,
+                    "ip": [{"ip": ""}, {"ip": "10.0.0.89", "downspeed": "500", "upspeed": "100", "online": "600"}],
+                    "statistics": {"downspeed": "500", "upspeed": "100", "online": "600"},
+                },
+            ],
+        }
+        inet = _StubInternet(payload)
+        with tempfile.TemporaryDirectory() as td:
+            col = NetworkClientsCollector(inet, _StubStore(), data_dir=td)
+            snap = col.get_snapshot(force=True)
+            self.assertEqual(inet.calls, 1)
+            by_mac = {c["mac"]: c for c in snap["clients"]}
+            # Offline client speeds & onlineSec must be zeroed and excluded from active band count
+            self.assertEqual(by_mac["AA:BB:CC:DD:EE:01"]["upBps"], 0)
+            self.assertEqual(by_mac["AA:BB:CC:DD:EE:01"]["downBps"], 0)
+            self.assertEqual(by_mac["AA:BB:CC:DD:EE:01"]["onlineSec"], 0)
+            self.assertEqual(snap["summary"]["band5g"], 1)
+            # Genuine 0 WAN bps must NOT be replaced with sum of client speeds
+            self.assertEqual(snap["summary"]["totalUpBps"], 0)
+            self.assertEqual(snap["summary"]["totalDownBps"], 0)
+            # Second IP entry used when first IP entry is empty
+            self.assertEqual(by_mac["AA:BB:CC:DD:EE:02"]["ip"], "10.0.0.89")
+
+            # Alias update patches warm cache immediately without triggering extra MiWiFi HTTP fetch
+            col.set_alias("AA:BB:CC:DD:EE:02", "开发本")
+            snap2 = col.get_snapshot(force=False)
+            self.assertEqual(inet.calls, 1)
+            by_mac2 = {c["mac"]: c for c in snap2["clients"]}
+            self.assertEqual(by_mac2["AA:BB:CC:DD:EE:02"]["name"], "开发本")
+
+    def test_b3_health_audit_empty_system_does_not_score_100(self):
+        snap = evaluate_raw_audit({"system": {}}, source="host-agent")
+        sys_dim = next(d for d in snap["dimensions"] if d["id"] == "system")
+        self.assertLessEqual(sys_dim["score"], 60)
+
+    def test_b1_qb_monitor_stale_returns_cached_without_blocking(self):
+        with tempfile.TemporaryDirectory() as td:
+            mon = QbittorrentMonitor(td, api_url="http://127.0.0.1:8085", swr_ttl_sec=1.0)
+            mon._last_ok_mono = time.monotonic() - 10.0
+            mon._last_online = True
+            mon._cached_live["downloading"] = 2
+            with mock.patch.object(mon, "_trigger_bg_refresh") as bg_mock:
+                st = mon.get_status(force=False)
+            bg_mock.assert_called_once()
+            self.assertTrue(st["stale"])
+            self.assertTrue(st["refreshing"])
+            self.assertEqual(st["counts"]["downloading"], 2)
+
+    def test_o2_auth_rate_limiter_evicts_oldest_without_wiping_active_lockouts(self):
+        with tempfile.TemporaryDirectory() as td:
+            app = PortalApp(
+                html_dir=td,
+                data_file=os.path.join(td, "devices.json"),
+                config_file=os.path.join(td, "config.json"),
+                ts_sock="/nonexistent.sock",
+            )
+            try:
+                for i in range(255):
+                    app.record_auth_failure(f"10.1.{i // 250}.{i % 250}", window_sec=60.0)
+                for _ in range(6):
+                    app.record_auth_failure("10.0.0.99", window_sec=60.0)
+                allowed, _ = app.check_auth_rate_limit("10.0.0.99", window_sec=60.0, max_fails=6)
+                self.assertFalse(allowed)
+                # Trigger eviction with additional distinct IPs: newest active lockout must survive
+                for i in range(10):
+                    app.record_auth_failure(f"10.2.0.{i}", window_sec=60.0)
+                allowed_after, _ = app.check_auth_rate_limit("10.0.0.99", window_sec=60.0, max_fails=6)
+                self.assertFalse(allowed_after)
+                self.assertLessEqual(len(app._auth_fails), 256)
+            finally:
+                app.flush_state()
+
+    def test_b3_proxy_routing_prunes_closed_connections(self):
+        with tempfile.TemporaryDirectory() as td:
+            col = ProxyRoutingCollector(data_dir=td, config={})
+            with col._lock:
+                col._ingest_connections_locked(
+                    {"uploadTotal": 100, "downloadTotal": 200, "connections": [{"id": "c1", "upload": 100, "download": 200, "chains": ["DIRECT"], "metadata": {"host": "a.cn"}}]},
+                    time.monotonic(),
+                )
+                self.assertIn("c1", col._conn_seen)
+                col._ingest_connections_locked(
+                    {"uploadTotal": 150, "downloadTotal": 300, "connections": [{"id": "c2", "upload": 50, "download": 100, "chains": ["DIRECT"], "metadata": {"host": "b.cn"}}]},
+                    time.monotonic() + 1.0,
+                )
+                self.assertNotIn("c1", col._conn_seen)
+                self.assertIn("c2", col._conn_seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

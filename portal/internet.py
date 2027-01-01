@@ -1237,10 +1237,15 @@ class InternetMonitor:
                 self._traffic_24h_last_wall = wall_now
 
         if drx > 0 or dtx > 0:
-            if dt_wall > 300.0 and prev_wall > 0.0 and not first_baseline:
-                # Smoothly spread multi-minute deltas (e.g. 15-min idle intervals or restart gap) across 5-min buckets
-                span_start = max(prev_wall, wall_now - 86400.0)
-                b_start = int(span_start // 300) * 300
+            spread_start = None
+            if first_baseline and router_uptime_sec is not None and router_uptime_sec > 300:
+                spread_start = max(wall_now - float(router_uptime_sec), wall_now - 86400.0)
+            elif dt_wall > 300.0 and prev_wall > 0.0 and not first_baseline:
+                spread_start = max(prev_wall, wall_now - 86400.0)
+
+            if spread_start is not None:
+                # Smoothly spread multi-minute deltas (first uptime seed, idle intervals, or restart gap) across 5-min buckets
+                b_start = int(spread_start // 300) * 300
                 b_end = int(wall_now // 300) * 300
                 slots = list(range(b_start, b_end + 1, 300)) or [b_end]
                 n_slots = len(slots)
@@ -1494,6 +1499,7 @@ class InternetMonitor:
             self._remote_gen += 1
             self._targets_at = 0.0
             self._remote_at = 0.0
+            self._remote_due_mono.clear()
         self._miwifi_client.configure(
             url=im.get("_miwifi_url") or "",
             password=im.get("_miwifi_password") or "",
@@ -1958,13 +1964,20 @@ class InternetMonitor:
                             self._netcheck["lastError"] = nc.get("error") or "netcheck_failed"
                         else:
                             self._netcheck = nc
+                    now_nc = time.monotonic()
                     if nc.get("globalV4") and not self._public_v4:
                         self._public_v4 = _strip_host_port(nc.get("globalV4"))
+                        self._public_v4_source = "Tailscale netcheck"
                         self._public_v4_err = ""
+                        self._public_ip_ok_at = now_nc
+                        self._public_ip_iso = _now_iso()
                     if nc.get("globalV6") and not self._public_v6:
                         self._public_v6 = _strip_host_port(nc.get("globalV6"))
                         self._public_v6_err = ""
-                    self._netcheck_at = time.monotonic()
+                        if not self._public_ip_ok_at:
+                            self._public_ip_ok_at = now_nc
+                            self._public_ip_iso = _now_iso()
+                    self._netcheck_at = now_nc
             finally:
                 with self._lock:
                     self._netcheck_running = False
@@ -2489,6 +2502,15 @@ class InternetMonitor:
                         except Exception:
                             pass
 
+                    race_conns = []
+
+                    def _abort_losing_race_conns(winner_conn):
+                        with race_lock:
+                            losers = [c for c in race_conns if c is not None and c is not winner_conn]
+                            race_conns.clear()
+                        for lc in losers:
+                            _abort_conn(lc)
+
                     def _probe_candidate(lbl, c_url, c_range, delay_sec):
                         if delay_sec > 0 and winner_ev.wait(delay_sec):
                             return
@@ -2502,6 +2524,12 @@ class InternetMonitor:
                                 use_range=c_range,
                                 tls_ctx=tls_ctx,
                             )
+                            with race_lock:
+                                if winner_ev.is_set():
+                                    _abort_conn(c_conn)
+                                    c_conn = None
+                                    return
+                                race_conns.append(c_conn)
                             cl_hdr = c_resp.getheader("Content-Length")
                             if cl_hdr and cl_hdr.isdigit() and int(cl_hdr) < 500_000:
                                 raise ValueError("speedtest_payload_too_small")
@@ -2526,7 +2554,9 @@ class InternetMonitor:
                                     winner_box["bytes"] = got
                                     winner_ev.set()
                                     claimed = True
-                            if not claimed:
+                            if claimed:
+                                _abort_losing_race_conns(c_conn)
+                            else:
                                 _abort_conn(c_conn)
                                 c_conn = None
                         except Exception as exc:
@@ -2543,6 +2573,7 @@ class InternetMonitor:
 
                     if not winner_ev.wait(SPEEDTEST_RACE_TIMEOUT_SEC + 1.2):
                         winner_ev.set()
+                    _abort_losing_race_conns(winner_box.get("conn"))
                     with race_lock:
                         if not winner_box:
                             err_hint = race_errors[0] if race_errors else "TimeoutError"

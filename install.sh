@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # =====================================================================
 
 REPO="${REPO:-chb1991/homelab-portal}"
-REF="${REF:-v3.20.41}"
+REF="${REF:-v3.21.0}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/homelab-portal}"
 STATE_DIR="${STATE_DIR:-${INSTALL_DIR}/update-state}"
 PORT="${PORT:-5005}"
@@ -508,7 +508,6 @@ FILES=(
   "html/js/portal-drawer.js"
   "html/js/portal-topology.js"
   "html/js/portal-topo-particles.js"
-  "html/js/portal-links-intel.js"
   "html/js/portal-changelog.js"
   "html/js/portal-infra.js"
   "html/js/portal-health-audit.js"
@@ -536,12 +535,7 @@ FILES=(
   "html/asset-map.json"
   "html/icon.png"
   "html/icon-192.png"
-  "html/devices/xiaomi-be6500-pro.webp"
-  "html/devices/fnos-oect.webp"
-  "html/devices/jdcloud-ax1800-pro.webp"
-  "html/devices/zte-ax3000.webp"
-  "html/devices/synology-ds220-plus.webp"
-  "html/devices/brother-dcp-1519.webp"
+  "html/icon-64.png"
   "html/assets/devices/refined/xiaomi-be6500-pro.webp"
   "html/assets/devices/refined/fnos-oect.webp"
   "html/assets/devices/refined/dell-vostro-3681.webp"
@@ -1106,8 +1100,8 @@ PY
   fi
 fi
 
-# 4. 原子发布到 releases/<ver>_<ts> 并通过符号链接切换 current
-RELEASE_ID="${EXPECTED_VER}_$(date +%Y%m%d%H%M%S)"
+# 4. 原子发布到 releases/v<ver>_<ts> 并通过符号链接切换 current
+RELEASE_ID="v${EXPECTED_VER}_$(date +%Y%m%d%H%M%S)"
 RELEASE_DIR="${INSTALL_DIR}/releases/${RELEASE_ID}"
 cp -a "$STAGING_DIR" "$RELEASE_DIR"
 rm -f "${RELEASE_DIR}/.SHA256SUMS"
@@ -1231,6 +1225,8 @@ if migrated:
                 ef.write("# Migrated from homelab-portal.service during upgrade\n")
             for k, v in to_append:
                 safe_v = v.replace("\r", "").replace("\n", "")
+                if any(ch in safe_v for ch in (" ", "\t", "#", "\"", "'", "$")):
+                    safe_v = '"' + safe_v.replace("\\", "\\\\").replace('"', '\\"') + '"'
                 ef.write(f"{k}={safe_v}\n")
         os.chmod(env_path, 0o640)
         try:

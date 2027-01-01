@@ -89,7 +89,7 @@ class TestV211Stability(unittest.TestCase):
                 example_devices_file=str(repo / "devices.example.json"),
             )
             for _ in range(50):
-                self.assertTrue(app.public_config()["version"] == "3.20.41")
+                self.assertTrue(app.public_config()["version"] == "3.21.0")
                 self.assertIsInstance(app.store.get_snapshot()["devices"], list)
                 self.assertIn("health", app.internet.get_snapshot(force=False))
                 self.assertIn("location", app.ts.analyze("192.168.31.42", app.config, force=False))
@@ -294,7 +294,7 @@ class TestV211Stability(unittest.TestCase):
             self.assertEqual(body_head, b"")
 
             # 2. Static WebP image MIME + max-age Cache-Control
-            resp_img, img_body = invoke(handler_cls, "GET", "/devices/fnos-oect.webp")
+            resp_img, img_body = invoke(handler_cls, "GET", "/assets/devices/refined/fnos-oect.webp")
             self.assertEqual(resp_img.status, 200)
             self.assertEqual(resp_img.getheader("Content-Type"), "image/webp")
             self.assertIn("max-age=86400", resp_img.getheader("Cache-Control") or "")

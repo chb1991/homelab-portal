@@ -7,6 +7,7 @@ import ipaddress
 import re
 import socket
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -548,6 +549,30 @@ def connect_validated_host(host, port, policy, timeout, allow_nets=None, nodelay
     raise OSError("connect_failed")
 
 
+_SSL_CTX_LOCK = threading.Lock()
+_SSL_CTX_VERIFIED = None
+_SSL_CTX_UNVERIFIED = None
+
+
+def get_ssl_context(verify_tls=True):
+    """Return a cached SSLContext so outbound HTTPS calls avoid re-parsing system CA bundles per request."""
+    global _SSL_CTX_VERIFIED, _SSL_CTX_UNVERIFIED
+    if verify_tls:
+        if _SSL_CTX_VERIFIED is None:
+            with _SSL_CTX_LOCK:
+                if _SSL_CTX_VERIFIED is None:
+                    _SSL_CTX_VERIFIED = ssl.create_default_context()
+        return _SSL_CTX_VERIFIED
+    if _SSL_CTX_UNVERIFIED is None:
+        with _SSL_CTX_LOCK:
+            if _SSL_CTX_UNVERIFIED is None:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                _SSL_CTX_UNVERIFIED = ctx
+    return _SSL_CTX_UNVERIFIED
+
+
 def safe_http_request(
     url,
     *,
@@ -608,10 +633,7 @@ def safe_http_request(
                 host, port, policy, timeout, allow_nets=allow_nets
             )
             if scheme == "https":
-                ctx = ssl.create_default_context()
-                if not verify_tls:
-                    ctx.check_hostname = False
-                    ctx.verify_mode = ssl.CERT_NONE
+                ctx = get_ssl_context(verify_tls=verify_tls)
                 tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
                 raw_sock = None
                 conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)

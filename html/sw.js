@@ -1,4 +1,4 @@
-const APP_VERSION = "3.20.41";
+const APP_VERSION = "3.21.0";
 const CACHE_PREFIX = "homelab-portal-";
 const CACHE_VERSION = `homelab-portal-v${APP_VERSION}`;
 // Persistent media cache bucket: unchanged device photos & brand SVGs are NEVER re-downloaded on app upgrades
@@ -6,9 +6,9 @@ const MEDIA_CACHE_VERSION = "homelab-portal-media-v1";
 const MAX_MEDIA_CACHE_ENTRIES = 64;
 
 // Core application shell: must stay strictly version-consistent as an atomic set
+// Note: "/" is cached once and also serves "/index.html" fallback to avoid downloading HTML twice per upgrade
 const CORE_ASSETS = [
   "/",
-  "/index.html",
   `/app.css?v=${APP_VERSION}`,
   `/css/device-studio.css?v=${APP_VERSION}`,
   `/css/rack-wiring.css?v=${APP_VERSION}`,
@@ -35,28 +35,22 @@ const CORE_ASSETS = [
 const LAZY_ASSETS = [
   `/js/portal-topology.js?v=${APP_VERSION}`,
   `/js/portal-topo-particles.js?v=${APP_VERSION}`,
-  `/js/portal-links-intel.js?v=${APP_VERSION}`,
   `/js/portal-proxy-routing.js?v=${APP_VERSION}`,
   `/js/portal-changelog.js?v=${APP_VERSION}`
 ];
 const LAZY_ASSET_PATHS = [
   "/js/portal-topology.js",
   "/js/portal-topo-particles.js",
-  "/js/portal-links-intel.js",
   "/js/portal-proxy-routing.js",
   "/js/portal-changelog.js"
 ];
 
 // Optional static images: cached best-effort with per-item & overall budgets so a hanging image never stalls install
+// Icons share stable ?v=m1 with index.html & manifest.json so upgrades NEVER re-download unchanged PNG icons
 const OPTIONAL_IMAGES = [
-  "/icon-192.png",
-  "/icon.png",
-  "/devices/xiaomi-be6500-pro.webp",
-  "/devices/fnos-oect.webp",
-  "/devices/jdcloud-ax1800-pro.webp",
-  "/devices/zte-ax3000.webp",
-  "/devices/synology-ds220-plus.webp",
-  "/devices/brother-dcp-1519.webp",
+  "/icon-64.png?v=m1",
+  "/icon-192.png?v=m1",
+  "/icon.png?v=m1",
   "/assets/devices/refined/xiaomi-be6500-pro.webp",
   "/assets/devices/refined/fnos-oect.webp",
   "/assets/devices/refined/dell-vostro-3681.webp",
@@ -90,12 +84,10 @@ const OPTIONAL_IMAGES = [
 
 // Dynamically derived from CORE_ASSETS + LAZY_ASSET_PATHS + OPTIONAL_IMAGES so drift is impossible
 const ALLOWED_PATHS = new Set([
-  "/css/device-studio.css",
-  "/js/portal-drawer.js",
-  "/js/portal-infra.js",
+  "/index.html",
   ...CORE_ASSETS.map((u) => u.split("?")[0]),
   ...LAZY_ASSET_PATHS,
-  ...OPTIONAL_IMAGES
+  ...OPTIONAL_IMAGES.map((u) => u.split("?")[0])
 ]);
 const VERSIONED_CODE_RE = /^\/(?:app\.(?:js|css)|(?:css|js)\/[^/]+\.(?:js|css))$/;
 
@@ -289,8 +281,13 @@ self.addEventListener("install", (event) => {
     const optStart = Date.now();
     const imgTasks = runWithConcurrency(OPTIONAL_IMAGES, INSTALL_CONCURRENCY, async (imgPath) => {
       try {
-        const existing = (await mediaCache.match(imgPath)) || (await mediaCache.match(imgPath, { ignoreSearch: true }));
+        const hasV = imgPath.includes("?v=");
+        const existing = await mediaCache.match(imgPath);
         if (existing) return;
+        if (!hasV) {
+          const anyMatch = await mediaCache.match(imgPath, { ignoreSearch: true });
+          if (anyMatch) return;
+        }
       } catch {}
       const elapsed = Date.now() - optStart;
       const budgetLeft = OPT_IMG_TOTAL_BUDGET_MS - elapsed;
@@ -408,9 +405,9 @@ self.addEventListener("fetch", (event) => {
     ? `${url.pathname}?v=${vParam || APP_VERSION}`
     : url.pathname;
 
-  // 2. Version-pinned core code bundles (/app.css?v=APP_VERSION & /app.js?v=APP_VERSION):
+  // 2. Version-pinned core code bundles & version-locked asset-map.json:
   //    Immutable once verified during atomic install -> serve Cache-First (<5ms warm start, zero re-download).
-  if (isVersionedCode && vParam === APP_VERSION) {
+  if ((isVersionedCode && vParam === APP_VERSION) || url.pathname === "/asset-map.json") {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_VERSION);
       const cached = await cache.match(exactKey);

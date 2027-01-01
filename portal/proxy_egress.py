@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 
 from .security import (
+    get_ssl_context,
     is_ip_allowed_for_policy,
     is_private_or_tailscale_ip,
     parse_networks,
@@ -353,7 +354,7 @@ def _socks5_https_get(proxy_url, target_url, timeout=4.5):
             raise RuntimeError(f"socks5_invalid_atyp_{atyp}")
 
         if t.scheme == "https":
-            ctx = ssl.create_default_context()
+            ctx = get_ssl_context(verify_tls=True)
             active_conn = ctx.wrap_socket(raw_sock, server_hostname=t_host)
             active_conn.settimeout(timeout)
 

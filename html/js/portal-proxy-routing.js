@@ -1122,6 +1122,13 @@
           titleEl.textContent = regItem.code + " " + regItem.name + " · 代理 " + fmtBytesZero(regItem.proxyBytes) + " / 直连 " + fmtBytesZero(regItem.directBytes);
           g.appendChild(titleEl);
           g.appendChild(svgEl("circle", {
+            class: "pr-map-hit-area",
+            cx: ptDst.x.toFixed(1),
+            cy: ptDst.y.toFixed(1),
+            r: "10.5",
+            fill: "transparent"
+          }));
+          g.appendChild(svgEl("circle", {
             class: "pr-map-dot-halo " + (proxyDom ? "is-proxy" : "is-direct"),
             cx: ptDst.x.toFixed(1),
             cy: ptDst.y.toFixed(1),
@@ -1578,7 +1585,8 @@
         hostEl.replaceChildren(el("div", "pr-empty-inline", q ? "无匹配规则" : "暂无规则数据"));
         return;
       }
-      var wrap = el("div", "pr-table-scroll");
+      var frag = document.createDocumentFragment();
+      var wrap = el("div", "pr-table-scroll pr-desktop-only");
       var tbl = el("table", "pr-table");
       var th = document.createElement("thead");
       var tr = document.createElement("tr");
@@ -1586,20 +1594,33 @@
       th.appendChild(tr);
       tbl.appendChild(th);
       var tb = document.createElement("tbody");
+      var mobList = el("div", "pr-mob-list pr-mobile-only");
       for (var j = 0; j < Math.min(100, list.length); j++) {
         var item = list[j];
+        var isDir = String(item.proxy || "").toUpperCase() === "DIRECT" || item.proxy === "直连";
         var row = document.createElement("tr");
         row.appendChild(el("td", "pr-code-muted", item.type));
         row.appendChild(el("td", "pr-rule-payload", item.payload || "—"));
         var tdP = el("td");
-        var isDir = String(item.proxy || "").toUpperCase() === "DIRECT" || item.proxy === "直连";
         tdP.appendChild(el("span", "pr-route-pill " + (isDir ? "is-direct" : "is-proxy"), item.proxy || "—"));
         row.appendChild(tdP);
         tb.appendChild(row);
+
+        var card = el("div", "pr-mob-row");
+        var r1 = el("div", "pr-mob-r1");
+        r1.append(
+          el("span", "pr-mob-title", item.payload || item.type || "—"),
+          el("span", "pr-route-pill " + (isDir ? "is-direct" : "is-proxy"), item.proxy || "—")
+        );
+        var r2 = el("div", "pr-mob-r2");
+        r2.appendChild(el("span", "pr-code-muted", item.type || "RULE"));
+        card.append(r1, r2);
+        mobList.appendChild(card);
       }
       tbl.appendChild(tb);
       wrap.appendChild(tbl);
-      hostEl.replaceChildren(wrap);
+      frag.append(wrap, mobList);
+      hostEl.replaceChildren(frag);
     }
 
     /* ==================== Subtab 3: 实时连接 ==================== */

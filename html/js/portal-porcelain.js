@@ -1486,12 +1486,23 @@
     if (cntEl) {
       cntEl.textContent = onlineItems.length + " / " + items.length + " 在线";
       cntEl.classList.toggle("is-clickable", hasClientsData);
+      cntEl.tabIndex = hasClientsData ? 0 : -1;
+      cntEl.setAttribute("role", hasClientsData ? "button" : "status");
       cntEl.title = hasClientsData ? "点击前往「终端」查看在线设备" : "";
       if (!cntEl.dataset.bound) {
         cntEl.dataset.bound = "1";
         cntEl.addEventListener("click", function () {
           var tm = buildClientTrafficLookup();
           if (tm && tm.hasData) jumpToClientsView({ filter: "online" });
+        });
+        cntEl.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") {
+            var tm = buildClientTrafficLookup();
+            if (tm && tm.hasData) {
+              e.preventDefault();
+              jumpToClientsView({ filter: "online" });
+            }
+          }
         });
       }
     }

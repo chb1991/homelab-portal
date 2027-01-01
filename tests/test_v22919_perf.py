@@ -59,7 +59,7 @@ class TestV22919PerformanceAndNetworking(unittest.TestCase):
             # Mixed static assets + 304 + API across the SAME socket
             paths = [
                 "/", "/app.css", "/app.js", "/manifest.json", "/asset-map.json",
-                "/devices/fnos-oect.webp", "/devices/xiaomi-be6500-pro.webp",
+                "/assets/devices/refined/fnos-oect.webp", "/assets/devices/refined/xiaomi-be6500-pro.webp",
                 "/brands/alidns.svg", "/brands/google.svg", "/api/devices", "/api/config",
             ]
             etag_js = None
@@ -159,7 +159,7 @@ class TestV22919PerformanceAndNetworking(unittest.TestCase):
         self.assertEqual(pm._cache_ttl, 60.0)
 
         # Measure Keep-Alive (1 TCP socket) vs Connection: close (30 TCP sockets) across 30 asset+API requests
-        sample_paths = ["/", "/app.css", "/app.js", "/devices/fnos-oect.webp", "/api/health"] * 6
+        sample_paths = ["/", "/app.css", "/app.js", "/assets/devices/refined/fnos-oect.webp", "/api/health"] * 6
 
         tracemalloc.start()
         t_ka0 = time.perf_counter()
@@ -251,7 +251,7 @@ class TestV22919PerformanceAndNetworking(unittest.TestCase):
             self.assertEqual(r_raw_js.status, 200)
             self.assertEqual(r_raw_js.getheader("Cache-Control"), "no-cache")
 
-            conn.request("GET", "/devices/fnos-oect.webp")
+            conn.request("GET", "/assets/devices/refined/fnos-oect.webp")
             r_img = conn.getresponse()
             r_img.read()
             self.assertEqual(r_img.status, 200)

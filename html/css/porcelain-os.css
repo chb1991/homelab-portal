@@ -3770,28 +3770,6 @@
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  :root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-float-ctrls {
-    height: 40px;
-    padding: 0 10px 0 16px;
-    border-radius: 0;
-    border: 0;
-    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
-    background: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  :root[data-skin="porcelain-os"][data-theme="dark"] #view-links .topo-stage.is-vertical-tree .topo-float-ctrls {
-    border-bottom-color: rgba(255, 255, 255, 0.08);
-    background: transparent;
-    box-shadow: none;
-  }
-
-  :root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-canvas-wrap {
-    border-radius: 0 0 20px 20px;
-  }
-
   /* Mobile Settings unified iOS 26 Porcelain OS cards, search pill & dark surface harmony */
   :root[data-skin="porcelain-os"] #view-settings .settings-search-box {
     border-radius: 12px;
@@ -3831,6 +3809,29 @@
     border-color: rgba(255, 255, 255, 0.08);
     color: var(--text);
   }
+}
+
+/* Porcelain OS vertical topology header/canvas applies whenever .is-vertical-tree is active on any viewport */
+:root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-float-ctrls {
+  height: 40px;
+  padding: 0 10px 0 16px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-skin="porcelain-os"][data-theme="dark"] #view-links .topo-stage.is-vertical-tree .topo-float-ctrls {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-skin="porcelain-os"] #view-links .topo-stage.is-vertical-tree .topo-canvas-wrap {
+  border-radius: 0 0 20px 20px;
 }
 
 /* Compact landscape mobile dock so short landscape viewports keep comfortable vertical reading room */

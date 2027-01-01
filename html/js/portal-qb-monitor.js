@@ -182,6 +182,8 @@
       }
     }
 
+    var lastFetchedAt = 0;
+
     async function load(forcePost) {
       if (loading) {
         if (forcePost) pendingForce = true;
@@ -189,6 +191,9 @@
       }
       var sec = getSec();
       if (sec && sec.dataset.layoutHidden === "1" && !forcePost) return payload;
+      if (!forcePost && loaded && lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 15000) {
+        return payload;
+      }
       loading = true;
       setSpinning(true);
       try {
@@ -219,6 +224,7 @@
         if (resObj && resObj.res && resObj.res.ok && resObj.data && resObj.data.ok) {
           payload = resObj.data;
           loaded = true;
+          lastFetchedAt = Date.now();
           if (!forcePost && typeof global.isPortalMobileHomeScrolling === "function" && global.isPortalMobileHomeScrolling()) {
             scheduleDeferredRender();
           } else {
