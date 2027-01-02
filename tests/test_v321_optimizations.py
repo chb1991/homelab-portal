@@ -250,6 +250,43 @@ class TestV321Optimizations(unittest.TestCase):
             self.assertGreater(col._rules_at, 0.0)
             self.assertEqual(col._meta_at, 0.0)
 
+    def test_v3214_docker_summary_from_health_audit_and_proxy_reset_history(self):
+        from portal.health_audit import HealthAuditManager
+        from portal.infrastructure import parse_metrics_kv
+        with tempfile.TemporaryDirectory() as td:
+            ha = HealthAuditManager(data_dir=td, agent_url="")
+            with ha._lock:
+                ha._records.append({
+                    "id": "ha-1",
+                    "checkedAt": "2027-01-02T12:00:00Z",
+                    "dimensions": [
+                        {"id": "containers", "metrics": {"running": 27, "total": 27, "unhealthy": 0}},
+                    ],
+                })
+            dsum = ha.get_cached_docker_summary()
+            self.assertEqual(dsum, {"running": 27, "total": 27, "unhealthy": 0, "state": "running", "checkedAt": "2027-01-02T12:00:00Z"})
+
+            # KV parser also supports optional docker_running/docker_total
+            m = parse_metrics_kv("cpu_usage_pct=10\ndocker_running=5\ndocker_total=6\ndocker_unhealthy=1\ncollector_status=ok\n")
+            self.assertEqual(m["dockerSummary"]["running"], 5)
+            self.assertEqual(m["dockerSummary"]["total"], 6)
+            self.assertEqual(m["services"]["docker"], "degraded")
+
+            # Proxy routing reset_history clears days/hours/throughput and persists empty ledger
+            col = ProxyRoutingCollector(data_dir=td, config={})
+            with col._lock:
+                col._ingest_connections_locked(
+                    {"uploadTotal": 1000, "downloadTotal": 2000, "connections": [{"id": "c1", "upload": 1000, "download": 2000, "chains": ["DIRECT"], "metadata": {"host": "a.cn"}}]},
+                    time.monotonic(),
+                )
+                self.assertTrue(len(col._days) >= 1)
+            res = col.reset_history()
+            self.assertTrue(res["ok"])
+            self.assertEqual(col._days, {})
+            self.assertEqual(col._hours, {})
+            self.assertEqual(len(col._throughput), 0)
+            self.assertTrue(os.path.isfile(col.history_file))
+
 
 if __name__ == "__main__":
     unittest.main()

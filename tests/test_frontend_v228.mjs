@@ -5564,5 +5564,14 @@ await test("v3.21.3: Comprehensive stability fixes — mobile rules cards, infra
   assert.ok(motionJs.includes('typeof el.checkVisibility === "function" && !el.checkVisibility()'), "Odometer skips CSS-hidden ancestor elements");
 });
 
+await test("v3.21.4: Docker container badge on infra card, Proxy Routing reset/prefs, long-press tactile CSS & dead ref cleanup", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html/js/portal-proxy-routing.js"), "utf8");
+  assert.ok(infraJs.includes("m.dockerSummary") && infraJs.includes("Docker ${dr}/${dt} 正常"), "Infra card displays Docker running/total badge from cached read-only host audit");
+  assert.ok(prJs.includes('var PR_PREFS_KEY = "homelab_pr_prefs_v1";') && prJs.includes('"/api/proxy-routing/reset"') && prJs.includes("function handleResetStats()"), "Proxy Routing persists view/filter preferences & exposes one-click confirmed reset button");
+  assert.ok(!APP_JS.includes("linksIntelModule") && !APP_JS.includes("renderRecentSection"), "Dead linksIntelModule & renderRecentSection references cleaned from app.js");
+  assert.ok(CSS.includes(".card.is-long-pressing,\n.dev-tile.is-long-pressing {\n  transform: scale(0.975);"), "Mobile long-press tactile scale feedback restored in app.css");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

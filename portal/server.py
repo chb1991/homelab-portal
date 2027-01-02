@@ -182,13 +182,6 @@ class PortalApp:
             self.presence = PresenceMonitor({})
 
         try:
-            self.infrastructure = InfrastructureMonitor(self.config, data_dir=data_dir, ts_collector=self.ts)
-        except Exception as exc:
-            self.degraded_modules["infrastructure"] = type(exc).__name__
-            _sec_log("module_init_degraded", f"infrastructure={type(exc).__name__}")
-            self.infrastructure = InfrastructureMonitor({}, data_dir=data_dir, ts_collector=self.ts)
-
-        try:
             self.health_audit = HealthAuditManager(data_dir=data_dir)
             if self.health_audit.degraded_reason:
                 self.degraded_modules["health_audit"] = self.health_audit.degraded_reason
@@ -197,6 +190,27 @@ class PortalApp:
             self.degraded_modules["health_audit"] = type(exc).__name__
             _sec_log("module_init_degraded", f"health_audit={type(exc).__name__}")
             self.health_audit = HealthAuditManager(data_dir=data_dir, agent_url="")
+
+        def _get_docker_summary():
+            ha = getattr(self, "health_audit", None)
+            return ha.get_cached_docker_summary() if ha and hasattr(ha, "get_cached_docker_summary") else None
+
+        try:
+            self.infrastructure = InfrastructureMonitor(
+                self.config,
+                data_dir=data_dir,
+                ts_collector=self.ts,
+                docker_summary_getter=_get_docker_summary,
+            )
+        except Exception as exc:
+            self.degraded_modules["infrastructure"] = type(exc).__name__
+            _sec_log("module_init_degraded", f"infrastructure={type(exc).__name__}")
+            self.infrastructure = InfrastructureMonitor(
+                {},
+                data_dir=data_dir,
+                ts_collector=self.ts,
+                docker_summary_getter=_get_docker_summary,
+            )
 
         try:
             self.qb_monitor = QbittorrentMonitor(data_dir=data_dir)
@@ -1930,6 +1944,17 @@ def make_handler(app: PortalApp):
                     self.send_json(502, {"ok": False, "error": str(exc)})
                 except Exception as exc:
                     self.send_json(502, {"ok": False, "error": type(exc).__name__})
+                return
+
+            if path == "/api/proxy-routing/reset":
+                if not self._guard_write():
+                    return
+                self._drain_request_body()
+                try:
+                    res = app.proxy_routing.reset_history()
+                    self.send_json(200, res)
+                except Exception as exc:
+                    self.send_json(500, {"ok": False, "error": type(exc).__name__})
                 return
 
             if path == "/api/update/apply":

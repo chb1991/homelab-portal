@@ -13293,6 +13293,24 @@ body[data-motion="light"] .infra-bar-anim.bar-grow-anim {
   min-height: 20px;
 }
 
+.card.is-long-pressing,
+.dev-tile.is-long-pressing {
+  transform: scale(0.975);
+  transition: transform 120ms var(--ease);
+}
+
+body[data-motion="off"] .card.is-long-pressing,
+body[data-motion="off"] .dev-tile.is-long-pressing {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.is-long-pressing,
+  .dev-tile.is-long-pressing {
+    transform: none !important;
+  }
+}
+
 .infra-card-fresh {
   margin-left: auto;
   font-size: 11px;

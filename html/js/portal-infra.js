@@ -824,6 +824,7 @@
       const liveAge = getLiveAgeSec(node);
       const ageBucket = liveAge != null ? (liveAge < 60 ? Math.floor(liveAge / 15) : Math.floor(liveAge / 30) + 10) : -1;
       const staleNow = isNodeStaleLive(node);
+      const dsum = m && m.dockerSummary && m.dockerSummary.total > 0 ? m.dockerSummary : null;
       return [
         node.name, node.role, node.site, node.nodeKind, node.displayIp,
         node.status, staleNow ? 1 : 0, lastFetchFailed ? 1 : 0, navigator.onLine ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
@@ -834,6 +835,7 @@
         m.procsRunning, m.procsTotal, m.netIface, m.netRxKbps, m.netTxKbps,
         m.portalRssMib, m.diskHealth, m.architecture, m.kernel,
         svcs.tailscale, svcs.passwall, svcs.xray, svcs.docker,
+        dsum ? `${dsum.running}/${dsum.total}/${dsum.unhealthy || 0}` : "",
         detailed ? 1 : 0,
         th.cpuWarn, th.cpuCrit, th.memWarn, th.memCrit, th.diskWarn, th.diskCrit,
         th.tempWarnServer, th.tempCritServer, th.tempWarnRouter, th.tempCritRouter, th.tempWarnNas, th.tempCritNas
@@ -1107,8 +1109,27 @@
         chips.push({ kind: "temp", text: `温度 ${Number(m.tempC).toFixed(1)}°C`, tone: tTone === "normal" ? "neutral" : tTone });
       }
       const svcs = (m && m.services) || {};
+      const dsum = m && m.dockerSummary && Number(m.dockerSummary.total) > 0 ? m.dockerSummary : null;
       for (const sk of ["tailscale", "passwall", "xray", "docker"]) {
-        if (svcs[sk]) chips.push({ kind: "svc", ...svcChipText(sk, svcs[sk]) });
+        if (!svcs[sk]) continue;
+        if (sk === "docker" && dsum) {
+          const dr = Number(dsum.running || 0);
+          const dt = Number(dsum.total || 0);
+          const du = Number(dsum.unhealthy || 0);
+          const dTone = du > 0 ? "warn" : (dr >= dt ? "ok" : (dr > 0 ? "warn" : "err"));
+          const dTxt = du > 0
+            ? `Docker ${dr}/${dt} · ${du}异常`
+            : (dr >= dt ? `Docker ${dr}/${dt} 正常` : `Docker ${dr}/${dt}`);
+          const dClock = dsum.checkedAt ? fmtClockHm(dsum.checkedAt) : "";
+          chips.push({
+            kind: "svc",
+            text: dTxt,
+            tone: dTone,
+            title: `Docker 容器：运行 ${dr} / 共 ${dt}${du > 0 ? `（异常 ${du}）` : ""}${dClock ? ` · 最近体检 ${dClock}` : ""}`,
+          });
+        } else {
+          chips.push({ kind: "svc", ...svcChipText(sk, svcs[sk]) });
+        }
       }
       const dh = m && diskHealthChip(m.diskHealth);
       if (dh) chips.push({ kind: "disk", ...dh });
@@ -1149,7 +1170,9 @@
           for (const ch of chips.slice(0, 4)) {
             const sp = document.createElement("span");
             sp.className = `infra-chip is-${ch.tone}`;
-            if (ch.kind === "svc" && updClock) {
+            if (ch.title) {
+              sp.title = ch.title;
+            } else if (ch.kind === "svc" && updClock) {
               sp.title = `${ch.text} · 采样于 ${updClock}`;
             } else if (ch.kind === "temp" && updClock) {
               sp.title = `${ch.text} · 采样于 ${updClock}`;
@@ -1246,6 +1269,9 @@
         }
         if (m.portalRssMib != null) {
           detRows.push(["Portal 内存", `${m.portalRssMib} MiB`]);
+        }
+        if (dsum) {
+          detRows.push(["Docker 容器", `${dsum.running} / ${dsum.total} 运行中${dsum.unhealthy > 0 ? ` · ${dsum.unhealthy} 异常` : ""}`]);
         }
         if (m.cpuCores != null || m.architecture || m.kernel) {
           detRows.push(["规格 / 内核", [m.cpuCores ? `${m.cpuCores} 核` : "", m.architecture, m.kernel].filter(Boolean).join(" · ")]);
@@ -1828,6 +1854,10 @@
           rows.push(["规格 / 内核", [m.cpuCores ? `${m.cpuCores} 核` : "", m.architecture, m.kernel].filter(Boolean).join(" · ")]);
         }
         if (m && m.portalRssMib != null) rows.push(["Portal 内存占用", `${m.portalRssMib} MiB`]);
+        if (m && m.dockerSummary && Number(m.dockerSummary.total) > 0) {
+          const ds = m.dockerSummary;
+          rows.push(["Docker 容器", `${ds.running} / ${ds.total} 运行中${ds.unhealthy > 0 ? `（异常 ${ds.unhealthy}）` : ""}`]);
+        }
         if (node.updatedAt) rows.push(["最后采样", `${fmtClockHm(node.updatedAt)}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}`]);
         if (node.errorDetail) rows.push(["最近异常", node.errorDetail]);
         for (const [k, v] of rows) metaEl.appendChild(buildDetailKv(k, v));

@@ -284,16 +284,46 @@
     return "is-bad";
   }
 
+  var PR_PREFS_KEY = "homelab_pr_prefs_v1";
+
+  function loadPrPrefs() {
+    var out = { subtab: "flow", range: "24h", rankTab: "domains", connFilter: "all" };
+    try {
+      var raw = global.localStorage && global.localStorage.getItem(PR_PREFS_KEY);
+      if (!raw) return out;
+      var obj = JSON.parse(raw);
+      if (!obj || typeof obj !== "object") return out;
+      if (obj.subtab === "flow" || obj.subtab === "strategies" || obj.subtab === "connections") out.subtab = obj.subtab;
+      if (obj.range === "24h" || obj.range === "7d" || obj.range === "30d" || obj.range === "90d") out.range = obj.range;
+      if (obj.rankTab === "domains" || obj.rankTab === "rules" || obj.rankTab === "nodes" || obj.rankTab === "clients") out.rankTab = obj.rankTab;
+      if (obj.connFilter === "all" || obj.connFilter === "proxy" || obj.connFilter === "direct") out.connFilter = obj.connFilter;
+    } catch (_) {}
+    return out;
+  }
+
+  function savePrPrefs(st) {
+    try {
+      if (!global.localStorage || !st) return;
+      global.localStorage.setItem(PR_PREFS_KEY, JSON.stringify({
+        subtab: st.subtab,
+        range: st.range,
+        rankTab: st.rankTab,
+        connFilter: st.connFilter
+      }));
+    } catch (_) {}
+  }
+
   function createProxyRoutingModule(ctx) {
+    var initPrefs = loadPrPrefs();
     var state = {
       active: false,
-      subtab: "flow", // "flow" | "strategies" | "connections"
-      range: "24h",   // "24h" | "7d" | "30d" | "90d"
-      rankTab: "domains", // "domains" | "rules" | "nodes" | "clients"
+      subtab: initPrefs.subtab, // "flow" | "strategies" | "connections"
+      range: initPrefs.range,   // "24h" | "7d" | "30d" | "90d"
+      rankTab: initPrefs.rankTab, // "domains" | "rules" | "nodes" | "clients"
       rankQuery: "",
       selectedRegion: "",
       regionsExpanded: false,
-      connFilter: "all", // "all" | "proxy" | "direct"
+      connFilter: initPrefs.connFilter, // "all" | "proxy" | "direct"
       connQuery: "",
       connPaused: false,
       ruleQuery: "",
@@ -302,6 +332,7 @@
       connections: null,
       loading: false,
       delayTesting: false,
+      resetting: false,
       pollTimer: null,
       pendingRenderTimer: null,
       lastScrollAt: 0,
@@ -557,7 +588,18 @@
       refs.refreshBtn.appendChild(refIco);
       refs.refreshBtn.addEventListener("click", function () { fetchActiveSubtab(true); });
 
-      headMeta.append(refs.statusPill, refs.refreshBtn);
+      refs.resetBtn = el("button", "pr-icon-btn", "");
+      refs.resetBtn.type = "button";
+      refs.resetBtn.title = "清空分流历史统计";
+      refs.resetBtn.setAttribute("aria-label", "清空分流历史统计");
+      var rstIco = svgEl("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+      rstIco.appendChild(svgEl("polyline", { points: "3 6 5 6 21 6" }));
+      rstIco.appendChild(svgEl("path", { d: "M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" }));
+      rstIco.appendChild(svgEl("path", { d: "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" }));
+      refs.resetBtn.appendChild(rstIco);
+      refs.resetBtn.addEventListener("click", handleResetStats);
+
+      headMeta.append(refs.statusPill, refs.resetBtn, refs.refreshBtn);
       headBar.append(tabsWrap, headMeta);
       refs.subbarEl = headBar;
 
@@ -604,10 +646,30 @@
       }
     }
 
+    function handleResetStats() {
+      if (state.resetting) return;
+      if (typeof window !== "undefined" && typeof window.confirm === "function") {
+        if (!window.confirm("确认清空已累计的代理分流历史统计？当前代理策略与实时连接不受影响。")) return;
+      }
+      state.resetting = true;
+      if (refs.resetBtn) refs.resetBtn.disabled = true;
+      apiPost("/api/proxy-routing/reset", {}).then(function () {
+        state.selectedRegion = "";
+        toast("已清空代理分流历史统计");
+        return fetchActiveSubtab(true);
+      }).catch(function (err) {
+        toast(friendlyWriteError(err));
+      }).finally(function () {
+        state.resetting = false;
+        if (refs.resetBtn) refs.resetBtn.disabled = false;
+      });
+    }
+
     function switchSubtab(nextTab) {
       if (!refs.subtabBtns || !refs.subtabBtns[nextTab]) return;
       clearPendingRenderTimer();
       state.subtab = nextTab;
+      savePrPrefs(state);
       state.subtabJumpUntil = Date.now() + 650;
       var keys = Object.keys(refs.subtabBtns);
       for (var i = 0; i < keys.length; i++) {
@@ -1211,6 +1273,7 @@
           rb.addEventListener("click", function () {
             if (state.range === rk) return;
             state.range = rk;
+            savePrPrefs(state);
             fetchOverview(false);
           });
           seg.appendChild(rb);
@@ -1315,6 +1378,7 @@
           btn.setAttribute("aria-selected", state.rankTab === rt.id ? "true" : "false");
           btn.addEventListener("click", function () {
             state.rankTab = rt.id;
+            savePrPrefs(state);
             renderCanvas();
           });
           pills.appendChild(btn);
@@ -1646,6 +1710,7 @@
           b.type = "button";
           b.addEventListener("click", function () {
             state.connFilter = fl.id;
+            savePrPrefs(state);
             renderCanvas();
           });
           pills.appendChild(b);

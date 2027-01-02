@@ -406,6 +406,19 @@ def parse_metrics_kv(raw_text):
     procs_running = _i("procs_running", 0, 1000000)
     procs_total = _i("procs_total", 1, 1000000)
     net_iface = sanitize_text(kv.get("net_iface"), 32)
+    docker_running = _i("docker_running", 0, 10000)
+    docker_total = _i("docker_total", 0, 10000)
+    docker_unhealthy = _i("docker_unhealthy", 0, 10000)
+    docker_summary = None
+    if docker_total is not None and docker_total > 0 and docker_running is not None:
+        docker_summary = {
+            "running": docker_running,
+            "total": docker_total,
+            "unhealthy": docker_unhealthy or 0,
+            "checkedAt": "",
+        }
+        if "docker" not in services:
+            services["docker"] = "running" if (docker_unhealthy or 0) == 0 and docker_running >= docker_total else ("degraded" if docker_running > 0 else "stopped")
 
     has_core = any(x is not None for x in (cpu_pct, mem_pct, disk_pct))
     if not has_core and kv.get("collector_status") != "ok":
@@ -443,6 +456,7 @@ def parse_metrics_kv(raw_text):
         "netRxKbps": round(net_rx_kbps, 1) if net_rx_kbps is not None else None,
         "netTxKbps": round(net_tx_kbps, 1) if net_tx_kbps is not None else None,
         "services": services,
+        "dockerSummary": docker_summary,
         "collectorStatus": sanitize_text(kv.get("collector_status"), 24) or "ok",
     }
 
@@ -606,11 +620,12 @@ def _known_hosts_has_any_entry(known_hosts_path):
 class InfrastructureMonitor:
     """Centralized, low-power, on-demand SWR infrastructure host monitor."""
 
-    def __init__(self, config, data_dir=None, ts_collector=None, local_reader=None, ssh_runner=None):
+    def __init__(self, config, data_dir=None, ts_collector=None, local_reader=None, ssh_runner=None, docker_summary_getter=None):
         self.data_dir = os.path.abspath(data_dir) if data_dir else ""
         self._ts = ts_collector
         self._local_reader = local_reader
         self._ssh_runner = ssh_runner
+        self._docker_summary_getter = docker_summary_getter
         self._lock = threading.Lock()
         self._local_live_lock = threading.Lock()
         self._node_cache = {}      # node_id -> cached snapshot dict
@@ -1006,6 +1021,7 @@ class InfrastructureMonitor:
 
         # Reuse cached local Tailscale state via public getter (no private attribute access, zero subprocesses)
         services = {}
+        docker_summary = None
         if self._ts is not None:
             try:
                 ts_raw = self._ts.get_cached_raw() if hasattr(self._ts, "get_cached_raw") else None
@@ -1015,6 +1031,23 @@ class InfrastructureMonitor:
                         services["tailscale"] = "running"
                     elif bs:
                         services["tailscale"] = "stopped"
+            except Exception:
+                pass
+
+        # Reuse cached read-only host audit container summary (zero docker.sock privilege, zero extra I/O)
+        if callable(self._docker_summary_getter):
+            try:
+                dsum = self._docker_summary_getter()
+                if isinstance(dsum, dict) and int(dsum.get("total") or 0) > 0:
+                    st_val = str(dsum.get("state") or "running").strip().lower()
+                    if st_val in ALLOWED_SERVICE_STATES:
+                        services["docker"] = st_val
+                    docker_summary = {
+                        "running": max(0, int(dsum.get("running") or 0)),
+                        "total": max(0, int(dsum.get("total") or 0)),
+                        "unhealthy": max(0, int(dsum.get("unhealthy") or 0)),
+                        "checkedAt": sanitize_text(dsum.get("checkedAt"), 40),
+                    }
             except Exception:
                 pass
 
@@ -1109,6 +1142,7 @@ class InfrastructureMonitor:
             "netRxKbps": net_rx_kbps,
             "netTxKbps": net_tx_kbps,
             "services": services,
+            "dockerSummary": docker_summary,
             "collectorStatus": "ok",
         }
         status, warns, _ = _classify_health(metrics, thresholds=self.thresholds, node_kind=infer_node_kind(node, metrics))

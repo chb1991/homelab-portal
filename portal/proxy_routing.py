@@ -975,6 +975,22 @@ class ProxyRoutingCollector:
     def flush(self):
         self._maybe_save_history(force=True)
 
+    def reset_history(self):
+        """Clear accumulated traffic/domain/rule/node/client statistics and re-seed active connections cleanly."""
+        with self._lock:
+            self._days = {}
+            self._hours = {}
+            self._throughput.clear()
+            self._conn_seen = {}
+            self._conn_seeded = False
+            self._loaded_existing_history = False
+            self._last_total_up = None
+            self._last_total_down = None
+            self._last_rate_mono = 0.0
+            self._dirty = True
+        self._maybe_save_history(force=True)
+        return {"ok": True, "reset": True}
+
     def _api_request(self, path, method="GET", body_obj=None, timeout=2.5, max_bytes=2097152):
         ctrl_url, secret, source, allow_nets = self._resolve_controller()
         url = f"{ctrl_url}{path}"

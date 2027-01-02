@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.21.3";
+  const CLIENT_APP_VERSION = "3.21.4";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2840,9 +2840,7 @@
     } else if (tab === "links") {
       abortReadChannels(["rackWiring", "backups"]);
       syncUrlHash("links");
-      const linksPane = document.getElementById("view-links");
-      const needsIntel = Boolean(linksPane && linksPane.dataset && linksPane.dataset.lazyIntel);
-      if (!topologyModule || (needsIntel && !linksIntelModule)) {
+      if (!topologyModule) {
         ensureLinksModulesLoaded().then(() => {
           if (activeTab === "links") {
             renderTopology();
@@ -6677,10 +6675,6 @@
     host.appendChild(frag);
   }
 
-  function renderRecentSection() {
-    // Removed in v2.33.4 on both Mobile and PC per user request
-  }
-
   function updateDonutArcs(svg, healthy, abnormal, total, stale = false) {
     const r = 48;
     const circ = 2 * Math.PI * r;
@@ -9182,7 +9176,6 @@
 
   /* ==================== Topology View & Link Intelligence (Lazy-loaded on first Links tab) ==================== */
   let topologyModule = null;
-  let linksIntelModule = null;
   let linksModulesBound = false;
   let linksClientsListenerBound = false;
   let _linksModulesPromise = null;
@@ -9230,16 +9223,10 @@
         authHeaders,
         showToast,
         getInetMasked: () => Boolean(inetMasked),
-        onRenderDeviceDetail: (frag, dev, routeAnalysis, net, viewKey) => {
-          if (linksIntelModule && typeof linksIntelModule.renderDeviceIntelSection === "function") {
-            linksIntelModule.renderDeviceIntelSection(frag, dev, routeAnalysis, net, viewKey);
-          }
+        onRenderDeviceDetail: () => {
           syncDiagSingleBtn();
         },
-        onRenderSiteDetail: (frag, se, net) => {
-          if (linksIntelModule && typeof linksIntelModule.renderSiteIntelSection === "function") {
-            linksIntelModule.renderSiteIntelSection(frag, se, net);
-          }
+        onRenderSiteDetail: () => {
           syncDiagSingleBtn();
         },
         onSelectionChange: (targetDevId) => syncDiagSingleBtn(targetDevId)
@@ -9631,45 +9618,40 @@
         abCardList.appendChild(scopeWrap);
       }
     };
-    const rcaHandled = Boolean(linksIntelModule && typeof linksIntelModule.renderAbnormalRcaPanel === "function" && linksIntelModule.renderAbnormalRcaPanel(renderHealthyCompact));
-    if (!rcaHandled) {
-      if (abCountEl) {
-        if (issues.length) abCountEl.textContent = `${issues.length} 项异常`;
+    if (abCountEl && issues.length) {
+      abCountEl.textContent = `${issues.length} 项异常`;
+    }
+    if (abCardList && issues.length) {
+      abCardList.textContent = "";
+      for (const it of issues) {
+        const row = document.createElement("div");
+        row.className = "diag-ab-row";
+        const info = document.createElement("div");
+        info.className = "diag-ab-info";
+        const top = document.createElement("div");
+        top.className = "diag-ab-title";
+        top.append(makeStatusInline(it.tone, it.title));
+        const sub = document.createElement("div");
+        sub.className = "diag-ab-reason";
+        sub.textContent = `${it.site} · ${it.reason}`;
+        info.append(top, sub);
+        const locBtn = document.createElement("button");
+        locBtn.type = "button";
+        locBtn.className = "btn btn-ghost btn-compact-26";
+        locBtn.textContent = "定位节点";
+        locBtn.addEventListener("click", () => focusTopologyNode(it.nodeId));
+        row.append(info, locBtn);
+        abCardList.appendChild(row);
       }
-      if (abCardList && issues.length) {
-        abCardList.textContent = "";
-        for (const it of issues) {
-          const row = document.createElement("div");
-          row.className = "diag-ab-row";
-          const info = document.createElement("div");
-          info.className = "diag-ab-info";
-          const top = document.createElement("div");
-          top.className = "diag-ab-title";
-          top.append(makeStatusInline(it.tone, it.title));
-          const sub = document.createElement("div");
-          sub.className = "diag-ab-reason";
-          sub.textContent = `${it.site} · ${it.reason}`;
-          info.append(top, sub);
-          const locBtn = document.createElement("button");
-          locBtn.type = "button";
-          locBtn.className = "btn btn-ghost btn-compact-26";
-          locBtn.textContent = "定位节点";
-          locBtn.addEventListener("click", () => focusTopologyNode(it.nodeId));
-          row.append(info, locBtn);
-          abCardList.appendChild(row);
-        }
-      } else if (!linksIntelModule) {
-        renderHealthyCompact();
-      }
+    } else {
+      renderHealthyCompact();
     }
     const techDet = document.getElementById("diagTechDetails");
     if (techDet && (issues.length > 0 || diagFullRequested)) {
       techDet.open = true;
     }
 
-    if (linksIntelModule && typeof linksIntelModule.renderClientEnvCard === "function") {
-      linksIntelModule.renderClientEnvCard();
-    } else if (cKvEl) {
+    if (cKvEl) {
       cKvEl.textContent = "";
       cKvEl.append(
         makeKvRow("入口", makeStatusInline(entry.accessType === "remote" ? "ts" : (entry.accessType === "local" ? "ok" : "unk"), entry.badge)),
@@ -11330,11 +11312,7 @@
         const td = document.getElementById("diagTechDetails");
         if (td) td.open = true;
         try { await ensureLinksModulesLoaded(); } catch {}
-        if (linksIntelModule && typeof linksIntelModule.startDiagnostic === "function") {
-          linksIntelModule.startDiagnostic("full");
-        } else {
-          refreshStatus(true, true);
-        }
+        refreshStatus(true, true);
       });
     }
     const diagSingleBtn = document.getElementById("diagSingleBtn");
@@ -11349,7 +11327,7 @@
           if (pickerBtn) pickerBtn.click();
           return;
         }
-        if (linksIntelModule) linksIntelModule.startDiagnostic("single", { targetId: sel.targetDeviceId });
+        refreshStatus(true, true);
       });
     }
     const diagCliBtn = document.getElementById("diagClientProbeBtn");
@@ -11365,11 +11343,7 @@
     if (diagCopyBtn) {
       diagCopyBtn.addEventListener("click", async () => {
         try { await ensureLinksModulesLoaded(); } catch {}
-        if (linksIntelModule && typeof linksIntelModule.openReportModal === "function") {
-          linksIntelModule.openReportModal();
-        } else {
-          copyDiagnosticsReport();
-        }
+        copyDiagnosticsReport();
       });
     }
     const diagRedactBtn = document.getElementById("diagRedactBtn");
@@ -12179,7 +12153,6 @@
 
     if (drawerModule) drawerModule.bindControls();
     if (topologyModule) topologyModule.bindControls();
-    if (linksIntelModule) linksIntelModule.bindControls();
   }
 
   function bindSettingsEvents() {
@@ -13009,9 +12982,6 @@
     if (typeof qbMonitorModule !== "undefined" && qbMonitorModule && typeof qbMonitorModule.suspend === "function") {
       qbMonitorModule.suspend();
     }
-    if (typeof linksIntelModule !== "undefined" && linksIntelModule && typeof linksIntelModule.suspendBackground === "function") {
-      linksIntelModule.suspendBackground();
-    }
     if (typeof proxyRoutingModule !== "undefined" && proxyRoutingModule && typeof proxyRoutingModule.suspend === "function") {
       proxyRoutingModule.suspend();
     }
@@ -13299,7 +13269,6 @@
         lastResizeWasMobile = nowMobile;
         if (activeTab === "devices") {
           if (crossedBreakpoint) renderDevices(true);
-          renderRecentSection();
           renderPresenceSection();
           scheduleTrendRedrawIfResized(0);
         } else if (isLinkDiagnosticsVisible()) {
@@ -13418,9 +13387,6 @@
       suspendBackgroundTasks();
       if (!e.persisted && topologyModule && typeof topologyModule.destroy === "function") {
         topologyModule.destroy();
-      }
-      if (!e.persisted && linksIntelModule && typeof linksIntelModule.destroy === "function") {
-        linksIntelModule.destroy();
       }
       if (!e.persisted && proxyRoutingModule && typeof proxyRoutingModule.deactivate === "function") {
         proxyRoutingModule.deactivate();

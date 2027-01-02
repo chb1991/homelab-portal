@@ -789,3 +789,34 @@ class HealthAuditManager:
                 if r.get("id") == key:
                     return r
         return None
+
+    def get_cached_docker_summary(self):
+        """Return latest cached container summary from persisted host audit (zero I/O, zero privileges)."""
+        with self._lock:
+            latest = self._records[-1] if self._records else None
+        if not isinstance(latest, dict):
+            return None
+        dims = latest.get("dimensions")
+        if not isinstance(dims, list):
+            return None
+        for d in dims:
+            if not isinstance(d, dict) or d.get("id") != "containers":
+                continue
+            m = d.get("metrics") if isinstance(d.get("metrics"), dict) else {}
+            total = _safe_int(m.get("total"), 0)
+            running = _safe_int(m.get("running"), 0)
+            unhealthy = _safe_int(m.get("unhealthy"), 0)
+            if total <= 0:
+                return None
+            if unhealthy > 0 or running < total:
+                state = "degraded" if running > 0 else "stopped"
+            else:
+                state = "running"
+            return {
+                "running": max(0, running),
+                "total": total,
+                "unhealthy": max(0, unhealthy),
+                "state": state,
+                "checkedAt": str(latest.get("checkedAt") or ""),
+            }
+        return None
