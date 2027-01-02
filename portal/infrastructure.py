@@ -612,6 +612,7 @@ class InfrastructureMonitor:
         self._local_reader = local_reader
         self._ssh_runner = ssh_runner
         self._lock = threading.Lock()
+        self._local_live_lock = threading.Lock()
         self._node_cache = {}      # node_id -> cached snapshot dict
         self._sustain_state = {}   # node_id -> {"cpu": int, "mem": int}
         self._history_recent = {}  # node_id -> deque of fine real-timestamp samples
@@ -1312,7 +1313,7 @@ class InfrastructureMonitor:
             b_pt["_okCnt"] = 1 if ok else 0
             roll.append(b_pt)
 
-    def _apply_node_result_locked(self, node, res, now_mono, now_iso):
+    def _apply_node_result_locked(self, node, res, now_mono, now_iso, record_history=True):
         nid = node["id"]
         prev = self._node_cache.get(nid) or {}
         iv = int(node.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
@@ -1325,7 +1326,10 @@ class InfrastructureMonitor:
                 node_kind=kind,
                 sustain_state=prev_s,
             )
-            self._sustain_state[nid] = next_s
+            if record_history:
+                self._sustain_state[nid] = next_s
+            next_due = (now_mono + iv) if record_history else float(prev.get("nextDueMono") or (now_mono + iv))
+            last_hist = now_mono if record_history else float(prev.get("lastHistoryMono") or 0.0)
             self._node_cache[nid] = {
                 "metrics": res["metrics"],
                 "status": status,
@@ -1336,11 +1340,13 @@ class InfrastructureMonitor:
                 "lastAttemptAt": now_iso,
                 "mono": now_mono,
                 "attemptMono": now_mono,
+                "lastHistoryMono": last_hist,
                 "failStreak": 0,
-                "nextDueMono": now_mono + iv,
+                "nextDueMono": next_due,
                 "rttMs": res.get("rttMs"),
             }
-            self._record_history_locked(nid, now_iso, True, status, res["metrics"])
+            if record_history:
+                self._record_history_locked(nid, now_iso, True, status, res["metrics"])
         else:
             self._sustain_state[nid] = {"cpu": 0, "mem": 0}
             streak = int(prev.get("failStreak", 0)) + 1
@@ -1356,11 +1362,13 @@ class InfrastructureMonitor:
                 "lastAttemptAt": now_iso,
                 "mono": prev.get("mono") or 0.0,
                 "attemptMono": now_mono,
+                "lastHistoryMono": float(prev.get("lastHistoryMono") or 0.0),
                 "failStreak": streak,
                 "nextDueMono": now_mono + backoff,
                 "rttMs": res.get("rttMs"),
             }
-            self._record_history_locked(nid, now_iso, False, fail_status, None)
+            if record_history:
+                self._record_history_locked(nid, now_iso, False, fail_status, None)
 
     def _run_refresh_bg(self, nodes_to_poll, gen):
         try:
@@ -1417,8 +1425,54 @@ class InfrastructureMonitor:
             self._refreshing = False
             return False
 
-    def get_snapshot(self, force=False, trigger_refresh=True):
+    def _refresh_local_live_if_due(self, min_interval_sec=2.0):
+        """Fast inline /proc refresh for enabled local nodes only (zero subprocess, <=2s throttle, history cadence preserved)."""
+        with self._local_live_lock:
+            now_mono = time.monotonic()
+            with self._lock:
+                if not self.enabled:
+                    return
+                gen = self._generation
+                due_local = []
+                for n in self._effective_nodes_locked():
+                    if not n.get("enabled", True) or n.get("source") != "local":
+                        continue
+                    ent = self._node_cache.get(n["id"])
+                    if ent is None or (now_mono - float(ent.get("mono") or 0.0)) >= min_interval_sec:
+                        due_local.append(dict(n))
+            if not due_local:
+                return
+            collected = []
+            for n in due_local:
+                try:
+                    res = self._collect_local(n)
+                except Exception as exc:
+                    res = {
+                        "ok": False,
+                        "status": "unreachable",
+                        "warns": [],
+                        "error": type(exc).__name__,
+                        "errorDetail": "本地实时采集异常",
+                        "metrics": None,
+                        "rttMs": None,
+                    }
+                collected.append((n, res))
+            done_mono = time.monotonic()
+            done_iso = _now_iso()
+            with self._lock:
+                if gen != self._generation:
+                    return
+                for n, res in collected:
+                    prev = self._node_cache.get(n["id"])
+                    iv = int(n.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
+                    last_hist = float(prev.get("lastHistoryMono") or 0.0) if prev else 0.0
+                    should_rec = (prev is None) or ((done_mono - last_hist) >= iv)
+                    self._apply_node_result_locked(n, res, done_mono, done_iso, record_history=should_rec)
+
+    def get_snapshot(self, force=False, trigger_refresh=True, live_local=False):
         """Non-blocking SWR snapshot of all configured enabled infrastructure nodes."""
+        if live_local and trigger_refresh:
+            self._refresh_local_live_if_due(min_interval_sec=2.0)
         now_mono = time.monotonic()
         with self._lock:
             enabled = self.enabled
@@ -1483,7 +1537,7 @@ class InfrastructureMonitor:
                     "nodeKind": node_kind,
                     "deviceId": n.get("device_id", ""),
                     "intervalSec": iv,
-                    "ttlSec": iv,
+                    "ttlSec": max(180, iv * 3),
                     "status": status,
                     "stale": stale,
                     "ageSec": age_sec,
@@ -1513,6 +1567,7 @@ class InfrastructureMonitor:
             "pollSec": poll_sec,
             "thresholds": thresholds_copy,
             "refreshing": refreshing,
+            "liveLocal": bool(live_local),
             "updatedAt": latest_updated,
             "respondedAt": _now_iso(),
             "summary": {

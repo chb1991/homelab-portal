@@ -349,6 +349,65 @@ class TestInfrastructureMonitor(unittest.TestCase):
             self.assertEqual(len(h_rt["points"]), 2)
             self.assertEqual(h_rt["points"][0]["cpuPct"], 84.0)
 
+    def test_v3212_live_local_realtime_refresh_and_history_cadence(self):
+        calls = {"n": 0}
+
+        def fake_local(_node):
+            calls["n"] += 1
+            return {
+                "ok": True,
+                "status": "ok",
+                "warns": [],
+                "error": "",
+                "errorDetail": "",
+                "rttMs": 1,
+                "metrics": {
+                    "cpuPct": float(10 + calls["n"]),
+                    "memPct": 45.0,
+                    "diskPct": 20.0,
+                    "diskPath": "/",
+                    "tempC": 32.0,
+                    "uptimeSec": 3600 + calls["n"] * 3,
+                    "services": {"tailscale": "running"},
+                },
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            mon = InfrastructureMonitor(
+                {
+                    "infrastructure": {
+                        "enabled": True,
+                        "nodes": [
+                            {"id": "local-host", "name": "Dell", "role": "服务器", "source": "local", "interval_sec": 30},
+                        ],
+                    }
+                },
+                data_dir=td,
+                local_reader=fake_local,
+            )
+            # First live=True snapshot collects inline immediately & sets ttlSec >= 180 (never false-stale at 31s)
+            s1 = mon.get_snapshot(live_local=True)
+            self.assertTrue(s1["liveLocal"])
+            self.assertEqual(calls["n"], 1)
+            n1 = s1["nodes"][0]
+            self.assertEqual(n1["metrics"]["cpuPct"], 11.0)
+            self.assertEqual(n1["ttlSec"], 180)
+            self.assertFalse(n1["stale"])
+            self.assertEqual(len(mon.get_node_history("local-host", "1h")["points"]), 1)
+
+            # Immediate repeat within 2s is throttled (zero duplicate /proc read)
+            s2 = mon.get_snapshot(live_local=True)
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(s2["nodes"][0]["metrics"]["cpuPct"], 11.0)
+
+            # Simulate 3s later: live=True refreshes inline metrics immediately WITHOUT bloating 30s trend history
+            with mon._lock:
+                mon._node_cache["local-host"]["mono"] -= 3.0
+            s3 = mon.get_snapshot(live_local=True)
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(s3["nodes"][0]["metrics"]["cpuPct"], 12.0)
+            self.assertEqual(len(mon.get_node_history("local-host", "1h")["points"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

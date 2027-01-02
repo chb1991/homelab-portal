@@ -107,6 +107,17 @@
     }
   }
 
+  function fmtClockHms(isoOrMs) {
+    if (!isoOrMs) return "";
+    try {
+      const dt = typeof isoOrMs === "number" ? new Date(isoOrMs) : new Date(isoOrMs);
+      if (Number.isNaN(dt.getTime())) return "";
+      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}:${String(dt.getSeconds()).padStart(2, "0")}`;
+    } catch {
+      return "";
+    }
+  }
+
   function fmtAgeLabel(sec) {
     if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "";
     const s = Math.max(0, Math.floor(Number(sec)));
@@ -282,6 +293,8 @@
     let followupTimer = null;
     let followupCount = 0;
     let lastAutoAt = 0;
+    let activePollIntervalMs = 0;
+    let lastDetailHistAt = 0;
     let draftNodes = [];
     let settingsBaseRev = null;
     let eventsBound = false;
@@ -332,7 +345,15 @@
       return sec.dataset.layoutHidden !== "1";
     }
 
+    function hasLocalNode() {
+      if (!payload || !Array.isArray(payload.nodes) || !payload.nodes.length) return true;
+      return payload.nodes.some((n) => n && n.source === "local");
+    }
+
     function getPollIntervalMs() {
+      if (hasLocalNode()) {
+        return ctx.isRemoteLowPowerMode() ? 10000 : 3000;
+      }
       const pc = ctx.getPublicConfig();
       const sec = Number(pc && pc.infrastructure && pc.infrastructure.pollSec) || 60;
       return Math.max(15000, Math.min(600000, sec * 1000));
@@ -448,14 +469,19 @@
         renderSection();
         return false;
       }
-      if (!force && !manual && !isFollowup && lastAutoAt && (Date.now() - lastAutoAt) < 3000) return true;
+      const minGapMs = hasLocalNode() ? 1800 : 3000;
+      if (!force && !manual && !isFollowup && lastAutoAt && (Date.now() - lastAutoAt) < minGapMs) return true;
       const btn = document.getElementById("infraRefreshBtn");
-      if (btn) btn.classList.add("spinning");
+      const showSpin = Boolean(force || manual);
+      if (btn && showSpin) btn.classList.add("spinning");
       if (force) followupCount = 0;
       let willFollowup = false;
       try {
-        const url = force ? "/api/infrastructure?force=1" : "/api/infrastructure";
-        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force && !isFollowup);
+        const useLive = !force && hasLocalNode();
+        const url = force
+          ? "/api/infrastructure?force=1"
+          : (useLive ? "/api/infrastructure?live=1" : "/api/infrastructure");
+        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force && !isFollowup && !useLive);
         if (!res.ok || !data || !data.ok) {
           lastFetchFailed = true;
           renderSection();
@@ -470,9 +496,13 @@
         } else {
           renderSection();
         }
+        reconcilePolling();
         if (detailNodeId) {
           renderDetailModalSnapshot();
-          fetchNodeHistory(detailNodeId, detailRange, true);
+          if (force || manual || (Date.now() - lastDetailHistAt) >= 30000) {
+            lastDetailHistAt = Date.now();
+            fetchNodeHistory(detailNodeId, detailRange, true);
+          }
         }
         const canFollowup = Boolean(
           data.refreshing
@@ -505,6 +535,7 @@
     function reconcilePolling() {
       const sched = ctx.refreshScheduler;
       if (!sched) return;
+      const localLive = hasLocalNode();
       const shouldPoll = (
         !document.hidden
         && navigator.onLine
@@ -512,20 +543,22 @@
         && !collapsed
         && isEnabledByConfig()
         && isModuleVisibleByLayout()
-        && !ctx.isRemoteLowPowerMode()
+        && (localLive || !ctx.isRemoteLowPowerMode())
       );
       if (!shouldPoll) {
+        activePollIntervalMs = 0;
         sched.stop("infra");
         return;
       }
       const ms = getPollIntervalMs();
-      if (sched.isActive("infra")) return;
+      if (sched.isActive("infra") && activePollIntervalMs === ms) return;
+      activePollIntervalMs = ms;
       sched.start("infra", ms, async () => {
-        if (document.hidden || !navigator.onLine || ctx.getActiveTab() !== "devices" || collapsed || ctx.isRemoteLowPowerMode()) {
+        if (document.hidden || !navigator.onLine || ctx.getActiveTab() !== "devices" || collapsed || (!hasLocalNode() && ctx.isRemoteLowPowerMode())) {
           return true;
         }
         return fetchInfra(false, false);
-      }, { maxBackoffMs: Math.max(120000, ms * 2) });
+      }, { maxBackoffMs: Math.max(60000, ms * 4) });
     }
 
     // -------------------- Keyed Card Creation & In-Place Patching --------------------
@@ -775,7 +808,7 @@
       const staleNow = isNodeStaleLive(node);
       return [
         node.name, node.role, node.site, node.nodeKind, node.displayIp,
-        node.status, staleNow ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
+        node.status, staleNow ? 1 : 0, lastFetchFailed ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
         m.cpuPct, m.cpuCores, m.memPct, m.memTotalKib, m.memAvailKib,
         m.swapTotalKib, m.swapUsedKib, m.swapPct,
         m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib, m.diskAvailKib,
@@ -1066,14 +1099,30 @@
       }
 
       const updClock = fmtClockHm(node.updatedAt);
+      const updClockHms = fmtClockHms(node.updatedAt);
+      const isLiveFresh = Boolean(
+        node.source === "local"
+        && node.status !== "checking"
+        && !staleNow
+        && !node.errorDetail
+        && !lastFetchFailed
+        && liveAge != null
+        && liveAge <= 15
+      );
       const freshLabel = node.status === "checking"
         ? ""
         : (staleNow && node.errorDetail
           ? "采集失败 · 保留最近数据"
           : (staleNow && liveAge != null
             ? `缓存 · ${fmtAgeLabel(liveAge)}`
-            : (liveAge != null ? `${fmtAgeLabel(liveAge)}更新` : "")));
-      const footSig = chips.map((c) => `${c.kind}:${c.tone}:${c.text}`).join(";") + "|" + (node.errorDetail || "") + "|" + node.status + "|" + freshLabel + "|" + updClock;
+            : (isLiveFresh
+              ? "实时"
+              : (liveAge != null ? `${fmtAgeLabel(liveAge)}更新` : ""))));
+      const footSig = chips.map((c) => `${c.kind}:${c.tone}:${c.text}`).join(";")
+        + "|" + (node.errorDetail || "")
+        + "|" + node.status
+        + "|" + (isLiveFresh ? "live" : freshLabel)
+        + "|" + (isLiveFresh ? "" : updClock);
       if (h.lastFootSig !== footSig) {
         h.lastFootSig = footSig;
         h.foot.textContent = "";
@@ -1114,10 +1163,27 @@
         }
         if (freshLabel) {
           const fr = document.createElement("span");
-          fr.className = `infra-card-fresh tabular${staleNow ? " is-stale" : ""}`;
-          fr.textContent = freshLabel;
-          fr.title = updClock ? `最后有效采样 ${updClock}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}` : freshLabel;
+          fr.className = `infra-card-fresh tabular${staleNow ? " is-stale" : (isLiveFresh ? " is-live" : "")}`;
+          if (isLiveFresh) {
+            const ld = document.createElement("span");
+            ld.className = "infra-live-dot";
+            ld.setAttribute("aria-hidden", "true");
+            const lt = document.createElement("span");
+            lt.textContent = "实时";
+            fr.append(ld, lt);
+            const cadenceSec = ctx.isRemoteLowPowerMode() ? 10 : 3;
+            fr.title = updClockHms ? `实时显示（每 ${cadenceSec} 秒刷新）· 采样于 ${updClockHms}` : `实时显示（每 ${cadenceSec} 秒刷新）`;
+          } else {
+            fr.textContent = freshLabel;
+            fr.title = updClock ? `最后有效采样 ${updClock}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}` : freshLabel;
+          }
           h.foot.appendChild(fr);
+        }
+      } else if (isLiveFresh && updClockHms) {
+        const fr = h.foot.querySelector(".infra-card-fresh.is-live");
+        if (fr) {
+          const cadenceSec = ctx.isRemoteLowPowerMode() ? 10 : 3;
+          fr.title = `实时显示（每 ${cadenceSec} 秒刷新）· 采样于 ${updClockHms}`;
         }
       }
 
@@ -1271,9 +1337,12 @@
 
       if (fresh) {
         const hm = payload && payload.updatedAt ? fmtClockHm(payload.updatedAt) : "";
+        const hms = payload && payload.updatedAt ? fmtClockHms(payload.updatedAt) : "";
         let nextFresh = "";
         if (lastFetchFailed) {
           nextFresh = hm ? `采集异常 · 缓存 ${hm}` : "采集异常";
+        } else if (hasLocalNode() && hms) {
+          nextFresh = `实时 · ${hms}`;
         } else if (ctx.isRemoteLowPowerMode() && hm) {
           nextFresh = `缓存 · ${hm}`;
         } else if (hm) {

@@ -13304,6 +13304,22 @@ body[data-motion="light"] .infra-bar-anim.bar-grow-anim {
   color: var(--st-relay);
 }
 
+.infra-card-fresh.is-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--infra-cpu);
+  font-weight: var(--fw-medium);
+}
+
+.infra-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--infra-cpu);
+  flex-shrink: 0;
+}
+
 .infra-chip {
   display: inline-flex;
   align-items: center;

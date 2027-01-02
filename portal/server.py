@@ -1208,8 +1208,9 @@ def make_handler(app: PortalApp):
                 qs = parse_qs(parsed.query)
                 want_force = qs.get("force", ["0"])[0] in ("1", "true")
                 cached_only = qs.get("cached", ["0"])[0] in ("1", "true")
+                want_live = (not cached_only) and qs.get("live", ["0"])[0] in ("1", "true")
                 force = (not cached_only) and want_force and app.allow_force_refresh("infrastructure")
-                snap = app.infrastructure.get_snapshot(force=force, trigger_refresh=(not cached_only))
+                snap = app.infrastructure.get_snapshot(force=force, trigger_refresh=(not cached_only), live_local=want_live)
                 snap["forceApplied"] = force
                 self.send_json(200, snap)
                 return

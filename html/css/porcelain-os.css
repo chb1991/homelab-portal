@@ -2808,6 +2808,15 @@
     color: var(--text-muted);
   }
 
+  :root[data-skin="porcelain-os"] .infra-section .infra-card-fresh.is-live {
+    color: #15803D;
+    font-weight: 500;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-card-fresh.is-live {
+    color: #34D399;
+  }
+
   /* --- Screen 3C: Physical Rack Wiring Card (#rackWiringSection) --- */
   :root[data-skin="porcelain-os"] .rack-section {
     padding: 18px 18px 16px;

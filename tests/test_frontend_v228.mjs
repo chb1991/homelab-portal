@@ -5525,5 +5525,24 @@ await test("v3.21.1: Infrastructure host card eliminates desktop empty-stretch b
   assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces must be balanced");
 });
 
+await test("v3.21.2: Infrastructure local host upgrades to real-time 3s LAN / 10s remote live telemetry with zero-spinner silent ticks", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+  assert.ok(
+    infraJs.includes('"/api/infrastructure?live=1"') &&
+    infraJs.includes("ctx.isRemoteLowPowerMode() ? 10000 : 3000") &&
+    infraJs.includes("const showSpin = Boolean(force || manual);") &&
+    infraJs.includes("infra-live-dot") &&
+    infraJs.includes("实时 · ${hms}"),
+    "portal-infra.js polls local node via ?live=1 at 3s LAN / 10s remote, keeps manual-only spinner & displays green live indicator"
+  );
+  assert.ok(
+    CSS.includes(".infra-card-fresh.is-live {") &&
+    CSS.includes(".infra-live-dot {") &&
+    porcCss.includes('.infra-card-fresh.is-live'),
+    "app.css & porcelain-os.css style the green real-time indicator across Light/Dark themes"
+  );
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);
