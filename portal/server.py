@@ -1498,7 +1498,7 @@ def make_handler(app: PortalApp):
                     return
                 try:
                     res = app.clients.set_alias(body.get("mac"), body.get("name", ""))
-                    snap = app.clients.get_snapshot(force=True)
+                    snap = app.clients.get_snapshot(force=False)
                     self.send_json(200, {"ok": True, **res, "snapshot": snap})
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})
@@ -1515,7 +1515,7 @@ def make_handler(app: PortalApp):
                     return
                 try:
                     res = app.clients.set_hidden(body.get("mac"), bool(body.get("hidden", True)))
-                    snap = app.clients.get_snapshot(force=True)
+                    snap = app.clients.get_snapshot(force=False)
                     self.send_json(200, {"ok": True, **res, "snapshot": snap})
                 except ValueError as exc:
                     self.send_json(400, {"ok": False, "error": str(exc)})

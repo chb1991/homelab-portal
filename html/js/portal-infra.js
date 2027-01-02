@@ -346,8 +346,19 @@
     }
 
     function hasLocalNode() {
-      if (!payload || !Array.isArray(payload.nodes) || !payload.nodes.length) return true;
+      if (!payload || !Array.isArray(payload.nodes)) return false;
       return payload.nodes.some((n) => n && n.source === "local");
+    }
+
+    function hasLiveFreshLocalNode() {
+      if (!navigator.onLine || lastFetchFailed || !payload || !Array.isArray(payload.nodes)) return false;
+      return payload.nodes.some((n) => (
+        n
+        && n.source === "local"
+        && n.status !== "checking"
+        && !n.errorDetail
+        && !isNodeStaleLive(n)
+      ));
     }
 
     function getPollIntervalMs() {
@@ -477,11 +488,11 @@
       if (force) followupCount = 0;
       let willFollowup = false;
       try {
-        const useLive = !force && hasLocalNode();
+        const useLive = !force && (!payload || hasLocalNode());
         const url = force
           ? "/api/infrastructure?force=1"
           : (useLive ? "/api/infrastructure?live=1" : "/api/infrastructure");
-        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force && !isFollowup && !useLive);
+        const { res, data } = await ctx.fetchJsonWithTimeout(url, { cache: "no-store" }, 7500, "infrastructure", !force && !isFollowup);
         if (!res.ok || !data || !data.ok) {
           lastFetchFailed = true;
           renderSection();
@@ -522,7 +533,10 @@
           ctx.showToast(data.forceApplied === false ? "刷新过于频繁，已返回最新缓存" : "基础设施运行状态已刷新");
         }
         return true;
-      } catch {
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return true;
+        }
         lastFetchFailed = true;
         renderSection();
         if (manual) ctx.showToast("基础设施状态刷新失败");
@@ -535,10 +549,14 @@
     function reconcilePolling() {
       const sched = ctx.refreshScheduler;
       if (!sched) return;
+      const accessMode = typeof ctx.getPowerAccessMode === "function" ? ctx.getPowerAccessMode() : "local";
+      const hasNodes = Boolean(payload && Array.isArray(payload.nodes) && payload.nodes.length > 0);
       const localLive = hasLocalNode();
       const shouldPoll = (
         !document.hidden
         && navigator.onLine
+        && accessMode !== "pending"
+        && hasNodes
         && ctx.getActiveTab() === "devices"
         && !collapsed
         && isEnabledByConfig()
@@ -808,7 +826,7 @@
       const staleNow = isNodeStaleLive(node);
       return [
         node.name, node.role, node.site, node.nodeKind, node.displayIp,
-        node.status, staleNow ? 1 : 0, lastFetchFailed ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
+        node.status, staleNow ? 1 : 0, lastFetchFailed ? 1 : 0, navigator.onLine ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
         m.cpuPct, m.cpuCores, m.memPct, m.memTotalKib, m.memAvailKib,
         m.swapTotalKib, m.swapUsedKib, m.swapPct,
         m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib, m.diskAvailKib,
@@ -1101,7 +1119,8 @@
       const updClock = fmtClockHm(node.updatedAt);
       const updClockHms = fmtClockHms(node.updatedAt);
       const isLiveFresh = Boolean(
-        node.source === "local"
+        navigator.onLine
+        && node.source === "local"
         && node.status !== "checking"
         && !staleNow
         && !node.errorDetail
@@ -1339,9 +1358,11 @@
         const hm = payload && payload.updatedAt ? fmtClockHm(payload.updatedAt) : "";
         const hms = payload && payload.updatedAt ? fmtClockHms(payload.updatedAt) : "";
         let nextFresh = "";
-        if (lastFetchFailed) {
+        if (!navigator.onLine) {
+          nextFresh = hm ? `离线 · 缓存 ${hm}` : "离线";
+        } else if (lastFetchFailed) {
           nextFresh = hm ? `采集异常 · 缓存 ${hm}` : "采集异常";
-        } else if (hasLocalNode() && hms) {
+        } else if (hasLiveFreshLocalNode() && hms) {
           nextFresh = `实时 · ${hms}`;
         } else if (ctx.isRemoteLowPowerMode() && hm) {
           nextFresh = `缓存 · ${hm}`;
@@ -1694,8 +1715,10 @@
 
       if (titleEl) titleEl.textContent = node.name || node.id;
       if (badgeEl) {
-        badgeEl.className = `infra-card-badge tabular is-${ti.tone}`;
-        badgeEl.textContent = node.stale && node.ageSec != null ? `缓存 · ${fmtAgeLabel(node.ageSec)}` : ti.label;
+        const staleLive = isNodeStaleLive(node);
+        const liveAge = getLiveAgeSec(node);
+        badgeEl.className = `infra-card-badge tabular is-${staleLive ? "warn" : ti.tone}`;
+        badgeEl.textContent = staleLive && liveAge != null ? `缓存 · ${fmtAgeLabel(liveAge)}` : ti.label;
       }
       if (subEl) {
         const siteLabel = resolveSiteLabel(node.site);
@@ -1942,6 +1965,7 @@
       const boxEl = modal.querySelector(".infra-detail-modal-box");
       if (boxEl) boxEl.classList.remove("drag-s1", "drag-s2", "drag-dismiss");
       renderDetailCharts();
+      lastDetailHistAt = Date.now();
       fetchNodeHistory(nodeId, detailRange, true);
     }
 
@@ -2246,6 +2270,9 @@
     function cleanup() {
       clearTimeout(followupTimer);
       followupTimer = null;
+      clearTimeout(deferRenderTimer);
+      deferRenderTimer = null;
+      activePollIntervalMs = 0;
       if (infraRevealObs) {
         try { infraRevealObs.disconnect(); } catch {}
         infraRevealObs = null;

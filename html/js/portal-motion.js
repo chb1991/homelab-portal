@@ -120,6 +120,7 @@
     if (!canAnimate("light") || document.hidden || !el || !el.isConnected || el.hidden) return;
     const pane = el.closest ? el.closest(".view-pane") : null;
     if (pane && !pane.classList.contains("active")) return;
+    if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return;
     const raw = (el.textContent || "").replace(/\u00A0/g, " ").trim();
     if (!raw || raw === "—" || raw === "--") return;
     const prev = lastNumState.get(el);

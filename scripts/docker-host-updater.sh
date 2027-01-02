@@ -471,6 +471,8 @@ main() {
     fi
   fi
 
+  rm -rf "${BASE_DIR}/releases"/.stage.* 2>/dev/null || true
+
   trap cleanup INT TERM EXIT
 
   printf 'ready %s\n' "$(now_iso)" > "$READY_FILE"
@@ -478,7 +480,7 @@ main() {
   chmod 0640 "$READY_FILE" 2>/dev/null || true
 
   if [ "${1:-}" = "--once" ]; then
-    process_request
+    ( process_request ) || true
     exit 0
   fi
 

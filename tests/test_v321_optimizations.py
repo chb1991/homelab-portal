@@ -177,6 +177,79 @@ class TestV321Optimizations(unittest.TestCase):
                 self.assertNotIn("c1", col._conn_seen)
                 self.assertIn("c2", col._conn_seen)
 
+    def test_v3213_infra_failing_local_respects_backoff_and_history_cadence(self):
+        from portal.infrastructure import InfrastructureMonitor
+        calls = {"n": 0}
+
+        def failing_local(_node):
+            calls["n"] += 1
+            return {
+                "ok": False,
+                "status": "unsupported",
+                "warns": [],
+                "error": "non_linux_host",
+                "errorDetail": "fail",
+                "metrics": None,
+                "rttMs": 1,
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            mon = InfrastructureMonitor(
+                {"infrastructure": {"enabled": True, "nodes": [{"id": "loc", "name": "Local", "source": "local", "interval_sec": 30}]}},
+                data_dir=td,
+                local_reader=failing_local,
+            )
+            mon.get_snapshot(live_local=True)
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(len(mon.get_node_history("loc", "1h")["points"]), 1)
+            # Immediate & 3s-later live polls must respect failure backoff (never flood history or spin)
+            mon.get_snapshot(live_local=True)
+            mon.get_snapshot(live_local=True)
+            self.assertEqual(calls["n"], 1)
+            self.assertEqual(len(mon.get_node_history("loc", "1h")["points"]), 1)
+
+    def test_v3213_infra_live_blocks_stale_bg_overwrite_and_sustained_flapping(self):
+        from portal.infrastructure import InfrastructureMonitor
+        with tempfile.TemporaryDirectory() as td:
+            mon = InfrastructureMonitor(
+                {"infrastructure": {"enabled": True, "thresholds": {"cpuWarn": 80, "sustainedSamples": 2}, "nodes": [{"id": "loc", "name": "Local", "source": "local", "interval_sec": 30}]}},
+                data_dir=td,
+            )
+            node = {"id": "loc", "name": "Local", "source": "local", "interval_sec": 30}
+            t0 = time.monotonic()
+            hi_res = {"ok": True, "metrics": {"cpuPct": 85.0, "memPct": 30.0, "diskPct": 20.0}, "rttMs": 1}
+            with mon._lock:
+                # 1st history sample at 85%: streak=1 < 2 -> stays ok
+                mon._apply_node_result_locked(node, hi_res, t0, "2027-01-02T00:00:00Z", record_history=True)
+                self.assertEqual(mon._node_cache["loc"]["status"], "ok")
+                # 3s live tick at 85% (record_history=False): must NOT defeat sustainedSamples and flip warn
+                mon._apply_node_result_locked(node, hi_res, t0 + 3.0, "2027-01-02T00:00:03Z", record_history=False)
+                self.assertEqual(mon._node_cache["loc"]["status"], "ok")
+                # Slower background snapshot timestamped t0 + 1.0 must NOT overwrite fresher t0 + 3.0 live cache
+                old_res = {"ok": True, "metrics": {"cpuPct": 11.0, "memPct": 30.0, "diskPct": 20.0}, "rttMs": 1}
+                mon._apply_node_result_locked(node, old_res, t0 + 1.0, "2027-01-02T00:00:01Z", record_history=True)
+                self.assertEqual(mon._node_cache["loc"]["metrics"]["cpuPct"], 85.0)
+
+    def test_v3213_atomic_write_json_compact_and_proxy_meta_retry(self):
+        from portal.storage import _atomic_write_json
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "compact.json")
+            _atomic_write_json(p, {"a": 1, "b": [2, 3]}, compact=True)
+            with open(p, "r", encoding="utf-8") as f:
+                raw = f.read()
+            self.assertEqual(raw, '{"a":1,"b":[2,3]}')
+
+            col = ProxyRoutingCollector(data_dir=td, config={})
+            def fake_req(path, **kw):
+                if path == "/rules":
+                    return 200, {"rules": [{"type": "MATCH", "payload": "", "proxy": "DIRECT"}]}, "http://127.0.0.1:9090", "env"
+                return 503, None, "http://127.0.0.1:9090", "env"
+            with mock.patch.object(col, "_api_request", side_effect=fake_req):
+                col._refresh_meta_if_needed(force=True, include_rules=True)
+            # Only /rules succeeded -> _rules_at set, but _meta_at must stay 0 so /version & /configs retry
+            self.assertGreater(col._rules_at, 0.0)
+            self.assertEqual(col._meta_at, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

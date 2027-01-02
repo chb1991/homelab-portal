@@ -61,7 +61,7 @@
       if (!payload || !payload.ok || !Array.isArray(payload.clients)) return;
       const now = Date.now();
       const s = payload.summary || {};
-      const sig = `${s.online || 0}|${s.total || payload.clients.length}|${s.hiddenCount || 0}|${payload.clients.map((c) => `${c.mac}:${c.online ? 1 : 0}:${c.alias || ""}`).join(",")}`;
+      const sig = `${s.online || 0}|${s.total || payload.clients.length}|${s.hiddenCount || 0}|${payload.clients.map((c) => `${c.mac}:${c.online ? 1 : 0}:${c.customAlias || c.name || ""}`).join(",")}`;
       if (!forceSave && sig === lastCacheSig && (now - lastCacheSaveAt) < 15000) return;
       if (window.localStorage) {
         localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
@@ -593,7 +593,7 @@
       if (writeSeq >= fetchSeq && data.snapshot && Array.isArray(data.snapshot.clients)) {
         lastPayload = data.snapshot;
         lastFetchedAt = Date.now();
-        saveCachedPayload(lastPayload);
+        saveCachedPayload(lastPayload, true);
         try {
           window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
         } catch {}
@@ -635,7 +635,7 @@
       if (writeSeq >= fetchSeq && data.snapshot && Array.isArray(data.snapshot.clients)) {
         lastPayload = data.snapshot;
         lastFetchedAt = Date.now();
-        saveCachedPayload(lastPayload);
+        saveCachedPayload(lastPayload, true);
         try {
           window.dispatchEvent(new CustomEvent("homelab:clients-updated", { detail: lastPayload }));
         } catch {}
@@ -1062,6 +1062,12 @@
     const ctrl = inflightCtrl;
     const mySeq = ++fetchSeq;
     const run = (async () => {
+      let timeoutId = null;
+      if (ctrl) {
+        timeoutId = setTimeout(() => {
+          try { ctrl.abort(); } catch {}
+        }, 10000);
+      }
       try {
         const url = force ? "/api/clients?force=1" : "/api/clients";
         const res = await fetch(url, {
@@ -1090,6 +1096,7 @@
         if (isActiveView && !editingMac) render();
         return lastPayload;
       } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
         if (inflightCtrl === ctrl) inflightCtrl = null;
         if (inflightPromise === run) inflightPromise = null;
       }

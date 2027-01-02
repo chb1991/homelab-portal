@@ -403,6 +403,7 @@ class TestInfrastructureMonitor(unittest.TestCase):
             # Simulate 3s later: live=True refreshes inline metrics immediately WITHOUT bloating 30s trend history
             with mon._lock:
                 mon._node_cache["local-host"]["mono"] -= 3.0
+                mon._node_cache["local-host"]["attemptMono"] -= 3.0
             s3 = mon.get_snapshot(live_local=True)
             self.assertEqual(calls["n"], 2)
             self.assertEqual(s3["nodes"][0]["metrics"]["cpuPct"], 12.0)

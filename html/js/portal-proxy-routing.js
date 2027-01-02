@@ -469,11 +469,15 @@
       abortInflight(key);
       var ctrl = new AbortController();
       state.abortCtrls[key] = ctrl;
+      var timer = setTimeout(function () {
+        try { ctrl.abort(); } catch (_) {}
+      }, 10000);
       try {
         var resp = await fetch(url, { cache: "no-store", signal: ctrl.signal });
         if (!resp.ok) throw new Error("http_" + resp.status);
         return await resp.json();
       } finally {
+        clearTimeout(timer);
         if (state.abortCtrls[key] === ctrl) delete state.abortCtrls[key];
       }
     }
@@ -1594,7 +1598,7 @@
       th.appendChild(tr);
       tbl.appendChild(th);
       var tb = document.createElement("tbody");
-      var mobList = el("div", "pr-mob-list pr-mobile-only");
+      var mobList = el("div", "pr-mob-cards pr-mobile-only");
       for (var j = 0; j < Math.min(100, list.length); j++) {
         var item = list[j];
         var isDir = String(item.proxy || "").toUpperCase() === "DIRECT" || item.proxy === "直连";

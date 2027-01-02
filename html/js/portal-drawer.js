@@ -27,6 +27,7 @@
       document.getElementById("detailDrawer").setAttribute("aria-hidden", "true");
       document.getElementById("drawerBackdrop").classList.remove("open");
       ctx.renderDevices();
+      if (typeof ctx.onClose === "function") ctx.onClose();
     }
 
     function openDeviceDrawer(dev, animateOpen = true) {

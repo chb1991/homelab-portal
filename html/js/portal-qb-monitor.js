@@ -192,6 +192,7 @@
       var sec = getSec();
       if (sec && sec.dataset.layoutHidden === "1" && !forcePost) return payload;
       if (!forcePost && loaded && lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 15000) {
+        reconcilePolling();
         return payload;
       }
       loading = true;

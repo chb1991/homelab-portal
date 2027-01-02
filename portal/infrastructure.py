@@ -617,8 +617,8 @@ class InfrastructureMonitor:
         self._sustain_state = {}   # node_id -> {"cpu": int, "mem": int}
         self._history_recent = {}  # node_id -> deque of fine real-timestamp samples
         self._history_rollup = {}  # node_id -> deque of 5-min bucket samples (24h)
-        self._prev_cpu_sample = None  # (total, idle) for zero-blocking local CPU delta
-        self._prev_net_sample = None  # (mono, iface, rx_bytes, tx_bytes) for local /proc/net/dev
+        self._prev_cpu_sample = {}  # node_id -> (total, idle) for zero-blocking local CPU delta
+        self._prev_net_sample = {}  # node_id -> (mono, iface, rx_bytes, tx_bytes, wall) for /proc/net/dev
         self._local_ip_cache = ("", 0.0)
         self._ssh_bin_checked = False
         self._ssh_bin_path = ""
@@ -850,18 +850,19 @@ class InfrastructureMonitor:
             }
 
         # CPU % via monotonic delta against previous poll (or brief 120ms cold delta once)
+        nid = str(node.get("id") or "local-host")
         s1 = self._read_proc_cpu_sample()
         cpu_pct = None
         if s1 is not None:
             with self._lock:
-                prev = self._prev_cpu_sample
+                prev = self._prev_cpu_sample.get(nid)
             if prev is not None and s1[0] > prev[0]:
                 dt = s1[0] - prev[0]
                 di = max(0, s1[1] - prev[1])
                 cpu_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
                 if update_baseline:
                     with self._lock:
-                        self._prev_cpu_sample = s1
+                        self._prev_cpu_sample[nid] = s1
             else:
                 time.sleep(0.12)
                 s2 = self._read_proc_cpu_sample()
@@ -871,10 +872,10 @@ class InfrastructureMonitor:
                     cpu_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
                     if update_baseline:
                         with self._lock:
-                            self._prev_cpu_sample = s2
+                            self._prev_cpu_sample[nid] = s2
                 elif update_baseline:
                     with self._lock:
-                        self._prev_cpu_sample = s1
+                        self._prev_cpu_sample[nid] = s1
 
         # Memory from /proc/meminfo
         mem_info = {}
@@ -1058,9 +1059,9 @@ class InfrastructureMonitor:
                     now_m = time.monotonic()
                     now_w = time.time()
                     with self._lock:
-                        prev_net = self._prev_net_sample
+                        prev_net = self._prev_net_sample.get(nid)
                         if update_baseline:
-                            self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1], now_w)
+                            self._prev_net_sample[nid] = (now_m, best_iface, best_pair[0], best_pair[1], now_w)
                     if prev_net and prev_net[1] == best_iface:
                         dt = now_m - prev_net[0]
                         wall_dt = (now_w - prev_net[4]) if len(prev_net) >= 5 else dt
@@ -1251,7 +1252,8 @@ class InfrastructureMonitor:
 
     def _collect_node(self, node):
         if node["source"] == "local":
-            return self._collect_local(node)
+            with self._local_live_lock:
+                return self._collect_local(node)
         return self._collect_ssh(node)
 
     def _record_history_locked(self, nid, now_iso, ok, status, metrics):
@@ -1316,18 +1318,35 @@ class InfrastructureMonitor:
     def _apply_node_result_locked(self, node, res, now_mono, now_iso, record_history=True):
         nid = node["id"]
         prev = self._node_cache.get(nid) or {}
+        prev_mono = float(prev.get("mono") or 0.0)
+        # Never let a slower background batch overwrite a newer live local snapshot
+        if prev_mono > now_mono:
+            return
         iv = int(node.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
         if res.get("ok") and res.get("metrics"):
             kind = infer_node_kind(node, res["metrics"])
             prev_s = self._sustain_state.get(nid) or {"cpu": 0, "mem": 0}
-            status, warns, next_s = _classify_health(
-                res["metrics"],
-                thresholds=self.thresholds,
-                node_kind=kind,
-                sustain_state=prev_s,
-            )
             if record_history:
+                status, warns, next_s = _classify_health(
+                    res["metrics"],
+                    thresholds=self.thresholds,
+                    node_kind=kind,
+                    sustain_state=prev_s,
+                )
                 self._sustain_state[nid] = next_s
+            else:
+                # Live 3s tick between regular history intervals: keep immediate disk/temp/service warnings live
+                # while carrying prior sustained CPU/MEM warn flags so single 3s spikes never defeat sustainedSamples
+                imm_status, imm_warns, _ = _classify_health(
+                    res["metrics"],
+                    thresholds=self.thresholds,
+                    node_kind=kind,
+                    sustain_state={"cpu": 0, "mem": 0, "cpuWarned": False, "memWarned": False},
+                )
+                sustained_prev = [w for w in (prev.get("warns") or []) if w in ("cpu_high", "cpu_crit", "mem_high", "mem_crit")]
+                non_sustained = [w for w in imm_warns if w not in ("cpu_high", "cpu_crit", "mem_high", "mem_crit")]
+                warns = sustained_prev + non_sustained
+                status = "warn" if warns else ("ok" if imm_status == "ok" else imm_status)
             next_due = (now_mono + iv) if record_history else float(prev.get("nextDueMono") or (now_mono + iv))
             last_hist = now_mono if record_history else float(prev.get("lastHistoryMono") or 0.0)
             self._node_cache[nid] = {
@@ -1352,6 +1371,7 @@ class InfrastructureMonitor:
             streak = int(prev.get("failStreak", 0)) + 1
             backoff = min(300, max(iv, 60 * (2 ** min(streak - 1, 2))))
             fail_status = res.get("status") or "unreachable"
+            last_hist = now_mono if record_history else float(prev.get("lastHistoryMono") or 0.0)
             self._node_cache[nid] = {
                 "metrics": prev.get("metrics"),  # preserve last known good metrics for honest stale display
                 "status": fail_status,
@@ -1360,9 +1380,9 @@ class InfrastructureMonitor:
                 "errorDetail": res.get("errorDetail") or "采集失败",
                 "updatedAt": prev.get("updatedAt") or "",
                 "lastAttemptAt": now_iso,
-                "mono": prev.get("mono") or 0.0,
+                "mono": prev_mono,
                 "attemptMono": now_mono,
-                "lastHistoryMono": float(prev.get("lastHistoryMono") or 0.0),
+                "lastHistoryMono": last_hist,
                 "failStreak": streak,
                 "nextDueMono": now_mono + backoff,
                 "rttMs": res.get("rttMs"),
@@ -1379,9 +1399,9 @@ class InfrastructureMonitor:
                 for fut in concurrent.futures.as_completed(fut_map):
                     n = fut_map[fut]
                     try:
-                        results[n["id"]] = fut.result()
+                        res = fut.result()
                     except Exception as exc:
-                        results[n["id"]] = {
+                        res = {
                             "ok": False,
                             "status": "unreachable",
                             "warns": [],
@@ -1390,19 +1410,19 @@ class InfrastructureMonitor:
                             "metrics": None,
                             "rttMs": None,
                         }
-            now_mono = time.monotonic()
-            now_iso = _now_iso()
+                    results[n["id"]] = (res, time.monotonic(), _now_iso())
             with self._lock:
                 if gen == self._generation:
                     for n in nodes_to_poll:
-                        res = results.get(n["id"])
-                        if res is not None:
-                            self._apply_node_result_locked(n, res, now_mono, now_iso)
+                        item = results.get(n["id"])
+                        if item is not None:
+                            res, done_mono, done_iso = item
+                            self._apply_node_result_locked(n, res, done_mono, done_iso, record_history=True)
         finally:
             with self._lock:
                 self._refreshing = False
 
-    def _trigger_due_refresh_locked(self, nodes, force=False):
+    def _trigger_due_refresh_locked(self, nodes, force=False, skip_local_fresh_sec=0.0):
         if self._refreshing:
             return False
         now_mono = time.monotonic()
@@ -1411,6 +1431,10 @@ class InfrastructureMonitor:
             if not n.get("enabled", True):
                 continue
             ent = self._node_cache.get(n["id"])
+            if not force and skip_local_fresh_sec > 0 and n.get("source") == "local" and ent is not None:
+                last_touch = max(float(ent.get("mono") or 0.0), float(ent.get("attemptMono") or 0.0))
+                if (now_mono - last_touch) < skip_local_fresh_sec:
+                    continue
             if force or ent is None or now_mono >= float(ent.get("nextDueMono", 0.0)):
                 due.append(n)
         if not due:
@@ -1426,7 +1450,7 @@ class InfrastructureMonitor:
             return False
 
     def _refresh_local_live_if_due(self, min_interval_sec=2.0):
-        """Fast inline /proc refresh for enabled local nodes only (zero subprocess, <=2s throttle, history cadence preserved)."""
+        """Fast inline /proc refresh for enabled local nodes only (zero subprocess, <=2s throttle, failure backoff & history cadence preserved)."""
         with self._local_live_lock:
             now_mono = time.monotonic()
             with self._lock:
@@ -1438,7 +1462,14 @@ class InfrastructureMonitor:
                     if not n.get("enabled", True) or n.get("source") != "local":
                         continue
                     ent = self._node_cache.get(n["id"])
-                    if ent is None or (now_mono - float(ent.get("mono") or 0.0)) >= min_interval_sec:
+                    if ent is None:
+                        due_local.append(dict(n))
+                        continue
+                    if int(ent.get("failStreak") or 0) > 0:
+                        if now_mono < float(ent.get("nextDueMono") or 0.0):
+                            continue
+                    last_touch = max(float(ent.get("mono") or 0.0), float(ent.get("attemptMono") or 0.0))
+                    if (now_mono - last_touch) >= min_interval_sec:
                         due_local.append(dict(n))
             if not due_local:
                 return
@@ -1456,13 +1487,11 @@ class InfrastructureMonitor:
                         "metrics": None,
                         "rttMs": None,
                     }
-                collected.append((n, res))
-            done_mono = time.monotonic()
-            done_iso = _now_iso()
+                collected.append((n, res, time.monotonic(), _now_iso()))
             with self._lock:
                 if gen != self._generation:
                     return
-                for n, res in collected:
+                for n, res, done_mono, done_iso in collected:
                     prev = self._node_cache.get(n["id"])
                     iv = int(n.get("interval_sec", DEFAULT_LOCAL_INTERVAL_SEC))
                     last_hist = float(prev.get("lastHistoryMono") or 0.0) if prev else 0.0
@@ -1481,7 +1510,11 @@ class InfrastructureMonitor:
             nodes = self._effective_nodes_locked()
             enabled_nodes = [n for n in nodes if n.get("enabled", True)]
             if enabled and trigger_refresh and enabled_nodes:
-                self._trigger_due_refresh_locked(enabled_nodes, force=force)
+                self._trigger_due_refresh_locked(
+                    enabled_nodes,
+                    force=force,
+                    skip_local_fresh_sec=(2.0 if live_local else 0.0),
+                )
             refreshing = self._refreshing
 
             out_nodes = []

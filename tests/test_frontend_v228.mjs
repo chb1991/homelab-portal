@@ -5489,7 +5489,7 @@ await test("v3.21.0: Full-stack optimization batch — UX fixes, dead code clean
   assert.ok(APP_JS.includes("window.openGenericClientDrawer =") && cliJs.includes("openGenericClientDrawer(") && sparkSlice.includes("clients-spark-up") && sparkSlice.includes("clients-spark-down") && !sparkSlice.includes("#2563eb") && !sparkSlice.includes("#10b981"), "U4: All LAN clients open detail drawer and use theme-aware sparkline classes");
   assert.ok(cliCss.includes("@media (max-width: 820px), (hover: none), (pointer: coarse)") && cliCss.includes('.clients-mob-band-tag') && cliCss.includes(':root[data-skin="porcelain-os"] .clients-card'), "U4: Touch devices show client action buttons, mobile band tags & Porcelain 20px cards");
   assert.ok(CSS.includes("scroll-margin-top: calc(var(--topbar-h, 52px)") && CSS.includes(':root[data-skin="porcelain-os"] .detail-drawer {\n    border-radius: 20px 20px 0 0;'), "U6: Jump targets set scroll-margin-top & mobile Porcelain drawer uses 20px corners");
-  assert.ok(prJs.includes("pr-map-hit-area") && prJs.includes("var mobList = el(\"div\", \"pr-mob-list pr-mobile-only\")") && prCss.includes(".pr-close-conn-btn {\n    min-height: 30px;"), "U6: Proxy Routing adds enlarged map touch hitboxes, mobile rules cards & comfortable disconnect buttons");
+  assert.ok(prJs.includes("pr-map-hit-area") && prJs.includes("var mobList = el(\"div\", \"pr-mob-cards pr-mobile-only\")") && prCss.includes(".pr-close-conn-btn {\n    min-height: 30px;"), "U6: Proxy Routing adds enlarged map touch hitboxes, mobile rules cards & comfortable disconnect buttons");
 });
 
 await test("v3.21.1: Infrastructure host card eliminates desktop empty-stretch bug & renders live hardware parameter strip", () => {
@@ -5542,6 +5542,26 @@ await test("v3.21.2: Infrastructure local host upgrades to real-time 3s LAN / 10
     porcCss.includes('.infra-card-fresh.is-live'),
     "app.css & porcelain-os.css style the green real-time indicator across Light/Dark themes"
   );
+});
+
+await test("v3.21.3: Comprehensive stability fixes — mobile rules cards, infra AbortError/offline/dedupe, drawer onClose, qB/HA recovery, clients timeout/cache & SW banner safety", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const drawerJs = fs.readFileSync(path.join(REPO, "html/js/portal-drawer.js"), "utf8");
+  const qbJs = fs.readFileSync(path.join(REPO, "html/js/portal-qb-monitor.js"), "utf8");
+  const haJs = fs.readFileSync(path.join(REPO, "html/js/portal-health-audit.js"), "utf8");
+  const cliJs = fs.readFileSync(path.join(REPO, "html/js/portal-clients.js"), "utf8");
+  const prJs = fs.readFileSync(path.join(REPO, "html/js/portal-proxy-routing.js"), "utf8");
+  const motionJs = fs.readFileSync(path.join(REPO, "html/js/portal-motion.js"), "utf8");
+
+  assert.ok(prJs.includes('el("div", "pr-mob-cards pr-mobile-only")') && !prJs.includes("pr-mob-list"), "Mobile rules tab uses vertical .pr-mob-cards flex column");
+  assert.ok(infraJs.includes('if (err && err.name === "AbortError")') && infraJs.includes('function hasLiveFreshLocalNode()') && infraJs.includes('accessMode !== "pending"') && infraJs.includes('clearTimeout(deferRenderTimer)'), "Infra ignores AbortError, checks navigator.onLine/stale before showing live badge, waits for accessMode & cleans deferRenderTimer");
+  assert.ok(drawerJs.includes('if (typeof ctx.onClose === "function") ctx.onClose();') && APP_JS.includes("onClose: () => {"), "All drawer close paths (X button, backdrop, Escape, swipe) clear topology selection & surface deferred SW update");
+  assert.ok(qbJs.includes("if (!forcePost && loaded && lastFetchedAt > 0 && (Date.now() - lastFetchedAt) < 15000) {\n        reconcilePolling();"), "qBittorrent re-arms polling on <15s tab return");
+  assert.ok(haJs.includes("if (ok) hasLoadedOnce = true;") && haJs.includes("if (!hasLoadedOnce) {"), "Health Audit retries on online/visibility when initial load failed");
+  assert.ok(cliJs.includes("${c.customAlias || c.name || \"\"}") && cliJs.includes("saveCachedPayload(lastPayload, true);") && cliJs.includes("10000"), "Clients persists customAlias immediately and enforces 10s fetch timeout");
+  assert.ok(prJs.includes("clearTimeout(timer);") && prJs.includes("}, 10000);"), "Proxy Routing apiGet enforces 10s abort timeout");
+  assert.ok(APP_JS.includes("cur.active = false;") && APP_JS.includes("!swStatusInfo.updateReady && !(swRegistration && swRegistration.waiting)") && APP_JS.includes("const installing = swRegistration && swRegistration.installing;"), "RefreshScheduler disables replaced task on interval switch and versionDriftBanner protects waiting/installing SW");
+  assert.ok(motionJs.includes('typeof el.checkVisibility === "function" && !el.checkVisibility()'), "Odometer skips CSS-hidden ancestor elements");
 });
 
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);

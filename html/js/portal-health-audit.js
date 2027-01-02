@@ -713,8 +713,10 @@
 
     function load(force = false) {
       if (hasLoadedOnce && !force) return Promise.resolve(state);
-      hasLoadedOnce = true;
-      return fetchState(false);
+      return fetchState(false).then((ok) => {
+        if (ok) hasLoadedOnce = true;
+        return state;
+      });
     }
 
     function bindEvents() {
@@ -724,6 +726,10 @@
       global.addEventListener("pagehide", stopPoll);
       global.addEventListener("online", () => {
         if (document.hidden) return;
+        if (!hasLoadedOnce) {
+          load(false);
+          return;
+        }
         if ((state && state.running) || interruptedByOffline) {
           interruptedByOffline = false;
           pollFailStreak = 0;
@@ -734,6 +740,8 @@
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
           stopPoll();
+        } else if (!hasLoadedOnce && navigator.onLine) {
+          load(false);
         } else if ((state && state.running) || interruptedByOffline) {
           interruptedByOffline = false;
           pollFailStreak = 0;

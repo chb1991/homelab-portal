@@ -14,6 +14,7 @@ Read & controlled-write integration with Mihomo / Nikki / Clash Meta External Co
 
 import collections
 import concurrent.futures
+import copy
 import ipaddress
 import json
 import os
@@ -934,7 +935,7 @@ class ProxyRoutingCollector:
                 dv["rules"] = _prune_top_map(dv.get("rules") or {}, MAX_DAILY_RULES)
                 dv["nodes"] = _prune_top_map(dv.get("nodes") or {}, MAX_DAILY_NODES)
                 dv["clients"] = _prune_top_map(dv.get("clients") or {}, MAX_DAILY_CLIENTS)
-                snap_days[dk] = json.loads(json.dumps(dv))
+                snap_days[dk] = copy.deepcopy(dv)
             snap_hours = {}
             for hk, hv in list(self._hours.items()):
                 if hk < hr_cutoff:
@@ -944,7 +945,7 @@ class ProxyRoutingCollector:
                 hv["rules"] = _prune_top_map(hv.get("rules") or {}, MAX_DAILY_RULES)
                 hv["nodes"] = _prune_top_map(hv.get("nodes") or {}, MAX_DAILY_NODES)
                 hv["clients"] = _prune_top_map(hv.get("clients") or {}, MAX_DAILY_CLIENTS)
-                snap_hours[hk] = json.loads(json.dumps(hv))
+                snap_hours[hk] = copy.deepcopy(hv)
             snap_geo = {
                 k: [v[0], int(v[1])]
                 for k, v in list(self._ip_geo_cache.items())[-MAX_IP_GEO_CACHE:]
@@ -965,7 +966,7 @@ class ProxyRoutingCollector:
             with self._io_lock:
                 if flush_seq <= self._saved_seq:
                     return
-                _atomic_write_json(self.history_file, payload)
+                _atomic_write_json(self.history_file, payload, compact=True)
                 self._saved_seq = flush_seq
         except OSError:
             with self._lock:
@@ -1077,7 +1078,6 @@ class ProxyRoutingCollector:
                     self._rules_sample = rules_sample
                     self._rules_summary = rules_summary
                     self._rules_at = now_done
-                self._meta_at = time.monotonic()
 
     def _refresh_proxies_if_needed(self, force=False):
         now_m = time.monotonic()

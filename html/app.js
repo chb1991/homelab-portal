@@ -124,7 +124,7 @@
   const ACTIVITY_SCOPE_KEY = "homelab_activity_scope_v1";
   const TREND_RANGE_KEY = "homelab_portal_trend_range_v1";
   const REDUCE_MOTION_KEY = "homelab_portal_reduce_motion";
-  const CLIENT_APP_VERSION = "3.21.2";
+  const CLIENT_APP_VERSION = "3.21.3";
   const LAST_SYNC_META_KEY = "homelab_portal_last_sync_meta_v1";
   const SW_RELOAD_GUARD_KEY = "homelab_portal_sw_reload_ts_v1";
   const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1947,7 +1947,10 @@
           cur.maxBackoffMs = maxBackoffMs;
           return;
         }
-        if (cur) clearT(cur);
+        if (cur) {
+          cur.active = false;
+          clearT(cur);
+        }
         const rec = { timer: null, running: false, fails: 0, baseMs, maxBackoffMs, fn, active: true };
         tasks.set(name, rec);
         arm(name, baseMs);
@@ -6944,6 +6947,14 @@
         getStatusPayload: () => statusPayload,
         getPublicConfig: () => publicConfig,
         getLastProbedClock: () => lastProbedClock,
+        onClose: () => {
+          if (topologyModule && typeof topologyModule.hasSelection === "function" && topologyModule.hasSelection()) {
+            topologyModule.clearSelection();
+          }
+          if (swStatusInfo.updateReady && !isUserEditingOrBusy()) {
+            promptWaitingSwUpdate();
+          }
+        },
         setSelectedDeviceId: (id) => {
           selectedDeviceId = id;
           for (const hostId of ["devicesHost", "pinnedHost"]) {
@@ -7711,6 +7722,7 @@
         setPublicConfig: (c) => { publicConfig = c; },
         getSiteColorKey,
         getActiveTab: () => activeTab,
+        getPowerAccessMode,
         isRemoteLowPowerMode,
         refreshScheduler,
         fetchJsonWithTimeout,
@@ -7743,6 +7755,7 @@
         authHeaders,
         showToast,
         getActiveTab: () => activeTab,
+        getPowerAccessMode,
         isRemoteLowPowerMode,
         findQbDeviceUrl: () => {
           for (const d of (devices || [])) {
@@ -9873,14 +9886,17 @@
     const srv = String(serverVersion || "").trim();
     if (!srv || srv === CLIENT_APP_VERSION) {
       lastVersionDriftTarget = "";
-      bar.hidden = true;
+      if (!swStatusInfo.updateReady && !(swRegistration && swRegistration.waiting)) {
+        bar.hidden = true;
+      }
       return;
     }
     lastVersionDriftTarget = srv;
     // Proactively trigger SW update so the new shell downloads once before the user clicks Reload
     if (lastDriftSwCheckTarget !== srv) {
-      lastDriftSwCheckTarget = srv;
-      checkSwUpdateThrottled(true);
+      checkSwUpdateThrottled(true).then((ok) => {
+        if (ok) lastDriftSwCheckTarget = srv;
+      });
     }
     let dismissed = "";
     try { dismissed = sessionStorage.getItem(VERSION_DRIFT_DISMISS_KEY) || ""; } catch {}
@@ -12669,6 +12685,27 @@
           applyWaitingSwUpdate();
           return;
         }
+        const installing = swRegistration && swRegistration.installing;
+        if (installing) {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (swRegistration && swRegistration.waiting) {
+              applyWaitingSwUpdate();
+            } else {
+              window.location.reload();
+            }
+          };
+          const timer = setTimeout(finish, 2500);
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" || installing.state === "redundant") {
+              clearTimeout(timer);
+              finish();
+            }
+          });
+          return;
+        }
         window.location.reload();
       });
     }
@@ -13374,6 +13411,7 @@
       suspendBackgroundTasks();
       setOfflineBanner(true, `暂时无法连接服务器 · 显示上次同步数据（${lastProbedClock}）`, false, "warn");
       refreshActiveViews();
+      if (infraModule && typeof infraModule.renderSection === "function") infraModule.renderSection();
       if (activeTab === "settings") renderPwaStatus();
     });
     window.addEventListener("pagehide", (e) => {

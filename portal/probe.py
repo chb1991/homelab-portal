@@ -58,6 +58,7 @@ def _http_roundtrip(parsed, raw_sock, timeout, verify_tls, method="HEAD"):
     t_http = time.monotonic()
     conn = None
     try:
+        raw_sock.settimeout(timeout)
         if parsed.scheme == "https":
             ctx = _create_ssl_context(verify_tls)
             tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
@@ -221,8 +222,18 @@ def probe_single_target(url, allow_probe_nets, timeout=2.0, verify_tls=False, pr
     status, http_ms, http_err = _http_roundtrip(parsed, raw_sock, rem, verify_tls, method=first_method)
     if (not used_get) and (status in (400, 405, 501) or http_err in ("http_protocol", "http_io_error", "http_timeout")):
         rem_left = deadline - time.monotonic()
-        rem2 = max(0.8, min(rem_left, 2.0)) if (status in (400, 405, 501) and float(timeout) > 0.5) else max(0.3, min(rem_left, 1.5))
-        if rem_left > 0.15 or status in (400, 405, 501):
+        allow_fallback = (
+            rem_left > 0.15
+            or status in (400, 405, 501)
+            or http_err == "http_timeout"
+        )
+        if status in (400, 405, 501) and float(timeout) > 0.5:
+            rem2 = max(0.8, min(rem_left, 2.0))
+        elif http_err == "http_timeout":
+            rem2 = min(1.5, max(0.4, float(timeout) * 0.6))
+        else:
+            rem2 = max(0.3, min(rem_left, 1.5))
+        if allow_fallback:
             retry_sock = None
             try:
                 t_retry = time.monotonic()
@@ -786,10 +797,15 @@ class ProbeEngine:
             eff_to = url_timeouts.get(u, timeout_sec)
             want_get = u in prefer_get_snapshot
             res = _call_probe_target(u, eff_to, want_get)
-            # Single fast in-cycle retry for transient cross-site / Tailscale wakeup hiccups on healthy or remote targets
+            # Single fast in-cycle retry for transient cross-site / Tailscale wakeup hiccups OR cold-start HEAD-timeout routers
+            head_timeout_tcp_only = (
+                not want_get
+                and res.get("serviceState") == "tcp_only"
+                and res.get("error") == "http_timeout"
+            )
             if (
                 not res.get("healthy")
-                and u in url_retry_on_transient
+                and (u in url_retry_on_transient or head_timeout_tcp_only)
                 and res.get("serviceState") in ("timeout", "tcp_only")
                 and res.get("error") not in ("blocked_by_ssrf_policy", "connection_refused", "invalid_url", "invalid_scheme")
             ):
