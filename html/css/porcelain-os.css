@@ -1317,6 +1317,40 @@
     box-shadow: none;
   }
 
+  /* Clean single-dot subtitle & porcelain micro-tiles on desktop Infra card */
+  :root[data-skin="porcelain-os"] .infra-section .infra-site-tag {
+    color: var(--text-muted);
+    gap: 0;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-site-tag .site-dot {
+    display: none;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-spec-tag {
+    border: 0;
+    background: var(--bg-subtle);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-m-sub {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-param-item {
+    border-color: transparent;
+    background: var(--bg-subtle);
+    border-radius: 10px;
+  }
+
+  :root[data-skin="porcelain-os"] .infra-param-v {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
   :root[data-skin="porcelain-os"] .ios-set-group {
     box-shadow: none;
   }
@@ -2703,6 +2737,43 @@
     font-size: 12px;
     font-weight: 500;
     color: var(--text-secondary);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-m-sub {
+    font-size: 10.5px;
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-spec-tag {
+    border: 0;
+    background: #F1F3F7;
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    padding: 1.5px 6px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-spec-tag {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-param-item {
+    border: 0;
+    background: #F5F7FA;
+    border-radius: 11px;
+    padding: 7px 10px;
+  }
+
+  :root[data-skin="porcelain-os"][data-theme="dark"] .infra-section .infra-param-item {
+    background: rgba(255, 255, 255, 0.055);
+  }
+
+  :root[data-skin="porcelain-os"] .infra-section .infra-param-v {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 600;
   }
 
   :root[data-skin="porcelain-os"] #view-devices .infra-section .infra-chip,

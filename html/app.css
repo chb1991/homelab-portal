@@ -12811,6 +12811,9 @@ body[data-motion="off"] .ios-sheet {
 
 /* Individual Infrastructure Host Card */
 .infra-card {
+  container-type: inline-size;
+  container-name: infra-card;
+  width: 100%;
   background: var(--infra-card-bg);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -12899,6 +12902,13 @@ body[data-motion="off"] .ios-sheet {
   flex: 1;
 }
 
+.infra-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
 .infra-card-name {
   font-size: 14.5px;
   font-weight: var(--fw-semibold);
@@ -12908,6 +12918,21 @@ body[data-motion="off"] .ios-sheet {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.infra-spec-tag {
+  flex-shrink: 0;
+  padding: 1.5px 6.5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: var(--fw-medium);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .infra-card-status-row {
@@ -13167,6 +13192,19 @@ body[data-motion="light"] .infra-bar-anim.bar-grow-anim {
   text-overflow: ellipsis;
 }
 
+.infra-m-sub {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  margin-top: -2px;
+}
+
 .infra-grid.infra-cols-4 .infra-ring-wrap {
   width: 60px;
   height: 60px;
@@ -13174,6 +13212,75 @@ body[data-motion="light"] .infra-bar-anim.bar-grow-anim {
 
 .infra-grid.infra-cols-4 .infra-m-num {
   font-size: 12px;
+}
+
+/* Compact Live Telemetry Parameter Strip inside Host Card */
+.infra-params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+
+.infra-params.is-cols-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.infra-params.is-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container infra-card (min-width: 480px) {
+  .infra-params.is-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.infra-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6.5px 9px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.infra-param-k {
+  font-size: 10.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-param-v {
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.infra-param-v.is-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.infra-param-up {
+  color: var(--infra-mem, #2563EB);
+}
+
+.infra-param-dn {
+  color: var(--infra-cpu, #16A34A);
 }
 
 

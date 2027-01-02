@@ -30,6 +30,34 @@
     return `${Math.round(v)} KiB`;
   }
 
+  function fmtCapPair(usedKib, totalKib) {
+    if (usedKib === null || usedKib === undefined || totalKib === null || totalKib === undefined) return "";
+    const u = Number(usedKib);
+    const t = Number(totalKib);
+    if (!Number.isFinite(u) || !Number.isFinite(t) || t <= 0) return "";
+    if (t >= 1024 * 1024 * 1024) {
+      const div = 1024 * 1024 * 1024;
+      return `${(u / div).toFixed(u / div >= 10 ? 1 : 2)}/${(t / div).toFixed(t / div >= 10 ? 1 : 2)}T`;
+    }
+    if (t >= 1024 * 1024) {
+      const div = 1024 * 1024;
+      const ug = u / div;
+      const tg = t / div;
+      const uStr = ug >= 100 ? Math.round(ug).toString() : ug.toFixed(1);
+      const tStr = tg >= 100 ? Math.round(tg).toString() : tg.toFixed(1);
+      return `${uStr}/${tStr}G`;
+    }
+    if (t >= 1024) return `${Math.round(u / 1024)}/${Math.round(t / 1024)}M`;
+    return `${Math.round(u)}/${Math.round(t)}K`;
+  }
+
+  function fmtKernelShort(kernel) {
+    const raw = String(kernel || "").trim();
+    if (!raw) return "";
+    const m = raw.match(/^(\d+\.\d+)/);
+    return m ? `Linux ${m[1]}` : raw.slice(0, 18);
+  }
+
   function fmtNetRate(kbps) {
     if (kbps === null || kbps === undefined || !Number.isFinite(Number(kbps))) return "—";
     const v = Number(kbps);
@@ -38,13 +66,21 @@
     return `${Math.round(v)} Kbps`;
   }
 
+  function fmtNetRateCompact(kbps) {
+    if (kbps === null || kbps === undefined || !Number.isFinite(Number(kbps))) return "—";
+    const v = Number(kbps);
+    if (v >= 1000000) return `${(v / 1000000).toFixed(1)}G`;
+    if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}M`;
+    return `${Math.round(v)}K`;
+  }
+
   function fmtUptimeShort(sec) {
     if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "";
     const s = Math.max(0, Math.floor(Number(sec)));
     const d = Math.floor(s / 86400);
     const h = Math.floor((s % 86400) / 3600);
     const m = Math.floor((s % 3600) / 60);
-    if (d >= 1) return `${d}天`;
+    if (d >= 1) return (d < 30 && h > 0) ? `${d}天${h}时` : `${d}天`;
     if (h >= 1) return `${h}小时`;
     return `${Math.max(1, m)}分`;
   }
@@ -550,13 +586,27 @@
       lbl.textContent = defaultLabel;
       lblWrap.append(ico, lbl);
 
-      row.append(ringWrap, lblWrap);
-      return { row, lblWrap, lbl, track: ringWrap, arc, valEl, valNum, valUnit, metricKey };
+      const subEl = document.createElement("div");
+      subEl.className = "infra-m-sub tabular";
+      subEl.hidden = true;
+
+      row.append(ringWrap, lblWrap, subEl);
+      return { row, lblWrap, lbl, subEl, track: ringWrap, arc, valEl, valNum, valUnit, metricKey };
     }
 
-    function patchMetricRow(h, labelText, pctVal, warnAt, critAt, titleText) {
+    function patchMetricRow(h, labelText, pctVal, warnAt, critAt, titleText, subText) {
       if (h.lbl.textContent !== labelText) h.lbl.textContent = labelText;
       if (h.row.title !== (titleText || "")) h.row.title = titleText || "";
+      const nextSub = String(subText || "").trim();
+      if (h.subEl) {
+        if (nextSub) {
+          if (h.subEl.textContent !== nextSub) h.subEl.textContent = nextSub;
+          if (h.subEl.hidden) h.subEl.hidden = false;
+        } else if (!h.subEl.hidden) {
+          h.subEl.textContent = "";
+          h.subEl.hidden = true;
+        }
+      }
 
       const tone = metricTone(pctVal, warnAt, critAt);
       const hasNum = typeof pctVal === "number" && Number.isFinite(pctVal);
@@ -617,8 +667,15 @@
 
       const nameBox = document.createElement("div");
       nameBox.className = "infra-card-names";
+      const nameRow = document.createElement("div");
+      nameRow.className = "infra-card-name-row";
       const nameEl = document.createElement("div");
       nameEl.className = "infra-card-name";
+      const specTag = document.createElement("span");
+      specTag.className = "infra-spec-tag tabular";
+      specTag.hidden = true;
+      nameRow.append(nameEl, specTag);
+
       const statusRow = document.createElement("div");
       statusRow.className = "infra-card-status-row";
       const dot = document.createElement("span");
@@ -633,7 +690,7 @@
       ipEl.className = "infra-card-ip tabular";
       ipEl.hidden = true;
 
-      nameBox.append(nameEl, statusRow, ipEl);
+      nameBox.append(nameRow, statusRow, ipEl);
       idWrap.append(icoWrap, nameBox);
 
       const headRight = document.createElement("div");
@@ -645,7 +702,7 @@
       head.append(idWrap, headRight);
       card.appendChild(head);
 
-      // 2. Resource Metrics (3 side-by-side strict-CSP SVG circular ring gauges)
+      // 2. Resource Metrics (3 side-by-side strict-CSP SVG circular ring gauges + sub-readouts)
       const metricsBox = document.createElement("div");
       metricsBox.className = "infra-metrics";
       const cpuH = createMetricRowHandle("cpu", "CPU");
@@ -653,6 +710,12 @@
       const diskH = createMetricRowHandle("disk", "存储");
       metricsBox.append(cpuH.row, memH.row, diskH.row);
       card.appendChild(metricsBox);
+
+      // 2.5 Compact live telemetry parameter strip (load, NIC throughput, free disk, procs / Portal RSS)
+      const paramsBox = document.createElement("div");
+      paramsBox.className = "infra-params";
+      paramsBox.hidden = true;
+      card.appendChild(paramsBox);
 
       // 3. Footer capabilities strip
       const foot = document.createElement("div");
@@ -684,6 +747,7 @@
         icoWrap,
         iconKind: String(node.nodeKind || ""),
         nameEl,
+        specTag,
         dot,
         stTxt,
         subTxt,
@@ -692,10 +756,12 @@
         cpuH,
         memH,
         diskH,
+        paramsBox,
         foot,
         errBar,
         detBox,
         lastSig: "",
+        lastParamsSig: "",
         lastFootSig: "",
         lastDetSig: "",
       };
@@ -710,9 +776,11 @@
       return [
         node.name, node.role, node.site, node.nodeKind, node.displayIp,
         node.status, staleNow ? 1 : 0, ageBucket, node.errorDetail, node.rttMs,
-        m.cpuPct, m.memPct, m.memTotalKib, m.memAvailKib,
-        m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib,
+        m.cpuPct, m.cpuCores, m.memPct, m.memTotalKib, m.memAvailKib,
+        m.swapTotalKib, m.swapUsedKib, m.swapPct,
+        m.diskPct, m.diskPath, m.diskTotalKib, m.diskUsedKib, m.diskAvailKib,
         m.tempC, m.uptimeSec, m.load1m, m.load5m, m.load15m,
+        m.procsRunning, m.procsTotal, m.netIface, m.netRxKbps, m.netTxKbps,
         m.portalRssMib, m.diskHealth, m.architecture, m.kernel,
         svcs.tailscale, svcs.passwall, svcs.xray, svcs.docker,
         detailed ? 1 : 0,
@@ -748,6 +816,21 @@
       if (h.nameEl.textContent !== nameStr) h.nameEl.textContent = nameStr;
       h.nameEl.title = nameStr;
 
+      const specParts = [];
+      if (m && m.cpuCores != null && Number(m.cpuCores) > 0) specParts.push(`${Number(m.cpuCores)}核`);
+      if (m && m.architecture) specParts.push(String(m.architecture));
+      const specStr = specParts.join(" · ");
+      if (h.specTag) {
+        if (specStr) {
+          if (h.specTag.textContent !== specStr) h.specTag.textContent = specStr;
+          h.specTag.title = m && m.kernel ? `${specStr} · ${m.kernel}` : specStr;
+          if (h.specTag.hidden) h.specTag.hidden = false;
+        } else if (!h.specTag.hidden) {
+          h.specTag.textContent = "";
+          h.specTag.hidden = true;
+        }
+      }
+
       const dotCls = `infra-dot ${ti.dot}`;
       if (h.dot.className !== dotCls) h.dot.className = dotCls;
       const stCls = `infra-st-label is-${ti.tone}`;
@@ -780,8 +863,11 @@
       }
 
       const ipStr = String(node.displayIp || "").trim();
-      if (ipStr) {
-        if (h.ipEl.textContent !== ipStr) h.ipEl.textContent = ipStr;
+      const kShort = m && m.kernel ? fmtKernelShort(m.kernel) : "";
+      const ipLine = [ipStr, kShort].filter(Boolean).join(" · ");
+      if (ipLine) {
+        if (h.ipEl.textContent !== ipLine) h.ipEl.textContent = ipLine;
+        h.ipEl.title = [ipStr, m && m.kernel ? `内核 ${m.kernel}` : ""].filter(Boolean).join(" · ");
         h.ipEl.hidden = false;
       } else {
         h.ipEl.hidden = true;
@@ -823,22 +909,144 @@
       if (h.badge.textContent !== badgeTxt) h.badge.textContent = badgeTxt;
       if (h.badge.title !== badgeTitle) h.badge.title = badgeTitle;
 
-      // 2. Resource bars (CPU green / Mem blue / Disk purple; warn/crit override)
+      // 2. Resource bars (CPU green / Mem blue / Disk purple; warn/crit override) + real sub-readouts
       const memUsedKib = (m && m.memTotalKib != null && m.memAvailKib != null)
         ? Math.max(0, m.memTotalKib - m.memAvailKib) : null;
       const memTitle = (memUsedKib != null && m.memTotalKib != null)
         ? `内存：${fmtBytesFromKib(memUsedKib)} / ${fmtBytesFromKib(m.memTotalKib)}`
         : "内存使用率";
+      const memSub = (memUsedKib != null && m.memTotalKib != null)
+        ? fmtCapPair(memUsedKib, m.memTotalKib) : "";
 
       const diskPath = (m && m.diskPath) || "/";
       const diskLabel = "存储";
       const diskCap = (m && m.diskTotalKib != null && m.diskUsedKib != null)
         ? ` · ${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}` : "";
       const diskTitle = `挂载点 ${diskPath}${diskCap}`;
+      const diskSub = (m && m.diskTotalKib != null && m.diskUsedKib != null)
+        ? fmtCapPair(m.diskUsedKib, m.diskTotalKib) : "";
 
-      patchMetricRow(h.cpuH, "CPU", m ? m.cpuPct : null, th.cpuWarn, th.cpuCrit, "CPU 使用率");
-      patchMetricRow(h.memH, "内存", m ? m.memPct : null, th.memWarn, th.memCrit, memTitle);
-      patchMetricRow(h.diskH, diskLabel, m ? m.diskPct : null, th.diskWarn, th.diskCrit, diskTitle);
+      const cpuSub = (m && m.load1m != null)
+        ? `负载 ${Number(m.load1m).toFixed(2)}`
+        : (m && m.cpuCores ? `${Number(m.cpuCores)} 核` : "");
+      const cpuTitle = (m && m.load1m != null)
+        ? `CPU 使用率 · 系统负载 ${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`
+        : "CPU 使用率";
+
+      patchMetricRow(h.cpuH, "CPU", m ? m.cpuPct : null, th.cpuWarn, th.cpuCrit, cpuTitle, cpuSub);
+      patchMetricRow(h.memH, "内存", m ? m.memPct : null, th.memWarn, th.memCrit, memTitle, memSub);
+      patchMetricRow(h.diskH, diskLabel, m ? m.diskPct : null, th.diskWarn, th.diskCrit, diskTitle, diskSub);
+
+      // 2.5 Compact live telemetry parameter strip (up to 4 real non-empty hardware/runtime KPIs)
+      const paramItems = [];
+      if (m) {
+        if (m.load1m != null) {
+          const l1 = Number(m.load1m).toFixed(2);
+          const l5 = m.load5m != null ? Number(m.load5m).toFixed(2) : "—";
+          const l15 = m.load15m != null ? Number(m.load15m).toFixed(2) : "—";
+          paramItems.push({
+            k: "系统负载",
+            v: `${l1} / ${l5} / ${l15}`,
+            title: `1/5/15 分钟平均负载：${l1} / ${l5} / ${l15}`,
+          });
+        }
+        if (m.netRxKbps != null || m.netTxKbps != null) {
+          paramItems.push({
+            k: m.netIface ? `网卡 (${m.netIface})` : "节点网速",
+            kind: "net",
+            up: fmtNetRateCompact(m.netTxKbps),
+            down: fmtNetRateCompact(m.netRxKbps),
+            title: `实时网卡吞吐${m.netIface ? ` (${m.netIface})` : ""}：上行 ${fmtNetRate(m.netTxKbps)} · 下行 ${fmtNetRate(m.netRxKbps)}`,
+          });
+        }
+        if (m.diskAvailKib != null) {
+          paramItems.push({
+            k: diskPath && diskPath !== "/" ? `可用 (${diskPath})` : "剩余存储",
+            v: fmtBytesFromKib(m.diskAvailKib),
+            title: `挂载点 ${diskPath} 剩余可用空间 ${fmtBytesFromKib(m.diskAvailKib)}`,
+          });
+        }
+        if (m.procsTotal != null) {
+          const pr = m.procsRunning != null ? m.procsRunning : 0;
+          paramItems.push({
+            k: "活跃进程",
+            v: `${pr} / ${m.procsTotal}`,
+            title: `当前运行中 / 系统总任务数：${pr} / ${m.procsTotal}`,
+          });
+        }
+        if (paramItems.length < 4 && m.portalRssMib != null) {
+          paramItems.push({
+            k: "Portal 内存",
+            v: `${m.portalRssMib} MiB`,
+            title: `Homelab Portal 进程常驻内存 ${m.portalRssMib} MiB`,
+          });
+        }
+        if (paramItems.length < 4 && m.swapTotalKib != null && m.swapTotalKib > 0 && m.swapUsedKib != null) {
+          paramItems.push({
+            k: "Swap",
+            v: fmtCapPair(m.swapUsedKib, m.swapTotalKib),
+            title: `交换分区：${fmtBytesFromKib(m.swapUsedKib)} / ${fmtBytesFromKib(m.swapTotalKib)}`,
+          });
+        }
+        if (paramItems.length < 4 && m.memAvailKib != null) {
+          paramItems.push({
+            k: "可用内存",
+            v: fmtBytesFromKib(m.memAvailKib),
+            title: `当前可直接分配内存 ${fmtBytesFromKib(m.memAvailKib)}`,
+          });
+        }
+        if (paramItems.length < 4 && (m.architecture || m.kernel)) {
+          const kv = [m.architecture, m.kernel ? fmtKernelShort(m.kernel) : ""].filter(Boolean).join(" · ");
+          if (kv) {
+            paramItems.push({
+              k: "系统内核",
+              v: kv,
+              title: [m.architecture, m.kernel].filter(Boolean).join(" · "),
+            });
+          }
+        }
+      }
+      const shownParams = paramItems.slice(0, 4);
+      const paramsSig = shownParams.map((it) => `${it.k}:${it.kind || "t"}:${it.v || ""}:${it.up || ""}:${it.down || ""}`).join(";");
+      if (h.paramsBox) {
+        if (!shownParams.length) {
+          if (!h.paramsBox.hidden) h.paramsBox.hidden = true;
+          h.lastParamsSig = "";
+        } else {
+          if (h.paramsBox.hidden) h.paramsBox.hidden = false;
+          const pCls = `infra-params is-cols-${shownParams.length}`;
+          if (h.paramsBox.className !== pCls) h.paramsBox.className = pCls;
+          if (h.lastParamsSig !== paramsSig) {
+            h.lastParamsSig = paramsSig;
+            const pFrag = document.createDocumentFragment();
+            for (const it of shownParams) {
+              const cell = document.createElement("div");
+              cell.className = "infra-param-item";
+              if (it.title) cell.title = it.title;
+              const kEl = document.createElement("span");
+              kEl.className = "infra-param-k";
+              kEl.textContent = it.k;
+              const vEl = document.createElement("span");
+              vEl.className = "infra-param-v tabular";
+              if (it.kind === "net") {
+                const upSp = document.createElement("span");
+                upSp.className = "infra-param-up";
+                upSp.textContent = `↑${it.up}`;
+                const dnSp = document.createElement("span");
+                dnSp.className = "infra-param-dn";
+                dnSp.textContent = `↓${it.down}`;
+                vEl.classList.add("is-net");
+                vEl.append(upSp, dnSp);
+              } else {
+                vEl.textContent = it.v;
+              }
+              cell.append(kEl, vEl);
+              pFrag.appendChild(cell);
+            }
+            h.paramsBox.replaceChildren(pFrag);
+          }
+        }
+      }
 
       // 3. Dynamic Footer Strip (zero N/A placeholders)
       const chips = [];
@@ -937,10 +1145,16 @@
           detRows.push([`存储 (${diskPath})`, `${fmtBytesFromKib(m.diskUsedKib)} / ${fmtBytesFromKib(m.diskTotalKib)}`]);
         }
         if (m.netRxKbps != null || m.netTxKbps != null) {
-          detRows.push(["节点网速", `↑ ${fmtNetRate(m.netTxKbps)} · ↓ ${fmtNetRate(m.netRxKbps)}`]);
+          detRows.push([m.netIface ? `节点网速 (${m.netIface})` : "节点网速", `↑ ${fmtNetRate(m.netTxKbps)} · ↓ ${fmtNetRate(m.netRxKbps)}`]);
         }
         if (m.load1m != null) {
           detRows.push(["系统负载", `${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`]);
+        }
+        if (m.procsTotal != null) {
+          detRows.push(["活跃 / 总进程", `${m.procsRunning ?? 0} / ${m.procsTotal}`]);
+        }
+        if (m.swapTotalKib != null && m.swapTotalKib > 0 && m.swapUsedKib != null) {
+          detRows.push(["Swap 用量", `${fmtBytesFromKib(m.swapUsedKib)} / ${fmtBytesFromKib(m.swapTotalKib)}`]);
         }
         if (m.uptimeSec != null) {
           detRows.push(["运行时间", fmtUptimeFull(m.uptimeSec)]);
@@ -948,8 +1162,8 @@
         if (m.portalRssMib != null) {
           detRows.push(["Portal 内存", `${m.portalRssMib} MiB`]);
         }
-        if (m.architecture || m.kernel) {
-          detRows.push(["系统内核", [m.architecture, m.kernel].filter(Boolean).join(" · ")]);
+        if (m.cpuCores != null || m.architecture || m.kernel) {
+          detRows.push(["规格 / 内核", [m.cpuCores ? `${m.cpuCores} 核` : "", m.architecture, m.kernel].filter(Boolean).join(" · ")]);
         }
         const updHm = fmtClockHm(node.updatedAt);
         const metaTxt = [updHm ? `更新 ${updHm}` : "", node.rttMs != null ? `${node.rttMs}ms` : ""].filter(Boolean).join(" · ");
@@ -1509,9 +1723,18 @@
         metaEl.textContent = "";
         const rows = [];
         if (m && m.load1m != null) rows.push(["系统负载 (1/5/15m)", `${m.load1m} / ${m.load5m ?? "—"} / ${m.load15m ?? "—"}`]);
+        if (m && m.procsTotal != null) rows.push(["活跃 / 总进程", `${m.procsRunning ?? 0} / ${m.procsTotal}`]);
+        if (m && m.swapTotalKib != null && m.swapTotalKib > 0 && m.swapUsedKib != null) {
+          rows.push(["Swap 用量", `${fmtBytesFromKib(m.swapUsedKib)} / ${fmtBytesFromKib(m.swapTotalKib)}`]);
+        }
+        if (m && (m.netRxKbps != null || m.netTxKbps != null)) {
+          rows.push([m.netIface ? `网卡吞吐 (${m.netIface})` : "网卡吞吐", `↑ ${fmtNetRate(m.netTxKbps)} · ↓ ${fmtNetRate(m.netRxKbps)}`]);
+        }
         if (m && m.uptimeSec != null) rows.push(["持续运行", fmtUptimeFull(m.uptimeSec)]);
         if (m && m.diskPath) rows.push(["挂载路径", m.diskPath]);
-        if (m && (m.architecture || m.kernel)) rows.push(["架构 / 内核", [m.architecture, m.kernel].filter(Boolean).join(" · ")]);
+        if (m && (m.cpuCores || m.architecture || m.kernel)) {
+          rows.push(["规格 / 内核", [m.cpuCores ? `${m.cpuCores} 核` : "", m.architecture, m.kernel].filter(Boolean).join(" · ")]);
+        }
         if (m && m.portalRssMib != null) rows.push(["Portal 内存占用", `${m.portalRssMib} MiB`]);
         if (node.updatedAt) rows.push(["最后采样", `${fmtClockHm(node.updatedAt)}${node.rttMs != null ? ` (${node.rttMs}ms)` : ""}`]);
         if (node.errorDetail) rows.push(["最近异常", node.errorDetail]);

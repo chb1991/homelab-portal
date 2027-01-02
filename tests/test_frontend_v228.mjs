@@ -5492,5 +5492,38 @@ await test("v3.21.0: Full-stack optimization batch — UX fixes, dead code clean
   assert.ok(prJs.includes("pr-map-hit-area") && prJs.includes("var mobList = el(\"div\", \"pr-mob-list pr-mobile-only\")") && prCss.includes(".pr-close-conn-btn {\n    min-height: 30px;"), "U6: Proxy Routing adds enlarged map touch hitboxes, mobile rules cards & comfortable disconnect buttons");
 });
 
+await test("v3.21.1: Infrastructure host card eliminates desktop empty-stretch bug & renders live hardware parameter strip", () => {
+  const infraJs = fs.readFileSync(path.join(REPO, "html/js/portal-infra.js"), "utf8");
+  const haCss = fs.readFileSync(path.join(REPO, "html/css/health-audit.css"), "utf8");
+  const porcCss = fs.readFileSync(path.join(REPO, "html/css/porcelain-os.css"), "utf8");
+
+  assert.ok(
+    haCss.includes("#infraSection {\n  container-type: inline-size;\n  container-name: infra-sec;") &&
+    haCss.includes("@container infra-sec (min-width: 620px)") &&
+    !haCss.includes("#infraBody {\n  container-type: inline-size;"),
+    "health-audit.css places container-type on #infraSection so #infraBody side-by-side Bento rules actually match"
+  );
+  assert.ok(
+    infraJs.includes("infra-spec-tag") &&
+    infraJs.includes("infra-m-sub") &&
+    infraJs.includes("infra-params") &&
+    infraJs.includes("function fmtCapPair(") &&
+    infraJs.includes("function fmtKernelShort(") &&
+    !infraJs.includes("innerHTML") &&
+    !infraJs.includes(".style."),
+    "portal-infra.js renders spec pill, ring sub-readouts & 4-tile telemetry strip with strict CSP compliance"
+  );
+  assert.ok(
+    CSS.includes("container-name: infra-card;") &&
+    CSS.includes("@container infra-card (min-width: 480px)") &&
+    CSS.includes(".infra-param-item {") &&
+    porcCss.includes(':root[data-skin="porcelain-os"] .infra-section .infra-site-tag .site-dot {'),
+    "app.css & porcelain-os.css style responsive container-driven telemetry tiles & clean single-dot desktop subtitle"
+  );
+  assert.equal(haCss.split("{").length, haCss.split("}").length, "health-audit.css braces must be balanced");
+  assert.equal(CSS.split("{").length, CSS.split("}").length, "app.css braces must be balanced");
+  assert.equal(porcCss.split("{").length, porcCss.split("}").length, "porcelain-os.css braces must be balanced");
+});
+
 console.log(`\nFrontend v${CURRENT_VERSION} tests summary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

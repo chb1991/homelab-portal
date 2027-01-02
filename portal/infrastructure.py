@@ -383,11 +383,18 @@ def parse_metrics_kv(raw_text):
     net_tx_kbps = _f("net_tx_kbps", 0.0, 100000000.0)
 
     cpu_pct = _f("cpu_usage_pct", 0.0, 100.0)
+    cpu_cores = _i("cpu_cores", 1, 1024)
     mem_total = _i("memory_total_kib", 1)
     mem_avail = _i("memory_available_kib", 0)
     mem_pct = _f("memory_used_pct", 0.0, 100.0)
     if mem_pct is None and mem_total and mem_avail is not None:
         mem_pct = round(max(0.0, min(100.0, 100.0 * (mem_total - mem_avail) / mem_total)), 1)
+
+    swap_total = _i("swap_total_kib", 0)
+    swap_used = _i("swap_used_kib", 0)
+    swap_pct = _f("swap_used_pct", 0.0, 100.0)
+    if swap_pct is None and swap_total and swap_total > 0 and swap_used is not None:
+        swap_pct = round(max(0.0, min(100.0, 100.0 * swap_used / swap_total)), 1)
 
     disk_total = _i("disk_total_kib", 1)
     disk_used = _i("disk_used_kib", 0)
@@ -395,6 +402,10 @@ def parse_metrics_kv(raw_text):
     disk_pct = _f("disk_used_pct", 0.0, 100.0)
     if disk_pct is None and disk_total and disk_used is not None:
         disk_pct = round(max(0.0, min(100.0, 100.0 * disk_used / disk_total)), 1)
+
+    procs_running = _i("procs_running", 0, 1000000)
+    procs_total = _i("procs_total", 1, 1000000)
+    net_iface = sanitize_text(kv.get("net_iface"), 32)
 
     has_core = any(x is not None for x in (cpu_pct, mem_pct, disk_pct))
     if not has_core and kv.get("collector_status") != "ok":
@@ -407,10 +418,14 @@ def parse_metrics_kv(raw_text):
         "kernel": sanitize_text(kv.get("kernel"), 64),
         "platform": sanitize_text(kv.get("platform"), 24) or "linux",
         "cpuPct": round(cpu_pct, 1) if cpu_pct is not None else None,
+        "cpuCores": cpu_cores,
         "memTotalKib": mem_total,
         "memAvailKib": mem_avail,
         "memPct": round(mem_pct, 1) if mem_pct is not None else None,
         "memSource": sanitize_text(kv.get("memory_source"), 24),
+        "swapTotalKib": swap_total if (swap_total is not None and swap_total > 0) else None,
+        "swapUsedKib": swap_used if (swap_total is not None and swap_total > 0) else None,
+        "swapPct": round(swap_pct, 1) if swap_pct is not None else None,
         "diskPath": sanitize_text(kv.get("disk_path"), 64) or "/",
         "diskTotalKib": disk_total,
         "diskUsedKib": disk_used,
@@ -421,7 +436,10 @@ def parse_metrics_kv(raw_text):
         "load1m": _f("load_1m", 0.0, 1000.0),
         "load5m": _f("load_5m", 0.0, 1000.0),
         "load15m": _f("load_15m", 0.0, 1000.0),
+        "procsRunning": procs_running,
+        "procsTotal": procs_total,
         "diskHealth": disk_health,
+        "netIface": net_iface,
         "netRxKbps": round(net_rx_kbps, 1) if net_rx_kbps is not None else None,
         "netTxKbps": round(net_tx_kbps, 1) if net_tx_kbps is not None else None,
         "services": services,
@@ -891,7 +909,25 @@ class InfrastructureMonitor:
         else:
             mem_pct = None
 
-        # Uptime & loadavg
+        swap_total_raw = mem_info.get("SwapTotal")
+        swap_free_raw = mem_info.get("SwapFree")
+        swap_total = swap_total_raw if (swap_total_raw and swap_total_raw > 0) else None
+        if swap_total is not None and swap_free_raw is not None:
+            swap_used = max(0, min(swap_total, swap_total - swap_free_raw))
+            swap_pct = round(100.0 * swap_used / swap_total, 1)
+        else:
+            swap_used = None
+            swap_pct = None
+
+        cpu_cores = None
+        try:
+            c_cnt = os.cpu_count()
+            if isinstance(c_cnt, int) and c_cnt > 0:
+                cpu_cores = c_cnt
+        except Exception:
+            pass
+
+        # Uptime & loadavg (+ running/total processes from field 4)
         uptime_sec = None
         try:
             with open("/proc/uptime", "r", encoding="utf-8") as f:
@@ -900,6 +936,7 @@ class InfrastructureMonitor:
             pass
 
         load1 = load5 = load15 = None
+        procs_running = procs_total = None
         try:
             with open("/proc/loadavg", "r", encoding="utf-8") as f:
                 lp = f.read().split()
@@ -907,6 +944,11 @@ class InfrastructureMonitor:
                     load1 = round(float(lp[0]), 2)
                     load5 = round(float(lp[1]), 2)
                     load15 = round(float(lp[2]), 2)
+                if len(lp) >= 4 and "/" in lp[3]:
+                    rp, tp = lp[3].split("/", 1)
+                    if rp.isdigit() and tp.isdigit():
+                        procs_running = int(rp)
+                        procs_total = int(tp)
         except Exception:
             pass
 
@@ -985,6 +1027,7 @@ class InfrastructureMonitor:
                 pass
 
         # Local NIC throughput from /proc/net/dev (monotonic delta, zero subprocess, never fabricated)
+        net_iface = ""
         net_rx_kbps = net_tx_kbps = None
         if os.path.isfile("/proc/net/dev"):
             try:
@@ -1010,11 +1053,13 @@ class InfrastructureMonitor:
                             best_iface = iface
                             best_pair = (rxb, txb)
                 if best_iface and best_pair:
+                    net_iface = sanitize_text(best_iface, 32)
                     now_m = time.monotonic()
                     now_w = time.time()
                     with self._lock:
                         prev_net = self._prev_net_sample
-                        self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1], now_w)
+                        if update_baseline:
+                            self._prev_net_sample = (now_m, best_iface, best_pair[0], best_pair[1], now_w)
                     if prev_net and prev_net[1] == best_iface:
                         dt = now_m - prev_net[0]
                         wall_dt = (now_w - prev_net[4]) if len(prev_net) >= 5 else dt
@@ -1036,10 +1081,14 @@ class InfrastructureMonitor:
             "kernel": platform.release()[:64],
             "platform": "linux",
             "cpuPct": cpu_pct,
+            "cpuCores": cpu_cores,
             "memTotalKib": mem_total,
             "memAvailKib": mem_avail,
             "memPct": mem_pct,
             "memSource": mem_source,
+            "swapTotalKib": swap_total,
+            "swapUsedKib": swap_used,
+            "swapPct": swap_pct,
             "diskPath": disk_path,
             "diskTotalKib": disk_total,
             "diskUsedKib": disk_used,
@@ -1050,8 +1099,11 @@ class InfrastructureMonitor:
             "load1m": load1,
             "load5m": load5,
             "load15m": load15,
+            "procsRunning": procs_running,
+            "procsTotal": procs_total,
             "portalRssMib": portal_rss_mib,
             "diskHealth": "",
+            "netIface": net_iface,
             "netRxKbps": net_rx_kbps,
             "netTxKbps": net_tx_kbps,
             "services": services,

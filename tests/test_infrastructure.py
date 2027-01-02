@@ -62,6 +62,20 @@ class TestInfrastructureMonitor(unittest.TestCase):
         self.assertEqual(bad["memPct"], 45.0)
         self.assertIsNone(bad["tempC"])
 
+        # Optional extended hardware/runtime metrics (v3.21.1)
+        ext = parse_metrics_kv(
+            SAMPLE_OWRT_METRICS
+            + "cpu_cores=4\nswap_total_kib=2097152\nswap_used_kib=524288\nprocs_running=2\nprocs_total=248\nnet_iface=phy0-sta0\n"
+        )
+        self.assertIsNotNone(ext)
+        self.assertEqual(ext["cpuCores"], 4)
+        self.assertEqual(ext["swapTotalKib"], 2097152)
+        self.assertEqual(ext["swapUsedKib"], 524288)
+        self.assertEqual(ext["swapPct"], 25.0)
+        self.assertEqual(ext["procsRunning"], 2)
+        self.assertEqual(ext["procsTotal"], 248)
+        self.assertEqual(ext["netIface"], "phy0-sta0")
+
         # Completely bogus non-metric stdout returns None
         self.assertIsNone(parse_metrics_kv("uid=0(root) gid=0(root)"))
 
